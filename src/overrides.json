@@ -39,6 +39,7 @@
   "8010AED0": "wrap:vp_PickupRespawnTick",
   "800E75F4": "wrap:vp_CarWreckUpdate",
   "801046FC": "wrap:vp_EnergyAttack",
+  "8010388C": "wrap:vp_WeaponTick",
   "80103CA0": "wrap:vp_AiFireDecide",
   "800FDCAC": "wrap:vp_WeaponBlockInit",
   "800DC88C": "wrap:vp_HumanCarTick",

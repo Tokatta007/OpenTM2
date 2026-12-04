@@ -27,7 +27,7 @@ const VpChangeId vp_menu_order[VP_COUNT] = {
     VP_SECRET_CARS_LAST, VP_HIDE_LOCKED_DRIVERS, VP_CARSEL_PORTRAITS, VP_CARINFO_STATS, VP_CARSEL_SOUNDS,
     VP_CARSEL_MULTI, VP_CARSEL_BORDERS, VP_DUPLICATE_CARS,
     VP_NO_MENU_TIMEOUT, VP_PASSWORDS_OFF, VP_PHOTO_REWIND,
-    VP_KILL_MESSAGE, VP_KILL_STREAKS, VP_FINAL_KILL_CAM, VP_SANTA,
+    VP_KILL_MESSAGE, VP_KILL_STREAKS, VP_FINAL_KILL_CAM, VP_SANTA, VP_HEALTH_HEART,
     VP_PAUSE_QUIT_BOOM, VP_AXEL_EYES, VP_WARTHOG_TRIM, VP_PARIS_SIGN, VP_LA_QUAKE_FINALE, VP_TASER_LOW, VP_CAMERA_WALLS,
     VP_STEADY_SHADOW, VP_GLACIER_FIRE,
     VP_LIVES_PER_LEVEL, VP_COOP_SPECTATE, VP_NO_ROUND_RESTARTS, VP_SPAWN_SPACING, VP_AI_UNJAM, VP_BAL_PICKUPS, VP_BAL_MISSILES,
@@ -77,6 +77,8 @@ const VpChange vp_changes[VP_COUNT] = {
         "Car Info screens now correctly show each car's stats, based on the game code's actual measurements (armor, special, speed)." },
     [VP_SANTA] = { "santa", "Antarctica Santa", VP_CAT_BATTLE,
         "Santa from the PC version stands in Antarctica as a pedestrian." },
+    [VP_HEALTH_HEART] = { "health_heart", "Heart health pickups", VP_CAT_BATTLE,
+        "Health pickups show a heart in place of the red cross (Gibbers's picture).", NULL, 0, 0, 1 },
     [VP_FINAL_KILL_CAM] = { "final_kill_cam", "Final kill cam", VP_CAT_BATTLE,
         "A battle's last kill replayed before the results: 3, 2 or 1 shots from different cameras.", kill_cam_values, 4, 3 },
     [VP_SPAWN_SPACING] = { "spawn_spacing", "Spread-out spawns", VP_CAT_BALANCING,
@@ -90,8 +92,8 @@ const VpChange vp_changes[VP_COUNT] = {
         "Fire missiles do 10 damage and homing missiles 7, as in the later games (originally 7 and 10)." },
     [VP_BAL_SHIELD] = { "bal_shield", "No wasted shield", VP_CAT_BALANCING,
         "Casting the shield while one is already up is refused and costs nothing (originally it took the energy)." },
-    [VP_BAL_HELD_SHIELD] = { "bal_held_shield", "Shield when grabbed", VP_CAT_BALANCING,
-        "A car held by Mr. Slam's claw or caught in Twister's tornado can still raise its shield (originally only now and then)." },
+    [VP_BAL_HELD_SHIELD] = { "bal_held_shield", "Fight back when grabbed", VP_CAT_BALANCING,
+        "A player held by Mr. Slam's claw or caught in Twister's tornado can still shoot, raise a shield, and use other energy attacks except the jump." },
     [VP_BAL_MINES] = { "bal_mines", "Permanent mines", VP_CAT_BALANCING,
         "Mines stay until something drives over them. Each driver keeps at most 5: a 6th removes their oldest." },
     [VP_BAL_FREEZE] = { "bal_freeze", "Freeze diminishing returns", VP_CAT_BALANCING,
@@ -198,6 +200,8 @@ void vp_set(VpChangeId id, int on)
     init();
     if (id < VP_COUNT)
         enabled[id] = (unsigned char)(vp_changes[id].values ? on : on != 0);
+    void hdtex_setting_changed(void); /* vplus/hd_textures.c: the heart */
+    if (id == VP_HEALTH_HEART) hdtex_setting_changed();
 }
 
 void vp_preset(int vanilla_plus)
@@ -208,6 +212,8 @@ void vp_preset(int vanilla_plus)
     for (int i = 0; i < VP_COUNT && vanilla_plus; i++)
         if (vp_changes[i].values) enabled[i] = (unsigned char)vp_changes[i].plus_value;
         else if (vp_changes[i].plus_off) enabled[i] = 0;
+    void hdtex_setting_changed(void);
+    hdtex_setting_changed();
 }
 
 

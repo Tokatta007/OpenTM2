@@ -925,7 +925,9 @@ struct LanSearch {
     uint32_t t0;
     int n;
     LobbyListing found[32];
+    int online; /* the players online, as the masters count them (the most of theirs); -1 none told (an older master) */
 };
+int lobby_online_count(const LanSearch *s) { return s ? s->online : -1; }
 static uint32_t ms_now(void)
 {
 #ifdef _WIN32
@@ -939,6 +941,7 @@ static uint32_t ms_now(void)
 LanSearch *lobby_lan_search(int loopback)
 {
     LanSearch *s = calloc(1, sizeof *s);
+    if (s) s->online = -1;
     if (!s || !(s->u = udp_open(0, loopback ? UDP_LOOPBACK : UDP_BROADCAST))) { free(s); return NULL; }
     uint8_t ask[8];
     memcpy(ask, ASK, 4);
@@ -955,6 +958,7 @@ LanSearch *lobby_master_search(const char *masters, int loopback)
     int n = masters_parse(masters, addr, port, MASTERS_MAX);
     if (!n) return NULL;
     LanSearch *s = calloc(1, sizeof *s);
+    if (s) s->online = -1;
     if (!s || !(s->u = udp_open(0, loopback ? UDP_LOOPBACK : 0))) { free(s); return NULL; }
     uint8_t ask[6] = {MASTER_CHANNEL, MASTER_LIST};
     put32(ask + 2, lobby_build_id());
@@ -978,6 +982,15 @@ int lobby_lan_results(LanSearch *s, LobbyListing *out, int max)
     while ((len = udp_poll(s->u, &from, addr, &port, buf, sizeof buf)) > 0) {
         LobbyListing f;
         memset(&f, 0, sizeof f);
+        if (len >= 4 && buf[0] == MASTER_CHANNEL && buf[1] == MASTER_ONLINE) { /* (a master's count: the same players on each) */
+            int c = buf[2] | buf[3] << 8;
+            if (c > s->online) {
+                static int told = -1;
+                if (c != told) fprintf(stderr, "network: %d players online (the masters' count)\n", told = c);
+                s->online = c;
+            }
+            continue;
+        }
         if (len > 2 + MASTER_ADDR_BYTES && buf[0] == MASTER_CHANNEL && buf[1] == MASTER_ENTRY) { /* the master's: its public address */
             char at[16];
             uint16_t at_port;

@@ -16,3 +16,6 @@ Kill feed pictures, drawn by hand by Gibbers for OpenTM2:
   feed_freeze.png    freeze missile
   feed_ram.png       ram
   feed_wreck.png     a car wrecked by itself
+
+Health pickup heart (Vanilla Plus "Heart health pickups"), drawn by Gibbers for OpenTM2:
+  health_heart.png   the health box with a heart in place of the cross

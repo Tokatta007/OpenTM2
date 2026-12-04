@@ -267,6 +267,60 @@ static uint32_t steer_of(int L, uint32_t mine)
 }
 void humans_controls_changed(void) { memset(own_ok, 0, sizeof own_ok); } /* (Controls: at once, from the next step) */
 
+/* Energy attacks typed quickly (Joodeh's 2026-12-04: on the keyboard "more often than not" not taken). The game reads
+ * the D-pad once a step (50 ms), and counts a direction only after a step with no direction held (carReadMoveCodes'
+ * "armed", decomp car_input.c): a key pressed and let go between two steps was never seen, and a key pressed before the
+ * last one's step without a direction (a key let go and the next pressed within 50 ms, or the next pressed first) was
+ * not counted. Each VBlank this PC's players' directions are watched: a direction held at one of them and let go before
+ * the step is given that step; and a step whose directions are new after every direction of the step before was let go
+ * is sent with its "armed" (bit 0x2000 of the throttle word: the input, every machine and re-run the same; vp_MoveCodes
+ * sets the record's +0xF0). A direction held on (Up as the gas) keeps the game's rule: no energy attack meanwhile. */
+static uint16_t dir_seen[4], dir_kept[4], dir_gave[4], dir_out[4];
+static uint8_t dir_watched[4], dir_arm[4], rearm[HUMANS_MAX];
+static uint64_t dir_vb[4];
+static uint16_t dir_mask(void) /* the Standard buttons of the code's four directions (actions 0x1A, 0x1B, 0x17, 0x16) */
+{
+    static const uint8_t a[4] = {0x16, 0x17, 0x1A, 0x1B};
+    uint16_t m = 0;
+    for (int i = 0; i < 4 && bare_ok; i++)
+        if (bare[a[i]] >= 1 && bare[a[i]] <= 14) m |= (uint16_t)button_bit[bare[a[i]]];
+    return m ? m : 0x00F0;
+}
+static uint16_t std_now(int L)
+{
+    int input_stick_bits(int p); /* runtime/input.c */
+    uint16_t mine = (uint16_t)~local_pad(L);
+    return as_standard(L, mine | (uint32_t)input_stick_bits(L) << 16);
+}
+void humans_vblank(void) /* (runtime/hle.c, each VBlank after the pads) */
+{
+    if (!feats_in_battle() || !syms()) return;
+    uint16_t D = dir_mask();
+    for (int L = 0; L < 4; L++) {
+        if (humans_of_slot(L) < 0) continue;
+        uint16_t d = (uint16_t)(std_now(L) & D);
+        if (!dir_watched[L]) dir_watched[L] = 1, dir_seen[L] = 0, dir_kept[L] = 0xFFFF;
+        dir_seen[L] |= d;
+        dir_kept[L] &= d;
+    }
+}
+static uint16_t dir_step(int L, uint16_t held, int *arm) /* a step's buttons (set = held), its taps in; *arm its armed */
+{
+    uint16_t D = dir_mask();
+    if (dir_vb[L] == M.vblanks + 1) { *arm = dir_arm[L]; return (uint16_t)((held & ~D) | dir_out[L]); } /* (a step's
+                                                       * input written again in the same VBlank: a re-run, the release) */
+    uint16_t cur = held & D, seen = dir_watched[L] ? dir_seen[L] : cur, kept = dir_watched[L] ? dir_kept[L] : cur;
+    uint16_t give = (uint16_t)(cur | (seen & ~cur & ~dir_gave[L]));
+    *arm = dir_gave[L] && give && !(dir_gave[L] & kept);
+    dir_watched[L] = 0;
+    dir_gave[L] = give;
+    dir_out[L] = give;
+    dir_arm[L] = (uint8_t)*arm;
+    dir_vb[L] = M.vblanks + 1;
+    return (uint16_t)((held & ~D) | give);
+}
+int humans_rearm(int h) { return h >= 0 && h < HUMANS_MAX ? rearm[h] : 0; } /* (vp_MoveCodes) */
+
 void humans_frame(void) /* each step (hle_SetFrameStart, after the kill cam's frame): every human's word and tilt */
 {
     int battle = feats_in_battle();
@@ -324,7 +378,10 @@ void humans_frame(void) /* each step (hle_SetFrameStart, after the kill cam's fr
         uint16_t mine = L >= 0 ? (uint16_t)~local_pad(L) : 0; /* (this PC's player: their buttons, set = held) */
         int input_stick_bits(int p); /* runtime/input.c: the right stick as buttons (an action's, Controls) */
         uint32_t mine_all = L >= 0 ? mine | (uint32_t)input_stick_bits(L) << 16 : 0;
-        uint16_t raw = (uint16_t)killcam_input(0, h, L >= 0 ? (uint16_t)~as_standard(L, mine_all) : 0xFFFFu); /* (active low) */
+        int arm = 0;
+        uint16_t std = L >= 0 ? as_standard(L, mine_all) : 0;
+        if (L >= 0 && L < 4) std = dir_step(L, std, &arm);
+        uint16_t raw = (uint16_t)killcam_input(0, h, L >= 0 ? (uint16_t)~std : 0xFFFFu); /* (active low) */
         uint16_t held = (uint16_t)~raw;
         mem_w16(&M.cpu, a_pad + 2u * (uint32_t)h, (uint16_t)((held >> 8) | (held << 8))); /* padButtonsDecoded's half layout */
         uint32_t steer = killcam_input(1, h, L >= 0 ? steer_of(L, mine_all) : 4096u);
@@ -334,11 +391,12 @@ void humans_frame(void) /* each step (hle_SetFrameStart, after the kill cam's fr
         int input_easy_trade(int p); /* runtime/input.c */
         int bind_jump_safety(int player); /* (its 200 and 250 ms: bit 0x4000 here, the easy word's bits all used) */
         uint32_t thr = killcam_input(3, h, L >= 0 ? throttle_of(L, mine_all) | (input_easy_trade(L) ? 0x8000u : 0) |
-                                                    (bind_jump_safety(L) & 4 ? 0x4000u : 0) : 4096u); /* (0
+                                                    (bind_jump_safety(L) & 4 ? 0x4000u : 0) | (arm ? 0x2000u : 0) : 4096u); /* (0
                                                        * from a machine without it: the game's) */
         trade[h] = (thr & 0x8000u) != 0;
         safety_hi[h] = (thr & 0x4000u) != 0;
-        thr &= 0x3FFFu;
+        rearm[h] = (thr & 0x2000u) != 0;
+        thr &= 0x1FFFu;
         if (a_throttle) mem_w16(&M.cpu, a_throttle + 2u * (uint32_t)h, (uint16_t)thr);
         static int thr_log = -1; /* tests: TM2PC_THROTTLE_LOG, human 1's throttle and place each second */
         if (thr_log < 0) thr_log = getenv("TM2PC_THROTTLE_LOG") != NULL;

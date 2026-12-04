@@ -201,6 +201,7 @@ void lobby_set_ranked(Lobby *l, int ranked); /* (host) the listing's ranked byte
 typedef struct LanSearch LanSearch;
 LanSearch *lobby_lan_search(int loopback);                       /* the question sent */
 int lobby_lan_results(LanSearch *s, LobbyListing *out, int max); /* each frame: the servers that answered so far */
+int lobby_online_count(const LanSearch *s); /* the players online, as the masters count them (-1: none told) */
 /* the internet's browser: the master server's list (net/master.h), its answers read as the LAN's (lobby_lan_results) */
 LanSearch *lobby_master_search(const char *masters, int loopback); /* every master of the list ("host:port, ...") */
 /* an internet server: the master server it is listed on (host) or known to (the others), introductions through it */

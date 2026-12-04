@@ -1161,6 +1161,10 @@ void vp_carsel_sound(int car)
     carsel_playing = 0;
     carsel_stop_at = 0;
     if (car < 0 || !vp_on(VP_CARSEL_SOUNDS)) return;
+    int number = car; /* (a mod car's own number: its special.wav; the game's tables know its base. Before, every caller
+                       * gave the base: the base's special played, Darkside's 2026-12-04) */
+    if (car >= 0x20) car = mod_car_base(car);
+    if (car < 0) return;
     int type = (int)guest_call(GA(0x8012B044u), GA(0x8016475Cu), (uint32_t)car, 0, 0);
     int code = type >= 0 && type < 256 ? special_sounds[type >> 4] : 0;
     if (getenv("TM2PC_SOUND_TRACE")) fprintf(stderr, "carsel sound: car %d type %d code %d\n", car, type, code);
@@ -1168,8 +1172,8 @@ void vp_carsel_sound(int car)
     spu_keyed = 0;
     spu_keyon_record = 1;
     void mod_sound_force(int mod, int kind); int mod_sound_has(int mod, int kind); int mod_car_mod(int number); /* vplus/mod_sounds.c, mod_cars.c */
-    int own = mod_car_mod(car) >= 0 && mod_sound_has(mod_car_mod(car), 2); /* a character's special.wav (RoRo's: its car's played) */
-    if (own) mod_sound_force(mod_car_mod(car), 2);
+    int own = mod_car_mod(number) >= 0 && mod_sound_has(mod_car_mod(number), 2); /* a character's special.wav (RoRo's: its car's played) */
+    if (own) mod_sound_force(mod_car_mod(number), 2);
     guest_call(GA(0x800D3334u), (uint32_t)code, 0, 0, 99);
     carsel_commit();
     if (own) mod_sound_force(-1, 0);
@@ -1551,6 +1555,36 @@ void vp_battle_round(void)
 }
 
 void F_801046FC_orig(CPU *c);
+/* A player caught in Twister's tornado (+0xB2) or held by Mr. Slam's claw (+0xB9) fights back (the user's 2026-12-04:
+ * "can't shoot or shield while in Twister's special"; Shield when grabbed, VP_BAL_HELD_SHIELD, now Fight back when
+ * grabbed; online always). Both freeze the car (+0xA9, 60 ticks, set again by the tornado each time it runs out), and
+ * that one byte is all that stops the weapons: the selected weapon and the special (weaponFireSelected), the machine
+ * guns (weaponTick, UpdateGuns) and the energy attacks (weaponFireEnergyAttack). Their freeze is lifted for the car's
+ * weapon step only (weaponTick 8010388C; the freeze's timer, the spin and the hold go on); an ice freeze (+0x168) or a
+ * dead car not. The jump stays refused, as the game's (out of a hold: not tried). */
+static uint32_t fight_back_car; /* (the car whose freeze is lifted now; 0 none) */
+uint16_t humans_held(int h); /* vplus/humans.c */
+static int fight_back(CPU *c, uint32_t car, int human)
+{
+    return human && (vp_online_rules() || vp_on(VP_BAL_HELD_SHIELD)) && mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) &&
+           !mem_r16(c, car + 0x168) && (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2));
+}
+void F_8010388C_orig(CPU *c);
+void vp_WeaponTick(CPU *c) /* weaponTick(car, human) */
+{
+    uint32_t car = c->r[4];
+    int lift = fight_back(c, car, (c->r[5] & 0xFF) != 0);
+    if (lift) mem_w8(c, car + 0xA9, 0), fight_back_car = car;
+    static int dbg = -1; /* (tests: TM2PC_MOVE_DEBUG, a caught player's fire and guns asked, the gun's cooldown after) */
+    if (dbg < 0) dbg = getenv("TM2PC_MOVE_DEBUG") != NULL;
+    int fire = lift && dbg ? mem_r8(c, car + 0xEA) : 0, guns = lift && dbg ? mem_r8(c, car + 0xEB) : 0;
+    F_8010388C_orig(c);
+    if (lift && dbg)
+        fprintf(stderr, "controls: caught (%s), fire %d guns %d asked (BB %d, word %04X): weapons step run unfrozen at VBlank %llu\n",
+                mem_r8(c, car + 0xB9) ? "claw" : "tornado", fire, guns, mem_r8(c, car + 0xBB), humans_held((int16_t)mem_r16(c, car)),
+                (unsigned long long)M.vblanks);
+    if (lift) mem_w8(c, car + 0xA9, 1), fight_back_car = 0;
+}
 void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
 {
     const GameType *t = battle_rules();
@@ -1583,7 +1617,7 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
     uint32_t car = c->r[4];
     static int test_held = -1; /* (tests: TM2PC_TEST_HELD_SHIELD=1, a player held or caught asks for the shield each step) */
     if (test_held < 0) test_held = getenv("TM2PC_TEST_HELD_SHIELD") != NULL;
-    if (test_held && (c->r[5] & 0xFF) && mem_r8(c, car + 0xA9) && (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2)) &&
+    if (test_held && (c->r[5] & 0xFF) && (mem_r8(c, car + 0xA9) || fight_back_car == car) && (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2)) &&
         !mem_r8(c, car + 0xAA)) {
         mem_w8(c, car + 0x7D4, 103);
         mem_w8(c, car + 0xEC, 1);
@@ -1597,10 +1631,15 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
     int held = asked && (vp_online_rules() || vp_on(VP_BAL_HELD_SHIELD)) && (int8_t)mem_r8(c, car + 0x7D4) == 103 &&
                mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) && !mem_r16(c, car + 0x168) &&
                (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2));
+    /* (caught: the jump refused as the game refuses it, the car frozen for this call) */
+    int no_jump = fight_back_car == car && car && asked && (int8_t)mem_r8(c, car + 0x7D4) == 104;
+    int caught_shield = fight_back_car == car && car && asked && (int8_t)mem_r8(c, car + 0x7D4) == 103;
     if (held) mem_w8(c, car + 0xA9, 0);
+    if (no_jump) mem_w8(c, car + 0xA9, 1);
     F_801046FC_orig(c);
     if (held) mem_w8(c, car + 0xA9, 1);
-    if (held && test_held) /* (tests: a shield raised while held) */
+    if (no_jump) mem_w8(c, car + 0xA9, 0);
+    if ((held || caught_shield) && test_held) /* (tests: a shield raised while held) */
         fprintf(stderr, "controls: shield while %s: %s at VBlank %llu\n", mem_r8(c, car + 0xB9) ? "held by the claw" : "in a tornado",
                 mem_r8(c, car + 0xAA) ? "up" : "not up", (unsigned long long)M.vblanks);
     static int dbg = -1; /* (tests: TM2PC_MOVE_DEBUG, an energy attack fired behind: the rear fire flag taken by the launch) */
@@ -5007,6 +5046,8 @@ void vp_MoveCodes(CPU *c)
         mem_w32(c, rec + 0xF4, 0x21431020u);
         trade_blocked = 1;
     }
+    int humans_rearm(int h); /* vplus/humans.c: every direction let go since the last step (quick keys) */
+    if (on && who >= 0 && who <= 15 && humans_rearm(who)) mem_w8(c, rec + 0xF0, 1);
     F_800DECA8_orig(c);
     if (trade_blocked && mem_r32(c, rec + 0xF4) == 0x21431022u) {
         if (vp_msg_player >= 0) mem_w8(c, GA(0x80180A04u), 1); /* (this machine's player: the "can't" sound, as the game's) */
@@ -5894,9 +5935,10 @@ static void mode_frame(void)
 static int hill_status(int p, char *out, size_t n);
 static const char *const type_names[16] = {"", "SWEET TOOTH", "HAMMERHEAD", "OUTLAW 2", "WARTHOG", "MR. GRIMM", "GRASSHOPPER",
     "THUMPER", "SPECTRE", "ROADKILL", "TWISTER", "AXEL", "MR. SLAM", "SHADOW", "MINION", "DARK TOOTH"};
-int vp_mode_line_wide(void) /* vplus/hud_layout.c: the mode's line is long (Gun Game's weapon): the kill feed under the bar */
+int vp_mode_line_wide(void) /* vplus/hud_layout.c: a mode's line of its own under the bar (none now: Gun Game's weapon is in
+                             * the message bar, in place of "Enemies: N", Joodeh's 2026-12-04) */
 {
-    return vp_dm() && mode_is(MODE_GUN_GAME);
+    return 0;
 }
 static void slot_name(int slot, char *out, size_t n); /* (below, with the kill feed) */
 static int mode_status(int p, char *out, size_t n)
@@ -5981,7 +6023,7 @@ static void hud_text_print(CPU *c, int x, int y, const char *text, int centered)
 static void mode_status_print(CPU *c, int p, int x, int y)
 {
     char text[48];
-    if (mode_is(MODE_JUGGERNAUT) || mode_is(MODE_ODDBALL) || mode_is(MODE_KING_OF_THE_HILL)) return; /* (in the message bar: port_message) */
+    if (mode_is(MODE_JUGGERNAUT) || mode_is(MODE_ODDBALL) || mode_is(MODE_KING_OF_THE_HILL) || mode_is(MODE_GUN_GAME)) return; /* (in the message bar: port_message) */
     if (!mode_status(p, text, sizeof text)) return;
     hud_text_print(c, x, y, text, 1);
 }
@@ -6330,8 +6372,9 @@ static void timer_print(CPU *c, int p, int x, int y)
     char text[32], st[48];
     if (sd >= 0) snprintf(text, sizeof text, "SUDDEN DEATH %d:%02d", secs / 60, secs % 60);
     else snprintf(text, sizeof text, "%02d:%02d", secs / 60, secs % 60);
-    if (mode_status(p, st, sizeof st) && !mode_is(MODE_JUGGERNAUT) && !mode_is(MODE_ODDBALL) && !mode_is(MODE_KING_OF_THE_HILL))
-        y += 12; /* (under the mode's line; these three show theirs in the bar: right under it, the user's) */
+    if (mode_status(p, st, sizeof st) && !mode_is(MODE_JUGGERNAUT) && !mode_is(MODE_ODDBALL) && !mode_is(MODE_KING_OF_THE_HILL) &&
+        !mode_is(MODE_GUN_GAME))
+        y += 12; /* (under the mode's line; these four show theirs in the bar: right under it, the user's) */
     const uint32_t buf = DM_TEXT + 0xC0, ot = DM_TEXT + 0x660, sprites = 0x80DF6000u;
     guest_text(c, buf, text);
     const int font = 2;
@@ -8141,9 +8184,11 @@ static const char *port_message(int view) /* (view: this machine's player; the m
     }
     if (vp_gv() < kill_until[p]) return kill_text[p]; /* (YOU ARE THE JUGGERNAUT, YOU KILLED X) */
     if (vp_gv() < flash_until && p != flash_skip) return flash_text;
-    /* Juggernaut and Hunted: who it is, King of the Hill: who holds the hill; in place of the enemies (they come back anyway) */
+    /* Juggernaut and Hunted: who it is, King of the Hill: who holds the hill, Gun Game: the level's weapon; in place of the
+     * enemies (they come back anyway) */
     static char line[CARS_HUMANS_MAX][48];
-    if ((mode_is(MODE_JUGGERNAUT) || mode_is(MODE_ODDBALL) || mode_is(MODE_KING_OF_THE_HILL)) && mode_status(p, line[p], sizeof line[0]))
+    if ((mode_is(MODE_JUGGERNAUT) || mode_is(MODE_ODDBALL) || mode_is(MODE_KING_OF_THE_HILL) || mode_is(MODE_GUN_GAME)) &&
+        mode_status(p, line[p], sizeof line[0]))
         return line[p];
     return NULL;
 }

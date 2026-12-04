@@ -7,6 +7,14 @@ The newest update is at the top.
 
 ---
 
+## v1.1.10 (December 4, 2026)
+
+### General (V1.1.10)
+
+- **Fight back when grabbed:** a player held by Mr. Slam's claw or caught in Twister's tornado can now fire weapons, use the machine guns, switch weapons, and use energy attacks, not only the shield. The jump is still blocked. Before, being caught froze every weapon for about a second at a time. You're still lifted or spun, and you still take the hit.
+
+---
+
 ## v1.1.8 (December 4, 2026)
 
 ### General (V1.1.8)
