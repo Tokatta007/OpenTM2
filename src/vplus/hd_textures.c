@@ -127,6 +127,8 @@ void hdtex_arena_parsed(uint32_t buf)
     if ((!npics && !heart.rgba) || mem_r32(&M.cpu, buf) != 0x50535854u) return;
     uint32_t count = mem_r32(&M.cpu, buf + 12), at = buf + 16 + 4 * count;
     static uint8_t tim[0x30000];
+    Slot hearts[4];
+    int nhearts = 0;
     for (uint32_t k = 0; k < count && k < 4096; k++) {
         uint32_t size = mem_r32(&M.cpu, at), t = at + 4;
         at = t + (size & ~3u);
@@ -159,10 +161,13 @@ void hdtex_arena_parsed(uint32_t buf)
             if (getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "hd textures: a texture at %d,%d not in VRAM as its TIM: kept\n", x, y);
             continue;
         }
-        Slot *s = &slots[nslots++];
-        *s = (Slot){1, x, y, w16, h, cx, cy, cw, ch, pix_crc, clut_crc, page_x, page_y, cy * 64 + cx / 16, u0, v0,
+        Slot one = {1, x, y, w16, h, cx, cy, cw, ch, pix_crc, clut_crc, page_x, page_y, cy * 64 + cx / 16, u0, v0,
                     u0 + w16 * tpw, v0 + h, pic};
+        if (pic != &heart) slots[nslots++] = one;
+        else if (nhearts < 4) hearts[nhearts++] = one;
     }
+    /* (the heart's slots after the PC version's: theirs as without it, each in its own place in the renderer) */
+    for (int i = 0; i < nhearts && nslots < SLOTS; i++) slots[nslots++] = hearts[i];
     if (nslots) show(settings_video.textures == 0);
     if (getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "hd textures: %d of the arena's sharper\n", nslots);
 }
