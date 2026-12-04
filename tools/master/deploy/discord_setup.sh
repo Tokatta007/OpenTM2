@@ -25,6 +25,10 @@ if [ ! -s "$HOOK" ] || [ "$1" = "new" ]; then
         https://discord.com/api/webhooks/*|https://discordapp.com/api/webhooks/*) ;;
         *) echo "That is not a Discord webhook URL (it starts https://discord.com/api/webhooks/)."; exit 1 ;;
     esac
+    case "$URL" in
+        *https://*https://*) echo "That holds more than one URL (pasted twice?). Run it again and paste once: nothing shows, that is fine."; exit 1 ;;
+    esac
+    echo "Got a URL of ${#URL} letters."
     umask 077
     printf "%s\n" "$URL" > "$HOOK"
     URL=
