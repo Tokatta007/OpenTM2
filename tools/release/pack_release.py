@@ -3,7 +3,7 @@
 
     python tools/release/pack_release.py        -> build/release/OpenTM2-<version>-Windows-x64.zip
 
-Only what the port made: OpenTM2.exe (and tm2pc.exe, a launcher of it under the old name), fonts/ (the menu fonts, SIL OFL; flexure.atlas by permission of T26, its notice beside it) and art/ (the mode symbols, CC BY 3.0; the kill feed pictures, by Gibbers),
+Only what the port made: OpenTM2.exe (and tm2pc.exe, a launcher of it under the old name), fonts/ (the menu fonts, SIL OFL; flexure.atlas by permission of T26, its notice beside it) and art/ (the mode symbols, CC BY 3.0; the kill feed pictures and the heart health pickup, by Gibbers),
 recomplauncher.json beside the executable (RecompLauncher's install and setup steps), and the modding guides (mods/README.txt and
 each kind's _TEMPLATE folder, from assets/mods). Never the game's art or anything made from it (ui/, extracted/), nor a player's
 files (OpenTM2.ini, tm2pc.ini, profiles/, music/, their own mods, screenshots/)."""

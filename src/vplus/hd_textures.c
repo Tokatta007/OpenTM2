@@ -7,7 +7,11 @@
  * Nothing is taken on trust: a texture is replaced only once VRAM holds its pixels and its palette where its TIM says,
  * and when anything writes over either later (an animation, a scroll, another screen's pictures, a network state),
  * they are checked again: changed, the PS1's texture is drawn as it is. Settings: Video, Textures (settings_video.
- * textures: 0 the sharpest, 1 the PlayStation's only). Display only: the game is the same on every machine. */
+ * textures: 0 the sharpest, 1 the PlayStation's only). Display only: the game is the same on every machine.
+ *
+ * The same way, Vanilla Plus's Heart health pickups (VP_HEALTH_HEART, off by default; Gibbers's picture,
+ * art/health_heart.png, as the later releases' heart): the health box's texture, found by its pixels (every arena's
+ * pack has it, each where its VRAM has room), drawn with the heart's colors, whatever Textures is. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +19,9 @@
 #include "runtime/runtime.h"
 #include "runtime/gpu_backend.h"
 #include "settings.h"
+#include "vplus/vplus.h"
+#include "ui/draw.h"
+#include <SDL3/SDL.h>
 
 uint32_t hd_crc32(const uint8_t *p, size_t n); /* assets/uibuild.c */
 const char *ui_folder(void);
@@ -34,6 +41,32 @@ typedef struct {
     const Pic *pic;
 } Slot;
 static Slot slots[SLOTS];
+static Pic heart;            /* (rgba NULL: art/health_heart.png not there) */
+static int heart_read;
+enum { HEART_PIX_CRC = 0x1BCE21ED }; /* the health box's TIM's pixels (32x64, 4 bits; its palette each arena's own) */
+static void heart_load(void) /* Gibbers's 35x64 picture, to the box's 32x64 at twice the size (as the PC's pictures) */
+{
+    heart_read = 1;
+    const char *base = SDL_GetBasePath();
+    char path[1024];
+    snprintf(path, sizeof path, "%sart/health_heart.png", base ? base : "");
+    Image im = image_load_bmp(path);
+    if (!im.px || im.w < 8 || im.h < 8) { image_free(&im); return; }
+    heart.w = 64, heart.h = 128;
+    heart.rgba = malloc(64 * 128 * 4);
+    if (heart.rgba)
+        for (int y = 0; y < 128; y++)
+            for (int x = 0; x < 64; x++) {
+                /* the box's face is the texture's rows 15-48, turned a quarter on the box (the cross the same either
+                 * way): the picture turned to stand upright there */
+                int sy = y * im.h / 128, sx = x * im.w / 64;
+                if (y >= 30 && y < 98) sy = (15 + (63 - x) * 34 / 64) * im.h / 64, sx = (y - 30) * im.w / 68;
+                const uint8_t *q = im.px + 3 * ((size_t)sy * im.w + (size_t)sx);
+                uint8_t *o = heart.rgba + 4 * (y * 64 + x);
+                o[0] = q[0], o[1] = q[1], o[2] = q[2], o[3] = 255; /* (see-through where the PS1's texel is) */
+            }
+    image_free(&im);
+}
 static int nslots, shown; /* (shown: the renderer has them) */
 
 static void load(void)
@@ -66,11 +99,11 @@ static uint32_t vram_crc(int x, int y, int w, int h)
     return hd_crc32((const uint8_t *)buf, (size_t)w * h * 2);
 }
 
-static void show(int on) /* the slots to the renderer, or away */
+static void show(int on) /* the slots to the renderer, or away (the heart's: by its own switch) */
 {
     for (int i = 0; i < nslots; i++) {
         const Slot *s = &slots[i];
-        if (on && s->on)
+        if ((s->pic == &heart ? vp_on(VP_HEALTH_HEART) : on) && s->on)
             Psyz_VideoSetTextureColorsHD(FIRST_SLOT + i, s->page_x, s->page_y, s->clut, s->u0, s->v0, s->u1, s->v1,
                                          s->pic->rgba, s->pic->w, s->pic->h);
         else
@@ -89,8 +122,9 @@ static void clear_all(void)
 void hdtex_arena_parsed(uint32_t buf)
 {
     if (npics < 0) load();
+    if (!heart_read) heart_load();
     clear_all();
-    if (!npics || mem_r32(&M.cpu, buf) != 0x50535854u) return;
+    if ((!npics && !heart.rgba) || mem_r32(&M.cpu, buf) != 0x50535854u) return;
     uint32_t count = mem_r32(&M.cpu, buf + 12), at = buf + 16 + 4 * count;
     static uint8_t tim[0x30000];
     for (uint32_t k = 0; k < count && k < 4096; k++) {
@@ -112,6 +146,9 @@ void hdtex_arena_parsed(uint32_t buf)
         uint32_t crc = hd_crc32(tim, bytes);
         const Pic *pic = NULL;
         for (int i = 0; i < npics && !pic; i++) if (pics[i].crc == crc) pic = &pics[i];
+        if (!pic && heart.rgba && bpp == 4 && w16 == 8 && h == 64 && hd_crc32(tim + 8 + clut_len + 12, 8 * 64 * 2) == HEART_PIX_CRC)
+            pic = &heart;
+        if (pic == &heart && getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "hd textures: the health box at %d,%d: the heart\n", x, y);
         if (!pic || nslots == SLOTS || bpp == 16) continue;
         int tpw = 16 / bpp, page_x = x & ~63, page_y = y & ~255, u0 = (x - page_x) * tpw, v0 = y - page_y;
         if (u0 + w16 * tpw > 256 || v0 + h > 256 || pic->w != 2 * w16 * tpw || pic->h != 2 * h) continue;
@@ -126,7 +163,7 @@ void hdtex_arena_parsed(uint32_t buf)
         *s = (Slot){1, x, y, w16, h, cx, cy, cw, ch, pix_crc, clut_crc, page_x, page_y, cy * 64 + cx / 16, u0, v0,
                     u0 + w16 * tpw, v0 + h, pic};
     }
-    if (nslots && settings_video.textures == 0) show(1);
+    if (nslots) show(settings_video.textures == 0);
     if (getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "hd textures: %d of the arena's sharper\n", nslots);
 }
 
@@ -154,6 +191,7 @@ void hdtex_vram_written(int x, int y, int w, int h)
 /* (Options, Video, Textures) */
 void hdtex_setting_changed(void)
 {
+    if (!nslots) return;
     show(settings_video.textures == 0);
 }
 
