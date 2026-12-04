@@ -134,6 +134,8 @@ struct Session {
     int kicked;                    /* this machine was removed */
     int away_self;                 /* this machine: SES_AWAY_* (ses_set_away) */
     uint32_t away_all;             /* (a machine) every machine's, as the host last said: 2 bits each */
+    int patient;                   /* (the lobby's, a match on: ses_set_patient) */
+    uint32_t stepped_ms;           /* the last ses_step: a longer gap, this machine stalled (a load): no one timed for it */
     SesStats st;
 };
 
@@ -857,6 +859,10 @@ static void host_fill(Session *s, uint32_t now_ms)
 
 int ses_step(Session *s, const RbInput local[RB_MAX_SLOTS], uint32_t now_ms)
 {
+    /* this machine stalled (its own load, a hitch): nothing could be heard meanwhile, so no one's quiet counts (a PC
+     * loading 6 s took the host for gone, and the host it: the 2026-12-04 rehearsal) */
+    if (s->stepped_ms && now_ms - s->stepped_ms > 1000) ses_forgive_quiet(s, now_ms);
+    s->stepped_ms = now_ms ? now_ms : 1;
     /* who has gone quiet */
     for (int n = 0; n < SES_MAX_NODES; n++) {
         Peer *p = &s->peer[n];
@@ -878,7 +884,13 @@ int ses_step(Session *s, const RbInput local[RB_MAX_SLOTS], uint32_t now_ms)
         if ((s->lockstep || s->one_step) && !p->heard_ms) continue; /* (a game's match: a machine not heard yet is still loading
                                                                       * the match) */
         if (s->host == s->node || n == s->host) /* (waiting for the host's state: its sending, longer) */
-            if (now_ms - p->heard_ms > ((s->lockstep || s->one_step) && !s->ready && n == s->host ? SES_AWAIT_MS : SES_TIMEOUT_MS)) {
+            if (now_ms - p->heard_ms > (s->patient || ((s->lockstep || s->one_step) && ((!s->ready && n == s->host) ||
+                                        /* (host) a player's machine with no step run yet: still loading its battle, silent
+                                         * while it does (a slower PC's load 6 s: 5 s dropped it at step 1, the 2026-12-04
+                                         * rehearsal; SES_LOAD_MS still ends one that never comes), or one that said it is
+                                         * between screens or in a kill cam (a tournament's next stage: its load as long) */
+                                        (s->host == s->node && ((p->slots && !p->played) || p->away == SES_AWAY_BETWEEN ||
+                                                                p->away == SES_AWAY_REPLAY)))) ? SES_AWAIT_MS : SES_TIMEOUT_MS)) {
                 int others = 0; /* (the host gone quiet: other machines in besides it?) */
                 for (int o = 0; o < SES_MAX_NODES; o++) others += o != s->node && o != n && s->peer[o].present;
                 int was_host = n == s->host && s->host != s->node;
@@ -889,6 +901,7 @@ int ses_step(Session *s, const RbInput local[RB_MAX_SLOTS], uint32_t now_ms)
                         if (o != s->node && o != n && s->peer[o].present && now_ms - s->peer[o].heard_ms < SES_TIMEOUT_MS / 2) quiet = 0;
                     if (quiet) s->solo_watch = 1, s->solo_heard = 0;
                 }
+                fprintf(stderr, "session: machine %d silent %u ms: gone\n", n, (unsigned)(now_ms - p->heard_ms));
                 node_left(s, n, now_ms);
                 /* (whichever machine is the host next: this one only once the others' turns have gone quiet too, each in
                  * turn; watched until any packet comes) */
@@ -1312,6 +1325,7 @@ void ses_forgive_quiet(Session *s, uint32_t now_ms)
 }
 
 void ses_set_idle(Session *s, int on) { s->idle = on != 0; }
+void ses_set_patient(Session *s, int on) { s->patient = on != 0; }
 
 void ses_app_send(Session *s, int to, const void *data, int len)
 {

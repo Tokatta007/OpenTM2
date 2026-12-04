@@ -96,6 +96,7 @@ void ses_set_rate(Session *s, int node, uint32_t bytes_per_s);
 /* this machine stopped stepping a while (a kill cam's replay): every machine counted as heard now (none taken as gone
  * for the quiet it could not hear) */
 void ses_forgive_quiet(Session *s, uint32_t now_ms);
+void ses_set_patient(Session *s, int on); /* (the lobby's, a match on) a quiet machine gone after SES_AWAIT_MS, not SES_TIMEOUT_MS */
 uint32_t ses_quiet_ms(const Session *s, int node, uint32_t now_ms); /* how long since that machine was heard (0: not there) */
 /* idle: no steps run (a server's lobby: the machines, the messages, nobody playing); ses_step only keeps who is there */
 void ses_set_idle(Session *s, int on);

@@ -1064,6 +1064,7 @@ void lobby_poll(Lobby *l, uint32_t now_ms)
     if (!l->ses) return;
     RbInput none[RB_MAX_SLOTS];
     memset(none, 0, sizeof none);
+    ses_set_patient(l->ses, l->view.match_on); /* (a match on: its loads silent for seconds; its own session times the players) */
     ses_step(l->ses, none, now_ms); /* (idle: who is there) */
     if (l->host) {
         if (l->node >= 0 && l->node < SES_MAX_NODES && !l->view.m[l->node].plat[0]) { /* (the host's own: where it plays) */
