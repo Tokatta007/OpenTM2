@@ -10,3 +10,9 @@ Symbols from game-icons.net (https://game-icons.net), CC BY 3.0
   nailed-head.svg    Lorc          Survival
   champions.svg      Delapouite    Co-op
   trophy-cup.svg     Delapouite    Versus Tournament
+
+Kill feed pictures, drawn by hand by Gibbers for OpenTM2:
+  feed_gun.png       machine gun
+  feed_freeze.png    freeze missile
+  feed_ram.png       ram
+  feed_wreck.png     a car wrecked by itself
