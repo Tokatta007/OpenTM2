@@ -101,8 +101,10 @@ void bios_call(CPU *c, uint32_t table, uint32_t num)
                 if (mem_r8(c, a0 + i) == (a1 & 0xFF)) { R[2] = a0 + i; break; }
             return;
         case 0x2F: {
-            uint32_t seed = mem_r32(c, BIOS_RAND_SEED) * 0x41C64E6Du + 0x3039u;
+            uint32_t seed0 = mem_r32(c, BIOS_RAND_SEED), seed = seed0 * 0x41C64E6Du + 0x3039u;
             mem_w32(c, BIOS_RAND_SEED, seed);
+            void rbs_rand_note(uint32_t ra, uint32_t seed_before); /* net/rb_state.c: a desync's log, the callers by step */
+            rbs_rand_note(R[31], seed0);
             extern int rbs_rand_log, rbs_resimulating; /* (tests: net/rb_state.c's re-run check, every caller) */
             if (rbs_rand_log) fprintf(stderr, "rand %c %08x\n", rbs_resimulating ? 'R' : 'L', R[31]);
             extern int32_t rbs_step_running; /* (tests: TM2PC_RAND_STEPS=LO-HI, every caller in those network steps) */
