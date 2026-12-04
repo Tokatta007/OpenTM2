@@ -31,7 +31,7 @@ size_t humans_inputs_size(void);                    /* vplus/humans.c */
 void humans_inputs_get(uint8_t *out);
 void humans_inputs_put(const uint8_t *in);
 
-enum { SLOTS = RB_WINDOW + 4, DMD_PAIRS = 49152 };
+enum { SLOTS = RB_WINDOW + RB_SLACK_MAX + 4, DMD_PAIRS = 49152 }; /* (a rollback as deep as the window and the slack) */
 #define DMD_BUF 0x80E00000u   /* the node list (address, bytes pairs; 384 KB): the top of the guest RAM, which nothing
                                * else uses (psx_cpu.h's map) */
 #define PORT_RAND 0x80DF6FF0u /* vp_rand's state (vplus/killcam.c) */
