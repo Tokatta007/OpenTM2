@@ -197,6 +197,8 @@ void rt_vblank(void)
     M.vblanks++;
     netplay_poll();
     update_pads();
+    void humans_vblank(void); /* vplus/humans.c: quick direction keys, for the energy attacks */
+    humans_vblank();
     if (!rt_game_held) {
         M.clock_acc += CLOCK_TICKS_PER_VBLANK;
         while (M.clock_acc >= 1.0) {

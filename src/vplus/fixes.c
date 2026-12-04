@@ -5011,6 +5011,8 @@ void vp_MoveCodes(CPU *c)
         mem_w32(c, rec + 0xF4, 0x21431020u);
         trade_blocked = 1;
     }
+    int humans_rearm(int h); /* vplus/humans.c: every direction let go since the last step (quick keys) */
+    if (on && who >= 0 && who <= 15 && humans_rearm(who)) mem_w8(c, rec + 0xF0, 1);
     F_800DECA8_orig(c);
     if (trade_blocked && mem_r32(c, rec + 0xF4) == 0x21431022u) {
         if (vp_msg_player >= 0) mem_w8(c, GA(0x80180A04u), 1); /* (this machine's player: the "can't" sound, as the game's) */
