@@ -949,8 +949,13 @@ static int match_open(const NetTransport *net, const uint32_t slots[SES_MAX_NODE
     ng.resim = ng.resim_ended = 0;
     ses_set_lockstep(ng.ses, !ng.rollback);
     ses_set_one_step(ng.ses, ng.rollback);
-    ng.window = getenv("TM2PC_NET_WINDOW") ? atoi(getenv("TM2PC_NET_WINDOW")) : 4; /* (rollback: the furthest a machine
-                                                       * runs ahead of the inputs it has; past it, it waits) */
+    ng.window = getenv("TM2PC_NET_WINDOW") ? atoi(getenv("TM2PC_NET_WINDOW")) : 8; /* (rollback: the furthest a machine
+                                                       * runs ahead of the inputs it has; past it, it waits. 8 steps
+                                                       * (400 ms) from v1.1.7, was 4: a Wi-Fi spike over 200 ms froze every
+                                                       * machine (Oaf's and Sage's logs, 2026-12-03: the longest rollback
+                                                       * always 4, stalls as many as rollbacks). A test of 5 machines with
+                                                       * spikes: the steps the host decided for a late player 994 -> 6,
+                                                       * the steps run again fewer, every machine equal) */
     if (ng.rollback) rb_set_window(ses_rollback(ng.ses), ng.window);
     assist_open(rejoin);
     ses_set_tag(ng.ses, ng.tag); /* (this match's: the last one's packets still coming are dropped) */
