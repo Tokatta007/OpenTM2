@@ -1240,6 +1240,13 @@ static void frame_body(void)
     static int test_hang = -1; /* tests: TM2PC_NET_TEST_HANG_LOAD=1, this machine's game stops as its battle begins, its
                                 * network still on (it never comes into the match: the others wait, then the host drops it) */
     if (test_hang < 0) test_hang = getenv("TM2PC_NET_TEST_HANG_LOAD") != NULL;
+    static int test_slow = -1; /* tests: TM2PC_NET_TEST_SLOW_LOAD=ms, this machine's load that much longer (nothing polled) */
+    if (test_slow < 0) test_slow = getenv("TM2PC_NET_TEST_SLOW_LOAD") ? atoi(getenv("TM2PC_NET_TEST_SLOW_LOAD")) : 0;
+    if (test_slow > 0 && ng.node != ng.host) {
+        fprintf(stderr, "network: test: this machine's load %d ms longer\n", test_slow);
+        SDL_Delay((uint32_t)test_slow);
+        test_slow = 0;
+    }
     if (test_hang && ng.node != ng.host) {
         fprintf(stderr, "network: test: this machine's game stops here\n");
         fflush(stderr);
