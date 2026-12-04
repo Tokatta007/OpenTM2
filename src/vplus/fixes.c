@@ -5894,9 +5894,10 @@ static void mode_frame(void)
 static int hill_status(int p, char *out, size_t n);
 static const char *const type_names[16] = {"", "SWEET TOOTH", "HAMMERHEAD", "OUTLAW 2", "WARTHOG", "MR. GRIMM", "GRASSHOPPER",
     "THUMPER", "SPECTRE", "ROADKILL", "TWISTER", "AXEL", "MR. SLAM", "SHADOW", "MINION", "DARK TOOTH"};
-int vp_mode_line_wide(void) /* vplus/hud_layout.c: the mode's line is long (Gun Game's weapon): the kill feed under the bar */
+int vp_mode_line_wide(void) /* vplus/hud_layout.c: a mode's line of its own under the bar (none now: Gun Game's weapon is in
+                             * the message bar, in place of "Enemies: N", Joodeh's 2026-12-04) */
 {
-    return vp_dm() && mode_is(MODE_GUN_GAME);
+    return 0;
 }
 static void slot_name(int slot, char *out, size_t n); /* (below, with the kill feed) */
 static int mode_status(int p, char *out, size_t n)
@@ -5981,7 +5982,7 @@ static void hud_text_print(CPU *c, int x, int y, const char *text, int centered)
 static void mode_status_print(CPU *c, int p, int x, int y)
 {
     char text[48];
-    if (mode_is(MODE_JUGGERNAUT) || mode_is(MODE_ODDBALL) || mode_is(MODE_KING_OF_THE_HILL)) return; /* (in the message bar: port_message) */
+    if (mode_is(MODE_JUGGERNAUT) || mode_is(MODE_ODDBALL) || mode_is(MODE_KING_OF_THE_HILL) || mode_is(MODE_GUN_GAME)) return; /* (in the message bar: port_message) */
     if (!mode_status(p, text, sizeof text)) return;
     hud_text_print(c, x, y, text, 1);
 }
@@ -6330,8 +6331,9 @@ static void timer_print(CPU *c, int p, int x, int y)
     char text[32], st[48];
     if (sd >= 0) snprintf(text, sizeof text, "SUDDEN DEATH %d:%02d", secs / 60, secs % 60);
     else snprintf(text, sizeof text, "%02d:%02d", secs / 60, secs % 60);
-    if (mode_status(p, st, sizeof st) && !mode_is(MODE_JUGGERNAUT) && !mode_is(MODE_ODDBALL) && !mode_is(MODE_KING_OF_THE_HILL))
-        y += 12; /* (under the mode's line; these three show theirs in the bar: right under it, the user's) */
+    if (mode_status(p, st, sizeof st) && !mode_is(MODE_JUGGERNAUT) && !mode_is(MODE_ODDBALL) && !mode_is(MODE_KING_OF_THE_HILL) &&
+        !mode_is(MODE_GUN_GAME))
+        y += 12; /* (under the mode's line; these four show theirs in the bar: right under it, the user's) */
     const uint32_t buf = DM_TEXT + 0xC0, ot = DM_TEXT + 0x660, sprites = 0x80DF6000u;
     guest_text(c, buf, text);
     const int font = 2;
@@ -8141,9 +8143,11 @@ static const char *port_message(int view) /* (view: this machine's player; the m
     }
     if (vp_gv() < kill_until[p]) return kill_text[p]; /* (YOU ARE THE JUGGERNAUT, YOU KILLED X) */
     if (vp_gv() < flash_until && p != flash_skip) return flash_text;
-    /* Juggernaut and Hunted: who it is, King of the Hill: who holds the hill; in place of the enemies (they come back anyway) */
+    /* Juggernaut and Hunted: who it is, King of the Hill: who holds the hill, Gun Game: the level's weapon; in place of the
+     * enemies (they come back anyway) */
     static char line[CARS_HUMANS_MAX][48];
-    if ((mode_is(MODE_JUGGERNAUT) || mode_is(MODE_ODDBALL) || mode_is(MODE_KING_OF_THE_HILL)) && mode_status(p, line[p], sizeof line[0]))
+    if ((mode_is(MODE_JUGGERNAUT) || mode_is(MODE_ODDBALL) || mode_is(MODE_KING_OF_THE_HILL) || mode_is(MODE_GUN_GAME)) &&
+        mode_status(p, line[p], sizeof line[0]))
         return line[p];
     return NULL;
 }
