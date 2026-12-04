@@ -1884,6 +1884,13 @@ void netplay_lan_search(void)
     else lan = lobby_lan_search(net_loopback());
 }
 int netplay_lan_results(LobbyListing *out, int max) { return lan ? lobby_lan_results(lan, out, max) : 0; }
+int netplay_online_count(void) /* (ui/options.c: the server list) the masters' last count, kept through a refresh */
+{
+    static int last = -1;
+    int c = internet ? lobby_online_count(lan) : -1;
+    if (c >= 0) last = c;
+    return internet ? last : -1;
+}
 static void match_packet(void *ctx, int from, const uint8_t *data, int len, uint32_t t)
 {
     (void)ctx;

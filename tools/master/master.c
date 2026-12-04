@@ -190,6 +190,13 @@ int main(int argc, char **argv)
                 udp_send_to(u, addr, from_port, out, (int)(w - out));
                 sent++;
             }
+            { /* the players online (accounts_live: the profiles in Network Play or in a server; a game before v1.1.10
+               * drops the packet: not a listing) */
+                int online, servers, in_servers;
+                accounts_live(now, &online, &servers, &in_servers);
+                out[0] = MASTER_CHANNEL, out[1] = MASTER_ONLINE, out[2] = (uint8_t)online, out[3] = (uint8_t)(online >> 8);
+                udp_send_to(u, addr, from_port, out, 4);
+            }
             fprintf(stderr, "master: %s:%u asked: %d servers\n", addr, (unsigned)from_port, sent);
         } else if (buf[1] == MASTER_RELAY && n > 2 + MASTER_ADDR_BYTES) { /* a packet passed on (hole punching failed) */
             char to[16];

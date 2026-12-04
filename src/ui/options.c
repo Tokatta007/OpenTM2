@@ -7873,6 +7873,12 @@ static void draw_server_browser(const View *v, int sel)
     char s[96];
     lettering();
     snprintf(s, sizeof s, "%s  SERVERS %d   PLAYERS %d", net_lan ? "LAN" : "ONLINE", net_totals[0], net_totals[1]);
+    int netplay_online_count(void); /* net/game_tm2.c: the players online, as the masters count them (-1: not told) */
+    int online = net_lan ? -1 : netplay_online_count();
+    if (online >= 0) /* (the user's 2026-12-04: no server up but players looking, one of them hosts; PLAYERS: those in the
+                      * servers listed) */
+        snprintf(s, sizeof s, "%d PLAYER%s ONLINE   SERVERS %d   IN SERVERS %d", online, online == 1 ? "" : "S", net_totals[0],
+                 net_totals[1]);
     int hs = S(v, 11);
     text_draw(v->c, s, X(v, SB_TX + SB_TW) - text_width(s, hs), Y(v, 40), hs, COPPER);
     /* the table */
