@@ -1555,6 +1555,36 @@ void vp_battle_round(void)
 }
 
 void F_801046FC_orig(CPU *c);
+/* A player caught in Twister's tornado (+0xB2) or held by Mr. Slam's claw (+0xB9) fights back (the user's 2026-12-04:
+ * "can't shoot or shield while in Twister's special"; Shield when grabbed, VP_BAL_HELD_SHIELD, now Fight back when
+ * grabbed; online always). Both freeze the car (+0xA9, 60 ticks, set again by the tornado each time it runs out), and
+ * that one byte is all that stops the weapons: the selected weapon and the special (weaponFireSelected), the machine
+ * guns (weaponTick, UpdateGuns) and the energy attacks (weaponFireEnergyAttack). Their freeze is lifted for the car's
+ * weapon step only (weaponTick 8010388C; the freeze's timer, the spin and the hold go on); an ice freeze (+0x168) or a
+ * dead car not. The jump stays refused, as the game's (out of a hold: not tried). */
+static uint32_t fight_back_car; /* (the car whose freeze is lifted now; 0 none) */
+uint16_t humans_held(int h); /* vplus/humans.c */
+static int fight_back(CPU *c, uint32_t car, int human)
+{
+    return human && (vp_online_rules() || vp_on(VP_BAL_HELD_SHIELD)) && mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) &&
+           !mem_r16(c, car + 0x168) && (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2));
+}
+void F_8010388C_orig(CPU *c);
+void vp_WeaponTick(CPU *c) /* weaponTick(car, human) */
+{
+    uint32_t car = c->r[4];
+    int lift = fight_back(c, car, (c->r[5] & 0xFF) != 0);
+    if (lift) mem_w8(c, car + 0xA9, 0), fight_back_car = car;
+    static int dbg = -1; /* (tests: TM2PC_MOVE_DEBUG, a caught player's fire and guns asked, the gun's cooldown after) */
+    if (dbg < 0) dbg = getenv("TM2PC_MOVE_DEBUG") != NULL;
+    int fire = lift && dbg ? mem_r8(c, car + 0xEA) : 0, guns = lift && dbg ? mem_r8(c, car + 0xEB) : 0;
+    F_8010388C_orig(c);
+    if (lift && dbg)
+        fprintf(stderr, "controls: caught (%s), fire %d guns %d asked (BB %d, word %04X): weapons step run unfrozen at VBlank %llu\n",
+                mem_r8(c, car + 0xB9) ? "claw" : "tornado", fire, guns, mem_r8(c, car + 0xBB), humans_held((int16_t)mem_r16(c, car)),
+                (unsigned long long)M.vblanks);
+    if (lift) mem_w8(c, car + 0xA9, 1), fight_back_car = 0;
+}
 void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
 {
     const GameType *t = battle_rules();
@@ -1587,7 +1617,7 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
     uint32_t car = c->r[4];
     static int test_held = -1; /* (tests: TM2PC_TEST_HELD_SHIELD=1, a player held or caught asks for the shield each step) */
     if (test_held < 0) test_held = getenv("TM2PC_TEST_HELD_SHIELD") != NULL;
-    if (test_held && (c->r[5] & 0xFF) && mem_r8(c, car + 0xA9) && (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2)) &&
+    if (test_held && (c->r[5] & 0xFF) && (mem_r8(c, car + 0xA9) || fight_back_car == car) && (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2)) &&
         !mem_r8(c, car + 0xAA)) {
         mem_w8(c, car + 0x7D4, 103);
         mem_w8(c, car + 0xEC, 1);
@@ -1601,10 +1631,15 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
     int held = asked && (vp_online_rules() || vp_on(VP_BAL_HELD_SHIELD)) && (int8_t)mem_r8(c, car + 0x7D4) == 103 &&
                mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) && !mem_r16(c, car + 0x168) &&
                (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2));
+    /* (caught: the jump refused as the game refuses it, the car frozen for this call) */
+    int no_jump = fight_back_car == car && car && asked && (int8_t)mem_r8(c, car + 0x7D4) == 104;
+    int caught_shield = fight_back_car == car && car && asked && (int8_t)mem_r8(c, car + 0x7D4) == 103;
     if (held) mem_w8(c, car + 0xA9, 0);
+    if (no_jump) mem_w8(c, car + 0xA9, 1);
     F_801046FC_orig(c);
     if (held) mem_w8(c, car + 0xA9, 1);
-    if (held && test_held) /* (tests: a shield raised while held) */
+    if (no_jump) mem_w8(c, car + 0xA9, 0);
+    if ((held || caught_shield) && test_held) /* (tests: a shield raised while held) */
         fprintf(stderr, "controls: shield while %s: %s at VBlank %llu\n", mem_r8(c, car + 0xB9) ? "held by the claw" : "in a tornado",
                 mem_r8(c, car + 0xAA) ? "up" : "not up", (unsigned long long)M.vblanks);
     static int dbg = -1; /* (tests: TM2PC_MOVE_DEBUG, an energy attack fired behind: the rear fire flag taken by the launch) */
