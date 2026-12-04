@@ -1616,6 +1616,11 @@ static uint32_t lobby_number(int p) /* the car to start with: the skin while its
 {
     return (uint32_t)(mod_is_look(lobby_skin[p]) && mod_car_base(lobby_skin[p]) == lobby_car[p] ? lobby_skin[p] : lobby_car[p]);
 }
+static int lobby_card_car(int p) /* a player's car for a picture (line-up, plate): its skin's number (its plate.bmp), else its car */
+{
+    int n = (int)lobby_number(p);
+    return n == LOOK_DT2 ? 14 : n;
+}
 static int lobby_pick;                /* car select opened from the lobby: back to it after */
 static int tourney_pick;              /* car select of a 3-4 player tournament: players 3-4's cars to four.c */
 static int survival_pick; /* 3-4 player Survival: every player picks in the live car select */
@@ -7369,7 +7374,8 @@ static void draw_lobby(const View *v, int sel)
         }
         if (r->lobby) {
             int player = r->lobby < 10, idx = player ? r->lobby - 1 : r->lobby - 10;
-            int car = player ? lobby_car[idx & 3] : lm->opponent[idx % BATTLE_OPPONENT_SLOTS];
+            int car = player ? lobby_card_car(idx & 3) : lm->opponent[idx % BATTLE_OPPONENT_SLOTS]; /* (a player's skin: its
+                                                                                              * plate.bmp, Darkside's) */
             char tag[8], fit[48];
             snprintf(tag, sizeof tag, player ? "P%d" : "CPU", idx + 1);
             int ts = tsz;
@@ -7597,7 +7603,7 @@ static void draw_lineup(const View *v, int x, int y, int w, int h)
     LineupCard cards[16];
     int n = 0;
     for (int i = 0; i < humans && n < 16; i++, n++) {
-        cards[n].car = lobby_car[i & 3]; /* (chosen in the lobby, else its tag) */
+        cards[n].car = lobby_card_car(i & 3); /* (chosen in the lobby, else its tag; a skin its own: its plate.bmp) */
         cards[n].player = i + 1;
         cards[n].color = i;
         cards[n].team = battle_match_teams() ? m->player_team[i & 15] % BATTLE_TEAM_COLORS : -1;
@@ -14264,7 +14270,7 @@ static void cl_player_frame(int p)
         cl.p[p].x += cl.p[p].dir * CL_SLIDE;
         if (++cl.p[p].t >= 10) {
             cs_step(p, cl.p[p].dir);
-            vp_carsel_sound(cs_byte(cs2[p].car));
+            vp_carsel_sound(cs2[p].car);
             cl.p[p].x = -cl.p[p].dir * CL_SLIDE * 10;
             cl.p[p].anim = CL_SLIDE_IN;
             cl.p[p].t = 0;
@@ -14282,7 +14288,7 @@ static void cl_player_frame(int p)
                 int car = grid_car((int)SDL_rand(roster_n()));
                 if (cs_available(car) && !cs_taken(p, car)) { cs2[p].car = car; cs2[p].look = 0; break; }
             }
-            vp_carsel_sound(cs_byte(cs2[p].car));
+            vp_carsel_sound(cs2[p].car);
             cl.p[p].x = 0;
             cl.p[p].y = cl.split ? 3000 : 320; /* further back and lower, half turned */
             cl.p[p].z = cl.split ? 0 : -80;
@@ -15170,7 +15176,7 @@ void ui_SceneDraw(CPU *c)
         if (id == CAROUSEL_OBJ && carsel_active) { /* the highlighted driver's special sound (Vanilla Plus) */
             static int heard = -1;
             if (carsel_heard_reset) heard = -1, carsel_heard_reset = 0; /* opened: its first driver's too */
-            int car = vp_carousel_car();
+            int car = vp_carousel_number(); /* (a mod car's own: its special.wav) */
             /* (the first one a second in: the menu's select boom, on two voices, would lose one to it) */
             if (car >= 0 && car != heard && (heard >= 0 || M.vblanks >= carsel_opened_at + 60)) vp_carsel_sound(car);
             else if (car >= 0 && car != heard) car = heard; /* (not heard yet) */
@@ -19426,7 +19432,9 @@ static void tournament_lineup(void)
     for (int i = 0; i < humans && i < 16 && n < 16 && battle_live && (!trun.on || trun.versus); i++, n++) { /* (a Challenge
                                        * Match's players, a Versus Tournament's; a tournament's line-up the opponents only, as the game's) */
         if (duel && !vp_versus_duelist(i)) { n--; continue; } /* (a boss round: its two only, the user's 2026-11-11) */
-        cards[n].car = i < 2 ? mem_r8(&M.cpu, set + 8 + (uint32_t)i) : four_car_of(i);
+        { int mod_cars_human_car(int h); /* vplus/mod_cars.c: a mod car's own number (its plate.bmp: Darkside's 2026-12-04, the
+                                          * player's card showed the base car's) */
+          cards[n].car = mod_cars_human_car(i); if (cards[n].car < 0) cards[n].car = i < 2 ? mem_r8(&M.cpu, set + 8 + (uint32_t)i) : four_car_of(i); }
         cards[n].player = i + 1;
         cards[n].color = netplay_in_match() ? humans_slot(i) : i; /* (online: this PC's players; the others by their names) */
         cards[n].team = battle_live && battle_match_teams() ? battle_match()->player_team[i & 15] % BATTLE_TEAM_COLORS : -1;

@@ -1161,6 +1161,10 @@ void vp_carsel_sound(int car)
     carsel_playing = 0;
     carsel_stop_at = 0;
     if (car < 0 || !vp_on(VP_CARSEL_SOUNDS)) return;
+    int number = car; /* (a mod car's own number: its special.wav; the game's tables know its base. Before, every caller
+                       * gave the base: the base's special played, Darkside's 2026-12-04) */
+    if (car >= 0x20) car = mod_car_base(car);
+    if (car < 0) return;
     int type = (int)guest_call(GA(0x8012B044u), GA(0x8016475Cu), (uint32_t)car, 0, 0);
     int code = type >= 0 && type < 256 ? special_sounds[type >> 4] : 0;
     if (getenv("TM2PC_SOUND_TRACE")) fprintf(stderr, "carsel sound: car %d type %d code %d\n", car, type, code);
@@ -1168,8 +1172,8 @@ void vp_carsel_sound(int car)
     spu_keyed = 0;
     spu_keyon_record = 1;
     void mod_sound_force(int mod, int kind); int mod_sound_has(int mod, int kind); int mod_car_mod(int number); /* vplus/mod_sounds.c, mod_cars.c */
-    int own = mod_car_mod(car) >= 0 && mod_sound_has(mod_car_mod(car), 2); /* a character's special.wav (RoRo's: its car's played) */
-    if (own) mod_sound_force(mod_car_mod(car), 2);
+    int own = mod_car_mod(number) >= 0 && mod_sound_has(mod_car_mod(number), 2); /* a character's special.wav (RoRo's: its car's played) */
+    if (own) mod_sound_force(mod_car_mod(number), 2);
     guest_call(GA(0x800D3334u), (uint32_t)code, 0, 0, 99);
     carsel_commit();
     if (own) mod_sound_force(-1, 0);
