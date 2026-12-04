@@ -20,6 +20,8 @@ struct Rollback {
     int extra;                     /* this machine's own inputs this many steps later still (High Ping Assist): the others
                                     * need not know, its skipped steps are sent as neutral ones */
     int window;                    /* the furthest a step runs ahead of the confirmed one (RB_WINDOW; 0: lockstep) */
+    uint32_t slack_slots;          /* (rb_set_slack) these slots: slack steps further still */
+    int slack;
     int32_t now;                   /* the next step to run */
     int32_t floor;                 /* no step before it can be loaded (a restart from outside) */
     int32_t rollback_to;           /* the earliest step run with a wrong prediction (RB_NEVER: none) */
@@ -236,10 +238,12 @@ int32_t rb_confirmed(const Rollback *rb)
 int rb_step(Rollback *rb)
 {
     rb_catch_up(rb);
-    int32_t known_to = RB_NEVER; /* (every slot's inputs known through this step; rb_confirmed's is capped at now - 1, so
-                                  * the window 0 of lockstep could never be met with it) */
+    int32_t known_to = RB_NEVER; /* (every slot's inputs known through this step, a slot with slack counted that many
+                                  * steps later; rb_confirmed's is capped at now - 1, so the window 0 of lockstep could
+                                  * never be met with it) */
     for (int i = 0; i < RB_MAX_SLOTS; i++) {
         int32_t t = through(rb, i);
+        if (rb->window && ((rb->slack_slots >> i) & 1) && t < RB_NEVER - RB_SLACK_MAX) t += rb->slack;
         if (t < known_to) known_to = t;
     }
     if (rb->now - known_to > rb->window) { /* too far ahead of what is known: wait */
@@ -252,6 +256,11 @@ int rb_step(Rollback *rb)
 }
 
 int32_t rb_now(const Rollback *rb) { return rb->now; }
+void rb_set_slack(Rollback *rb, uint32_t slots, int steps)
+{
+    rb->slack_slots = slots;
+    rb->slack = steps < 0 ? 0 : steps > RB_SLACK_MAX ? RB_SLACK_MAX : steps;
+}
 void rb_set_window(Rollback *rb, int steps) { rb->window = steps < 0 ? 0 : steps > RB_WINDOW ? RB_WINDOW : steps; }
 
 int rb_checksum(const Rollback *rb, int32_t f, uint32_t *out)

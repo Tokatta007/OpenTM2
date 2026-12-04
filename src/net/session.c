@@ -970,6 +970,20 @@ int ses_step(Session *s, const RbInput local[RB_MAX_SLOTS], uint32_t now_ms)
         if (s->one_step && steps > 1) steps = 1; /* (a game: one step an iteration of its loop; it catches up itself) */
     }
     if (s->host == s->node && !s->lockstep) host_fill(s, now_ms);
+    { /* (a machine, Play On) the others' players but the host's: slack (rb_set_slack). The host decides a late one's
+       * steps as this machine predicts them; this machine plays on until that decision comes, instead of waiting for it
+       * on the way from the host (every machine but the late one stopped, the user's 2026-12-04). The host's own players
+       * cannot be decided: waited for as before. */
+        static int off = -1;
+        if (off < 0) off = getenv("TM2PC_NET_NO_SLACK") != NULL || getenv("TM2PC_NET_NO_FILL") != NULL; /* (tests: as before) */
+        uint32_t slack = 0;
+        if (!off && !s->lockstep && s->host != s->node && s->fill_ms == 0)
+            for (int n = 0; n < SES_MAX_NODES; n++)
+                if (n != s->node && n != s->host && s->peer[n].present) slack |= s->peer[n].slots;
+        slack &= ~ses_local_slots(s);
+        if (s->host >= 0 && s->host < SES_MAX_NODES) slack &= ~s->peer[s->host].slots;
+        rb_set_slack(s->rb, slack, RB_SLACK_MAX);
+    }
     int done = 0;
     for (int k = 0; k < steps; k++) {
         for (int i = 0; i < RB_MAX_SLOTS; i++)
@@ -1096,6 +1110,12 @@ void ses_send(Session *s, uint32_t now_ms)
                         net_desync_dump(step, 1);
                         fprintf(stderr, "session: machine %d's step %d differs (%08x, the host's %08x): its state sent again\n", n,
                                 (int)step, s->pend[k].sum, mine); /* (the players' logs: when it happened) */
+                        static int32_t told_step = -1;
+                        if (step != told_step) { /* (the host's side of the callers, once for each step that differed) */
+                            void rbs_rand_history(int32_t from, int32_t to, const char *who); /* net/rb_state.c */
+                            told_step = step;
+                            rbs_rand_history(step - 16, step + 8, "the host's");
+                        }
 
                     }
                 }

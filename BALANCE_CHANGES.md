@@ -7,6 +7,14 @@ The newest update is at the top.
 
 ---
 
+## v1.1.8 (December 4, 2026)
+
+### General (V1.1.8)
+
+- **Weapon respawn with more players:** with Standard respawn, weapons come back faster as more people play: 10 s → 9 s with 4 or 5 players, 8 s with 6 or 7, 7 s with 8 or 9, and 1 s less for every 2 more, down to 3 s with 16. Up to 3 players keep 10 s. It's set when the arena starts, so a player joining mid-match changes nothing. In Challenge Matches, Versus Tournaments, and playlists; not in Survival or custom tournaments. Before, the humans took every weapon and the arenas ran dry.
+
+---
+
 ## v1.1.4 (December 1, 2026)
 
 ### General (V1.1.4)

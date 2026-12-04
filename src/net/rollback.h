@@ -64,6 +64,12 @@ int32_t rb_now(const Rollback *rb);          /* the next step to run */
 /* how far a step may run ahead of the confirmed one (RB_WINDOW, the default); 0: lockstep, each step only once every
  * slot's input for it is here (no prediction, nothing ever rolled back: the game's own loop runs the steps) */
 void rb_set_window(Rollback *rb, int steps);
+/* Play On, on a machine that is not the host: these slots (another machine's players, decided by the host when that
+ * machine is too late) may run this many steps further still on the prediction (at most RB_SLACK_MAX). The host decides
+ * them as the prediction (their last input repeated): the others play on until its decision arrives, not stopping for
+ * its way over the internet (the user's 2026-12-04: "the short 0.2 seconds of waiting on Play On"). */
+enum { RB_SLACK_MAX = 8 };
+void rb_set_slack(Rollback *rb, uint32_t slots, int steps);
 /* High Ping Assist: this machine's own inputs `steps` later still (at most RB_EXTRA_MAX), so they reach the host in time.
  * Set before the match's first local input, and kept: only this machine knows it (the steps it skips go as neutral) */
 enum { RB_EXTRA_MAX = 4 };

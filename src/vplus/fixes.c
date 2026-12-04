@@ -1408,7 +1408,19 @@ void vp_PickupReset(CPU *c)
     F_8010AE04_orig(c);
     const GameType *t = battle_rules();
     static const int periods[PICKUPS_COUNT] = {200, 90, 400, 0x7FFFFFFF};
-    mem_w32(c, PICKUP_RESPAWN_PERIOD, (uint32_t)(t ? periods[t->pickup_respawn % PICKUPS_COUNT] : 200));
+    int period = t ? periods[t->pickup_respawn % PICKUPS_COUNT] : 200;
+    /* a Challenge Match's (a playlist's too) and a Versus Tournament stage's Standard respawn, faster with more humans
+     * (the humans take every pickup, the computer cars leave some: online, the arenas ran out of weapons; the user's
+     * 2026-12-04): 10 s, 1 s less for each 2 humans past 2 (4: 9 s, 6: 8 s, 8: 7 s ... 16: 3 s). Set as the arena
+     * starts: a player dropping in later changes nothing. */
+    int four_humans(void), ui_custom_tour_on(void); /* vplus/four.c (3 to 16; 0: the game's 1-2), ui/options.c */
+    if (t && t->pickup_respawn == PICKUPS_STANDARD && !ui_survival() && !ui_custom_tour_on()) {
+        int humans = four_humans() ? four_humans() : 2;
+        if (humans >= 4) period -= 20 * ((humans - 2) / 2); /* (20 game steps a second) */
+        if (period < 60) period = 60;
+        if (period != 200) fprintf(stderr, "pickups: respawn every %.1f s (%d humans)\n", period / 20.0, humans);
+    }
+    mem_w32(c, PICKUP_RESPAWN_PERIOD, (uint32_t)period);
     if (!t) return;
     for (int w = 0; w < BATTLE_WEAPONS; w++)
         mem_w32(c, PICKUP_AMMO_TABLE + 4u * (uint32_t)WEAPON_ID[w], (uint32_t)t->ammo[w]);
@@ -1441,6 +1453,8 @@ void vp_win_reset(void);
 void vp_battle_round(void)
 {
     vp_win_reset(); /* (the winner's moment: the match's last round only) */
+    { int hudstyle_feed_pic_width(int k, int h); hudstyle_feed_pic_width(0, 1); } /* (the kill feed's pictures loaded now, not
+                                                                                 * at the first kill) */
     render_stats_round();
     interp_snap(); /* a round's start: nothing to blend from */
     void interp_round_start(void);
@@ -6079,6 +6093,14 @@ void vp_messages_clock_check(void)
 }
 static const uint8_t *team_color(int t); /* (below) */
 static int slot_team(int slot);
+/* Gibbers's pictures (hud_styles.c: art/feed_*.png), a feed line's icon FEED_PIC_ICON + which */
+enum { FEED_PIC_GUN, FEED_PIC_FREEZE, FEED_PIC_RAM, FEED_PIC_WRECK, FEED_PIC_ICON = 200 };
+int hudstyle_feed_pic_width(int k, int h);           /* hud_styles.c: its width at height h; 0: not here */
+void hudstyle_feed_pic(int k, int x, int cy, int h);
+static int feed_icon_w(int icon) /* a feed line's icon's width (the HUD's units, 14 tall) */
+{
+    return icon >= FEED_PIC_ICON ? hudstyle_feed_pic_width(icon - FEED_PIC_ICON, 14) : 14;
+}
 static const int attack_icon[] = {-1, -1, 1, 2, 4, 5, 101, 3, 100, 6, 7, -1, 0, -1}; /* by attack (A_*): the HUD icon's slot */
 static const char *const attack_words[] = {"", "GUNNED", "FIRE", "HOMING", "POWER", "NAPALM", "FROZE", "REMOTE", "MINE",
                                            "RICOCHET", "LIGHTNING", "RAMMED", "SPECIAL", "DESTROYED"};
@@ -6137,7 +6159,8 @@ static void kill_feed_add(int own, int killer, int attack)
             snprintf(feed[n].text, sizeof feed[n].text, " %s", killer < 0 ? "WAS WRECKED" : "DESTROYED ITSELF"); /* (after the name) */
             snprintf(feed[n].b, sizeof feed[n].b, "%s", b);
             feed[n].a[0] = 0;
-            feed[n].icon = -1;
+            feed[n].icon = hudstyle_feed_pic_width(FEED_PIC_WRECK, 1) ? FEED_PIC_ICON + FEED_PIC_WRECK : -1; /* (Gibbers's
+                                                                    * wreck: the picture, then the name) */
         } else {
             slot_name(killer, a, sizeof a);
             int w = attack >= 0 && attack < (int)(sizeof attack_words / sizeof attack_words[0]) ? attack : 13;
@@ -6145,8 +6168,10 @@ static void kill_feed_add(int own, int killer, int attack)
             snprintf(feed[n].a, sizeof feed[n].a, "%s", a);
             snprintf(feed[n].b, sizeof feed[n].b, "%s", b);
             feed[n].icon = attack_icon[w];
+            int pic = w == 1 ? FEED_PIC_GUN : w == 6 ? FEED_PIC_FREEZE : w == 11 ? FEED_PIC_RAM : -1; /* (Gibbers's pictures) */
+            if (pic >= 0 && hudstyle_feed_pic_width(pic, 1)) feed[n].icon = FEED_PIC_ICON + pic;
             int hudstyle_feed_vram_icon(int which, int x, int cy, int w); /* hud_styles.c */
-            if (feed[n].icon >= 100 && !hudstyle_feed_vram_icon(feed[n].icon - 100, 0, 0, 0)) feed[n].icon = -1; /* (not on
+            if (feed[n].icon >= 100 && feed[n].icon < FEED_PIC_ICON && !hudstyle_feed_vram_icon(feed[n].icon - 100, 0, 0, 0)) feed[n].icon = -1; /* (not on
                                                                                     * this arena: the word) */
         }
         feed[n].ta = killer >= 0 ? slot_team(killer) : -1; /* with teams: each name in its team's color */
@@ -6227,7 +6252,7 @@ static void hud_extra_print(CPU *c, int p, int x, int right, int big_y, int smal
             guest_text(c, buf + 0x40, parts[k]);
             w += (int)guest_call(GA(0x8011355Cu), (uint32_t)font, buf + 0x40, 0, 0); /* fontStringWidth */
         }
-        if (feed[i].icon >= 0) w += 14 + 2 * 3; /* the icon and its gaps */
+        if (feed[i].icon >= 0) w += feed_icon_w(feed[i].icon) + 2 * 3; /* the icon and its gaps */
         if (w > widest) widest = w;
     }
     int top = hudlay_feed_top(widest * FEED_SCALE);
@@ -6246,13 +6271,14 @@ static void hud_extra_print(CPU *c, int p, int x, int right, int big_y, int smal
         int y = top + 10 + 12 * line++; /* (12: at the feed's half size each line on whole pixels, the letters alike) */
         const uint8_t *ca = team_color(feed[i].ta), *cb = team_color(feed[i].tb);
         if (feed[i].icon >= 0) { /* KILLER <icon> VICTIM, right-aligned */
-            const int icon_w = 14, gap = 3;
+            const int icon_w = feed_icon_w(feed[i].icon), gap = 3;
             if (cb) guest_call(GA(0x80114284u), (uint32_t)font, cb[0], cb[1], cb[2]);
             guest_text(c, buf + 0x40, feed[i].b);
             int wb = (int)guest_call(GA(0x8011355Cu), (uint32_t)font, buf + 0x40, 0, 0);
             feed_text(c, font, right - wb, y, buf + 0x40, ot, sprites);
             int xi = right - wb - gap - icon_w;
-            if (feed[i].icon >= 100) hudstyle_feed_vram_icon(feed[i].icon - 100, xi, y - 4, icon_w);
+            if (feed[i].icon >= FEED_PIC_ICON) hudstyle_feed_pic(feed[i].icon - FEED_PIC_ICON, xi, y - 4, 14);
+            else if (feed[i].icon >= 100) hudstyle_feed_vram_icon(feed[i].icon - 100, xi, y - 4, icon_w);
             else hudstyle_feed_icon(p, feed[i].icon, xi, y - 4, icon_w);
             if (ca) guest_call(GA(0x80114284u), (uint32_t)font, ca[0], ca[1], ca[2]);
             else guest_call(GA(0x80114284u), (uint32_t)font, 230, 230, 230); /* (the icon's draw left the font as it was) */

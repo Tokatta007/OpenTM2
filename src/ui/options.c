@@ -17813,6 +17813,8 @@ static int pm_frame(Image *sb, int *shown)
     unsigned talking = 0; /* (the machines talking now, this PC's too) */
     for (int k = 0; k < SES_MAX_NODES && netplay_lobby(); k++) if (voice_io_talking(netplay_lobby(), k)) talking |= 1u << k;
     if (pm_open < 0 && !vote && !bnote && !talking && !tc_n) return 0;
+    /* the scoreboard held: it over these notes (someone talking hid it, the user's 2026-12-04; its rows show who talks) */
+    if (pm_open < 0 && input_scoreboard_held() && feats_in_battle() && !in_pause) return 0;
     int8_t node_of[16];
     int n = pm_humans(node_of);
     Lobby *l = netplay_lobby();

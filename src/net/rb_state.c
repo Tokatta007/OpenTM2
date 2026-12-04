@@ -31,7 +31,7 @@ size_t humans_inputs_size(void);                    /* vplus/humans.c */
 void humans_inputs_get(uint8_t *out);
 void humans_inputs_put(const uint8_t *in);
 
-enum { SLOTS = RB_WINDOW + 4, DMD_PAIRS = 49152 };
+enum { SLOTS = RB_WINDOW + RB_SLACK_MAX + 4, DMD_PAIRS = 49152 }; /* (a rollback as deep as the window and the slack) */
 #define DMD_BUF 0x80E00000u   /* the node list (address, bytes pairs; 384 KB): the top of the guest RAM, which nothing
                                * else uses (psx_cpu.h's map) */
 #define PORT_RAND 0x80DF6FF0u /* vp_rand's state (vplus/killcam.c) */
@@ -496,6 +496,44 @@ static uint32_t play_hash(void)
 }
 int rbs_rand_log; /* (runtime/bios.c: rand()'s callers logged, the first check's window: TM2PC_TEST_RERUN_RAND) */
 int32_t rbs_step_running = -1; /* (tests: the network step running, net/game_tm2.c; bios.c's TM2PC_RAND_STEPS) */
+/* rand()'s callers by network step (runtime/bios.c), the last run of each: a desync's log names them (the host's at its
+ * check, a joiner's at the host's state) for the steps before it, so two players' logs show the call one machine made
+ * and the other did not (Paris 2026-12-03: the host's seed alone went another way) */
+enum { RAND_HIST = 1 << 15 };
+static struct { uint32_t ra, seed; int32_t step; } rand_hist[RAND_HIST];
+static uint32_t rand_hist_pos;
+void rbs_rand_note(uint32_t ra, uint32_t seed_before)
+{
+    if (rbs_step_running < 0) return;
+    uint32_t i = rand_hist_pos++ & (RAND_HIST - 1);
+    rand_hist[i].ra = ra, rand_hist[i].seed = seed_before, rand_hist[i].step = rbs_step_running;
+}
+void rbs_rand_history(int32_t from, int32_t to, const char *who)
+{
+    static int told;
+    if (told++ >= 6 || rand_hist_pos == 0) return; /* (the first desyncs of the session: enough) */
+    fprintf(stderr, "network: rand() by step, %s (build %s):\n", who, TM2PC_VERSION);
+    uint32_t n = rand_hist_pos < RAND_HIST ? rand_hist_pos : RAND_HIST;
+    for (int32_t s = from; s <= to; s++) {
+        int64_t last = -1; /* (the newest entry of step s, then back over its run) */
+        for (uint32_t k = 0; k < n; k++) {
+            uint32_t i = (rand_hist_pos - 1 - k) & (RAND_HIST - 1);
+            if (rand_hist[i].step == s) { last = k; break; }
+        }
+        if (last < 0) { fprintf(stderr, "network:   step %d: none\n", (int)s); continue; }
+        uint32_t k0 = (uint32_t)last, k1 = k0;
+        while (k1 + 1 < n && rand_hist[(rand_hist_pos - 2 - k1) & (RAND_HIST - 1)].step == s) k1++;
+        char line[1600];
+        int len = snprintf(line, sizeof line, "network:   step %d: %u calls from seed %08x:", (int)s, k1 - k0 + 1,
+                           rand_hist[(rand_hist_pos - 1 - k1) & (RAND_HIST - 1)].seed);
+        for (uint32_t k = k1 + 1; k-- > k0 && len < (int)sizeof line - 24;) { /* (oldest first; a caller's run as xN) */
+            uint32_t ra = rand_hist[(rand_hist_pos - 1 - k) & (RAND_HIST - 1)].ra, times = 1;
+            while (k > k0 && rand_hist[(rand_hist_pos - k) & (RAND_HIST - 1)].ra == ra) times++, k--;
+            len += snprintf(line + len, sizeof line - len, times > 1 ? " %08x x%u" : " %08x", ra, times);
+        }
+        fprintf(stderr, "%s\n", line);
+    }
+}
 static void point(void);
 void netplay_point(void); /* net/game_tm2.c: rollback's step */
 void rbs_iteration_end(void) /* (ui/options.c's pauseMenu, the iteration's last call: drawn, the next step not begun) */
@@ -812,6 +850,7 @@ void rbs_diff_end(int step)
     dif_on = 0;
     if (!dif_mine_build()) return;
     step = dif_step;
+    rbs_rand_history(step - 24, step, "this machine's");
     hspans_now();
     /* by the table's hash rows (one line each: how many words, the first), the cars' records by field */
     static int *row_n;

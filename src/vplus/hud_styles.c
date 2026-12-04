@@ -27,6 +27,9 @@
 #include "vplus.h"
 #include "hud_layout.h"
 #include "cars.h" /* HUMAN_REC */
+#include <SDL3/SDL_filesystem.h>
+#include <psyz/video.h>
+#include "ui/draw.h" /* image_load_bmp: the kill feed's pictures */
 void hudlay_force(int group);
 extern int hudstyle_raw;
 
@@ -287,6 +290,98 @@ int hudstyle_feed_vram_icon(int which, int x, int cy, int w)
     mem_w32(&M.cpu, p + 32, ((uint32_t)v1 << 8) | (uint32_t)u1);
     guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
     return 1;
+}
+
+/* The kill feed's own pictures (art/feed_*.png, Gibbers's, 2026-12-04): the machine gun, the freeze, a ram, a car wrecked
+ * (the last two twice as wide). Each drawn as a quad of a 15-bit texture page in a corner of VRAM no battle draws from
+ * (x 832.., v 200..231 of the page at 832, 256; car select's names use v 144..191 of it), whose texels the renderer
+ * takes from the picture (PSY-Z patch 10, HD texture replacement, slots 7-10): the black around each picture see-through.
+ * 0: not here (a renderer without it, the files missing): the feed's words. */
+enum { FEED_PICS = 4, FEED_HD_SLOT = 7, FEED_PAGE_X = 832, FEED_V = 200, FEED_UP = 8,
+       FEED_TPAGE = (FEED_PAGE_X / 64) | (1 << 4) | (2 << 7) };
+static const char *const feed_pic_file[FEED_PICS] = {"feed_gun.png", "feed_freeze.png", "feed_ram.png", "feed_wreck.png"};
+static const int feed_pic_u[FEED_PICS] = {0, 32, 64, 128};
+static int feed_pic_w[FEED_PICS], feed_pic_h[FEED_PICS];
+static int feed_pics_ready(void)
+{
+    static int ready = -1;
+    if (ready >= 0) return ready;
+    ready = 0;
+    const char *base = SDL_GetBasePath();
+    int got = 0;
+    for (int k = 0; k < FEED_PICS; k++) {
+        char path[1024];
+        snprintf(path, sizeof path, "%sart/%s", base ? base : "", feed_pic_file[k]);
+        Image im = image_load_bmp(path);
+        int want_w = k < 2 ? 32 : 64;
+        if (!im.px || im.w != want_w || im.h != 32) { image_free(&im); continue; }
+        /* see-through: the black joined to the picture's edges (black inside it, a tire, stays) */
+        int w = im.w, h = im.h;
+        uint8_t *clear = calloc((size_t)w * h, 1);
+        int *todo = malloc(sizeof(int) * (size_t)w * h), n = 0;
+        if (!clear || !todo) { free(clear); free(todo); image_free(&im); continue; }
+#define FEED_DARK(i) (im.px[3 * (i)] + im.px[3 * (i) + 1] + im.px[3 * (i) + 2] <= 24)
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                if ((x == 0 || y == 0 || x == w - 1 || y == h - 1) && FEED_DARK(y * w + x) && !clear[y * w + x])
+                    clear[y * w + x] = 1, todo[n++] = y * w + x;
+        while (n) {
+            int i = todo[--n], x = i % w, y = i / w;
+            const int nb[4] = {x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1};
+            for (int d = 0; d < 4; d++)
+                if (nb[d] >= 0 && !clear[nb[d]] && FEED_DARK(nb[d])) clear[nb[d]] = 1, todo[n++] = nb[d];
+        }
+#undef FEED_DARK
+        /* FEED_UP times as big, each pixel a block: the renderer's smooth sampling keeps the pixel art's edges */
+        int W = w * FEED_UP, H = h * FEED_UP;
+        uint8_t *rgba = malloc((size_t)W * H * 4);
+        if (rgba) {
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++) {
+                    int i = (y / FEED_UP) * w + x / FEED_UP;
+                    uint8_t *o = rgba + 4 * ((size_t)y * W + x);
+                    o[0] = im.px[3 * i], o[1] = im.px[3 * i + 1], o[2] = im.px[3 * i + 2], o[3] = clear[i] ? 0 : 255;
+                }
+            if (Psyz_VideoSetTextureHD(FEED_HD_SLOT + k, FEED_PAGE_X, 256, -1, feed_pic_u[k], FEED_V, feed_pic_u[k] + w,
+                                       FEED_V + h, rgba, W, H)) {
+                feed_pic_w[k] = w, feed_pic_h[k] = h;
+                got++;
+            }
+            free(rgba);
+        }
+        free(clear);
+        free(todo);
+        image_free(&im);
+    }
+    fprintf(stderr, "kill feed: %d of %d pictures%s\n", got, FEED_PICS, got < FEED_PICS ? " (the others: words)" : "");
+    ready = 1;
+    return ready;
+}
+int hudstyle_feed_pic_width(int k, int h) /* picture k's width at height h; 0: not here */
+{
+    if (k < 0 || k >= FEED_PICS || !feed_pics_ready() || !feed_pic_w[k]) return 0;
+    return h * feed_pic_w[k] / feed_pic_h[k];
+}
+void hudstyle_feed_pic(int k, int x, int cy, int h) /* picture k, h tall, its left at x and middle at cy (the HUD's units) */
+{
+    int w = hudstyle_feed_pic_width(k, h);
+    if (!w) return;
+    int y0 = cy - h / 2, u = feed_pic_u[k], u1 = u + feed_pic_w[k], v = FEED_V, v1 = FEED_V + feed_pic_h[k];
+    if (u1 > 255) u1 = 255;
+    begin();
+    mode(0, FEED_TPAGE);
+    uint32_t p = node(9);
+    if (!p) return;
+    mem_w32(&M.cpu, p, (0x2Cu << 24) | 0x808080u); /* (a textured quad, opaque, its colors as they are) */
+    mem_w32(&M.cpu, p + 4, xy(x, y0));
+    mem_w32(&M.cpu, p + 8, ((uint32_t)v << 8) | (uint32_t)u);
+    mem_w32(&M.cpu, p + 12, xy(x + w, y0));
+    mem_w32(&M.cpu, p + 16, ((uint32_t)FEED_TPAGE << 16) | ((uint32_t)v << 8) | (uint32_t)u1);
+    mem_w32(&M.cpu, p + 20, xy(x, y0 + h));
+    mem_w32(&M.cpu, p + 24, ((uint32_t)v1 << 8) | (uint32_t)u);
+    mem_w32(&M.cpu, p + 28, xy(x + w, y0 + h));
+    mem_w32(&M.cpu, p + 32, ((uint32_t)v1 << 8) | (uint32_t)u1);
+    guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
 }
 
 /* The TM2 style's turbo as a thin orange bar (Turbo shown as: Bar) under the health bar, in the game's
