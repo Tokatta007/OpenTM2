@@ -93,7 +93,7 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_BAL_SHIELD] = { "bal_shield", "No wasted shield", VP_CAT_BALANCING,
         "Casting the shield while one is already up is refused and costs nothing (originally it took the energy)." },
     [VP_BAL_HELD_SHIELD] = { "bal_held_shield", "Fight back when grabbed", VP_CAT_BALANCING,
-        "A player held by Mr. Slam's claw or caught in Twister's tornado can still shoot, raise a shield, and use other energy attacks except the jump (originally only now and then)." },
+        "A player held by Mr. Slam's claw or caught in Twister's tornado can still shoot, raise a shield, and use other energy attacks except the jump." },
     [VP_BAL_MINES] = { "bal_mines", "Permanent mines", VP_CAT_BALANCING,
         "Mines stay until something drives over them. Each driver keeps at most 5: a 6th removes their oldest." },
     [VP_BAL_FREEZE] = { "bal_freeze", "Freeze diminishing returns", VP_CAT_BALANCING,
