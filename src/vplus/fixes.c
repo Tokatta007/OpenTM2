@@ -1408,7 +1408,18 @@ void vp_PickupReset(CPU *c)
     F_8010AE04_orig(c);
     const GameType *t = battle_rules();
     static const int periods[PICKUPS_COUNT] = {200, 90, 400, 0x7FFFFFFF};
-    mem_w32(c, PICKUP_RESPAWN_PERIOD, (uint32_t)(t ? periods[t->pickup_respawn % PICKUPS_COUNT] : 200));
+    int period = t ? periods[t->pickup_respawn % PICKUPS_COUNT] : 200;
+    /* a Challenge Match's Standard respawn, faster with more humans (the humans take every pickup, the computer cars
+     * leave some: online, the arenas ran out of weapons; the user's 2026-12-04): 10 s, 1 s less for each 2 humans past
+     * 2 (4: 9 s, 6: 8 s, 8: 7 s ... 16: 3 s). Set as the arena starts: a player dropping in later changes nothing. */
+    int four_humans(void), ui_custom_tour_on(void), ui_net_versus(void); /* vplus/four.c (3 to 16; 0: the game's 1-2), ui/options.c */
+    if (t && t->pickup_respawn == PICKUPS_STANDARD && !ui_survival() && !ui_custom_tour_on() && !ui_net_versus()) {
+        int humans = four_humans() ? four_humans() : 2;
+        if (humans >= 4) period -= 20 * ((humans - 2) / 2); /* (20 game steps a second) */
+        if (period < 60) period = 60;
+        if (period != 200) fprintf(stderr, "pickups: respawn every %.1f s (%d humans)\n", period / 20.0, humans);
+    }
+    mem_w32(c, PICKUP_RESPAWN_PERIOD, (uint32_t)period);
     if (!t) return;
     for (int w = 0; w < BATTLE_WEAPONS; w++)
         mem_w32(c, PICKUP_AMMO_TABLE + 4u * (uint32_t)WEAPON_ID[w], (uint32_t)t->ammo[w]);
