@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #ifdef _WIN32
 #include <windows.h>
 static uint32_t now_ms(void) { return (uint32_t)GetTickCount64(); }
@@ -63,6 +64,55 @@ static void listing_name(const char *addr, uint16_t port, char *out, int size) /
     if (h && h->listing_len >= 8 + 32 && now_ms() - h->registered <= MASTER_EXPIRE_MS) snprintf(out, (size_t)size, "%.31s", (const char *)h->listing + 8); /* (magic, build, name) */
 }
 
+/* tm2_servers.json (beside the data file, every SERVERS_EVERY_MS): the servers listed now, read from their listings
+ * (src/net/lobby.c put_listing), for the Discord channel (deploy/discord_servers.py). Never their addresses. Not one of
+ * the website's public files (deploy/stats_web.sh serves a list of names). */
+enum { SERVERS_EVERY_MS = 10000 };
+static char servers_path[1100];
+static void json_str(FILE *f, const uint8_t *s, int max) /* a listing's text (zero-ended within max), as a JSON string */
+{
+    fputc('"', f);
+    for (int i = 0; i < max && s[i]; i++) {
+        uint8_t c = s[i];
+        if (c == '"' || c == '\\') fprintf(f, "\\%c", c);
+        else if (c < 0x20 || c >= 0x7F) fputc(' ', f); /* (the game's names are ASCII: anything else is a space) */
+        else fputc(c, f);
+    }
+    fputc('"', f);
+}
+static void write_servers(uint32_t now)
+{
+    char tmp[1110];
+    snprintf(tmp, sizeof tmp, "%s.new", servers_path);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "{\"format\": 1, \"updated\": %lld, \"servers\": [", (long long)time(NULL));
+    int n = 0;
+    for (int i = 0; i < MACHINES; i++) {
+        const Machine *h = &m[i];
+        if (!h->heard || now - h->registered > MASTER_EXPIRE_MS || h->listing_len < 104) continue; /* (LISTING_BYTES) */
+        const uint8_t *s = h->listing;
+        int len = h->listing_len;
+        fprintf(f, "%s\n {\"build\": \"%08x\", \"name\": ", n++ ? "," : "", (unsigned)h->build);
+        json_str(f, s + 8, 32);
+        fputs(", \"host\": ", f);
+        json_str(f, s + 40, 24);
+        fputs(", \"type\": ", f);
+        json_str(f, s + 64, 32);
+        fprintf(f, ", \"players\": %d, \"max\": %d, \"game\": %d, \"arena\": %d, \"mode\": %d, \"playing\": %d", s[98], s[99],
+                s[100], s[101], s[102], s[103]);
+        fprintf(f, ", \"mods\": %d, \"locked\": %d, \"region\": ", len >= 105 ? s[104] : 0, len >= 154 ? s[153] : 0);
+        if (len >= 156) json_str(f, s + 154, 2); else fputs("\"\"", f);
+        fputs(", \"who\": ", f);
+        if (len >= 396) json_str(f, s + 156, 240); else fputs("\"\"", f);
+        fprintf(f, ", \"ranked\": %d}", len >= 397 ? s[396] : 0);
+    }
+    fputs(n ? "\n]}\n" : "]}\n", f);
+    if (fclose(f)) return;
+    remove(servers_path);
+    rename(tmp, servers_path);
+}
+
 static volatile sig_atomic_t stopping; /* (Ctrl+C, docker stop: written first, then out) */
 static void on_stop(int sig) { (void)sig; stopping = 1; }
 int main(int argc, char **argv)
@@ -83,7 +133,11 @@ int main(int argc, char **argv)
         if (bslash > slash) slash = bslash;
         snprintf(slash ? slash + 1 : rdb, sizeof rdb - (size_t)(slash ? slash + 1 - rdb : 0), "tm2_ranked.db");
         ranked_load(rdb);
+        snprintf(slash ? slash + 1 : rdb, sizeof rdb - (size_t)(slash ? slash + 1 - rdb : 0), "tm2_servers.json");
+        snprintf(servers_path, sizeof servers_path, "%s", rdb);
     }
+    uint32_t servers_at = 0;
+    int servers_once = 0;
     uint8_t buf[4096], out[4096];
     char addr[48];
     uint16_t from_port;
@@ -99,6 +153,7 @@ int main(int argc, char **argv)
         if (stopping) { accounts_flush(); ranked_flush(now_ms()); fprintf(stderr, "master: stopped (written)\n"); return 0; }
         accounts_tick(now_ms());
         ranked_tick(now_ms());
+        if (!servers_once || now_ms() - servers_at >= SERVERS_EVERY_MS) { servers_once = 1, servers_at = now_ms(); write_servers(now_ms()); }
         if (n <= 0) { nap(); continue; }
         if (n < 2 || buf[0] != MASTER_CHANNEL) continue;
         uint32_t now = now_ms() ? now_ms() : 1;
