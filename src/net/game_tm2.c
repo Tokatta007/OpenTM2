@@ -1886,7 +1886,9 @@ void netplay_lan_search(void)
 int netplay_lan_results(LobbyListing *out, int max) { return lan ? lobby_lan_results(lan, out, max) : 0; }
 int netplay_online_count(void) /* (ui/options.c: the server list) the masters' last count, kept through a refresh */
 {
-    static int last = -1;
+    static int last = -1, test = -2; /* (tests: TM2PC_TEST_ONLINE=N, the count shown; cached, a per-frame path) */
+    if (test == -2) test = getenv("TM2PC_TEST_ONLINE") ? atoi(getenv("TM2PC_TEST_ONLINE")) : -1;
+    if (test >= 0) return test;
     int c = internet ? lobby_online_count(lan) : -1;
     if (c >= 0) last = c;
     return internet ? last : -1;

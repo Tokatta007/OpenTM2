@@ -7877,8 +7877,7 @@ static void draw_server_browser(const View *v, int sel)
     int online = net_lan ? -1 : netplay_online_count();
     if (online >= 0) /* (the user's 2026-12-04: no server up but players looking, one of them hosts; PLAYERS: those in the
                       * servers listed) */
-        snprintf(s, sizeof s, "%d PLAYER%s ONLINE   SERVERS %d   IN SERVERS %d", online, online == 1 ? "" : "S", net_totals[0],
-                 net_totals[1]);
+        snprintf(s, sizeof s, "PLAYERS ONLINE %d  |  SERVERS %d  |  PLAYERS IN SERVERS %d", online, net_totals[0], net_totals[1]);
     int hs = S(v, 11);
     text_draw(v->c, s, X(v, SB_TX + SB_TW) - text_width(s, hs), Y(v, 40), hs, COPPER);
     /* the table */
