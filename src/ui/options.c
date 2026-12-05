@@ -19011,6 +19011,7 @@ void ui_net_wait_notice(const char *title, const char *line)
         image_free(&wn_frame);
         if (shot) { wn_frame.w = w; wn_frame.h = h; wn_frame.px = shot; }
         wn_on = 1;
+        fprintf(stderr, "network: the notice over the game's frame (%dx%d)\n", w, h);
     }
     PsyzSize size = Psyz_VideoGetDisplaySize();
     if (size.w <= 0 || size.h <= 0 || !image_resize(&canvas, size.w, size.h)) return;

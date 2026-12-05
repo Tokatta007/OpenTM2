@@ -112,26 +112,35 @@ void wide_vblank(void)
 
 float wide_k(void) { return cur_k; } /* the rows' k (the HUD's squeeze, hud_layout.c) */
 
-/* The frame as shown (the pause screen, the results, photo mode): the game's captured frame (RGB888),
- * widened by k, as the player saw it */
+/* The frame as shown (the pause screen, the results, photo mode, the network's notices): the game's captured frame
+ * (RGB888) at the shape it had on the screen, 4:3 widened by k. The capture is the PS1's display area as it is:
+ * 256, 320, 368, 512 or 640 across, shown stretched to 4:3. Only 320 x 240 was taken for 4:3: a frame of the 512 mode
+ * came out 1.6 times too wide (2.13:1, 3.8:1 widened on a 21:9 screen), fitted between black bars behind the results
+ * and the WAITING FOR PLAYERS notice (the 2026-12-04 Versus event: the user's 3440x1440, SupaFlyKev's stream) */
 unsigned char *wide_capture(int *w, int *h)
 {
     unsigned char *px = Psyz_VideoAllocCapturedFrame(w, h);
-    if (!px || shot_k <= 1 || *w <= 1) return px;
-    /* the port's own picture on the screen (a results board, the boss intro: drawn at the window's size), not the game's
-     * 4:3 frame: as wide as shown already. Widened again, the results behind it drew it 1.79 times too wide, fitted
-     * between black bars (the user's 3440x1440, 2026-12-04's boss stages) */
+    if (!px || *w <= 1 || *h <= 1) return px;
+    /* the port's own picture on the screen (a results board, the boss intro: at the window's size), or a frame this
+     * shaped before put back (the notice's as it closes): as shown already */
+    static int out_w, out_h;
     PsyzSize ds = Psyz_VideoGetDisplaySize();
-    if (*w == ds.w && *h == ds.h) return px;
-    int sw = *w, dw = (int)lrintf((float)sw * shot_k);
+    if ((*w == ds.w && *h == ds.h) || (*w == out_w && *h == out_h)) return px;
+    float k = shot_k > 1 ? shot_k : 1;
+    int sw = *w, dw = (int)lrintf((float)*h * 4.0f / 3.0f * k);
+    if (dw < 1 || dw == sw) return px;
+    if (sw != 320) fprintf(stderr, "widescreen: a %dx%d frame shown %dx%d\n", sw, *h, dw, *h);
+    out_w = dw, out_h = *h;
     unsigned char *out = malloc((size_t)dw * *h * 3);
     if (!out) return px;
+    float step = (float)sw / (float)dw;
     for (int y = 0; y < *h; y++) {
         const unsigned char *src = px + (size_t)y * sw * 3;
         unsigned char *dst = out + (size_t)y * dw * 3;
         for (int x = 0; x < dw; x++) { /* linear between the two nearest columns */
-            float fx = ((float)x + 0.5f) / shot_k - 0.5f;
+            float fx = ((float)x + 0.5f) * step - 0.5f;
             int x0 = fx < 0 ? 0 : (int)fx, x1 = x0 + 1 < sw ? x0 + 1 : sw - 1;
+            if (x0 > sw - 1) x0 = sw - 1;
             float t = fx - (float)x0;
             if (t < 0) t = 0;
             for (int c = 0; c < 3; c++)

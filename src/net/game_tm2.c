@@ -1291,6 +1291,17 @@ static void frame_body(void)
             fprintf(stderr, "network: test: this machine's connection cut at step %u\n", (unsigned)ng.steps);
         }
     }
+    { /* tests: TM2PC_NET_TEST_FLICKER=N, from the match's step N this machine's connection off and on, 1.5 s each, 4 times
+       * (net/lobby.c, by the clock: the others' WAITING FOR PLAYERS notice closing and opening again) */
+        static long fl_at = -2;
+        if (fl_at == -2) fl_at = getenv("TM2PC_NET_TEST_FLICKER") ? atol(getenv("TM2PC_NET_TEST_FLICKER")) : -1;
+        if (fl_at >= 0 && ng.on && (long)ng.steps >= fl_at) {
+            void lobby_test_flicker(void);
+            lobby_test_flicker();
+            fprintf(stderr, "network: test: this machine's connection flickers from step %u\n", (unsigned)ng.steps);
+            fl_at = -1;
+        }
+    }
     if (ng.on && ng.ses && feats_in_battle() && !rbs_resimulating && ses_cut_off(ng.ses)) { /* cut off from every machine:
             * out of the match and the server, as QUIT (session.c; it was not playing on alone and winning) */
         void ui_net_cut_off(void); /* ui/options.c */
