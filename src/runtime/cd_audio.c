@@ -455,6 +455,8 @@ static size_t xa_pull(short *out, size_t frames)
 #define MENU_MUSIC_SAMPLE 0xEF4Cu /* SPU start address register value (sample at 0x77A60) */
 static volatile int music_volume = 100;
 static int effects_volume = 100;
+static volatile int movie_volume = 100; /* the movies' and ending videos' XA (Options, Audio, Videos) */
+void audio_set_movie_volume(int percent) { movie_volume = percent < 0 ? 0 : percent > 100 ? 100 : percent; }
 
 static int gain_of(int percent) { return percent * percent * 32768 / 10000; }
 
@@ -538,8 +540,16 @@ static size_t music_pull(short *out, size_t frames);
 /* Audio thread (called with the audio lock held). */
 size_t Psyz_CdPullSamples(short *out, size_t frames)
 {
-    if (xa.active)
-        return xa_pull(out, frames);
+    if (xa.active) {
+        size_t got = xa_pull(out, frames);
+        int v = movie_volume;
+        if (v < 100) {
+            int gain = gain_of(v);
+            for (size_t i = 0; i < got * 2; i++)
+                out[i] = (short)((out[i] * gain) >> 15);
+        }
+        return got;
+    }
     if (paused) { /* silence, the music's place kept */
         memset(out, 0, frames * 4);
         return frames;

@@ -144,6 +144,7 @@ static void apply_game_settings(void)
         mem_w8(&M.cpu, GAME_SETTINGS + 39, (uint8_t)settings_game.keypad[1]);
     }
     audio_set_volumes(settings_game.music, settings_game.effects);
+    audio_set_movie_volume(settings_game.videos);
 }
 
 /* ---- sounds ----
@@ -1184,10 +1185,11 @@ static void binding_set_button(Row *r, int col, int button) /* (button: 1.., as 
     }
     r->set(r->arg, r->extra || r->energy ? button : button - 1);
 }
-static int get_volume(int a) { return (a ? settings_game.effects : settings_game.music) / 10; }
+static int *volume_of(int a) { return a == 2 ? &settings_game.videos : a ? &settings_game.effects : &settings_game.music; }
+static int get_volume(int a) { return *volume_of(a) / 10; }
 static void set_volume(int a, int v)
 {
-    *(a ? &settings_game.effects : &settings_game.music) = v * 10;
+    *volume_of(a) = v * 10;
     changed |= SAVE_AUDIO;
     apply_game_settings();
 }
@@ -5745,6 +5747,7 @@ static void build(PageId page)
         add_choice("Music", "The game's own music, as well as your custom music files.", get_volume, set_volume, 0, NULL, 11);
         add_choice("Sound effects", "Everything except the music.",
                    get_volume, set_volume, 1, NULL, 11);
+        add_choice("Videos", "The sound of the intro, the endings, and the other videos.", get_volume, set_volume, 2, NULL, 11);
         add_choice("Menu sounds", "Menu cursor and select sounds.",
                    get_menu_sounds, set_menu_sounds, 0, onoff_values, 2);
         add_choice("Even out song volumes", "Your music files play at about the loudness of the game's own music.",
@@ -13153,6 +13156,10 @@ void ui_TitleScreen(CPU *c)
             battle_live = replay_battle_live(); /* (a tournament's level: the port's Challenge Match rules off, as it ran) */
             battle_new_match = 1;
             menu_loop_stop_all(0);
+            /* black until the battle's round starts: not the game's low resolution globe while its level loads (the
+             * user's 2026-12-04) */
+            display_to_game(NULL);
+            display_hold_to_round(1);
             c->r[2] = to;
             return;
         }
