@@ -471,7 +471,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE,
        ACT_NET_BAN,
        ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME, ACT_RP_WATCH, ACT_RP_RENAME, ACT_RP_DELETE,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
-       ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_NET_MODS_GET, ACT_NET_PASSWORD }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
+       ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_ONLINE_CONN_TEST, ACT_NET_MODS_GET, ACT_NET_PASSWORD }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
 static void lobby_cpu_remove(void);
 static void opponent_values_init(void);
 static const char *car_label(int number);
@@ -4345,6 +4345,74 @@ static void friends_rows(void)
         rows[row_count - 1].text = status[i];
     }
 }
+/* Options > Online, Connection test (the user's 2026-12-03: the numbers and a short grade, A to E with + and -): pings to
+ * the masters (net/lobby.c), the closest master's. The grade: a score from the ping (a third of it: a far master is not
+ * a bad line), the jitter (x3), the loss (x20 a percent) and the spikes (x2): A under 30, B 60, C 100, D 160, E; each
+ * band in thirds, the low one +, the high one - (E: E+ to 200, E to 260, E- past it). */
+static ConnTest *conn_test;
+static char conn_text[24], conn_desc[160];
+static const char *conn_grade(const ConnResult *r)
+{
+    static char g[4];
+    if (r->ping < 0) return "-";
+    int score = r->ping / 3 + r->jitter * 3 + r->loss * 20 + r->spikes * 2;
+    static const int top[5] = {30, 60, 100, 160, 320};
+    int band = 0, lo = 0;
+    while (band < 4 && score >= top[band]) lo = top[band++];
+    int third = (score - lo) * 3 / (top[band] - lo);
+    snprintf(g, sizeof g, "%c%s", 'A' + band, third <= 0 ? "+" : third == 1 ? "" : "-");
+    return g;
+}
+static void conn_test_show(const ConnResult *r, int testing)
+{
+    if (testing) snprintf(conn_text, sizeof conn_text, "%d S", r->seconds_left); /* ("TESTING 6" cut the row's name short) */
+    else if (r->ping < 0) snprintf(conn_text, sizeof conn_text, "NO ANSWER");
+    else snprintf(conn_text, sizeof conn_text, "%s", conn_grade(r));
+    if (r->ping < 0 && !testing)
+        snprintf(conn_desc, sizeof conn_desc, "No master server answered. Check your internet connection and firewall, then try again.");
+    else if (r->ping < 0)
+        snprintf(conn_desc, sizeof conn_desc, "Testing...");
+    else
+        snprintf(conn_desc, sizeof conn_desc, "Ping %d ms, jitter %d ms, loss %d%%, lag spikes %d.%s", r->ping, r->jitter,
+                 r->loss, r->spikes, testing ? "" : " X tests again.");
+}
+static void conn_test_begin(void)
+{
+    ConnTest *netplay_conn_test_start(void); /* net/game_tm2.c */
+    if (conn_test) return;
+    conn_test = netplay_conn_test_start();
+    ConnResult r = {-1, 0, 0, 0, 15};
+    if (!conn_test) { r.seconds_left = 0; conn_test_show(&r, 0); return; }
+    conn_test_show(&r, 1);
+}
+static int conn_test_frame(void) /* each menu frame: 1 when the row's text changed */
+{
+    if (!conn_test) return 0;
+    static uint64_t last;
+    uint64_t now = SDL_GetTicks();
+    if (last && now - last > 1000) { /* (the menus closed meanwhile: its pings would all go at once) */
+        lobby_conn_test_end(conn_test);
+        conn_test = NULL;
+        conn_text[0] = conn_desc[0] = 0;
+        last = 0;
+        return 1;
+    }
+    last = now;
+    ConnResult r;
+    int testing = lobby_conn_test_tick(conn_test, &r);
+    char was[sizeof conn_text], was_desc[sizeof conn_desc];
+    memcpy(was, conn_text, sizeof was);
+    memcpy(was_desc, conn_desc, sizeof was_desc);
+    conn_test_show(&r, testing);
+    if (!testing) {
+        lobby_conn_test_end(conn_test);
+        conn_test = NULL;
+        last = 0;
+        fprintf(stderr, "network: connection test: %s (ping %d ms, jitter %d ms, loss %d%%, spikes %d)\n", conn_text, r.ping,
+                r.jitter, r.loss, r.spikes);
+    }
+    return strcmp(was, conn_text) || strcmp(was_desc, conn_desc);
+}
 /* the friend requests waiting (the master's list, fetched while in Network Play, Online): "1 REQUEST", "3 REQUESTS"; NULL
  * none. Shown on the rows that lead to Friends (the user's 2026-11-25: players did not know they had one) */
 static const char *friend_requests_text(void)
@@ -4932,6 +5000,9 @@ static int net_action(int act, int arg)
     case ACT_ONLINE_MASTERS_DEFAULT:
         net_named(8, "");
         return NET_REBUILD;
+    case ACT_ONLINE_CONN_TEST:
+        conn_test_begin();
+        return NET_REBUILD;
     case ACT_FRIEND_ADD:
         if (getenv("TM2PC_FRIEND_CODE")) { net_named(7, getenv("TM2PC_FRIEND_CODE")); return NET_REBUILD; } /* tests */
         name_start(0);
@@ -5346,6 +5417,10 @@ static void build(PageId page)
                        "guess an alias.", get_stats_name, set_stats_name, 0, onoff_values, 2);
         }
         add(ROW_HEADER, "Connection", NULL); /* (the user's 2026-11-29) */
+        add_page("Connection test", PAGE_ACTION, conn_desc[0] ? conn_desc : "About 15 seconds of pings to the master servers: "
+                 "your ping, jitter, and packet loss, and a grade from A to E.");
+        rows[row_count - 1].act = ACT_ONLINE_CONN_TEST;
+        rows[row_count - 1].text = conn_text[0] ? conn_text : "TEST";
         add_choice("High Ping Assist", "Auto: with a high ping to the host, your moves go early to arrive on time. Your "
                    "controls respond a bit later. A blue ping in the lobby means it is on.",
                    get_ping_assist, set_ping_assist, 0, assist_values, 2);
@@ -9762,6 +9837,11 @@ static int run(PageId start)
             unsigned talk = 0;
             for (int k = 0; k < SES_MAX_NODES; k++) if (voice_io_talking(netplay_lobby(), k)) talk |= 1u << k;
             if (talk != last_talk) { last_talk = talk; dirty = 1; }
+        }
+        if (open && conn_test_frame() && page == PAGE_ONLINE && !naming.active) { /* (the connection test's row) */
+            build(page);
+            if (sel >= row_count) sel = first_selectable();
+            dirty = 1;
         }
         if (open && (page == PAGE_NET_SERVER || page == PAGE_NET_PLAYER || page == PAGE_NET_BROWSER || page == PAGE_NET_VOTE ||
                      page == PAGE_NET_MODS || net_goto >= 0)) { /* a server:

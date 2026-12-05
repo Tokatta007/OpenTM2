@@ -207,6 +207,14 @@ int udp_broadcast(NetUdp *u, uint16_t port, const void *data, int len)
     return sendto(u->s, (const char *)data, len, 0, (struct sockaddr *)&a, sizeof a) == len;
 }
 
+void udp_wait(NetUdp *u, int ms) /* until a datagram is waiting, or ms gone (the master's idle wait) */
+{
+    fd_set r;
+    FD_ZERO(&r);
+    FD_SET(u->s, &r);
+    struct timeval tv = {ms / 1000, (ms % 1000) * 1000};
+    select((int)u->s + 1, &r, NULL, NULL, &tv);
+}
 int udp_poll(NetUdp *u, int *from_node, char addr[48], uint16_t *port, void *buf, int cap)
 {
     struct sockaddr_in a;

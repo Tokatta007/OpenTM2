@@ -27,6 +27,9 @@ endif()
 add_executable(lobby_test lobby_test.c "${NET}/lobby.c" "${NET}/friends.c" "${NET}/session.c" "${NET}/rollback.c")
 target_link_libraries(lobby_test PRIVATE net_udp)
 target_compile_options(lobby_test PRIVATE -Wall -Wextra -Wno-missing-field-initializers -O2 -g)
+# lobby.c's build id (the game's build makes it with tools/recomp/sim_id.py): here a fixed one, every test machine the same
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/gen/sim_id.h" "#define TM2PC_SIM_ID 0x7E570001u\n")
+target_include_directories(lobby_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen")
 # the master server (tools/master/master.c, src/net/master.h): the internet's server list and hole punching
 add_executable(tm2_master ../master/master.c ../master/accounts.c ../master/ranked_stats.c)
 target_link_libraries(tm2_master PRIVATE net_udp)

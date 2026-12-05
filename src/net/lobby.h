@@ -208,6 +208,13 @@ LanSearch *lobby_master_search(const char *masters, int loopback); /* every mast
 void lobby_set_masters(Lobby *l, const char *list); /* "host:port, host:port" (each listed on all of them) */
 enum { MASTERS_MAX = 8 };
 int masters_parse(const char *list, char addr[][48], uint16_t port[], int max);
+/* The connection test (Options > Online): pings to every master for a while; the closest one's numbers (ping -1: none yet,
+ * or no answer) */
+typedef struct ConnTest ConnTest;
+typedef struct { int ping, jitter, loss, spikes, seconds_left; } ConnResult;
+ConnTest *lobby_conn_test_start(const char *masters, int loopback);
+int lobby_conn_test_tick(ConnTest *t, ConnResult *r); /* 1: still testing */
+void lobby_conn_test_end(ConnTest *t);
 int lobby_handed_over(const Lobby *l); /* the last host change was a handover (Make host), not the host dropping */
 void lobby_hand_over(Lobby *l, int node);                         /* (host) the server to that machine */
 int lobby_handover_ready(const Lobby *l, char addr[48], uint16_t *port); /* (host) leave now, then join there */

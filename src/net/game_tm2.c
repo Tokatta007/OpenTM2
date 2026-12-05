@@ -1738,6 +1738,7 @@ static const char *net_masters(void)
     const char *e = getenv("TM2PC_MASTER");
     return e && e[0] ? e : settings_masters[0] ? settings_masters : MASTERS_DEFAULT; /* (the ini's own list, else the game's) */
 }
+ConnTest *netplay_conn_test_start(void) { return lobby_conn_test_start(net_masters(), net_loopback()); } /* (Options > Online) */
 int netplay_master_known(void) { char a[MASTERS_MAX][48]; uint16_t p[MASTERS_MAX]; return masters_parse(net_masters(), a, p, MASTERS_MAX); }
 /* friends (net/friends.h): player 1's profile online (a guest: none), through the masters (online only) */
 static int friends_page;

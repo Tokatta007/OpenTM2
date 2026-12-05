@@ -6,6 +6,9 @@
 /* (lobby.c forwards its port by UPnP: net/upnp.c needs SDL, which these tests leave out; no router here) */
 void upnp_start(uint16_t port) { (void)port; }
 void upnp_stop(void) {}
+/* (and the game's: the website-stats name switch, profile/profile.c; the desync log's rand() callers, net/rb_state.c) */
+int profile_stats_name(void) { return 0; }
+void rbs_rand_history(int from, int to, const char *who) { (void)from, (void)to, (void)who; }
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -225,8 +228,8 @@ int main(void)
     lb[1] = NULL;
     check("a machine that leaves is gone from every lobby", wait_for(a_gone, 6000));
 
-    lobby_kick(lb[0], 2);
-    check("the host kicks a machine: it is told", wait_for(b_kicked, 3000));
+    lobby_ban(lb[0], 2); /* (a kick lets them join again at once since 2026-12-02: a ban keeps them out) */
+    check("the host bans a machine: it is told", wait_for(b_kicked, 3000));
     check("and it is gone from the lobby", wait_for(b_gone, 4000));
     lobby_free(lb[2]);
     lb[2] = lobby_join("127.0.0.1", PORT, 1, 1, b_names);
