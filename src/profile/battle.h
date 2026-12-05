@@ -176,6 +176,10 @@ typedef struct {
                                         * tournament's) (the user's 2026-11-27, both) */
     int versus_no_ending;              /* a Versus Tournament: 0 (the default) the champion's ending plays for everyone after
                                         * the final standings, 1 not (the user's 2026-12-01, Enough Boxes's idea) */
+    unsigned versus_off;               /* a Versus Tournament: bit per car (0..14) the players may not pick (0: any; the
+                                        * user's 2026-12-05, its Player Drivers page) */
+    int versus_sudden;                 /* a Versus Tournament's sudden death, as a game type's: seconds (0 off), */
+    int versus_sudden_end, versus_sudden_start; /* SUDDEN_x, SD_START_x (the boss rounds too) */
 } CustomTour;
 enum { TOUR_VERSUS_LIVES_MAX = 5, TOUR_LIVES_MAX = 9 };
 enum { TOUR_MINION = 13, TOUR_DARK_TOOTH = 14 };
@@ -192,6 +196,10 @@ CustomTour *battle_versus_tour(void);              /* the profile's Versus Tourn
 const GameType *battle_match_type(void);           /* its game type (Twisted Metal when gone), the match's own rules over it */
 void battle_match_rules_take(const GameType *t, int all); /* the match's rules from t (all 0: only those t has changed) */
 
+/* the host's playlist (Network Play), kept with the profile ([playlist], [playlist_matchN], [playlist_typeN]) */
+enum { BATTLE_PLAYLIST_MAX = 16 };
+typedef struct { int on, vote, cars, first, n; MatchSetup match[BATTLE_PLAYLIST_MAX]; GameType type[BATTLE_PLAYLIST_MAX]; } BattlePlaylist;
+BattlePlaylist *battle_playlist(void);
 /* profile.c: the [battle] and [game_typeN] sections */
 void battle_clear(void);
 void battle_key(const char *section, const char *key, const char *val);

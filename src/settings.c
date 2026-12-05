@@ -287,7 +287,7 @@ static void hud_lines(FILE *f)
 
 /* ---- [gameplay], [controls], [audio]: the game's own options ---- */
 
-GameSettings settings_game = {1, 1, {0, 0}, 100, 100, 1, 1, 0, 100, 6, "", 1};
+GameSettings settings_game = {1, 1, {0, 0}, 100, 100, 1, 1, 0, 100, 6, "", 1, 100};
 
 static const char *const difficulty_names[] = {"easy", "medium", "hard"};
 static const char *const keypad_names[] = {"standard", "run_n_gun", "control_freak", "deadly_force"};
@@ -383,6 +383,7 @@ static void audio_key(const char *key, const char *val)
 {
     if (!strcmp(key, "music")) settings_game.music = percent(val, settings_game.music);
     if (!strcmp(key, "effects")) settings_game.effects = percent(val, settings_game.effects);
+    if (!strcmp(key, "videos")) settings_game.videos = percent(val, settings_game.videos);
     if (!strcmp(key, "menu_sounds")) settings_game.menu_sounds = strcmp(val, "off") != 0;
     if (!strcmp(key, "level_songs")) settings_game.level_songs = strcmp(val, "off") != 0;
     if (!strcmp(key, "voice_mode")) settings_game.voice_mode = !strcmp(val, "open_mic");
@@ -402,8 +403,8 @@ static void audio_key(const char *key, const char *val)
 
 static void audio_write(FILE *f)
 {
-    fprintf(f, "[audio]\n; volumes, 0 to 100: music (the game's music and your own) and sound effects\n");
-    fprintf(f, "music = %d\neffects = %d\n", settings_game.music, settings_game.effects);
+    fprintf(f, "[audio]\n; volumes, 0 to 100: music (the game's music and your own), sound effects, and videos (the movies)\n");
+    fprintf(f, "music = %d\neffects = %d\nvideos = %d\n", settings_game.music, settings_game.effects, settings_game.videos);
     fprintf(f, "; menu_sounds: the port's menus play the game's cursor and select sounds, on or off\n");
     fprintf(f, "menu_sounds = %s\n", settings_game.menu_sounds ? "on" : "off");
     fprintf(f, "; level_songs: your music files brought to about the loudness of the game's own music, on or off\n");

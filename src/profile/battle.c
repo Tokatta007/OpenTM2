@@ -383,9 +383,12 @@ void battle_match_rules_take(const GameType *t, int all)
 }
 
 /* ---- the profile file ---- */
+static void playlist_clear(void);
+static void playlist_key(const char *section, const char *key, const char *val);
 void battle_clear(void)
 {
     cleared = 1;
+    playlist_clear();
     match_defaults(&match);
     tour_defaults(&tour);
     tour_defaults(&vtour);
@@ -484,6 +487,7 @@ static void type_key(GameType *t, const char *key, const char *val)
 void battle_key(const char *section, const char *key, const char *val)
 {
     battle_match();
+    if (!strncmp(section, "playlist", 8)) { playlist_key(section, key, val); return; }
     if (!strcmp(section, "custom_tournament") || !strcmp(section, "versus_tournament")) {
         CustomTour *T = section[0] == 'v' ? &vtour : &tour;
         if (!strcmp(key, "stages")) T->stages = atoi(val) > TOUR_STAGES_MIN ? TOUR_STAGES_MAX : TOUR_STAGES_MIN; /* 6 or 8 */
@@ -495,6 +499,10 @@ void battle_key(const char *section, const char *key, const char *val)
         else if (!strcmp(key, "player_lives")) T->player_lives = clamp(atoi(val), 0, TOUR_LIVES_MAX);
         else if (!strcmp(key, "cpu_lives")) T->cpu_lives = clamp(atoi(val), 0, TOUR_LIVES_MAX);
         else if (!strcmp(key, "versus_ending")) T->versus_no_ending = !atoi(val);
+        else if (!strcmp(key, "versus_players_off")) T->versus_off = (unsigned)strtoul(val, NULL, 16) & 0x7FFFu;
+        else if (!strcmp(key, "versus_sudden_death")) T->versus_sudden = clamp(atoi(val), 0, 600);
+        else if (!strcmp(key, "versus_sudden_death_end")) T->versus_sudden_end = clamp(atoi(val), 0, SUDDEN_END_COUNT - 1);
+        else if (!strcmp(key, "versus_sudden_death_start")) T->versus_sudden_start = clamp(atoi(val), 0, SD_START_COUNT - 1);
         else if (!strcmp(key, "versus_lives")) {
             int n = atoi(val);
             T->versus_lives = n < 0 ? 0 : n > TOUR_VERSUS_LIVES_MAX ? TOUR_VERSUS_LIVES_MAX : n;
@@ -562,6 +570,8 @@ static void write_ints(FILE *f, const char *key, const int *v, int n)
     fprintf(f, "\n");
 }
 
+static void type_write(FILE *f, const GameType *t);
+static void playlist_write(FILE *f);
 void battle_write(FILE *f)
 {
     battle_match();
@@ -590,14 +600,26 @@ void battle_write(FILE *f)
                    "Tooth)\nstages = %d\ndifficulty = %d\nroster = %04X\nversus_lives = %d\nplayer_lives = %d\ncpu_lives = %d\n",
                 k ? "versus_tournament" : "custom_tournament", T->stages, T->difficulty, T->roster, T->versus_lives,
                 T->player_lives, T->cpu_lives);
-        if (k) fprintf(f, "versus_ending = %d\n", !T->versus_no_ending);
+        if (k)
+            fprintf(f, "versus_ending = %d\n; the cars the players may not pick (a bit per car, hex), sudden death (seconds, "
+                       "0 off; its end, its start)\nversus_players_off = %04X\nversus_sudden_death = %d\n"
+                       "versus_sudden_death_end = %d\nversus_sudden_death_start = %d\n", !T->versus_no_ending,
+                    T->versus_off & 0x7FFFu, T->versus_sudden, T->versus_sudden_end, T->versus_sudden_start);
         for (int i = 0; i < TOUR_STAGES_MAX; i++)
             fprintf(f, "stage%d = %d, %d, %d, %d, %d\n", i + 1, T->stage[i].arena, T->stage[i].enemies, T->stage[i].bosses,
                     T->stage[i].boss[0], T->stage[i].boss[1]);
     }
     for (int i = 0; i < user_count; i++) {
-        const GameType *t = &user[i];
-        fprintf(f, "\n[game_type%d]\nname = %s\n", i + 1, t->name);
+        fprintf(f, "\n[game_type%d]\n", i + 1);
+        type_write(f, &user[i]);
+    }
+    playlist_write(f);
+}
+
+static void type_write(FILE *f, const GameType *t)
+{
+    {
+        fprintf(f, "name = %s\n", t->name);
         if (t->desc[0]) fprintf(f, "description = %s\n", t->desc);
         fprintf(f, "mode = %d\nrespawn = %d\ndrivers = %04x\ndark_tooth = %d\nminion_random = %d\ndark_tooth_player = %d\nteams = %d\n"
                    "friendly_fire = %d\nweapons = %02x\n", t->mode, t->respawn, t->drivers & ALL_DRIVERS,
@@ -624,5 +646,81 @@ void battle_write(FILE *f)
         fprintf(f, "team_lives = %d\n", t->team_lives);
         fprintf(f, "mines = %d\n", t->mines);
         fprintf(f, "turbo_random = %d\n", t->turbo_random);
+    }
+}
+
+/* ---- the host's playlist (Network Play > Host Server > Playlist): kept with the profile, every match whole (its arena,
+ * its opponents, its rules and its game type as it is), so it is there again after a restart or an update (the user's
+ * 2026-12-04) ---- */
+static BattlePlaylist playlist = {0, 1, 1, 0, 0};
+BattlePlaylist *battle_playlist(void) { return &playlist; }
+static void playlist_clear(void)
+{
+    memset(&playlist, 0, sizeof playlist);
+    playlist.vote = playlist.cars = 1;
+}
+static void playlist_match_key(MatchSetup *m, const char *key, const char *val)
+{
+    if (!strcmp(key, "game_type")) snprintf(m->game_type, sizeof m->game_type, "%s", val);
+    else if (!strcmp(key, "arena")) m->arena = clamp(atoi(val), 0, BATTLE_ARENAS + BATTLE_SECRET_ARENAS + 999);
+    else if (!strcmp(key, "opponents")) m->opponents = clamp(atoi(val), 0, BATTLE_OPPONENT_SLOTS);
+    else if (!strcmp(key, "opponent_cars")) ints(m->opponent, BATTLE_OPPONENT_SLOTS, val, -1, 9999, -1);
+    else if (!strcmp(key, "difficulty")) m->difficulty = clamp(atoi(val), 0, 2);
+    else if (!strcmp(key, "lives")) m->lives = clamp(atoi(val), 1, 10);
+    else if (!strcmp(key, "kills")) m->kills = clamp(atoi(val), 0, 99);
+    else if (!strcmp(key, "points")) m->points = clamp(atoi(val), 0, 1000);
+    else if (!strcmp(key, "time_limit")) m->time_limit = clamp(atoi(val), 0, 99);
+    else if (!strcmp(key, "teams")) m->teams = atoi(val) >= 2 ? clamp(atoi(val), 2, BATTLE_TEAM_COLORS) : 0;
+    else if (!strcmp(key, "opponent_teams")) ints(m->team, BATTLE_OPPONENT_SLOTS, val, 0, BATTLE_TEAM_COLORS - 1, 1);
+    else if (!strcmp(key, "player_teams")) ints(m->player_team, 16, val, 0, BATTLE_TEAM_COLORS - 1, 0);
+    else if (!strcmp(key, "friendly_fire")) m->no_friendly_fire = !strcmp(val, "off");
+    else if (!strcmp(key, "rules_set")) m->rules_set = atoi(val) != 0;
+    else if (!strcmp(key, "drivers")) m->drivers = (unsigned)strtoul(val, NULL, 16) & (ALL_DRIVERS | DRIVER_DT_OFF);
+    else if (!strcmp(key, "dark_tooth")) m->dark_tooth = atoi(val) != 0;
+    else if (!strcmp(key, "minion_random")) m->minion_random = atoi(val) != 0;
+    else if (!strcmp(key, "ai_targets")) m->ai_targets = clamp(atoi(val), 0, AI_TARGETS_COUNT - 1);
+    else if (!strcmp(key, "hazards")) m->hazards = (unsigned)strtoul(val, NULL, 16) & ALL_HAZARDS;
+    else if (!strcmp(key, "destructibles")) m->destructibles = (unsigned)strtoul(val, NULL, 16) & ALL_DEST;
+    else if (!strcmp(key, "falloff")) m->falloff = clamp(atoi(val), 0, FALL_COUNT - 1);
+}
+static void playlist_key(const char *section, const char *key, const char *val)
+{
+    if (!strcmp(section, "playlist")) {
+        if (!strcmp(key, "on")) playlist.on = atoi(val) != 0;
+        else if (!strcmp(key, "vote")) playlist.vote = atoi(val) != 0;
+        else if (!strcmp(key, "car_select")) playlist.cars = atoi(val) != 0;
+        else if (!strcmp(key, "first")) playlist.first = clamp(atoi(val), 0, BATTLE_PLAYLIST_MAX - 1);
+        return;
+    }
+    int match_part = !strncmp(section, "playlist_match", 14);
+    int n = atoi(section + (match_part ? 14 : 13));
+    if ((!match_part && strncmp(section, "playlist_type", 13)) || n < 1 || n > BATTLE_PLAYLIST_MAX) return;
+    while (playlist.n < n) { /* (an entry: the defaults first, its keys over them) */
+        match_defaults(&playlist.match[playlist.n]);
+        battle_type_defaults(&playlist.type[playlist.n], MODE_LAST_CAR);
+        playlist.n++;
+    }
+    if (match_part) playlist_match_key(&playlist.match[n - 1], key, val);
+    else type_key(&playlist.type[n - 1], key, val);
+    if (playlist.first >= playlist.n) playlist.first = 0;
+}
+static void playlist_write(FILE *f)
+{
+    fprintf(f, "\n[playlist]\n; the host's playlist (Network Play): on (1) or a single match (0), the vote for the next, car select\n"
+               "; between matches, the first match; each match's settings and game type in the sections after\n"
+               "on = %d\nvote = %d\ncar_select = %d\nfirst = %d\n", playlist.on, playlist.vote, playlist.cars, playlist.first);
+    for (int i = 0; i < playlist.n && i < BATTLE_PLAYLIST_MAX; i++) {
+        const MatchSetup *m = &playlist.match[i];
+        fprintf(f, "\n[playlist_match%d]\ngame_type = %s\narena = %d\nopponents = %d\n", i + 1, m->game_type, m->arena, m->opponents);
+        write_ints(f, "opponent_cars", m->opponent, BATTLE_OPPONENT_SLOTS);
+        fprintf(f, "difficulty = %d\nlives = %d\nkills = %d\npoints = %d\ntime_limit = %d\nteams = %d\n", m->difficulty, m->lives,
+                m->kills, m->points, m->time_limit, m->teams);
+        write_ints(f, "opponent_teams", m->team, BATTLE_OPPONENT_SLOTS);
+        write_ints(f, "player_teams", m->player_team, 16);
+        fprintf(f, "friendly_fire = %s\nrules_set = %d\ndrivers = %04x\ndark_tooth = %d\nminion_random = %d\nai_targets = %d\n"
+                   "hazards = %02x\ndestructibles = %02x\nfalloff = %d\n", m->no_friendly_fire ? "off" : "on", m->rules_set,
+                m->drivers, m->dark_tooth, m->minion_random, m->ai_targets, m->hazards, m->destructibles, m->falloff);
+        fprintf(f, "\n[playlist_type%d]\n", i + 1);
+        type_write(f, &playlist.type[i]);
     }
 }

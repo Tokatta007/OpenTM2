@@ -121,6 +121,7 @@ int cd_find_file(const char *path, uint32_t *lba, uint32_t *size);
 /* cd_audio.c: the host volumes (0-100), and which SPU voices are music,
  * checked each VBlank */
 void audio_set_volumes(int music, int effects);
+void audio_set_movie_volume(int percent); /* the movies' sound (Options, Audio, Videos) */
 void audio_volumes_vblank(void);
 void cd_audio_pause(int on);
 extern int spu_port_keyon;          /* hw.c: set while the port starts its own sounds (not thinned) */        /* cd_audio.c: the music stops where it is, and goes on */

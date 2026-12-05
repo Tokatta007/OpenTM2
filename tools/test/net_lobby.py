@@ -34,6 +34,8 @@ def one(secs, script, pad):
     _, _, env, extra = cb.SCENARIOS['net_host']
     if os.environ.get('NET_PAD_PRE'):  # (presses before the script's own: --machine-env K:NET_PAD_PRE=2700:start,2708:-)
         pad = os.environ['NET_PAD_PRE'] + ',' + pad
+    if os.environ.get('NET_PAD_POST'):  # (presses after the script's own, later than its last: --machine-env K:NET_PAD_POST=9000:l2,9006:-)
+        pad = pad + ',' + os.environ['NET_PAD_POST']
     env = dict(env, TM2PC_NET_SCRIPT=script, TM2PC_PAD1_SCRIPT=pad, TM2PC_NET_LOCAL='1', TM2PC_NET_PORT='47200',
                TM2PC_NET_JOIN_ADDR='127.0.0.1:47200', TM2PC_TEST_NO_OWN_PAGE='1',  # (the scripts' X presses in the lobby: no player page)
                TM2PC_TEST_KILL='' if os.environ.get('NET_KILLS') == 'none' else os.environ.get('NET_KILLS') or KILLS,
@@ -43,6 +45,8 @@ def one(secs, script, pad):
     extra = dict(extra, CBTest={'battle': ['lives = 1']})
     if os.environ.get('NET_BATTLE'):  # (more of the profile's [battle] lines: NET_BATTLE="opponents = 0;lives = 5")
         extra['CBTest']['battle'] += [l.strip() for l in os.environ['NET_BATTLE'].split(';')]
+    if os.environ.get('NET_VERSUS'):  # (the profile's [versus_tournament] lines: NET_VERSUS="versus_sudden_death = 15")
+        extra['CBTest']['versus_tournament'] = [l.strip() for l in os.environ['NET_VERSUS'].split(';')]
     if os.environ.get('NET_HUD'):  # (the profile's [hud] lines: NET_HUD="hud_mirror = on")
         extra['CBTest']['hud'] = [l.strip() for l in os.environ['NET_HUD'].split(';')]
     if os.environ.get('NET_CONTROLS'):  # (the profile's [controls] lines: --machine-env K:NET_CONTROLS="jump_safety = 100")
@@ -99,6 +103,8 @@ def main():
     ap.add_argument('--game', type=int, default=0, help="the server's game (1 Co-op Tournament, 2 Survival)")
     ap.add_argument('--migrate-start', action='store_true', help='with --quit-host: the new host starts the match (tests hook)')
     ap.add_argument('--quit-host', type=int, default=0, help='the host quits after this many seconds (another machine takes over)')
+    ap.add_argument('--join-quit', action='append', default=[], help='K:LATE:QUIT, machine K joins LATE seconds late and quits '
+                    'after QUIT seconds (another player joining and leaving, besides --late/--quit-last)')
     ap.add_argument('--split', action='append', type=int, default=[], help='machine K a split screen of two players (its player 2 '
                     'signed in and through car select; with --machine-env K:TM2PC_TEST_SPECTATE=2 a spectator)')
     a = ap.parse_args()
@@ -124,6 +130,9 @@ def main():
             script += ',-,-,-,x' * 200
         if a.late and k == a.players - 1:  # (0.2 s a script step: its Join that much later)
             script = W(a.late * 5) + ',' + script
+        jq = [j.split(':') for j in a.join_quit if int(j.split(':')[0]) == k + 1]
+        if jq:
+            script = W(int(jq[0][1]) * 5) + ',' + script
         e = dict(os.environ, CB_DEV=str(REPO / 'build' / dev), CB_OUT=str(REPO / 'build' / 'test-net'), NET_NAME='lobby_' + dev,
                  SDL_AUDIO_DRIVER='dummy', SDL_WINDOW_ACTIVATE_WHEN_SHOWN='0', SDL_WINDOW_ACTIVATE_WHEN_RAISED='0', NET_PLAYLIST='1' if a.playlist else '',
                  NET_TIMED='1' if a.quit_last or a.quit_host or a.late else '')
@@ -142,6 +151,8 @@ def main():
             e['TM2PC_NET_TEST_MIGRATE_START'] = '1'
         # (a late machine: the same kills; which have fired comes with the host's state)
         secs = a.quit_last if a.quit_last and k == a.players - 1 else a.quit_host if a.quit_host and k == 0 else a.secs
+        if jq:
+            secs = int(jq[0][2])
         # (the scripts through the environment: a long run of '-,-,-' on a command line is refused on some PCs, Access is denied)
         e.update(NET_ONE_SCRIPT=script, NET_ONE_PAD=pad)
         runs.append(subprocess.Popen([sys.executable, __file__, '--secs', str(secs), '--one', 'env', 'env'], env=e,

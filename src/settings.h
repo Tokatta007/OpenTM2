@@ -96,6 +96,7 @@ typedef struct {
     int mic_gate;       /* open mic: the microphone gate, 1-10: how loud a voice must be to send (1 the quietest) */
     char mic[128];      /* the microphone's name ("": the system's default) */
     int mic_auto_level; /* your voice sent at an even loudness (a quiet microphone raised, a loud one lowered) */
+    int videos;         /* the movies' and ending videos' sound, 0-100 (cd_audio.c's XA) */
 } GameSettings;
 extern GameSettings settings_game;
 /* [network] masters: the master servers, "host:port, host:port"; the ini's empty: the game's own list, this (the main

@@ -3,6 +3,12 @@
 #pragma once
 
 #define BIND_ACTIONS 12
+
+/* the controller's vibration (0 off, 1..4: 25..100%) and light bar (0 the player's or team's color, 1 health, 2 off) */
+int bind_rumble(int player);
+void bind_set_rumble(int player, int v);
+int bind_light_bar(int player);
+void bind_set_light_bar(int player, int v);
 #define BIND_BUTTONS 14   /* the game's button numbers 1..14 */
 #define BIND_STICK 17       /* the right stick's Up, Down, Left, Right (17..20): any action's, as a button (Sage's, 2026-11-23) */
 #define BIND_LSTICK 21      /* the left stick's Up, Down, Left, Right (21..24): a direction with an action of its own stops

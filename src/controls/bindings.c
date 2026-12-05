@@ -122,6 +122,16 @@ static int jump_safety[4] = {1, 1, 1, 1};
 static const char *const jump_safety_keys[6] = {"off", "50", "100", "150", "200", "250"}; /* (200, 250: Oaf's 2026-12-01) */
 int bind_jump_safety(int player) { return player >= 0 && player <= 3 ? jump_safety[player] : 0; }
 void bind_set_jump_safety(int player, int v) { if (player >= 0 && player <= 3 && v >= 0 && v <= 5) jump_safety[player] = v; }
+/* the controller's vibration (off, 25 .. 100%) and its light bar (the player's color or the team's, the car's health,
+ * off) per player (the user's 2026-12-05; vplus/rumble.c) */
+static int rumble_level[4] = {4, 4, 4, 4};
+static const char *const rumble_keys[5] = {"off", "25", "50", "75", "100"};
+int bind_rumble(int player) { return player >= 0 && player <= 3 ? rumble_level[player] : 0; }
+void bind_set_rumble(int player, int v) { if (player >= 0 && player <= 3 && v >= 0 && v <= 4) rumble_level[player] = v; }
+static int light_bar[4];
+static const char *const light_bar_keys[3] = {"color", "health", "off"};
+int bind_light_bar(int player) { return player >= 0 && player <= 3 ? light_bar[player] : 0; }
+void bind_set_light_bar(int player, int v) { if (player >= 0 && player <= 3 && v >= 0 && v <= 2) light_bar[player] = v; }
 void bind_set_jump_combo(int player, int on) { if (player >= 0 && player <= 3) jump_combo[player] = on != 0; }
 int bind_easy_energy(int player) { return player >= 0 && player <= 3 && easy_energy[player]; }
 void bind_set_easy_energy(int player, int on) { if (player >= 0 && player <= 3) easy_energy[player] = on != 0; }
@@ -374,6 +384,14 @@ int bind_ini_key(const char *key, const char *val)
             for (int v = 0; v < 6; v++) if (!strcmp(val, jump_safety_keys[v])) jump_safety[p] = v;
             return 1;
         }
+        if (!strcmp(key + 3, "vibration")) {
+            for (int v = 0; v < 5; v++) if (!strcmp(val, rumble_keys[v])) rumble_level[p] = v;
+            return 1;
+        }
+        if (!strcmp(key + 3, "light_bar")) {
+            for (int v = 0; v < 3; v++) if (!strcmp(val, light_bar_keys[v])) light_bar[p] = v;
+            return 1;
+        }
         if (!strcmp(key + 3, "energy_dpad")) { easy_energy[p] = on; return 1; }
         for (int w = 0; w < BIND_PADS; w++) { /* Start, Select */
             size_t n = strlen(pad_keys[w]);
@@ -504,6 +522,9 @@ void bind_ini_write(FILE *f)
                "p2_no_backwards_steering = %s\n", steer_keep[1] ? "yes" : "no");
     fprintf(f, "; with L1 + R1 jump, a lone L1 / R1 waits this long (ms) for the other before switching weapons: off, 50, 100, 150\n"
                "p2_jump_safety = %s\n", jump_safety_keys[jump_safety[1]]);
+    fprintf(f, "; the controller's vibration: off, 25, 50, 75 or 100 (%%); its light bar: color (the player's or the team's),\n"
+               "; health (the car's) or off\n"
+               "p2_vibration = %s\np2_light_bar = %s\n", rumble_keys[rumble_level[1]], light_bar_keys[light_bar[1]]);
 }
 
 /* ---- player 1's, in the profile ---- */
@@ -525,6 +546,8 @@ void bind_player1_defaults(void)
     memset(energy_key[0], 0, sizeof energy_key[0]);
     jump_combo[0] = easy_energy[0] = 0;
     jump_safety[0] = 1;
+    rumble_level[0] = 4;
+    light_bar[0] = 0;
     analog_steer[0] = 1;
     analog_throttle[0] = 1;
     steer_keep[0] = 1;
@@ -549,6 +572,8 @@ void bind_player2_defaults(void)
     settings_game.keypad[1] = 0;
     jump_combo[1] = easy_energy[1] = 0;
     jump_safety[1] = 1;
+    rumble_level[1] = 4;
+    light_bar[1] = 0;
     analog_steer[1] = 1;
     analog_throttle[1] = 1;
     steer_keep[1] = 1;
@@ -574,6 +599,9 @@ void bind_profile_write_p2(FILE *f)
                "no_backwards_steering = %s\n", steer_keep[1] ? "yes" : "no");
     fprintf(f, "; with L1 + R1 jump, a lone L1 / R1 waits this long (ms) for the other before switching weapons: off, 50, 100, 150\n"
                "jump_safety = %s\n", jump_safety_keys[jump_safety[1]]);
+    fprintf(f, "; the controller's vibration: off, 25, 50, 75 or 100 (%%); its light bar: color (the player's or the team's),\n"
+               "; health (the car's) or off\n"
+               "vibration = %s\nlight_bar = %s\n", rumble_keys[rumble_level[1]], light_bar_keys[light_bar[1]]);
 }
 
 int bind_profile_key_p2(const char *key, const char *val)
@@ -603,6 +631,8 @@ void bind_player_defaults(int p)
     keypad34[p - 2] = 0;
     jump_combo[p] = easy_energy[p] = 0;
     jump_safety[p] = 1;
+    rumble_level[p] = 4;
+    light_bar[p] = 0;
     analog_steer[p] = 1;
     analog_throttle[p] = 1;
     steer_keep[p] = 1;
@@ -660,6 +690,9 @@ void bind_profile_write(FILE *f)
                "no_backwards_steering = %s\n", steer_keep[0] ? "yes" : "no");
     fprintf(f, "; with L1 + R1 jump, a lone L1 / R1 waits this long (ms) for the other before switching weapons: off, 50, 100, 150\n"
                "jump_safety = %s\n", jump_safety_keys[jump_safety[0]]);
+    fprintf(f, "; the controller's vibration: off, 25, 50, 75 or 100 (%%); its light bar: color (the player's or the team's),\n"
+               "; health (the car's) or off\n"
+               "vibration = %s\nlight_bar = %s\n", rumble_keys[rumble_level[0]], light_bar_keys[light_bar[0]]);
 }
 
 /* sub_801206F4(layout, port), wrapped: the player's own buttons on top. */
