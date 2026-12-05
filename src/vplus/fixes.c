@@ -1870,6 +1870,7 @@ static int lives_round;   /* 1 a Challenge Match's lives, 2 the tournament's (se
 /* A Challenge Match's start (and a rematch's): every player's lives */
 static void ai_lives_start(void);
 static int human_gone[CARS_HUMANS_MAX]; /* online: the player's machine left the match (its car out until it comes back) */
+static uint8_t gone_type[CARS_HUMANS_MAX]; /* online: a player who left: their car's type, parked (vacant record) since; 0 none */
 static int gone_left[CARS_HUMANS_MAX];  /* (their lives left as they went: theirs again when they come back) */
 static int handed[CARS_HUMANS_MAX];     /* online: the computer record + 1 that drives the player's car since they left
                                          * (decomp request 50, portHumanHandOver; 0: none) */
@@ -1887,6 +1888,7 @@ void vp_lives_match_start(void)
     int ui_tour_lives(int p); /* ui/options.c: a custom tournament's lives for this stage (0: not one) */
     for (int i = 0; i < CARS_HUMANS_MAX; i++) life[i].left = (ui_tour_lives(i) > 0 ? ui_tour_lives(i) : battle_lives()) - 1;
     memset(human_gone, 0, sizeof human_gone);
+    memset(gone_type, 0, sizeof gone_type);
     memset(dropped_bot, 0, sizeof dropped_bot); /* (a new match: every computer car its own again) */
     team_pool_start();
 }
@@ -7498,6 +7500,7 @@ static void spectators_frame(void)
                                                                 * game's won test needs that record) */
         if (!((spec_humans >> h) & 1) || mem_r8(&M.cpu, HUMAN_REC(h) + 0x9C)) continue;
         life[h].left = 0;
+        lives_hud_put(h);
         int rr = leave ? (int)guest_call(leave, (uint32_t)h, 0, 0, 0) : -1;
         if (rr != h) { /* (refused: out the old way, no one's kill) */
             uint32_t id = h < 7 ? (uint32_t)h + 1 : h == 7 ? 9u : (uint32_t)h + 3;
@@ -7560,6 +7563,7 @@ static void versus_frame(void) /* the boss round: at its start every player not 
         if (versus.podium ? (versus.podium >> h) & 1 : versus.tiebreak ? (versus.tiebreak >> h) & 1 && h < 16 : h == versus.duel_w || h == versus.duel_b) continue;
         if (mem_r8(&M.cpu, HUMAN_REC(h) + 0x9C)) continue;
         life[h].left = 0;
+        lives_hud_put(h); /* (their corner: Lives 0 while they watch, not the stage before's count; the user's 2026-12-04) */
         /* parked, not destroyed (the user's 2026-11-07: they spawned and died at once, in the kill feed, and
          * "Enemies Remaining" counted them): the decomp's leave (HUMANS16_PLAN.md 8.1: the car parked, its shots and
          * every reference gone, the record vacant until the next load; in the rollback state) */
@@ -7705,6 +7709,24 @@ void vp_human_left(int h)
     if (!human_gone[h]) gone_left[h] = life[h].left;
     human_gone[h] = 1; /* (a tournament's next level: its car is back, out again) */
     life[h].left = 0;
+    /* parked out of the arena (the decomp's leave, as a Versus boss round's watchers: its shots and every reference
+     * gone, the record vacant until the next load), the wreck too: not destroyed. A destroyed car's wreck stayed in the
+     * arena, solid once it was blown apart and gone from sight, and at a stage's start the players who had left died
+     * at once, in the kill feed (the 2026-12-04 event). The last player present: the old way */
+    static uint32_t leave = 1;
+    if (leave == 1) leave = port_sym("portHumanLeave");
+    uint32_t type = mem_r32(&M.cpu, HUMAN_REC(h) + 0x90) & 0xFF;
+    int r = leave ? (int)guest_call(leave, (uint32_t)h, 0, 0, 0) : -1;
+    if (r == h || r == -1 /* (TM2_HUMAN_ERR_RECORD: vacant, parked already) */) {
+        if (r == h) gone_type[h] = (uint8_t)type;
+        life[h].at = watch_at[h] = 0;
+        lives_hud_put(h);
+        if (vp_duo()) duo_player_out(h); /* (out: their place, as a player out of lives) */
+        coop_out[h] = 1; /* (not a driver: no respawn, no win check, the enemies' count) */
+        if (versus.on && !versus.out_at[h]) versus.out_at[h] = vp_gv() + 1;
+        fprintf(stderr, "lives: player %d left the match: the car is out (%s)\n", h + 1, r == h ? "parked" : "parked already");
+        return;
+    }
     fprintf(stderr, "lives: player %d left the match: the car is out\n", h + 1);
     if (!mem_r8(&M.cpu, HUMAN_REC(h) + 0x9C)) { /* driving: destroyed (the game's death, then out) */
         uint32_t id = h < 7 ? (uint32_t)h + 1 : h == 7 ? 9u : (uint32_t)h + 3; /* (its object id: players.h TM2_HUMAN_ID) */
@@ -7880,6 +7902,27 @@ void vp_human_back(int h)
         fprintf(stderr, "lives: player %d drives their car again (from computer record %d)\n", h + 1, j);
         return;
     }
+    if (gone_type[h]) { /* (parked when they left, the record vacant: a fresh start on a free car of their type,
+                         * portHumanRejoin, as a player dropping in; lives as they were) */
+        uint32_t free_of = port_sym("portHumanFreeGroupOfType"), rejoin = port_sym("portHumanRejoin");
+        int g = free_of ? (int)guest_call(free_of, gone_type[h], 0, 0, 0) : 0;
+        humans_local_put(h, 1); /* (its machine, its lives: written before, as the decomp asks) */
+        life[h].left = gone_left[h];
+        life[h].at = life[h].shield_off = watch_at[h] = 0;
+        lives_hud_put(h);
+        int r = g > 0 && rejoin ? (int)guest_call(rejoin, (uint32_t)h, (uint32_t)g, (uint32_t)-1, 0) : -100;
+        if (r != h) {
+            fprintf(stderr, "lives: player %d cannot come back (group %d, rejoin %d): watching\n", h + 1, g, r);
+            life[h].left = 0;
+            humans_local_put(h, 0);
+            return;
+        }
+        gone_type[h] = 0;
+        human_gone[h] = coop_out[h] = surv_down[h] = 0;
+        if (versus.on) versus.out_at[h] = 0;
+        fprintf(stderr, "lives: player %d is back in the match (a fresh car)\n", h + 1);
+        return;
+    }
     human_gone[h] = 0;
     coop_out[h] = 0;
     surv_down[h] = 0;
@@ -7887,6 +7930,12 @@ void vp_human_back(int h)
     life[h].at = 0;
     lives_hud_put(h);
     respawn_human(h);
+    if (!mem_r32(&M.cpu, HUMAN_REC(h) + 0x1F4)) { /* (parked in a stage before: the leave cleared the record's damageable,
+                                                  * and a stage's load sets it only for a record never driven: they
+                                                  * would drive unhurt, as the boss round's watchers once did) */
+        mem_w32(&M.cpu, HUMAN_REC(h) + 0x1F4, 1);
+        fprintf(stderr, "lives: player %d takes damage again\n", h + 1);
+    }
     fprintf(stderr, "lives: player %d is back in the match\n", h + 1);
 }
 /* ---- Sudden death (Last Car Standing, the game type's; the user's 2026-11-25) ----
@@ -8221,7 +8270,7 @@ void vp_keep_register(void)
     KEEP(burn_wait); KEEP(jc_opp); /* (Deathmatch's computer cars wait the last death's burning: a machine in mid-match had 180, the
                                     * host 420; the Juggernaut car's parked record) */
     KEEP(test_round_gv); KEEP(test_round_fired); KEEP(test_round_n); /* (tests, trailer: the round's kills, as the host's) */
-    KEEP(human_gone); KEEP(gone_left); KEEP(handed); KEEP(ai_team_plus1); KEEP(back_wait); KEEP(dropped_bot); /* (online: who left, who may come back) */
+    KEEP(human_gone); KEEP(gone_type); KEEP(gone_left); KEEP(handed); KEEP(ai_team_plus1); KEEP(back_wait); KEEP(dropped_bot); /* (online: who left, who may come back) */
     KEEP(jump_wait_dir); KEEP(jump_wait_at); /* (L1 + R1 jump: a lone shoulder's weapon switch waiting) */
 #undef KEEP
 }

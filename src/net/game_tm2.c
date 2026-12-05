@@ -1207,6 +1207,27 @@ static void slot_events(int32_t f)
     }
 }
 int ui_net_quit_take(void); /* ui/options.c: the online menu's QUIT chosen */
+/* (a battle's start) the players out of it: ng.gone, and every slot the session has ended by now. A player joining a
+ * Versus Tournament from its next stage who left before it began was not in ng.gone at that stage's start (in from the
+ * stage after): their car stayed in it, undriven, and in the 2026-12-04 event's Paris the host's game parted from every
+ * other machine's all stage (88 desyncs; Balthasar's car stayed in Moscow the same way). The session's ends are the same
+ * on every machine. */
+static uint32_t gone_at_start(void)
+{
+    const Rollback *rb = ses_rollback(ng.ses);
+    int32_t now = rb_now(rb);
+    for (int h = 0; h < ng.humans && h < NG_PLAYERS && h < RB_MAX_SLOTS; h++) {
+        int32_t a, b;
+        rb_slot_get_interval(rb, h, &a, &b);
+        if (b != RB_NEVER && b > 0 && now >= b && !((ng.gone >> h) & 1)) {
+            ng.gone |= 1u << h;
+            ng.back &= ~(1u << h);
+            ng.told_gone |= 1u << h; /* (told when it left) */
+            if (!rbs_resimulating) fprintf(stderr, "network: player %d out of this battle (left at step %d)\n", h + 1, (int)b);
+        }
+    }
+    return ng.gone;
+}
 static void frame_body(void)
 {
     if (ng.gave_up) return; /* (the match ended before this machine was in: its battle quitting, then the lobby) */
@@ -1267,8 +1288,9 @@ static void frame_body(void)
              * the host from both machines, 39 pieces, the leaver's car and what it did) */
             ng.left_done = 1;
             if (ses_host(ng.ses) == ng.node) {
+                uint32_t gone = gone_at_start();
                 for (int h = 0; h < ng.humans && h < NG_PLAYERS; h++)
-                    if ((ng.gone >> h) & 1) vp_human_left(h);
+                    if ((gone >> h) & 1) vp_human_left(h);
                 rbs_dmd_again();
                 for (int n = 0; n < SES_MAX_NODES; n++)
                     if (n != ng.node && ses_present(ng.ses, n)) ses_push_state(ng.ses, n, now_ms()); /* (every machine in it: one in since, watching or playing, too) */
@@ -1530,10 +1552,12 @@ static void frame_body(void)
         fprintf(stderr, "network: step %d gv %llu vblanks %llu\n", (int)rb_now(ses_rollback(ng.ses)) - 1, (unsigned long long)vp_gv(),
                 (unsigned long long)M.vblanks);
     }
-    if (ng.battle_steps == 1 && !ng.left_done) /* (a battle's first step: the players who left stay out, every machine at
-                                                 * this step; a battle from the host's state has it already) */
+    if (ng.battle_steps == 1 && !ng.left_done) { /* (a battle's first step: the players who left stay out, every machine at
+                                                   * this step; a battle from the host's state has it already) */
+        uint32_t gone = gone_at_start();
         for (int h = 0; h < ng.humans && h < NG_PLAYERS; h++)
-            if ((ng.gone >> h) & 1) vp_human_left(h);
+            if ((gone >> h) & 1) vp_human_left(h);
+    }
     if (getenv("TM2PC_NET_DMDDUMP") && getenv("TM2PC_STATE_LOG")) { /* tests: the hashed model fields, every 8th step
                                                                      * from the given one for 400 (a file) */
         static FILE *df;
