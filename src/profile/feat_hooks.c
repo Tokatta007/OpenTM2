@@ -323,12 +323,12 @@ void feat_Damage(CPU *c) /* sub_800E5628(victim id, amount, dir, type, attacker 
         fprintf(stderr, "team hit attack: slot %d -> slot %d, attack %d\n", attacker, r16s(rec + (human ? 4u : 6u)), attack);
     c->r[5] = (uint32_t)vp_mode_damage(r16s(rec + (human ? 4u : 6u)), attacker, attack == A_RAM, (int)c->r[5]);
     uint32_t hp_at = rec + (human ? 0x1F0u : 0x5A0u);
-    int32_t before = r32s(hp_at);
+    int32_t before = r32s(hp_at), amount = (int32_t)c->r[5];
     F_800E5628_orig(c);
     int32_t after = r32s(hp_at);
     if (getenv("TM2PC_FEAT_DEBUG"))
-        fprintf(stderr, "feat damage: victim %d (key %d) hp %d -> %d attacker %d attack %d ra %08x\n", id, key, before,
-                after, attacker, attack, ra);
+        fprintf(stderr, "feat damage: victim %d (key %d) hp %d -> %d amount %d attacker %d attack %d ra %08x\n", id, key,
+                before, after, amount, attacker, attack, ra);
     if (attack == A_NONE) return;
     int victim_slot = r16s(rec + (human ? 4u : 6u));
     if (attacker >= 0 && attacker != victim_slot && after < before) /* the tally: damage dealt (to a wreck: what it had) */
@@ -635,6 +635,17 @@ void feats_frame(void)
             mem_w32(&M.cpu, h + 0x704, (uint32_t)z);
             mem_w32(&M.cpu, h + 0x710, (uint32_t)yaw);
         }
+        static int t2[6] = {-2}; /* tests: TM2PC_TEST_TELEPORT2=k:x,y,z,yaw@frame, player k + 1 placed as well (the boomerang's way back) */
+        if (t2[0] == -2) {
+            t2[0] = -1;
+            if (getenv("TM2PC_TEST_TELEPORT2"))
+                sscanf(getenv("TM2PC_TEST_TELEPORT2"), "%d:%d,%d,%d,%d@%d", &t2[0], &t2[1], &t2[2], &t2[3], &t2[4], &t2[5]);
+        }
+        if (t2[0] >= 0 && n == t2[5]) {
+            uint32_t h2 = human_rec(t2[0]);
+            for (int i = 0; i < 3; i++) mem_w32(&M.cpu, h2 + 0x6FC + 4u * (uint32_t)i, (uint32_t)t2[1 + i]);
+            mem_w32(&M.cpu, h2 + 0x710, (uint32_t)t2[4]);
+        }
         static int scan[6] = {-1}; /* tests: TM2PC_TEST_SCAN=cx,cy,radius,step,z@frame: player 1 swept over a grid, 3 frames a spot */
         if (scan[0] == -1) {
             scan[0] = -2;
@@ -649,6 +660,14 @@ void feats_frame(void)
                 mem_w8(&M.cpu, h + 0x9C, 0); /* (alive) */
                 mem_w32(&M.cpu, h + 0x1F0, 300); /* (its health kept) */
             }
+        }
+        static int boom_dbg = -1; /* tests: TM2PC_BOOMERANG_DEBUG, each boomerang's (type 51) damage as it changes */
+        if (boom_dbg < 0) boom_dbg = getenv("TM2PC_BOOMERANG_DEBUG") != NULL;
+        for (int i = 0; boom_dbg && i < PROJ_N; i++) {
+            static int16_t seen[PROJ_MAX];
+            uint32_t r = PROJECTILES + (uint32_t)i * PROJECTILE_SIZE;
+            int16_t dmg = r16s(r + 2) == 51 && r16s(r + 4) > 0 ? r16s(r + 0x0A) : 0;
+            if (dmg != seen[i]) fprintf(stderr, "boomerang: frame %d record %d damage %d (target %08x)\n", n, i, dmg, mem_r32(&M.cpu, r + 0x38)), seen[i] = dmg;
         }
         static long long tour = -2; /* tests: TM2PC_TEST_PICKUP_TOUR=vblank: that player put on each pickup slot in turn,
                                      * 120 gameplay VBlanks each (its position, pickupSlots +4), from that VBlank (the

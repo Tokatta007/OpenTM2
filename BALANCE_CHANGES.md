@@ -7,6 +7,16 @@ The newest update is at the top.
 
 ---
 
+## v1.1.12 (unreleased)
+
+### Characters (V1.1.12)
+
+#### Roadkill
+
+- **Special damage going out:** 10 → 12. Coming back it still does 40.
+
+---
+
 ## v1.1.11 (December 5, 2026)
 
 ### General (V1.1.11)

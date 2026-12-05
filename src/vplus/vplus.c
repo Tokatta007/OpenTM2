@@ -131,7 +131,7 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_CARSEL_BORDERS] = { "carsel_borders", "Color borders in car select", VP_CAT_CAR_SELECT,
         "With 2-4 players, each big portrait gets a border and a P1-P4 tag in the player's color." },
     [VP_BAL_ROADKILL] = { "bal_roadkill", "Roadkill balancing", VP_CAT_CHARACTERS,
-        "His boomerang always gives its charge back when it returns to his car. The original sometimes let it vanish next to him." },
+        "His boomerang does 12 damage going out (was 10) and 40 coming back, and always gives its charge back when it returns to his car. The original sometimes let it vanish next to him." },
     [VP_BAL_GUN_RANGE] = { "bal_gun_range", "Machine gun range", VP_CAT_BALANCING,
         "Machine-gun bullets fly 25% farther before they fade, as in the PC version." },
     [VP_BAL_PICKUP_PASS] = { "bal_pickup_pass", "Shots through pickups", VP_CAT_BALANCING,
