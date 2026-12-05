@@ -587,7 +587,12 @@ void feat_Pickup(CPU *c) /* sub_8010AFC8(car, human, id, map slot) */
     }
     int slot = (int)c->r[7];
     extern int vp_msg_player;
-    vp_msg_player = c->r[5] & 0xFF ? r16s(c->r[4]) : -2; /* its messages: that player's (a computer car: none shown) */
+    int humans_slot(int h); /* vplus/humans.c: the human's screen on this machine (-1: another machine's) */
+    int screen = c->r[5] & 0xFF ? humans_slot(r16s(c->r[4])) : -1;
+    vp_msg_player = screen >= 0 ? screen : -2; /* its messages: that player's screen (a computer car or another machine's
+                                                * player: none shown; online the human's number is not this PC's screen:
+                                                * a split PC's player 1's pickups read on player 2's screen, player 2's
+                                                * nowhere, Godslayer's nephew's 2026-12-04) */
     F_8010AFC8_orig(c);
     vp_msg_player = -1;
     vp_pickup_taken(slot);
@@ -643,6 +648,25 @@ void feats_frame(void)
                 mem_w32(&M.cpu, h + 0x704, (uint32_t)scan[4]);
                 mem_w8(&M.cpu, h + 0x9C, 0); /* (alive) */
                 mem_w32(&M.cpu, h + 0x1F0, 300); /* (its health kept) */
+            }
+        }
+        static long long tour = -2; /* tests: TM2PC_TEST_PICKUP_TOUR=vblank: that player put on each pickup slot in turn,
+                                     * 120 gameplay VBlanks each (its position, pickupSlots +4), from that VBlank (the
+                                     * gameplay clock: the same step on every machine online) */
+        if (tour == -2) tour = getenv("TM2PC_TEST_PICKUP_TOUR") ? atoll(getenv("TM2PC_TEST_PICKUP_TOUR")) : -1;
+        long long g = (long long)vp_gv() - tour;
+        if (tour >= 0 && g >= 0 && g / 120 < 50) {
+            uint32_t s = GA(0x80183F7Cu) + 16u * (uint32_t)(g / 120);
+            if (mem_r16(&M.cpu, s)) {
+                static long long told = -1;
+                if (told != g / 120)
+                    told = g / 120, fprintf(stderr, "pickup tour: gv %lld slot %lld kind %d active %d at %d %d %d\n", g + tour, g / 120,
+                                            r16s(s), r16s(s + 2), r32s(s + 4), r32s(s + 8), r32s(s + 12));
+                if (g % 120 < 12) {
+                    mem_w32(&M.cpu, h + 0x6FC, mem_r32(&M.cpu, s + 4));
+                    mem_w32(&M.cpu, h + 0x700, mem_r32(&M.cpu, s + 8));
+                    mem_w32(&M.cpu, h + 0x704, mem_r32(&M.cpu, s + 12));
+                }
             }
         }
         if (getenv("TM2PC_TEST_VIEW") && n >= 30) mem_w32(&M.cpu, h + 0x10C, (uint32_t)atoi(getenv("TM2PC_TEST_VIEW")));

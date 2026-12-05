@@ -4235,7 +4235,8 @@ static void split_message_print(CPU *c, int player, int x, int y)
     if (ui_survival()) id = (int)mem_r32(c, GA(0x80183F00u));   /* hudMessageCurrent[0] */
     else if (vp_gv() < split_msg[player & 3].until) id = split_msg[player & 3].id;
     else if ((mem_r32(c, GA(0x8018101Cu)) > 0 || mem_r32(c, GA(0x80181014u)) > 1) && !vp_dm()) { /* the cars still to beat */
-        int left = vp_duo() || mem_r32(c, GA(0x8018101Cu)) == 0 ? duo_enemies(player & 3) : (int)mem_r32(c, AI_REMAINING);
+        int left = vp_duo() || mem_r32(c, GA(0x8018101Cu)) == 0 ? duo_enemies(humans_view_human(player & 3)) : (int)mem_r32(c, AI_REMAINING); /* (the
+                                             * view's human: online not the view's number) */
         if (left > 12) { /* (past the table's "Enemies: 12": the true number) */
             char t[16];
             snprintf(t, sizeof t, "Enemies: %d", left);
