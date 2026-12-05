@@ -496,6 +496,33 @@ static uint64_t block_hash(const uint8_t *p, size_t n)
     for (size_t i = 0; i < n; i++) h = (h ^ p[i]) * 1099511628211ull;
     return h;
 }
+/* Each machine's own part of the VRAM: the PS1 screen buffers, x 0..639 of rows 0..239 (two 320 x 240 side by side;
+ * measured, the only VRAM two machines' loads of one arena differ in). Its frames, never sent nor taken. Everything
+ * else in the VRAM (the textures and their palettes, rows 240..511 and x 640.. of rows 0..239) is the host's, byte for
+ * byte: before, rows 0..479 were kept whole (blocks of 4 KB, 2 rows each), so a host whose textures and palettes lay
+ * elsewhere (the user's 2026-12-05, Kusanagi765's server) sent its RAM pointing at its own places and its palette rows
+ * 480.., and the joiner drew with its own textures there: every arena "MissingNo" colors */
+enum { FB_ROWS = 240, FB_ROW_BYTES = 640 * 2, VRAM_ROW_BYTES = 1024 * 2 };
+static int own_byte(size_t o, size_t vram_at) /* (state offset o: a screen buffer's byte) */
+{
+    if (o < vram_at) return 0;
+    size_t v = o - vram_at;
+    return v < (size_t)FB_ROWS * VRAM_ROW_BYTES && v % VRAM_ROW_BYTES < FB_ROW_BYTES;
+}
+static int block_has_own(size_t at, size_t k, size_t vram_at)
+{
+    return at + k > vram_at && at < vram_at + (size_t)FB_ROWS * VRAM_ROW_BYTES;
+}
+/* a block's hash without the screen buffers' bytes (at: its offset in the state) */
+static uint64_t block_hash_shared(const uint8_t *p, size_t at, size_t k)
+{
+    size_t vram_at = killcam_state_size() + 12;
+    if (!block_has_own(at, k, vram_at)) return block_hash(p, k);
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < k; i++)
+        if (!own_byte(at + i, vram_at)) h = (h ^ p[i]) * 1099511628211ull;
+    return h;
+}
 static int work_room(size_t n)
 {
     if (work_cap >= n) return 1;
@@ -528,7 +555,7 @@ static int base_send(void) /* (a joiner, its battle loaded) its own state kept, 
     if (stepped) put_u32(work + 12, (uint32_t)rb_now(ses_rollback(ng.ses)));
     for (uint32_t b = 0; b < nb; b++) {
         size_t at = (size_t)b * BASE_BLOCK, k = n - at < BASE_BLOCK ? n - at : BASE_BLOCK;
-        uint64_t h = block_hash(base_raw + at, k);
+        uint64_t h = block_hash_shared(base_raw + at, at, k);
         put_u32(work + hd + 8 * b, (uint32_t)h);
         put_u32(work + hd + 4 + 8 * b, (uint32_t)(h >> 32));
     }
@@ -566,7 +593,7 @@ static size_t delta_make(const uint8_t *src, size_t n, uint8_t *out, size_t cap)
         size_t at = (size_t)b * BASE_BLOCK, k = n - at < BASE_BLOCK ? n - at : BASE_BLOCK;
         size_t bk = b < bnb ? (bn - at < BASE_BLOCK ? bn - at : BASE_BLOCK) : 0; /* (its block's length: 0 past its end) */
         if (bk == k) { /* (as long as ours: compared; else sent) */
-            uint64_t h = block_hash(src + at, k), theirs = get_u32(base + hd + 8 * b) | (uint64_t)get_u32(base + hd + 4 + 8 * b) << 32;
+            uint64_t h = block_hash_shared(src + at, at, k), theirs =get_u32(base + hd + 8 * b) | (uint64_t)get_u32(base + hd + 4 + 8 * b) << 32;
             if (h == theirs) continue;
         }
         if (at >= 8) { /* (a resync's and a match start's: the drawing's packet buffers are each machine's own, rebuilt every frame
@@ -575,10 +602,7 @@ static size_t delta_make(const uint8_t *src, size_t n, uint8_t *out, size_t cap)
             if (pb == 1) pb = port_sym("portPacketBuffers");
             uint32_t a = 0x80000000u + (uint32_t)(at - 8);
             if (pb && a >= pb && a + (uint32_t)k <= pb + 3904000u) continue;
-            /* (and the PS1 screen buffers, VRAM rows 0..479 (2 rows a block): each machine's own frames; measured, every
-             * VRAM block that differed in a resync was rows 0..239) */
-            size_t ks = killcam_state_size();
-            if (at >= ks + 12 && at + k <= ks + 12 + 480u * 2048u) continue;
+            /* (the PS1 screen buffers: left out of the hashes, block_hash_shared; the joiner keeps its own, state_apply) */
         }
         static int dd = -1; /* tests: TM2PC_NET_DELTA_DEBUG, each block that differs (its state offset; guest RAM's address) */
         if (dd < 0) dd = getenv("TM2PC_NET_DELTA_DEBUG") != NULL;
@@ -771,6 +795,10 @@ static void state_apply(void) /* the host's state kept: in place now (this machi
                 if (r + k > w) { ok = 0; break; }
                 memcpy(ng.raw + at, work + r, k);
                 r += k;
+                size_t vram_at = ks + 12; /* (its screen buffers' bytes its own again: block_hash_shared) */
+                if (block_has_own(at, k, vram_at) && at < base_len)
+                    for (size_t i = 0; i < k && at + i < base_len; i++)
+                        if (own_byte(at + i, vram_at)) ng.raw[at + i] = base_raw[at + i];
             }
             if (ok) n = size;
         }
