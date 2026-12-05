@@ -13,13 +13,13 @@ The newest update is at the top.
 
 - **Fight back when grabbed:** no mines while held by Mr. Slam's claw or caught in Twister's tornado. Every other weapon still works.
 - **Weapon respawn with more players:** faster from 2 players on, not 4: 10 s → 9 s with 2 or 3 players, 8 s with 4 or 5, 7 s with 6 or 7, and 1 s less for every 2 more, down to 3 s. A Versus Tournament boss round counts only its two drivers, not everyone watching.
-- **Mines:** up to 3 per driver (was 5); a 4th removes the oldest. *(Waiting on decomp request 133.)*
+- **Mines:** up to 3 per driver (was 5); a 4th removes the oldest.
 
 ### Characters
 
 #### Shadow
 
-- **Special damage:** 28 → 25, the original amount. It still does no extra damage on slanted surfaces. *(Waiting on decomp request 133.)*
+- **Special damage:** 28 → 25, the original amount. It still does no extra damage on slanted surfaces.
 
 ---
 

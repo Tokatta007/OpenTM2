@@ -55,7 +55,7 @@ word, written at each match's load (`vp_balance_word`, four.c; the decomp's `BAL
 |---|---|---|---|
 | `bal_missiles` | Missile damage swap | 0 | fire missile 10, homing 7 |
 | `bal_shield` | No wasted shield | 1 | a shield cast while one is up is refused, no cost |
-| `bal_mines` | Permanent mines | 2 | mines stay; 5 per driver (a 6th removes the oldest) |
+| `bal_mines` | Permanent mines | 2 | mines stay; 3 per driver (a 4th removes the oldest; 5 until request 133) |
 | `bal_freeze` | Freeze diminishing returns | 17 | an ice freeze within 1 s of the last (or during it) lasts half the last one (floor 5 frames) |
 | `bal_ricochet` | Safe ricochet launch | 18 | a ricochet bomb cannot hit its owner before it has cleared the car |
 | `bal_guns` | No chance machine guns | 20 | every connecting bullet does half damage (no 50 % coin flip; the same on average) |
@@ -68,7 +68,7 @@ word, written at each match's load (`vp_balance_word`, four.c; the decomp's `BAL
 | `bal_outlaw2` | Outlaw 2 balancing | 16, 8 | a taser shot that connected to no one may connect later in its time (one hit of 10 and the lift); recharge 45 s |
 | `bal_grimm` | Mr. Grimm balancing | 21 | recharge 60 s |
 | `bal_thumper` | Thumper balancing | 22, 14 | recharge 75 s; no special while his own flame burns (denied, no cost: request 121) |
-| `bal_shadow` | Shadow balancing | 10 | the slope splash bug fixed: 28 at most |
+| `bal_shadow` | Shadow balancing | 10 | the slope splash bug fixed: 25 at most (28 until request 133) |
 
 Each car's recharge has its own bit since decomp request 45 (PLAYTEST_ANSWERS.md; `BALANCE.md` 14.1: Outlaw 2 8, Mr. Grimm 21, Thumper
 22). Bit 18 also lets a ricochet pass through its owner's car until it has left his box: no bounce, red blink or push
