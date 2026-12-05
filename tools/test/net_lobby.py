@@ -34,6 +34,8 @@ def one(secs, script, pad):
     _, _, env, extra = cb.SCENARIOS['net_host']
     if os.environ.get('NET_PAD_PRE'):  # (presses before the script's own: --machine-env K:NET_PAD_PRE=2700:start,2708:-)
         pad = os.environ['NET_PAD_PRE'] + ',' + pad
+    if os.environ.get('NET_PAD_POST'):  # (presses after the script's own, later than its last: --machine-env K:NET_PAD_POST=9000:l2,9006:-)
+        pad = pad + ',' + os.environ['NET_PAD_POST']
     env = dict(env, TM2PC_NET_SCRIPT=script, TM2PC_PAD1_SCRIPT=pad, TM2PC_NET_LOCAL='1', TM2PC_NET_PORT='47200',
                TM2PC_NET_JOIN_ADDR='127.0.0.1:47200', TM2PC_TEST_NO_OWN_PAGE='1',  # (the scripts' X presses in the lobby: no player page)
                TM2PC_TEST_KILL='' if os.environ.get('NET_KILLS') == 'none' else os.environ.get('NET_KILLS') or KILLS,

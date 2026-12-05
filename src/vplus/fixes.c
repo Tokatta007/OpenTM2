@@ -4696,6 +4696,7 @@ static int ai_aim(CPU *c) /* weaponFindTarget*(owner, out, mode): 1 when done he
  * at +0x80, 4.12); ahead: y >= 12, y >= |x|, y < 8001 (computer cars also z < 401); behind: -y > 11,
  * -y >= |x|, -y < 8001; the nearest; the computer cars first, the players only when none qualifies. */
 static int mode_side(int slot); /* (below: Juggernaut, Hunted without teams: 1 the special cars, 0 the others; -1 no sides) */
+static int versus_boss_side(int h); /* (below: a Versus 2-boss round, 1 its bosses, 0 the others; -1 not one) */
 static int team_aim(CPU *c, int behind, int ffa_dead) /* (ffa_dead: free for all, the game's pick was a dead player: again
                                                     * without the dead, no teams) */
 {
@@ -4704,11 +4705,13 @@ static int team_aim(CPU *c, int behind, int ffa_dead) /* (ffa_dead: free for all
     /* co-op (the tournament's, Survival's with 2 or more): the players one side, the computer cars the other: a player's
      * homing never on another player (the user's online take: missiles, napalm on the teammates; their hits still hurt) */
     int coop = !teams_on() && !sides && (mem_r8(c, GA(0x8016475Cu)) == 2 || (ui_survival() && (int)mem_r32(c, GA(0x80181014u)) >= 2));
-    if (!(c->r[6] & 0xFF) || (!ffa_dead && !teams_on() && !sides && !coop) || owner < 0 || owner >= CARS_HUMANS_MAX) return 0; /* a player's shot in a team game */
+    /* a Versus 2-boss round: the bosses a team, their homing only on the stage's winner (the user's 2026-12-05) */
+    int bosses = !teams_on() && !sides && !coop && versus_boss_side(0) >= 0;
+    if (!(c->r[6] & 0xFF) || (!ffa_dead && !teams_on() && !sides && !coop && !bosses) || owner < 0 || owner >= CARS_HUMANS_MAX) return 0; /* a player's shot in a team game */
     uint32_t me = guest_call(GA(0x8011CB50u), (uint32_t)owner, 0, 0, 0); /* humanCarObject */
     if (!me) return 0;
     int humans = (int)mem_r32(c, GA(0x80181014u)), ais = (int)mem_r32(c, GA(0x8018101Cu));
-    int mine = ffa_dead ? -1 : coop ? 0 : sides ? mode_side((int16_t)mem_r16(c, HUMAN_REC(owner) + 4)) : team_of_human(owner); /* (-1: no one's) */
+    int mine = bosses ? versus_boss_side(owner) : ffa_dead ? -1 : coop ? 0 : sides ? mode_side((int16_t)mem_r16(c, HUMAN_REC(owner) + 4)) : team_of_human(owner); /* (-1: no one's) */
     if (sides && mine == 1) return 0; /* (the Juggernaut, a target: any car, as the game's) */
     int16_t m[9];
     for (int i = 0; i < 9; i++) m[i] = (int16_t)mem_r16(c, me + 0x80 + 2u * (uint32_t)i);
@@ -4720,7 +4723,7 @@ static int team_aim(CPU *c, int behind, int ffa_dead) /* (ffa_dead: free for all
             uint32_t o;
             if (pass) {
                 if (coop || i == owner || mem_r8(c, HUMAN_REC(i) + 0x9C) || (int32_t)mem_r32(c, HUMAN_REC(i) + 0x1F0) <= 0 || /* (dead: no) */
-                    (sides ? mode_side((int16_t)mem_r16(c, HUMAN_REC(i) + 4)) : team_of_human(i)) == mine) continue;
+                    (bosses ? versus_boss_side(i) : sides ? mode_side((int16_t)mem_r16(c, HUMAN_REC(i) + 4)) : team_of_human(i)) == mine) continue;
                 o = guest_call(GA(0x8011CB50u), (uint32_t)i, 0, 0, 0);
             } else {
                 if ((int32_t)mem_r32(c, AI_REC(i) + 0x5A0) <= 0 ||
@@ -7413,6 +7416,11 @@ int vp_versus_boss_round_on(void) { return versus.on && versus.boss_round; } /* 
 /* (ui/options.c: the stats) the boss round's two: the stage's winner w and the boss's driver b; 0 none */
 int vp_versus_duel(int *w, int *b) { if (!versus.on || !versus.boss_round) return 0; *w = versus.duel_w, *b = versus.duel_b; return 1; }
 int vp_versus_boss_driver2(void) { return versus.on && versus.boss_round ? versus.duel_b2 : -1; } /* (a second boss's, -1 none) */
+static int versus_boss_side(int h) /* (a 2-boss round) 1 human h is one of its bosses, 0 not; -1 not such a round */
+{
+    if (!versus.on || !versus.boss_round || versus.duel_b2 < 0) return -1;
+    return h == versus.duel_b || h == versus.duel_b2;
+}
 static int versus_boss_pair(int h, int g) /* (a 2-boss round) humans h and g its two bosses: teammates */
 {
     return versus.on && versus.boss_round && versus.duel_b2 >= 0 && h != g && (h == versus.duel_b || h == versus.duel_b2) &&
