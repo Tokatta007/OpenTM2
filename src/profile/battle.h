@@ -179,7 +179,7 @@ typedef struct {
     unsigned versus_off;               /* a Versus Tournament: bit per car (0..14) the players may not pick (0: any; the
                                         * user's 2026-12-05, its Player Drivers page) */
     int versus_sudden;                 /* a Versus Tournament's sudden death, as a game type's: seconds (0 off), */
-    int versus_sudden_end, versus_sudden_start; /* SUDDEN_x, SD_START_x (not in a boss round) */
+    int versus_sudden_end, versus_sudden_start; /* SUDDEN_x, SD_START_x (the boss rounds too) */
 } CustomTour;
 enum { TOUR_VERSUS_LIVES_MAX = 5, TOUR_LIVES_MAX = 9 };
 enum { TOUR_MINION = 13, TOUR_DARK_TOOTH = 14 };

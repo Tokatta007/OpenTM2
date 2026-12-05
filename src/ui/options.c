@@ -2575,8 +2575,8 @@ static void add_tour_rows(void)
         add_choice("Lives", "Each player's lives in a stage. The boss rounds: one life.", get_tour, /* (after the computer
                    * cars' rows, the user's 2026-11-17) */
                    set_tour, 2 << 2, lives_values, TOUR_VERSUS_LIVES_MAX + 1)->small = 1;
-        add_choice("Sudden death", "A countdown on screen; at zero a car explodes. Off: no countdown. Not in the boss "
-                   "rounds.", get_tour, set_tour, 7 << 2, sudden_values, SUDDEN_STEPS)->small = 1;
+        add_choice("Sudden death", "A countdown on screen; at zero a car explodes. Off: no countdown. In the "
+                   "boss rounds too.", get_tour, set_tour, 7 << 2, sudden_values, SUDDEN_STEPS)->small = 1;
         if (t->versus_sudden) {
             add_choice("Sudden death start", "When the countdown starts: once only two cars are left, or at the start of "
                        "the stage (then at each zero the worst car of all still in explodes, and it starts again).",
@@ -12121,10 +12121,10 @@ int ui_net_join_next_stage(void)
 }
 int ui_net_versus(void) { return net_match_game == NET_GAME_VERSUS && trun.on && trun.versus; } /* (a Versus Tournament on) */
 /* vplus/fixes.c's sudden death in a Versus Tournament's stage, the host's setup (every machine's battle_tour()): its
- * seconds (0 off), end and start; -1 not a Versus stage, or a boss round (none there: two cars from its start) */
+ * seconds (0 off), end and start; -1 not a Versus stage (a boss round too: its two, so from its start) */
 int ui_versus_sudden(int *end, int *start)
 {
-    if (!ui_net_versus() || trun.duel || vp_versus_boss_driver() >= 0) return -1;
+    if (!ui_net_versus() || trun.duel) return -1; /* (a boss round too: its two, the user's 2026-12-05) */
     const CustomTour *t = battle_tour();
     *end = t->versus_sudden_end;
     *start = t->versus_sudden_start;
