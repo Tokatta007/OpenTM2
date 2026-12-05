@@ -141,6 +141,8 @@ void vp_vblank(void)
     vp_watch_out_of_battle();
     hudlay_vblank();
     ui_menu_music_vblank();
+    void rumble_vblank(void); /* vplus/rumble.c: the controllers' vibration and light bars */
+    rumble_vblank();
     wide_vblank();
     int netplay_in_match(void); /* net/game_tm2.c */
     if (!vp_online_rules()) vp_dt_offer_apply(); /* (not during an online match: the word is in the match's state, the

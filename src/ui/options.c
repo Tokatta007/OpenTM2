@@ -1000,6 +1000,18 @@ static void set_jump_combo(int p, int v) { bind_set_jump_combo(p, v); changed |=
 static const char *const jump_safety_values[] = {"OFF", "50 MS", "100 MS", "150 MS", "200 MS", "250 MS"};
 static int get_jump_safety(int p) { return bind_jump_safety(p); }
 static void set_jump_safety(int p, int v) { bind_set_jump_safety(p, v); changed |= SAVE_CONTROLS; }
+static const char *const rumble_values[] = {"OFF", "25%", "50%", "75%", "100%"};
+static int get_rumble(int p) { return bind_rumble(p); }
+static void set_rumble(int p, int v)
+{
+    bind_set_rumble(p, v);
+    changed |= SAVE_CONTROLS;
+    void rumble_preview(int player); /* vplus/rumble.c: a short pulse at the new strength */
+    rumble_preview(p);
+}
+static const char *const light_bar_values[] = {"PLAYER / TEAM COLOR", "HEALTH", "OFF"};
+static int get_light_bar(int p) { return bind_light_bar(p); }
+static void set_light_bar(int p, int v) { bind_set_light_bar(p, v); changed |= SAVE_CONTROLS; }
 static int get_easy_energy(int p) { return bind_easy_energy(p); }
 static void set_easy_energy(int p, int v) { bind_set_easy_energy(p, v); changed |= SAVE_CONTROLS; }
 static const char *const draw_distance_values[] = {"ORIGINAL", "FAR", "FARTHEST"};
@@ -5895,7 +5907,13 @@ static void build(PageId page)
         add_choice("Easy Energy Attacks", "Up freeze, Down rear fire, Left mines, Right shield. Steer with the stick, or move the attacks to other "
                    "buttons below to steer with the D-pad.",
                    get_easy_energy, set_easy_energy, p, onoff_values, 2)->small = 1;
-        add_choice("Layout", "The game's button layout. Changing it resets this player's controller buttons.",
+        add_choice("Vibration", "How strongly the controller shakes: when you're hit, your car is destroyed, you fire a weapon or "
+                   "the machine guns, or you're held by Mr. Slam's claw or Twister's tornado.",
+                   get_rumble, set_rumble, p, rumble_values, 5)->small = 1;
+        add_choice("Light bar", "A PlayStation controller's light: your player's color (red, blue, green, yellow), or your team's in "
+                   "team games; your car's health (green, yellow, red, flashing when nearly destroyed); or off.",
+                   get_light_bar, set_light_bar, p, light_bar_values, 3)->small = 1;
+        add_choice("Layout","The game's button layout. Changing it resets this player's controller buttons.",
                    get_keypad, set_keypad, p, keypad_values, 4)->small = 1; /* (last: right above the buttons it sets, the user's) */
         /* the actions by what they do (the user's 2026-11-26): driving, then the weapons; Forward and Reverse beside
          * Accelerate and Brake */

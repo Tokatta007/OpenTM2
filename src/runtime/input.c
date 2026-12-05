@@ -74,6 +74,11 @@ static void mark_players(void)
     M.pad_connected[1] = pads[1] != 0 || bind_player_has_keys(1);
 }
 
+SDL_Gamepad *input_player_gamepad(int player) /* (vplus/rumble.c: the vibration and the light bar) */
+{
+    return player >= 0 && player < PLAYERS ? pads[player] : NULL;
+}
+
 static int is_open(SDL_Gamepad *g)
 {
     for (int i = 0; i < all_count; i++)
