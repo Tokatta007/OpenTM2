@@ -353,6 +353,7 @@ static void cam_step(uint16_t b, const int ax[6], int dpad_turn, int fast, int z
 /* ---- the spectators' freecam: photo mode's camera while the battle goes on (vplus/fixes.c: one player out, Square
  * from the cinematic camera); placed each frame through the kill cam's camera hook (vplus/killcam.c) ---- */
 static uint64_t free_last;
+static double free_origin[3]; /* (where it started: the car watched, in the arena) */
 void photo_freecam_begin(double cx, double cy, double cz, int heading) /* behind and above that car, looking at it */
 {
     CPU *c = &M.cpu;
@@ -360,6 +361,7 @@ void photo_freecam_begin(double cx, double cy, double cz, int heading) /* behind
     yaw = heading & 4095, pitch = 233, zoom = (int32_t)h_saved > 0 ? (int32_t)h_saved : 228;
     double a0 = yaw * 2 * M_PI / 4096;
     x = cx - sin(a0) * 400, y = cy - cos(a0) * 400, z = cz + 160;
+    free_origin[0] = cx, free_origin[1] = cy, free_origin[2] = cz;
     last_floor = -1e9;
     free_last = M.vblanks;
     pose_kept = 0; /* (photo mode, opened later, starts from the player's car again) */
@@ -372,8 +374,9 @@ int photo_freecam_put(uint32_t cam) /* each frame drawn: moved by the VBlanks si
     uint16_t b = input_player_pad_buttons(0);
     int ax[6];
     input_player_axes(0, ax);
-    double car[3];
-    for (uint32_t i = 0; i < 3; i++) car[i] = (int32_t)mem_r32(&M.cpu, RB_humanCars + 0x6FC + 4 * i); /* (the player's wreck) */
+    /* kept near where it started (the car watched), not player 1's car: a Versus boss round parks the players watching far
+     * out of the arena, and the camera was held out there with them (SupaFlyKev's, Hong Kong, 2026-12-04) */
+    double car[3] = {free_origin[0], free_origin[1], free_origin[2]};
     cam_far = 80000;
     for (uint64_t i = 0; i < n; i++) cam_step(b, ax, 1, (b & 0x0002) != 0, 0, car); /* (X: back to the chase camera; L3: faster) */
     cam_far = 0;

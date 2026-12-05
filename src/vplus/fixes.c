@@ -1415,12 +1415,15 @@ void vp_PickupReset(CPU *c)
     int period = t ? periods[t->pickup_respawn % PICKUPS_COUNT] : 200;
     /* a Challenge Match's (a playlist's too) and a Versus Tournament stage's Standard respawn, faster with more humans
      * (the humans take every pickup, the computer cars leave some: online, the arenas ran out of weapons; the user's
-     * 2026-12-04): 10 s, 1 s less for each 2 humans past 2 (4: 9 s, 6: 8 s, 8: 7 s ... 16: 3 s). Set as the arena
-     * starts: a player dropping in later changes nothing. */
-    int four_humans(void), ui_custom_tour_on(void); /* vplus/four.c (3 to 16; 0: the game's 1-2), ui/options.c */
+     * 2026-12-04): 10 s, 1 s less for each 2 humans (2: 9 s, 4: 8 s, 6: 7 s ... 14 and up: 3 s; the user's 2026-12-05,
+     * from 2 on, not 4). A Versus boss round: its two drivers' (the others watch; it ran at the whole server's). Set as
+     * the arena starts, from its humans (the same on every machine): a player dropping in later changes nothing. */
+    int four_humans(void), ui_custom_tour_on(void), vp_versus_boss_round_on(void); /* vplus/four.c (3 to 16; 0: the game's 1-2), ui/options.c */
     if (t && t->pickup_respawn == PICKUPS_STANDARD && !ui_survival() && !ui_custom_tour_on()) {
-        int humans = four_humans() ? four_humans() : 2;
-        if (humans >= 4) period -= 20 * ((humans - 2) / 2); /* (20 game steps a second) */
+        int humans = four_humans() ? four_humans() : (int)mem_r32(c, GA(0x80181014u));
+        if (humans < 1) humans = 1;
+        if (vp_versus_boss_round_on() && humans > 2) humans = 2;
+        period -= 20 * (humans / 2); /* (20 game steps a second) */
         if (period < 60) period = 60;
         if (period != 200) fprintf(stderr, "pickups: respawn every %.1f s (%d humans)\n", period / 20.0, humans);
     }
@@ -1634,6 +1637,13 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
     /* (caught: the jump refused as the game refuses it, the car frozen for this call) */
     int no_jump = fight_back_car == car && car && asked && (int8_t)mem_r8(c, car + 0x7D4) == 104;
     int caught_shield = fight_back_car == car && car && asked && (int8_t)mem_r8(c, car + 0x7D4) == 103;
+    if (fight_back_car == car && car && asked && (int8_t)mem_r8(c, car + 0x7D4) == 101) { /* caught: no mines (the user's
+                                                * 2026-12-05: laid under the claw or in the tornado, too cheap); the
+                                                * request taken, the "can't" sound, as a refusal */
+        mem_w8(c, GA(0x80180A04u), 1);
+        mem_w8(c, car + 0xEC, 0);
+        return;
+    }
     if (held) mem_w8(c, car + 0xA9, 0);
     if (no_jump) mem_w8(c, car + 0xA9, 1);
     F_801046FC_orig(c);
@@ -4534,7 +4544,17 @@ void vp_FontSpritePrintCentered(CPU *c) /* fontSpritePrintCenteredXY(font, x, y,
         int lv = mem_r8(c, SETTINGS_BLOCK + 20) - 1; /* (the pool's byte itself: online gameGetLives reads portHumanLives) */
         snprintf(text, sizeof text, "Lives: %d", lv < 0 || lv > 0x7E ? 0 : lv);
     }
-    if (c->r[7] == GA(0x8018208Cu) && (coop_one || (vp_dm() && score_text(score_player, text, sizeof text)))) { /* the lives line: the score */
+    /* a player watching: the lives of the car they follow (the user's 2026-12-05), drawn only: the game's own count, in
+     * the state, stays theirs */
+    int spec_lives = 0;
+    if (!coop_one && !vp_dm() && !settings_video.hud_no_lives && !killcam_replaying && score_player >= 0 && score_player < 4 &&
+        wv[score_player].on) {
+        int o = wv[score_player].human, k = wv[score_player].ai, lv = -1;
+        if (o >= 0 && o < CARS_HUMANS_MAX) lv = life[o].left;
+        else if (o < 0 && k >= 0 && k < cars_ai_max()) lv = ai_life[k].left;
+        if (lv >= 0) { snprintf(text, sizeof text, "Lives: %d", lv > 99 ? 99 : lv); spec_lives = 1; }
+    }
+    if (c->r[7] == GA(0x8018208Cu) && (coop_one || spec_lives || (vp_dm() && score_text(score_player, text, sizeof text)))) { /* the lives line: the score */
         const uint32_t buf = DM_TEXT + 0x40, arg = c->r[29] + 20; /* (the text: the 6th argument, on the stack) */
         for (int i = 0; i < 16; i++) { mem_w8(c, buf + (uint32_t)i, (uint8_t)text[i]); if (!text[i]) break; }
         uint32_t was = mem_r32(c, arg);
