@@ -524,8 +524,10 @@ static char results_title_tour[64];  /* and its title */
 static char results_lines[3][48];    /* without the scoreboard (Survival): a few lines under the title */
 static int row_count;
 static int capturing = -1;            /* the row waiting for a button or key (X on a binding row) */
+static int capture_release;           /* a capture just ended: no presses until everything is let go */
+static int capture_esc;               /* Esc held (as the capture started: let go first) */
 static int bind_col;                  /* (Controls) the column marked: 0 CONTROLLER, 1 CONTROLLER ALT, 2 KEYBOARD (Left /
-                                       * Right; X sets it, Triangle clears it: the user's 2026-11-26) */
+                                       * Right; X sets it, Triangle or Delete clears it: the user's 2026-11-26) */
 static uint16_t capture_pads;         /* controller buttons held when it started */
 enum { SAVE_GAMEPLAY = 1, SAVE_VIDEO = 2, SAVE_AUDIO = 4, SAVE_CONTROLS = 8, SAVE_VPLUS = 16, SAVE_MUSIC = 32,
        SAVE_BATTLE = 64 /* the Challenge Match setup: the profile */ };
@@ -5996,14 +5998,14 @@ static void build(PageId page)
                 h->col2 = p < 2 ? "KEYBOARD" : NULL;
                 add(ROW_HEADER, k ? "Weapons" : "Driving", NULL);
             }
-            const char *desc = p >= 2 ? "Left and Right pick the column. X or Enter, then the new button. Triangle clears it."
+            const char *desc = p >= 2 ? "Left and Right pick the column. X or Enter, then the new button. Triangle or Delete clears it."
                              : a == 4 ? "D-pad Up and the left stick's Up by default. Left and Right pick the column; X or "
-                                        "Enter, then the new button or key; Triangle clears it."
+                                        "Enter, then the new button or key; Triangle or Delete clears it."
                              : a == 5 ? "D-pad Down and the left stick's Down by default. Left and Right pick the column; X "
-                                        "or Enter, then the new button or key; Triangle clears it."
+                                        "or Enter, then the new button or key; Triangle or Delete clears it."
                              : a == 2 || a == 3 ? "The D-pad and the left stick by default. Left and Right pick the column; "
-                                                  "X or Enter, then the new button or key; Triangle clears it."
-                             : "Left and Right pick the column. X or Enter, then the new button or key. Triangle clears it.";
+                                                  "X or Enter, then the new button or key; Triangle or Delete clears it."
+                             : "Left and Right pick the column. X or Enter, then the new button or key. Triangle or Delete clears it.";
             Row *r = add_choice(bind_action_names[a], desc, get_binding, set_binding, p * 16 + a, bind_button_names + 1,
                                 BIND_BUTTONS_ALL); /* (L3, R3, the sticks too: turned into the actions) */
             r->tiny = 1;
@@ -9244,7 +9246,8 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
     static const char *const legend_choice[] = {ARROWS " = CHANGE", CIRCLE " = BACK"};
     static const char *const legend_back[] = {CIRCLE " = BACK"};
     static const char *const legend_press[] = {CROSS " = SET", ARROWS " = COLUMN", TRIANGLE " = CLEAR", CIRCLE " = BACK"};
-    static const char *const legend_waiting[] = {"PRESS A BUTTON OR KEY"};
+    static const char *const legend_press_keys[] = {CROSS " = SET", ARROWS " = COLUMN", "DEL = CLEAR", CIRCLE " = BACK"}; /* (the keyboard's hints: Delete clears) */
+    static const char *const legend_waiting[] = {"PRESS A BUTTON OR KEY", "ESC = CANCEL", "DEL = CLEAR"};
     static const char *const legend_music[] = {SQUARE " = PLAYBACK", ARROWS " = SONG", CIRCLE " = BACK"};
     static const char *const legend_profile[] = {CROSS " = SIGN IN", SQUARE " = EDIT", CIRCLE " = BACK"};
     if (sel >= 0 && rows[sel].profile) {
@@ -9287,11 +9290,11 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
         return;
     }
     if (capturing >= 0) {
-        draw_legend(&v, legend_waiting, 1);
+        draw_legend(&v, legend_waiting, 3);
         return;
     }
     if (sel >= 0 && rows[sel].press && !rows[sel].locked) {
-        draw_legend(&v, legend_press, 4);
+        draw_legend(&v, rows[sel].keys && menu_legend_kind() == 3 ? legend_press_keys : legend_press, 4);
         return;
     }
     if (sel >= 0 && rows[sel].kind == ROW_CHOICE && (rows[sel].locked || rows[sel].info))
@@ -9309,6 +9312,11 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
  * instead of reading the devices; "-" waits. */
 static const char *script;
 static int script_running(void) { return script != NULL; }
+static int key_held(SDL_Scancode k) /* (the keyboard's, not in tests) */
+{
+    int input_key_down(int key); /* runtime/input.c */
+    return !script && input_key_down((int)k);
+}
 static uint64_t script_tick;
 
 static uint16_t menu_script_input(int *menu_key);
@@ -9707,6 +9715,17 @@ static int run(PageId start)
         int menu_key;
         uint16_t b = menu_input(&menu_key);
         uint16_t pressed = (uint16_t)(b & ~prev);
+        /* a binding just set: nothing pressed until every button and key is up. The new key can be the menus' Triangle
+         * (Turbo's key: the action on Triangle in Standard), and the next frame took it as Triangle's clear: the key's
+         * name for a blink, then NONE (eeeeirik's report, 2026-12-05) */
+        if (capture_release) { if (!b) capture_release = 0; pressed = 0; }
+        static int del_before = 1;
+        int del = key_held(SDL_SCANCODE_DELETE), del_pressed = del && !del_before && capturing < 0 && !capture_release;
+        del_before = del;
+        /* the menus' Triangle from the keyboard (Turbo's key): not a binding row's clear, Delete is (that key free to bind) */
+        int input_menu_triangle_key(void); /* runtime/input.c */
+        int tri_key = (pressed & B_TRIANGLE) && input_menu_triangle_key() > 0 && key_held((SDL_Scancode)input_menu_triangle_key()) &&
+                      !(input_pad_buttons() & B_TRIANGLE);
         if (script && (pressed & (B_CROSS | B_START)) && sel >= 0 && sel < row_count) /* tests: what X lands on */
             fprintf(stderr, "script: X on row %d (%s)\n", sel, rows[sel].label);
         menu_held = menu_key;
@@ -9786,6 +9805,12 @@ static int run(PageId start)
                 key = 0;
                 capturing = -1;
             }
+            { /* Esc: nothing changed, in any column (a controller's column with no controller plugged in waited for good:
+               * N4h's report, 2026-12-05; input_new_key never gives Esc) */
+                int esc = key_held(SDL_SCANCODE_ESCAPE);
+                if (esc && !capture_esc && capturing >= 0) { key = 0; new_pads = 0; capturing = -1; }
+                capture_esc = esc;
+            }
             if (ccol == 2) new_pads = 0; /* (the keyboard's column: only a key) */
             else key = 0;                /* (a controller's: only a button) */
             static int touch_before = 1; /* (held when the capture started: not a press) */
@@ -9838,6 +9863,7 @@ static int run(PageId start)
             if (capturing < 0) {
                 menu_sound(1);
                 dirty = 1;
+                capture_release = 1;
             }
             pressed = 0;
         }
@@ -10447,7 +10473,8 @@ static int run(PageId start)
                     menu_sound(0);
                     dirty = 1;
                 }
-            } else if (r->press && r->keys && (pressed & B_TRIANGLE)) { /* the marked column cleared (NONE) */
+            } else if (r->press && r->keys && (((pressed & B_TRIANGLE) && !tri_key) || del_pressed)) { /* the marked column cleared (NONE); on a
+                * keyboard Delete too (Triangle's key is Turbo's: eeeeirik's, 2026-12-05) */
                 if (binding_clear(r, binding_col(r))) {
                     changed |= SAVE_CONTROLS;
                     menu_sound(1);
@@ -10457,6 +10484,7 @@ static int run(PageId start)
                 dirty = 1;
             } else if (r->press && (pressed & (B_CROSS | B_START))) { /* (Enter on a keyboard too: it cycled the button) */
                 capturing = sel; /* buttons and keys held now (this X) do not count: only new presses */
+                capture_esc = key_held(SDL_SCANCODE_ESCAPE);
                 capture_pads = script ? b : input_pad_buttons();
                 if (!script) input_new_key();
                 menu_sound(0);
