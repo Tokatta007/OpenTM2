@@ -697,7 +697,7 @@ static void load_key(const char *section, const char *key, const char *val, void
     } else if (!strcmp(section, "stats")) {
         stats_key(0, key, val);
     } else if (!strncmp(section, "battle", 6) || !strncmp(section, "game_type", 9) || !strcmp(section, "custom_tournament") ||
-               !strcmp(section, "versus_tournament")) {
+               !strcmp(section, "versus_tournament") || !strncmp(section, "playlist", 8)) {
         battle_key(section, key, val);
     } else if (!strcmp(section, "hud")) {
         hud_parse(&hud_players[0], key, val);

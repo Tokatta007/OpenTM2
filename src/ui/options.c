@@ -2888,12 +2888,31 @@ static int net_cars_offered(void) /* the cars a player may pick (car-select orde
 {
     return vp_dt_player_offered() ? 15 : profile_minion_unlocked() ? 14 : profile_sweet_tooth_unlocked() ? 13 : 12;
 }
+/* the playlist kept with the profile (profile/battle.c): read when Host Server opens (not in a server), written at each
+ * change, so it is the same set every time, after a restart or an update too (the user's 2026-12-04) */
+static void net_pl_from_profile(void)
+{
+    const BattlePlaylist *p = battle_playlist();
+    net_pl.on = p->on, net_pl.vote = p->vote, net_pl.cars = p->cars, net_pl.n = p->n, net_pl.last = -1;
+    net_pl.first = p->first < p->n ? p->first : 0;
+    for (int i = 0; i < p->n && i < NET_PLAYLIST_MAX; i++) net_pl.e[i].match = p->match[i], net_pl.e[i].type = p->type[i];
+    if (getenv("TM2PC_UI_PLAYLIST")) net_pl.on = 1; /* tests: Host Server with the playlist chosen */
+}
+static void net_pl_to_profile(void)
+{
+    BattlePlaylist *p = battle_playlist();
+    p->on = net_pl.on, p->vote = net_pl.vote, p->cars = net_pl.cars, p->first = net_pl.first;
+    p->n = net_pl.n < BATTLE_PLAYLIST_MAX ? net_pl.n : BATTLE_PLAYLIST_MAX;
+    for (int i = 0; i < p->n; i++) p->match[i] = net_pl.e[i].match, p->type[i] = net_pl.e[i].type;
+    if (profile_signed_in()) profile_save(); /* (at once: a quit from the menus keeps it too) */
+}
 static void net_pl_edit_end(void) /* a playlist entry's match edited: its game type as it is now, the profile's match again */
 {
     if (net_pl_editing < 0) return;
     net_pl.e[net_pl_editing].type = *battle_match_type();
     battle_match_override(NULL);
     net_pl_editing = -1;
+    net_pl_to_profile();
 }
 static int get_net_pl(int a) { return a == -1 ? net_pl.on : a == -2 ? net_pl.vote : a == -4 ? net_pl.cars : net_pl.first; }
 static void set_net_pl(int a, int v)
@@ -2902,6 +2921,7 @@ static void set_net_pl(int a, int v)
     else if (a == -2) net_pl.vote = v;
     else if (a == -4) net_pl.cars = v;
     else net_pl.first = v;
+    net_pl_to_profile();
     rebuild_page = 1;
 }
 /* The host's Start: a countdown first (NET_COUNTDOWN seconds), in the chat in its own color with a beep each second,
@@ -3914,6 +3934,7 @@ static void net_host_rows(void)
         "The tournament's difficulty: the players together against the computer cars.", "Survival's arena.",
         "Its stages: arenas, computer cars, the boss stages (the player lowest in points drives the boss)."};
     net_pl_edit_end(); /* (a playlist match's pages left with Circle) */
+    if (!net_in_server) net_pl_from_profile(); /* (the profile's playlist: before a server is made) */
     if (!net_server.name[0]) snprintf(net_server.name, sizeof net_server.name, "%s's server", player_name(0));
     snprintf(net_text[1], sizeof net_text[1], "%s", net_server.name);
     upper(net_text[1]);
@@ -4865,11 +4886,13 @@ static int net_action(int act, int arg)
             net_pl.e[net_pl.n].match.lives = 1;
             net_pl.e[net_pl.n].type = *battle_match_type();
             net_pl.n++;
+            net_pl_to_profile();
         }
         return NET_REBUILD;
     case ACT_NET_PL_REMOVE:
         if (net_pl.n) net_pl.n--;
         if (net_pl.first >= net_pl.n) net_pl.first = 0;
+        net_pl_to_profile();
         return NET_REBUILD;
     case ACT_NET_PL_EDIT: /* the match pages on that entry (Done: back here) */
         if (arg < 0 || arg >= net_pl.n) return -1;
@@ -10060,7 +10083,10 @@ static int run(PageId start)
                     int to = net_action(r->act, r->arg);
                     if (to >= 0) { /* a page opened (its way back: this one, or the one given) */
                         opened_from[to] = sel;
-                        came_from[to] = net_back_to >= 0 ? net_back_to : (int)page;
+                        /* (net_back_to: the page this action's own page goes back to. A join's that opened none (its
+                         * password asked, refused) stayed set, and a playlist match's page opened later went back to the
+                         * servers or Network Play, then the title: never for the game's pages) */
+                        came_from[to] = net_back_to >= 0 && r->act != ACT_NET_PL_EDIT && r->act != ACT_NET_GAME ? net_back_to : (int)page;
                         net_back_to = -1;
                         page = (PageId)to;
                         build(page);
@@ -10345,9 +10371,13 @@ static int run(PageId start)
                     menu_sound(1);
                     int from = opened_from[page];
                     if (page == PAGE_LOBBY) came_from[PAGE_BATTLE] = PAGE_BATTLE_TYPES; /* (not back to the lobby again) */
+                    PageId left = page;
                     page = came_from[page] >= 0 ? (PageId)came_from[page] : page_parent[page];
-                    if (net_hosting && (net_game_from >= 0 || net_pl_editing >= 0) && !menu_fiber_inside() &&
-                        (page == PAGE_ONE_PLAYER || page == PAGE_TWO_PLAYER || page == PAGE_MAIN))
+                    if (left == PAGE_BATTLE && net_pl_editing >= 0) page = PAGE_NET_PLAYLIST; /* (a playlist's match page: back
+                                                       * to the playlist, not the game types it was picked from; the user's
+                                                       * 2026-12-04: Back from a Gun Game match ended in Local Play) */
+                    if (((net_hosting && net_game_from >= 0 && !menu_fiber_inside()) || net_pl_editing >= 0) &&
+                        (page == PAGE_ONE_PLAYER || page == PAGE_TWO_PLAYER || page == PAGE_PLAYERS || page == PAGE_MAIN))
                         page = net_pl_editing >= 0 ? PAGE_NET_PLAYLIST : (PageId)net_game_from; /* (a playlist's match: back to
                                                        * the playlist, the user's 2026-11-20) */ /* a server's game: its pages back to the server's, never Local Play's (the
                                                        * game types' way back is Local Play's menu; the user's playtest 2026-11-01;

@@ -192,6 +192,10 @@ CustomTour *battle_versus_tour(void);              /* the profile's Versus Tourn
 const GameType *battle_match_type(void);           /* its game type (Twisted Metal when gone), the match's own rules over it */
 void battle_match_rules_take(const GameType *t, int all); /* the match's rules from t (all 0: only those t has changed) */
 
+/* the host's playlist (Network Play), kept with the profile ([playlist], [playlist_matchN], [playlist_typeN]) */
+enum { BATTLE_PLAYLIST_MAX = 16 };
+typedef struct { int on, vote, cars, first, n; MatchSetup match[BATTLE_PLAYLIST_MAX]; GameType type[BATTLE_PLAYLIST_MAX]; } BattlePlaylist;
+BattlePlaylist *battle_playlist(void);
 /* profile.c: the [battle] and [game_typeN] sections */
 void battle_clear(void);
 void battle_key(const char *section, const char *key, const char *val);
