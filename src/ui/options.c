@@ -19688,7 +19688,12 @@ static void tournament_lineup(void)
         if (duel && !vp_versus_duelist(i)) { n--; continue; } /* (a boss round: its two only, the user's 2026-11-11) */
         { int mod_cars_human_car(int h); /* vplus/mod_cars.c: a mod car's own number (its plate.bmp: Darkside's 2026-12-04, the
                                           * player's card showed the base car's) */
-          cards[n].car = mod_cars_human_car(i); if (cards[n].car < 0) cards[n].car = i < 2 ? mem_r8(&M.cpu, set + 8 + (uint32_t)i) : four_car_of(i); }
+          cards[n].car = mod_cars_human_car(i);
+          /* (players 3..16: the cars four.c has for this match; the session's bytes for them are written at the load,
+           * after the line-up: a Versus boss round's driver of player 5 showed their own car, not the boss, 2026-12-04) */
+          int base = i < 2 ? (int8_t)mem_r8(&M.cpu, set + 8 + (uint32_t)i) : four_car_of(i);
+          if (base >= 0 && cards[n].car != base && mod_car_base(cards[n].car) != base) cards[n].car = base;
+          if (cards[n].car < 0) cards[n].car = base; }
         cards[n].player = i + 1;
         cards[n].color = netplay_in_match() ? humans_slot(i) : i; /* (online: this PC's players; the others by their names) */
         cards[n].team = battle_live && battle_match_teams() ? battle_match()->player_team[i & 15] % BATTLE_TEAM_COLORS : -1;

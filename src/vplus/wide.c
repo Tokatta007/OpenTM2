@@ -118,6 +118,11 @@ unsigned char *wide_capture(int *w, int *h)
 {
     unsigned char *px = Psyz_VideoAllocCapturedFrame(w, h);
     if (!px || shot_k <= 1 || *w <= 1) return px;
+    /* the port's own picture on the screen (a results board, the boss intro: drawn at the window's size), not the game's
+     * 4:3 frame: as wide as shown already. Widened again, the results behind it drew it 1.79 times too wide, fitted
+     * between black bars (the user's 3440x1440, 2026-12-04's boss stages) */
+    PsyzSize ds = Psyz_VideoGetDisplaySize();
+    if (*w == ds.w && *h == ds.h) return px;
     int sw = *w, dw = (int)lrintf((float)sw * shot_k);
     unsigned char *out = malloc((size_t)dw * *h * 3);
     if (!out) return px;
