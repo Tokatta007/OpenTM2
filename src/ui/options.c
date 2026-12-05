@@ -395,7 +395,7 @@ typedef enum { PAGE_MAIN, PAGE_GAMEPLAY, PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, 
                PAGE_BATTLE_MODE, PAGE_BATTLE_DRIVERS, PAGE_BATTLE_TEAMS, PAGE_BATTLE_WEAPONS, PAGE_BATTLE_ENERGY,
                PAGE_BATTLE_PICKUPS, PAGE_BATTLE_HAZARDS, PAGE_NETWORK, PAGE_PASSWORD, PAGE_SURVIVAL, PAGE_HUD, PAGE_LOBBY, PAGE_BATTLE_JUGG, PAGE_BATTLE_GUN, PAGE_BATTLE_HUNTED, PAGE_BATTLE_KOTH, PAGE_MATCH_TEAMS, PAGE_STATS, PAGE_CUSTOM_TOUR, PAGE_TOUR_DRIVERS,
                PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_FILTERS, PAGE_NET_HOST, PAGE_NET_TOUR, PAGE_NET_VERSUS, PAGE_NET_SERVER,
-               PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_REPLAYS, PAGE_REPLAY, PAGE_COUNT } PageId;
+               PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_REPLAYS, PAGE_REPLAY, PAGE_TOUR_PLAYER_DRIVERS, PAGE_COUNT } PageId;
 #define NET_PAGE(p) ((p) == PAGE_NETWORK || ((p) >= PAGE_NET_MODE && (p) <= PAGE_NET_PLAYER))
 #define BATTLE_PAGE(p) ((p) >= PAGE_BATTLE_TYPES && (p) <= PAGE_BATTLE_HAZARDS)
 static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDEO", "AUDIO", "CONTROLS", "VANILLA PLUS",
@@ -405,7 +405,7 @@ static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDE
                                                     "DRIVERS", "TEAMS", "WEAPONS AND PICKUPS", "ENERGY ATTACKS", "PICKUPS",
                                                     "ARENA HAZARDS", "NETWORK PLAY", "PASSWORD", "SURVIVAL", "CUSTOMIZE HUD", "LOBBY", "JUGGERNAUT", "GUN GAME", "HUNTED", "KING OF THE HILL", "TEAMS", "STATS", "CUSTOM TOURNAMENT", "CPU DRIVERS",
                                                     "ONLINE", "SERVERS", "FILTERS", "HOST SERVER", "CO-OP TOURNAMENT", "VERSUS TOURNAMENT",
-                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS", "REPLAYS", "REPLAY"};
+                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS", "REPLAYS", "REPLAY", "PLAYER DRIVERS"};
 /* Where O goes back to from each page (the main page closes the pages). */
 static const PageId page_parent[PAGE_COUNT] = {
     PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_AUDIO, PAGE_CONTROLS, PAGE_MAIN, PAGE_PROFILES,
@@ -416,7 +416,7 @@ static const PageId page_parent[PAGE_COUNT] = {
     PAGE_BATTLE, PAGE_MAIN, PAGE_TOURNAMENT, PAGE_CUSTOM_TOUR,
     PAGE_NETWORK, PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_MODE, PAGE_NET_HOST, PAGE_NET_HOST, PAGE_NET_MODE, PAGE_NET_HOST,
     PAGE_NET_SERVER, PAGE_LOBBY, PAGE_NET_SERVER, PAGE_NET_MODE, PAGE_MAIN, PAGE_MAIN, PAGE_NET_SERVER, PAGE_MAIN, PAGE_LOBBY,
-    PAGE_MOVIE_LIST, PAGE_MAIN, PAGE_MODS, PAGE_MAIN, PAGE_REPLAYS,
+    PAGE_MOVIE_LIST, PAGE_MAIN, PAGE_MODS, PAGE_MAIN, PAGE_REPLAYS, PAGE_CUSTOM_TOUR,
 };
 enum { PAGE_NONE = -1, PAGE_MOVIES = -2, PAGE_ACTION = -3 }; /* ROW_PAGE targets that are not pages here (PAGE_ACTION: the row's act) */
 
@@ -2489,6 +2489,16 @@ static void set_tour_driver(int car, int v)
                                                                                           * Sweet Tooth) */
     changed |= SAVE_BATTLE;
 }
+/* a Versus Tournament's Player Drivers page: the cars its players may pick (the user's 2026-12-05) */
+static int get_versus_driver(int car) { return !(battle_tour()->versus_off >> car & 1); }
+static void set_versus_driver(int car, int v)
+{
+    CustomTour *t = battle_tour();
+    t->versus_off = v ? t->versus_off & ~(1u << car) : t->versus_off | 1u << car;
+    if ((t->versus_off & 0xFFFu) == 0xFFFu) t->versus_off &= ~(1u << (car < 12 ? car : 0)); /* (one regular driver at
+                                       * least: the random car of a player without one is always one of them) */
+    changed |= SAVE_BATTLE;
+}
 static int get_tour(int a)
 {
     const CustomTour *t = battle_tour();
@@ -2496,6 +2506,8 @@ static int get_tour(int a)
     switch (a & 3) {
     case 0: return s == 0 ? t->stages > TOUR_STAGES_MIN : s == 1 ? t->difficulty : s == 2 ? t->versus_lives
                    : s == 6 ? !t->versus_no_ending
+                   : s == 7 ? step_of(sudden_steps, SUDDEN_STEPS, t->versus_sudden)
+                   : s == 8 ? t->versus_sudden_start % SD_START_COUNT : s == 9 ? t->versus_sudden_end % SUDDEN_END_COUNT
                    : s == 4 ? t->player_lives : s == 5 ? (t->cpu_lives > 0 ? t->cpu_lives - 1 : 0) : t->bosses_regular;
     case 1: return arena_list_index(t->stage[s].arena);
     case 2: return t->stage[s].enemies > 9 ? 9 : t->stage[s].enemies;
@@ -2514,6 +2526,9 @@ static void set_tour(int a, int v)
         else if (s == 4) t->player_lives = v;
         else if (s == 5) t->cpu_lives = v + 1;
         else if (s == 6) t->versus_no_ending = !v;
+        else if (s == 7) { t->versus_sudden = sudden_steps[v % SUDDEN_STEPS]; rebuild_page = 1; }
+        else if (s == 8) t->versus_sudden_start = v % SD_START_COUNT;
+        else if (s == 9) t->versus_sudden_end = v % SUDDEN_END_COUNT;
         else t->bosses_regular = v;
         break;
     case 1: t->stage[s].arena = arena_list_value(v); break;
@@ -2545,6 +2560,11 @@ static void add_tour_rows(void)
                        tour_boss_values, TOUR_BOSS_CHOICES)->small = 1;
     }
     add(ROW_HEADER, "Rules", NULL);
+    if (versus_host) { /* (the players' cars, the user's 2026-12-05: picked in the lobby, kept for the whole tournament) */
+        add_page("Player Drivers", PAGE_TOUR_PLAYER_DRIVERS, "Which drivers the players may pick in the lobby (kept for the "
+                 "whole tournament).");
+        rows[row_count - 1].small = 1;
+    }
     /* (a Versus Tournament: its computer cars the server's Slots, CPU only and CPU / Open, the same in every stage) */
     add_page("CPU Drivers", PAGE_TOUR_DRIVERS, "Which drivers the computer cars are drawn from (never your own car); the "
              "secret ones once unlocked.");
@@ -2555,6 +2575,16 @@ static void add_tour_rows(void)
         add_choice("Lives", "Each player's lives in a stage. The boss rounds: one life.", get_tour, /* (after the computer
                    * cars' rows, the user's 2026-11-17) */
                    set_tour, 2 << 2, lives_values, TOUR_VERSUS_LIVES_MAX + 1)->small = 1;
+        add_choice("Sudden death", "A countdown on screen; at zero a car explodes. Off: no countdown. Not in the boss "
+                   "rounds.", get_tour, set_tour, 7 << 2, sudden_values, SUDDEN_STEPS)->small = 1;
+        if (t->versus_sudden) {
+            add_choice("Sudden death start", "When the countdown starts: once only two cars are left, or at the start of "
+                       "the stage (then at each zero the worst car of all still in explodes, and it starts again).",
+                       get_tour, set_tour, 8 << 2, sudden_start_values, SD_START_COUNT)->small = 1;
+            add_choice("Sudden death end", "Which car explodes when the countdown reaches zero: the one with less health "
+                       "left (its share of its own full health), or the one that has dealt the least damage this stage.",
+                       get_tour, set_tour, 9 << 2, sudden_end_values, SUDDEN_END_COUNT)->small = 1;
+        }
         add_choice("Winner's ending", "On: after the final standings, everyone watches the champion's car's ending "
                    "together (nothing is unlocked).", get_tour, set_tour, 6 << 2, onoff_values, 2)->small = 1;
     } else {
@@ -3090,6 +3120,21 @@ typedef struct {
     int coop_ranked;                            /* the host's Ranked for Co-op Tournament and Survival */
 } NetSettings;
 _Static_assert(sizeof(NetSettings) <= LOBBY_SETTINGS_MAX, "the settings sent fit the lobby's");
+/* a Versus Tournament's server: the host's setup (a joiner: as the host sends it), NULL another game. Its players' cars
+ * are its Player Drivers page's, not a Challenge Match's Drivers rows (the user's 2026-12-05) */
+static const CustomTour *net_versus_setup(void)
+{
+    Lobby *l = netplay_lobby();
+    if (!l) return NULL;
+    if (lobby_is_host(l)) return net_server.game == NET_GAME_VERSUS ? battle_versus_tour() : NULL;
+    const LobbyView *v = lobby_view(l);
+    const NetSettings *ns = v->settings_len == (int)sizeof(NetSettings) ? (const NetSettings *)v->settings : NULL;
+    return ns && ns->game == NET_GAME_VERSUS ? &ns->vt : NULL;
+}
+static int versus_driver_ok(const CustomTour *vt, int car)
+{
+    return car < 0 || car > TOUR_DARK_TOOTH || !(vt->versus_off >> car & 1);
+}
 /* the playlist's vote, over the match's end (net_vote_overlay): the host's round, its cards, the winner; every player
  * one vote (theirs in the lobby: LobbyPlayer.vote of this round), the tally from the lobby on every machine */
 static int net_vote_round, net_vote_n, net_vote_winner = -1, net_vote_left, net_vote_seen;
@@ -3157,8 +3202,21 @@ static int net_driver_ok(int car)
     const NetSettings *ns = v->settings_len == (int)sizeof(NetSettings) ? (const NetSettings *)v->settings : NULL;
     const GameType *gt = lobby_is_host(l) ? battle_match_type() : ns ? &ns->type : NULL;
     int game = lobby_is_host(l) ? net_server.game : ns ? ns->game : -1;
+    if (game == NET_GAME_VERSUS) { /* (a Versus Tournament: its Player Drivers page) */
+        const CustomTour *vt = net_versus_setup();
+        return !vt || versus_driver_ok(vt, car);
+    }
     if (lobby_is_host(l) && net_pl.on && net_pl.n > 0 && !net_pl_in_run) gt = &net_pl.e[net_pl.first < net_pl.n ? net_pl.first : 0].type;
     return !gt || game != NET_GAME_CHALLENGE || battle_driver_allowed(gt, car);
+}
+/* car select's drivers (its bars and cursor, vplus/fixes.c's car accepted): a Challenge Match's Drivers rows, or in the
+ * lobby's car select of a Versus Tournament its Player Drivers page (before: the host's Challenge Match's rows) */
+int ui_carsel_driver_ok(int car)
+{
+    if (car < 0 || car > TOUR_DARK_TOOTH) return 1;
+    const CustomTour *vt = net_carsel ? net_versus_setup() : NULL;
+    if (vt) return versus_driver_ok(vt, car);
+    return !battle_live || battle_driver_allowed(battle_match_type(), car);
 }
 /* the game type's part of the ranked rules (net_ranked_rules; the UNRANKED tags of its pages) */
 static void ranked_rules_type(RankedRules *r, const GameType *t)
@@ -5472,6 +5530,17 @@ static void build(PageId page)
             if (car == 12 ? profile_sweet_tooth_unlocked() : car == TOUR_MINION ? profile_minion_unlocked() : profile_dark_tooth_unlocked())
                 add_choice(profile_character_name(car), "Can this driver be drawn as an enemy?", get_tour_driver, set_tour_driver,
                            car, onoff_values, 2);
+        break;
+    case PAGE_TOUR_PLAYER_DRIVERS: /* (a Versus Tournament's: every driver, the secret ones for the players who have them) */
+        for (int col = 0; col < BATTLE_OPPONENT_CARS + 1; col++) {
+            int car = grid_car(col);
+            if (car >= BATTLE_OPPONENT_CARS) continue;
+            add_choice(profile_character_name(car), "Can the players pick this driver?", get_versus_driver, set_versus_driver,
+                       car, onoff_values, 2);
+        }
+        for (int car = 12; car <= TOUR_DARK_TOOTH; car++)
+            add_choice(profile_character_name(car), "Can the players who have unlocked this driver pick them?",
+                       get_versus_driver, set_versus_driver, car, onoff_values, 2);
         break;
     case PAGE_SURVIVAL:
         arena_list_make();
@@ -8456,6 +8525,8 @@ static void draw_lobby_screen(const View *v, int sel, int online)
                                                                       * cars' own, under them: the user's 2026-11-17) */
         if (!vs_coop)
             snprintf(head[nh++], sizeof head[0], "LIVES: %d", 1 + (vs->vt.versus_lives >= 0 && vs->vt.versus_lives <= TOUR_VERSUS_LIVES_MAX ? vs->vt.versus_lives : 0));
+        if (!vs_coop && vs->vt.versus_sudden > 0 && nh < 8)
+            snprintf(head[nh++], sizeof head[0], "SUDDEN DEATH: %s", sudden_values[step_of(sudden_steps, SUDDEN_STEPS, vs->vt.versus_sudden)]);
         for (int i = 0; i < st && nl < 40; i++) {
             int a = vs->vt_arena[i], b = vs->vt.stage[i].bosses;
             const char *an = a ? arena_name(a) : "RANDOM";
@@ -9600,7 +9671,15 @@ static int run(PageId start)
     if (run_open_on >= 0) { page = (PageId)run_open_on; run_open_on = -1; }
     static int test_page; /* tests: TM2PC_OPEN_PAGE=<a page's title>, the first menu opened there (its pictures) */
     for (int pg = 0; !test_page && getenv("TM2PC_OPEN_PAGE") && pg < PAGE_COUNT; pg++)
-        if (!SDL_strcasecmp(getenv("TM2PC_OPEN_PAGE"), page_titles[pg])) { page = (PageId)pg; test_page = 1; }
+        if (!SDL_strcasecmp(getenv("TM2PC_OPEN_PAGE"), page_titles[pg])) {
+            page = (PageId)pg;
+            test_page = 1;
+            if (getenv("TM2PC_TEST_HOST_VERSUS")) { /* (and as a Versus Tournament's host: its setup pages) */
+                net_hosting = 1;
+                net_server.game = NET_GAME_VERSUS;
+                battle_tour_versus(1);
+            }
+        }
     int sel = 0, opened_from[PAGE_COUNT] = {0}, held_for[16] = {0}, menu_held = 1, dirty = 1, open = 1, result = 0;
     int came_from[PAGE_COUNT]; /* the page each was opened from (Tournament: from 1 Player or 2 Players) */
     for (int i = 0; i < PAGE_COUNT; i++) came_from[i] = -1;
@@ -12041,6 +12120,16 @@ int ui_net_join_next_stage(void)
     return ui_net_versus() && !versus_podium && vp_versus_boss_driver() < 0 && trun.stage + 1 < trun.n;
 }
 int ui_net_versus(void) { return net_match_game == NET_GAME_VERSUS && trun.on && trun.versus; } /* (a Versus Tournament on) */
+/* vplus/fixes.c's sudden death in a Versus Tournament's stage, the host's setup (every machine's battle_tour()): its
+ * seconds (0 off), end and start; -1 not a Versus stage, or a boss round (none there: two cars from its start) */
+int ui_versus_sudden(int *end, int *start)
+{
+    if (!ui_net_versus() || trun.duel || vp_versus_boss_driver() >= 0) return -1;
+    const CustomTour *t = battle_tour();
+    *end = t->versus_sudden_end;
+    *start = t->versus_sudden_start;
+    return t->versus_sudden;
+}
 void killcam_keep(void *p, size_t n); /* vplus/killcam.c */
 void ui_keep_register(void) /* (vplus/fixes.c vp_keep_register) the network states carry these: every machine the host's */
 {
@@ -13618,7 +13707,7 @@ static int cs_available(int car);
 static int carsel_teams(void);
 static int bar_shows(int car) /* in the bars: a driver the match allows (a locked secret one: as the setting has it) */
 {
-    if (M.ram && battle_live && car >= 0 && car <= TOUR_DARK_TOOTH && !battle_driver_allowed(battle_match_type(), car)) return 0;
+    if (M.ram && !ui_carsel_driver_ok(car)) return 0;
     return !vp_on(VP_HIDE_LOCKED_DRIVERS) || car < 12 || cs_available(car);
 }
 static int bar_count(void)
@@ -13971,7 +14060,7 @@ static int cs_available(int car)
     if (!M.ram) return car >= 0 && car < 12; /* previews: the game is not running */
     /* a Challenge Match (a server's too): only the drivers its game type has on (the others out of the bars and the
      * cursor's way, the user's 2026-11-24; vp_CarAccept refuses them to the game as well) */
-    if (battle_live && car >= 0 && car <= TOUR_DARK_TOOTH && !battle_driver_allowed(battle_match_type(), car)) return 0;
+    if (!ui_carsel_driver_ok(car)) return 0; /* (a Versus Tournament's lobby: its Player Drivers page) */
     if (car == 12) return mem_r8(&M.cpu, GA(0x80180D04u)) != 0;
     if (car == 13) return mem_r8(&M.cpu, GA(0x80180D05u)) != 0;
     if (car == 14) return vp_dt_player_offered();

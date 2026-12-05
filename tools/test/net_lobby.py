@@ -43,6 +43,8 @@ def one(secs, script, pad):
     extra = dict(extra, CBTest={'battle': ['lives = 1']})
     if os.environ.get('NET_BATTLE'):  # (more of the profile's [battle] lines: NET_BATTLE="opponents = 0;lives = 5")
         extra['CBTest']['battle'] += [l.strip() for l in os.environ['NET_BATTLE'].split(';')]
+    if os.environ.get('NET_VERSUS'):  # (the profile's [versus_tournament] lines: NET_VERSUS="versus_sudden_death = 15")
+        extra['CBTest']['versus_tournament'] = [l.strip() for l in os.environ['NET_VERSUS'].split(';')]
     if os.environ.get('NET_HUD'):  # (the profile's [hud] lines: NET_HUD="hud_mirror = on")
         extra['CBTest']['hud'] = [l.strip() for l in os.environ['NET_HUD'].split(';')]
     if os.environ.get('NET_CONTROLS'):  # (the profile's [controls] lines: --machine-env K:NET_CONTROLS="jump_safety = 100")

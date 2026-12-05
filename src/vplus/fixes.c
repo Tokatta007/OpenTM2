@@ -288,9 +288,9 @@ void vp_CarAccept(CPU *c)
     }
     if (drawing) /* 3-4 players: their cars aren't drawn either */
         for (int h = 2; h < four_humans(); h++) if ((int)car == four_car_of(h)) c->r[2] = 0;
-    /* a Challenge Match: only the drivers its game type allows */
-    if (!drawing && ui_battle_live() && car <= TOUR_DARK_TOOTH && !battle_driver_allowed(battle_match_type(), (int)car))
-        c->r[2] = 0;
+    /* a Challenge Match: only the drivers its game type allows (a Versus Tournament's lobby: its Player Drivers page) */
+    int ui_carsel_driver_ok(int car); /* ui/options.c */
+    if (!drawing && car <= TOUR_DARK_TOOTH && !ui_carsel_driver_ok((int)car)) c->r[2] = 0;
 }
 
 /* settingsSetHumanCar(settings, human, number) (801378A4): every human 0-1's car handed to the game, by the game's car
@@ -7964,17 +7964,20 @@ void vp_human_back(int h)
  * random numbers; with lives it loses one and, two cars still in, the countdown starts again. Gameplay: every machine
  * the same (kept with the network states). */
 static uint64_t sd_start; /* (the countdown's start, gameplay VBlanks + 1; 0 none) */
+int ui_versus_sudden(int *end, int *start); /* ui/options.c: a Versus Tournament stage's (-1 not one) */
 static int sd_secs(void) /* the game type's seconds (tests: TM2PC_TEST_SUDDEN=S, every machine's) */
 {
     static int test = -2;
     if (test == -2) test = getenv("TM2PC_TEST_SUDDEN") ? atoi(getenv("TM2PC_TEST_SUDDEN")) : -1;
     const GameType *t = battle_rules();
-    return test >= 0 ? test : t ? t->sudden_death : 0;
+    int end, start, vs = ui_versus_sudden(&end, &start); /* (a Versus Tournament's stage: its setup's, not the game type's) */
+    return test >= 0 ? test : vs >= 0 ? vs : t ? t->sudden_death : 0;
 }
 static int sd_on(void)
 {
     const GameType *t = battle_rules();
-    return t && sd_secs() > 0 && t->mode == MODE_LAST_CAR && !ui_survival() && !vp_dm() && !killcam_replaying;
+    int end, start, vs = ui_versus_sudden(&end, &start);
+    return t && sd_secs() > 0 && (t->mode == MODE_LAST_CAR || vs >= 0) && !ui_survival() && !vp_dm() && !killcam_replaying;
 }
 static int sd_left(int *car, int n_max) /* the cars still in (their ids: a player's 1.., a computer car's 50 + k) */
 {
@@ -8010,6 +8013,8 @@ static int sd_damage(int id) /* the damage a car has dealt this match (the score
 static int sd_from_start(void)
 {
     const GameType *t = battle_rules();
+    int end, start;
+    if (ui_versus_sudden(&end, &start) >= 0) return start == SD_START_MATCH;
     return t && t->sudden_death_start == SD_START_MATCH;
 }
 static int sd_seconds_left(void) /* (the countdown on screen: -1 none) */
@@ -8037,7 +8042,9 @@ static void sd_frame(void)
     /* the worst car: the least damage dealt (that end), else the least health; ties: the less health, then the gameplay
      * random numbers (every machine the same) */
     const GameType *t = battle_rules();
-    int by_damage = t && t->sudden_death_end == SUDDEN_LEAST_DAMAGE, out = -1, worst_d = 0, worst_s = 0, ties = 0;
+    int vs_end, vs_start, vs = ui_versus_sudden(&vs_end, &vs_start);
+    int by_damage = vs >= 0 ? vs_end == SUDDEN_LEAST_DAMAGE : t && t->sudden_death_end == SUDDEN_LEAST_DAMAGE;
+    int out = -1, worst_d = 0, worst_s = 0, ties = 0;
     for (int i = 0; i < n; i++) {
         int d = by_damage ? sd_damage(car[i]) : 0, sh = sd_share(car[i]);
         if (out < 0 || d < worst_d || (d == worst_d && sh < worst_s)) { out = car[i]; worst_d = d; worst_s = sh; ties = 1; }

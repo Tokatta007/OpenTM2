@@ -499,6 +499,10 @@ void battle_key(const char *section, const char *key, const char *val)
         else if (!strcmp(key, "player_lives")) T->player_lives = clamp(atoi(val), 0, TOUR_LIVES_MAX);
         else if (!strcmp(key, "cpu_lives")) T->cpu_lives = clamp(atoi(val), 0, TOUR_LIVES_MAX);
         else if (!strcmp(key, "versus_ending")) T->versus_no_ending = !atoi(val);
+        else if (!strcmp(key, "versus_players_off")) T->versus_off = (unsigned)strtoul(val, NULL, 16) & 0x7FFFu;
+        else if (!strcmp(key, "versus_sudden_death")) T->versus_sudden = clamp(atoi(val), 0, 600);
+        else if (!strcmp(key, "versus_sudden_death_end")) T->versus_sudden_end = clamp(atoi(val), 0, SUDDEN_END_COUNT - 1);
+        else if (!strcmp(key, "versus_sudden_death_start")) T->versus_sudden_start = clamp(atoi(val), 0, SD_START_COUNT - 1);
         else if (!strcmp(key, "versus_lives")) {
             int n = atoi(val);
             T->versus_lives = n < 0 ? 0 : n > TOUR_VERSUS_LIVES_MAX ? TOUR_VERSUS_LIVES_MAX : n;
@@ -596,7 +600,11 @@ void battle_write(FILE *f)
                    "Tooth)\nstages = %d\ndifficulty = %d\nroster = %04X\nversus_lives = %d\nplayer_lives = %d\ncpu_lives = %d\n",
                 k ? "versus_tournament" : "custom_tournament", T->stages, T->difficulty, T->roster, T->versus_lives,
                 T->player_lives, T->cpu_lives);
-        if (k) fprintf(f, "versus_ending = %d\n", !T->versus_no_ending);
+        if (k)
+            fprintf(f, "versus_ending = %d\n; the cars the players may not pick (a bit per car, hex), sudden death (seconds, "
+                       "0 off; its end, its start)\nversus_players_off = %04X\nversus_sudden_death = %d\n"
+                       "versus_sudden_death_end = %d\nversus_sudden_death_start = %d\n", !T->versus_no_ending,
+                    T->versus_off & 0x7FFFu, T->versus_sudden, T->versus_sudden_end, T->versus_sudden_start);
         for (int i = 0; i < TOUR_STAGES_MAX; i++)
             fprintf(f, "stage%d = %d, %d, %d, %d, %d\n", i + 1, T->stage[i].arena, T->stage[i].enemies, T->stage[i].bosses,
                     T->stage[i].boss[0], T->stage[i].boss[1]);

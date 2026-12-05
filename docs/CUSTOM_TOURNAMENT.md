@@ -17,7 +17,11 @@ game's endings or drivers.
 
 The roster offers only unlocked drivers. A Versus Tournament server (Network Play) has its own setup on the same page,
 kept in the profile's `[versus_tournament]` section and starting from the original 8 levels (2026-11-20); the
-Custom Tournament's is `[custom_tournament]`. No saving: that stays the
+Custom Tournament's is `[custom_tournament]`. The Versus setup also has (the user's 2026-12-05): **Player Drivers**
+(the cars the players may pick in the lobby and its car select, kept for the whole tournament; one Roadkill .. Outlaw 2
+driver at least; a car it has off goes to Random, as a Challenge Match's Drivers rows; `versus_players_off`) and
+**Sudden death** with its start and end, as a Last Car Standing game type's, in every stage but the boss rounds
+(`versus_sudden_death`, `_start`, `_end`; vplus/fixes.c `ui_versus_sudden`). No saving: that stays the
 tournament's. No scoreboard (held or on the results), as the tournament and Survival: only Challenge Matches and
 online have it.
 
