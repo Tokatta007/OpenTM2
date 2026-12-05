@@ -758,6 +758,22 @@ int net_state_whole_load(const uint8_t *in, size_t len)
 }
 static uint64_t last_state_gv;
 uint64_t net_last_state_gv(void) { return last_state_gv; } /* (the camera's log, vplus/fixes.c) */
+/* The host's state in mid-battle (a resync, a machine coming in to watch): its memory has the host's sound driver (which
+ * voice plays what, the loops' flags) while this machine's sound chip plays on with its own voices. A voice nothing in
+ * the new memory knows of played on for good (Oaf's machine gun that never stopped, 2026-12-03), and a loop the host's
+ * flags had on was never started here (the others' machine guns and weapons silent). So every voice is keyed off and
+ * the game's sounds stopped as after a pause (vplus/killcam.c port_sounds_stop: the sound side only, nothing hashed):
+ * the loops start again from what the cars do. */
+static void sounds_again(void)
+{
+    void port_sounds_stop(void); /* vplus/killcam.c */
+    port_sounds_stop();
+    Psyz_SpuWrite(0x18C, 0xFFFF); /* (key off: voices 0-15, 16-23, and the extra ones 24-47) */
+    Psyz_SpuWrite(0x18E, 0x00FF);
+    Psyz_SpuWriteExt(0x18C, 0xFFFF);
+    Psyz_SpuWriteExt(0x18E, 0x00FF);
+    fprintf(stderr, "network: this machine's sounds stopped (the host's state in mid-battle: its loops start again)\n");
+}
 static void state_apply(void) /* the host's state kept: in place now (this machine at its battle's step) */
 {
     if (!ng.pend_len) return;
@@ -831,6 +847,7 @@ static void state_apply(void) /* the host's state kept: in place now (this machi
         mem_w32(&M.cpu, GA(0x801809DCu), rear);
         mem_w32(&M.cpu, GA(0x801809E0u), rear_ok);
     }
+    if (ng.loaded && feats_in_battle()) sounds_again();
     if (ng.loaded) rbs_dmd_again(); /* (the host's models: the list made again) */
     if (ng.loaded) rb_resum_restart(ses_rollback(ng.ses)); /* (its step's start ran before it was here: hashed again) */
     void humans_tables_again(void); /* vplus/humans.c */
