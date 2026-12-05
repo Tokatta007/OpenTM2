@@ -2055,8 +2055,16 @@ int vp_team_of_slot(int slot) /* a car's team by its object slot, -1 none (teams
     return -1;
 }
 /* feat_Damage: 1 when this hit is a teammate's and friendly fire is off (victim key: 0-1 humans, 2+ computer cars) */
+static int versus_boss_pair(int h, int g); /* (below, with the Versus Tournament) */
+int vp_versus_boss_driver2(void);
 int vp_team_blocks_damage(int victim_key, int attacker_slot)
 {
+    if (attacker_slot >= 0 && vp_versus_boss_driver2() >= 0 && victim_key >= 0 && victim_key < CARS_HUMANS_MAX) { /* a Versus boss round's 2 bosses: teammates,
+                                                                                * no hits on each other (the user's 2026-12-05) */
+        int humans = (int)mem_r32(&M.cpu, GA(0x80181014u));
+        for (int i = 0; i < humans && i < CARS_HUMANS_MAX; i++)
+            if ((int16_t)mem_r16(&M.cpu, HUMAN_REC(i) + 4) == attacker_slot) { if (versus_boss_pair(victim_key, i)) return 1; break; }
+    }
     if (attacker_slot < 0 || !teams_on()) return 0; /* (Juggernaut: the others only don't aim at each other, team_aim;
                                                     * rams, guns and stray missiles still hurt: the user's 2026-10-29) */
     int victim_slot = victim_key < CARS_HUMANS_MAX ? (int16_t)mem_r16(&M.cpu, HUMAN_REC(victim_key) + 4) /* keys: 0-15 players, 16+ computer cars */
@@ -7380,6 +7388,8 @@ static struct {
     int last[CARS_HUMANS_MAX];        /* the last round's: each player's place (1..) and points won */
     int last_points[CARS_HUMANS_MAX];
     int boss_round, duel_w, duel_b;   /* a boss stage's second round: its winner against the boss (the lowest in points) */
+    int duel_b2;                      /* a stage with 2 bosses: the second boss's driver, the first's teammate (-1 none;
+                                       * the user's 2026-12-05) */
     /* the computer cars, contestants as the players (the same ones every stage; the user's: they score as anyone) */
     uint64_t ai_out_at[16];
     int ai_points[16], ai_last[16], ai_last_points[16];
@@ -7402,30 +7412,48 @@ int vp_game_mode(void) { return mem_r8(&M.cpu, GA(0x8016475Cu)); } /* (vplus/vpl
 int vp_versus_boss_round_on(void) { return versus.on && versus.boss_round; } /* (ui/options.c: the stats' key) */
 /* (ui/options.c: the stats) the boss round's two: the stage's winner w and the boss's driver b; 0 none */
 int vp_versus_duel(int *w, int *b) { if (!versus.on || !versus.boss_round) return 0; *w = versus.duel_w, *b = versus.duel_b; return 1; }
+int vp_versus_boss_driver2(void) { return versus.on && versus.boss_round ? versus.duel_b2 : -1; } /* (a second boss's, -1 none) */
+static int versus_boss_pair(int h, int g) /* (a 2-boss round) humans h and g its two bosses: teammates */
+{
+    return versus.on && versus.boss_round && versus.duel_b2 >= 0 && h != g && (h == versus.duel_b || h == versus.duel_b2) &&
+           (g == versus.duel_b || g == versus.duel_b2);
+}
 int vp_versus_ai_left(int k) { return k >= 0 && k < 16 && ((versus.ai_left >> k) & 1); }
 int vp_versus_joined(int h) { return h >= 0 && h < CARS_HUMANS_MAX ? versus.joined[h] : 0; }
-void vp_versus(int on) { memset(&versus, 0, sizeof versus); versus.on = on; versus.duel_w = versus.duel_b = -1; }
+void vp_versus(int on) { memset(&versus, 0, sizeof versus); versus.on = on; versus.duel_w = versus.duel_b = versus.duel_b2 = -1; }
 int vp_human_left_match(int h) { return h >= 0 && h < CARS_HUMANS_MAX && human_gone[h]; } /* (ui/options.c: online, left) */
-void vp_versus_boss_round(int w, int b) /* (ui/options.c) the next round: player w against the boss, driven by b */
+void vp_versus_boss_round(int w, int b, int b2) /* (ui/options.c) the next round: player w against the boss, driven by b
+                                                  * (and a second boss, b2's, on its team; -1 none) */
 {
-    versus.boss_round = 1, versus.duel_w = w, versus.duel_b = b, versus.sat_out = 0;
-    fprintf(stderr, "versus: the boss round: player %d against player %d (the boss)\n", w + 1, b + 1);
+    versus.boss_round = 1, versus.duel_w = w, versus.duel_b = b, versus.duel_b2 = b2, versus.sat_out = 0;
+    if (b2 >= 0) fprintf(stderr, "versus: the boss round: player %d against players %d and %d (the bosses)\n", w + 1, b + 1, b2 + 1);
+    else fprintf(stderr, "versus: the boss round: player %d against player %d (the boss)\n", w + 1, b + 1);
 }
 /* the boss round over: 1 the winner beat the boss (+3), 2 the boss won (+10, a comeback; the user's 2026-11-05), 0 neither (both out together) */
 int vp_versus_boss_result(void)
 {
     if (!versus.on || !versus.boss_round) return 0;
-    int w = versus.duel_w, b = versus.duel_b, r = 0;
+    int w = versus.duel_w, b = versus.duel_b, b2 = versus.duel_b2, r = 0;
     uint64_t ow = versus.out_at[w] ? versus.out_at[w] : UINT64_MAX, ob = versus.out_at[b] ? versus.out_at[b] : UINT64_MAX;
+    if (b2 >= 0) { /* (2 bosses: their side out once both are) */
+        uint64_t ob2 = versus.out_at[b2] ? versus.out_at[b2] : UINT64_MAX;
+        if (ob2 > ob) ob = ob2;
+    }
     memset(versus.last, 0, sizeof versus.last);
     memset(versus.last_points, 0, sizeof versus.last_points);
     memset(versus.ai_last, 0, sizeof versus.ai_last); /* (the computer cars sat it out: no place, no points; they showed the
                                                        * stage's again, the user's 2026-11-11 take) */
     memset(versus.ai_last_points, 0, sizeof versus.ai_last_points);
-    if (ow > ob) r = 1, versus.points[w] += 3, versus.last_points[w] = 3, versus.last[w] = 1, versus.last[b] = 2;
-    else if (ob > ow) r = 2, versus.points[b] += 10, versus.last_points[b] = 10, versus.last[b] = 1, versus.last[w] = 2;
+    if (ow > ob) {
+        r = 1, versus.points[w] += 3, versus.last_points[w] = 3, versus.last[w] = 1, versus.last[b] = 2;
+        if (b2 >= 0) versus.last[b2] = 2;
+    } else if (ob > ow) { /* (2 bosses: +10 each) */
+        r = 2, versus.points[b] += 10, versus.last_points[b] = 10, versus.last[b] = 1, versus.last[w] = 2;
+        if (b2 >= 0) versus.points[b2] += 10, versus.last_points[b2] = 10, versus.last[b2] = 1;
+    }
     fprintf(stderr, "versus: the boss round: %s\n", r == 1 ? "the winner beat the boss (+3)" : r == 2 ? "the boss won (+10)" : "no one");
     versus.boss_round = versus.sat_out = 0;
+    versus.duel_b2 = -1;
     versus.parked_at = vp_gv();
     memset(versus.out_at, 0, sizeof versus.out_at);
     return r;
@@ -7443,7 +7471,7 @@ void vp_versus_podium_done(void) { versus.podium = versus.podium_ended = versus.
 int vp_versus_duelist(int h)
 {
     if (versus.on && versus.tiebreak) return h >= 0 && h < 16 && ((versus.tiebreak >> h) & 1);
-    return versus.on && versus.boss_round && (h == versus.duel_w || h == versus.duel_b);
+    return versus.on && versus.boss_round && (h == versus.duel_w || h == versus.duel_b || (versus.duel_b2 >= 0 && h == versus.duel_b2));
 }
 int vp_versus_tiebreak_on(void) { return versus.on && versus.tiebreak != 0; }
 void vp_versus_points_set(int h, int v) { if (h >= 0 && h < CARS_HUMANS_MAX) versus.points[h] = v; } /* (tests: a tie) */
@@ -7581,7 +7609,7 @@ static void versus_frame(void) /* the boss round: at its start every player not 
     static uint32_t leave = 1;
     if (leave == 1) leave = port_sym("portHumanLeave");
     for (int h = 0; h < humans && h < CARS_HUMANS_MAX; h++) {
-        if (versus.podium ? (versus.podium >> h) & 1 : versus.tiebreak ? (versus.tiebreak >> h) & 1 && h < 16 : h == versus.duel_w || h == versus.duel_b) continue;
+        if (versus.podium ? (versus.podium >> h) & 1 : versus.tiebreak ? (versus.tiebreak >> h) & 1 && h < 16 : h == versus.duel_w || h == versus.duel_b || h == versus.duel_b2) continue;
         if (mem_r8(&M.cpu, HUMAN_REC(h) + 0x9C)) continue;
         life[h].left = 0;
         lives_hud_put(h); /* (their corner: Lives 0 while they watch, not the stage before's count; the user's 2026-12-04) */
@@ -8029,7 +8057,14 @@ static void sd_frame(void)
     int car[CARS_HUMANS_MAX + CARS_MAX], n = sd_left(car, (int)(sizeof car / sizeof car[0]));
     if (n > (int)(sizeof car / sizeof car[0])) n = (int)(sizeof car / sizeof car[0]);
     int from_start = sd_from_start(); /* (the countdown from the match's start: any number of cars, the user's 2026-11-27) */
-    if (from_start ? n < 2 : n != 2) { sd_start = 0; return; }
+    int sides = n; /* (a Versus boss round's 2 bosses: one side, so its 1 against 2 is "two left" from its start; at zero
+                    * the worst of the three goes, the user's 2026-12-05: one countdown) */
+    if (versus.on && versus.boss_round && versus.duel_b2 >= 0) {
+        int bosses = 0;
+        for (int i = 0; i < n; i++) bosses += car[i] < 50 && (car[i] - 1 == versus.duel_b || car[i] - 1 == versus.duel_b2);
+        if (bosses == 2) sides--;
+    }
+    if (from_start ? n < 2 : sides != 2) { sd_start = 0; return; }
     if (!sd_start) {
         sd_start = vp_gv() + 1;
         snprintf(flash_text, sizeof flash_text, "SUDDEN DEATH");
@@ -8075,7 +8110,7 @@ static void vp_duo_frame(void)
         if (h >= 0) {
             in = !coop_out[h] && (!mem_r8(&M.cpu, HUMAN_REC(h) + 0x9C) || life[h].at);
             int ui_tour_on(void); /* ui/options.c: a custom tournament: the players together, as the tournament's co-op */
-            side = teams ? 100 + team_of_human(h) : ui_tour_on() ? 300 : 200 + h;
+            side = teams ? 100 + team_of_human(h) : ui_tour_on() ? 300 : versus_boss_pair(h, h == versus.duel_b ? versus.duel_b2 : versus.duel_b) ? 400 : 200 + h; /* (a Versus boss round's 2 bosses: one side) */
         } else {
             in = ai_alive(k) || ai_life_pending(k) || (boss_coming() && k >= boss_first); /* (a boss on its way in) */
             side = teams ? 100 + team_of_ai(k) : k;

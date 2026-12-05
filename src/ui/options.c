@@ -11995,7 +11995,7 @@ int vp_versus_boss_driver(void); /* vplus/fixes.c: a Versus Tournament's boss ro
 enum { AW_KILLS, AW_DAMAGE, AW_DEATHS, AWARDS };
 static int versus_aw[AWARDS][2][16];
 static int versus_podium, versus_final_champ = -1, versus_final_champ_ai = -1;
-static int stats_duel_w = -1, stats_duel_b = -1; /* (v1.1.0's stats) the boss round just played: its winner and the boss's
+static int stats_duel_w = -1, stats_duel_b = -1, stats_duel_b2 = -1; /* (v1.1.0's stats) the boss round just played: its winner and the boss's
                                                    * driver, for its report (the next round's boss state is set earlier) */
 static char versus_final_title[64];
 static int podium_place_kind[3], podium_place_index[3]; /* each place's contestant (kind -1: none) */
@@ -12060,11 +12060,12 @@ void vp_versus(int on);
 void vp_versus_score(int humans, const int *place_points, int n_points);
 int vp_versus_points(int h);
 void vp_versus_last(int h, int *place, int *won);
-void vp_versus_boss_round(int w, int b);
+void vp_versus_boss_round(int w, int b, int b2);
 int vp_versus_boss_result(void);
 int vp_versus_boss_driver(void);
+int vp_versus_boss_driver2(void); /* vplus/fixes.c: a 2-boss round's second boss's driver (-1 none) */
 void four_setup_cars(int humans, const int8_t *cars); /* vplus/four.c */
-static int versus_boss_driver = -1; /* this stage's (-1: none) */
+static int versus_boss_driver = -1, versus_boss_driver2 = -1; /* this stage's (-1: none; the second: a 2-boss round's) */
 static int versus_wheel[16], versus_wheel_n; /* the boss wheel: the players who could be drawn */
 static int versus_champion = -1;     /* the last stage's results: the tournament's winner (-1: not the final) */
 static int versus_champion_ai = -1;  /* (or a computer car, k: the most points of all) */
@@ -12078,11 +12079,13 @@ static void versus_cars(void)
     int8_t cars[16];
     for (int h = 0; h < humans; h++) cars[h] = (int8_t)trun.car[h];
     versus_boss_driver = vp_versus_boss_driver();
+    versus_boss_driver2 = vp_versus_boss_driver2();
     const TourStage *ts = &battle_tour()->stage[trun.stage % TOUR_STAGES_MAX];
-    if (versus_boss_driver >= 0 && versus_boss_driver < humans) {
-        cars[versus_boss_driver] = (int8_t)ts->boss[0];
-        fprintf(stderr, "versus: stage %d's boss %s driven by player %d\n", trun.stage + 1, profile_character_name(ts->boss[0]),
-                versus_boss_driver + 1);
+    for (int k = 0; k < 2; k++) { /* (the second: a 2-boss round's, the stage's second boss) */
+        int d = k ? versus_boss_driver2 : versus_boss_driver;
+        if (d < 0 || d >= humans) continue;
+        cars[d] = (int8_t)ts->boss[k];
+        fprintf(stderr, "versus: stage %d's boss %s driven by player %d\n", trun.stage + 1, profile_character_name(ts->boss[k]), d + 1);
     }
     for (int p = 0; p < humans && p < 2; p++) guest_call(GA(0x801378A4u), S, (uint32_t)p, (uint32_t)cars[p], 0);
     if (humans > 2) four_setup_cars(humans, cars + 2);
@@ -12222,7 +12225,7 @@ static int versus_leader(int humans) /* the most points (a tie: the better place
     }
     return best;
 }
-static void versus_boss_intro(int w, int b, int boss_car); /* (below, with the results) */
+static void versus_boss_intro(int w, int b, int boss_car, int b2, int boss_car2); /* (below, with the results) */
 int vp_versus_ai_n(void);
 /* The sudden death (the user's 2026-12-01: two players ended on 81 points, the board's order picked one): after the last
  * stage (and its boss round), the players still in the server tied for the most points, no computer car above them, play
@@ -12301,15 +12304,23 @@ static void versus_stage_end(void)
     } else if (vp_versus_boss_driver() >= 0) { /* the boss round played: +3 for its winner, +10 for the boss */
         int vp_versus_duel(int *w, int *b); /* vplus/fixes.c */
         vp_versus_duel(&stats_duel_w, &stats_duel_b); /* (its report: below, at the results) */
-        int boss_by = vp_versus_boss_driver(), r = vp_versus_boss_result(), won_by = -1; /* (the driver: before the result
+        stats_duel_b2 = vp_versus_boss_driver2();
+        int boss_by = vp_versus_boss_driver(), boss_by2 = vp_versus_boss_driver2(), r = vp_versus_boss_result(), won_by = -1; /* (the driver: before the result
                                                                                           * ends the boss round) */
         for (int h = 0; h < humans; h++) { int place, won; vp_versus_last(h, &place, &won); (void)won; if (place == 1) won_by = h; }
         if (r == 1 && won_by >= 0) stat_add(won_by, STAT_BOSSES_BEATEN, 1); /* (the Stats screen) */
         if (r == 2 && boss_by >= 0) stat_add(boss_by, STAT_BOSS_WINS, 1);
+        if (r == 2 && boss_by2 >= 0) stat_add(boss_by2, STAT_BOSS_WINS, 1); /* (2 bosses: both won) */
+        if (r == 2 && boss_by >= 0) won_by = boss_by; /* (the title's: the first boss's driver, the second's with it) */
         if (r) feats_flush();
         const char *name = won_by >= 0 ? match_human_name(won_by) : NULL;
-        if (r == 2) snprintf(results_title_tour, sizeof results_title_tour, "%s WINS AS THE BOSS! +10", name ? name : "PLAYER");
-        else if (r == 1) snprintf(results_title_tour, sizeof results_title_tour, "%s BEATS THE BOSS! +3", name ? name : "PLAYER");
+        const char *name2 = boss_by2 >= 0 ? match_human_name(boss_by2) : NULL;
+        if (r == 2 && boss_by2 >= 0)
+            snprintf(results_title_tour, sizeof results_title_tour, "%s AND %s WIN AS THE BOSSES! +10", name ? name : "PLAYER",
+                     name2 ? name2 : "PLAYER");
+        else if (r == 2) snprintf(results_title_tour, sizeof results_title_tour, "%s WINS AS THE BOSS! +10", name ? name : "PLAYER");
+        else if (r == 1) snprintf(results_title_tour, sizeof results_title_tour, "%s BEATS THE %s! +3", name ? name : "PLAYER",
+                                  boss_by2 >= 0 ? "BOSSES" : "BOSS");
         else snprintf(results_title_tour, sizeof results_title_tour, "THE BOSS ROUND: NO ONE");
         if (last) { const char *lw = match_human_name(versus_leader(humans)); snprintf(results_title_tour, sizeof results_title_tour, "%s WINS THE TOURNAMENT!", lw ? lw : "PLAYER"); }
     } else {
@@ -12337,8 +12348,12 @@ static void versus_stage_end(void)
                 }
             if (n) low = vp_versus_points(pick[0]);
             for (int i = 0; i < n; i++) lows += vp_versus_points(pick[i]) == low;
-            int quarter = (humans + 2) / 4 < 1 ? 1 : (humans + 2) / 4;
+            /* 2 bosses (the stage's second one set, the user's 2026-12-05): two drivers, both on the wheel, never the same
+             * one; with only one player besides the winner, one boss */
+            int want = ts->bosses >= 2 && ts->boss[1] >= 0 && ts->boss[1] <= TOUR_DARK_TOOTH ? 2 : 1;
+            int quarter = (humans + 2) / 4 < want ? want : (humans + 2) / 4;
             if (n > quarter) n = lows > quarter ? lows : quarter;
+            if (n < want) want = 1;
             if (!n) goto no_boss_round; /* (no one left to drive the boss: a stage as any other) */
             versus_wheel_n = n;
             memcpy(versus_wheel, pick, sizeof(int) * (size_t)n);
@@ -12346,14 +12361,20 @@ static void versus_stage_end(void)
              * own driver for the boss) */
             unsigned mix = (unsigned)trun.stage * 2654435761u;
             for (int h = 0; h < humans; h++) mix = mix * 31u + (unsigned)vp_versus_points(h);
-            int b = pick[n > 1 ? (int)(mix % (unsigned)n) : 0];
-            vp_versus_boss_round(w, b);
-            const char *wn = match_human_name(w), *bn = match_human_name(b);
+            int bi = n > 1 ? (int)(mix % (unsigned)n) : 0, b = pick[bi], b2 = -1;
+            if (want == 2) { /* (the second: another of them, the same on every machine) */
+                int j = (int)((mix / (unsigned)n) % (unsigned)(n - 1));
+                b2 = pick[j >= bi ? j + 1 : j];
+            }
+            vp_versus_boss_round(w, b, b2);
+            const char *wn = match_human_name(w), *bn = match_human_name(b), *bn2 = b2 >= 0 ? match_human_name(b2) : NULL;
             snprintf(results_title_tour, sizeof results_title_tour, "STAGE %d OF %d", trun.stage + 1, trun.n);
             upper(results_title_tour);
             battle_results(3, 3);
-            fprintf(stderr, "versus tournament: BOSS ROUND: %s VS %s\n", wn ? wn : "PLAYER", bn ? bn : "PLAYER");
-            versus_boss_intro(w, b, ts->boss[0]); /* (the board gone: the winner, and the boss's driver picked) */
+            fprintf(stderr, "versus tournament: BOSS ROUND: %s VS %s%s%s\n", wn ? wn : "PLAYER", bn ? bn : "PLAYER",
+                    b2 >= 0 ? " AND " : "", b2 >= 0 ? (bn2 ? bn2 : "PLAYER") : "");
+            versus_boss_intro(w, b, ts->boss[0], b2, b2 >= 0 ? ts->boss[1] : -1); /* (the board gone: the winner, and the
+                                                                                   * bosses' drivers picked) */
             trun.next = TOUR_NEXT_STAGE; /* (the same stage: its boss round) */
             results_title_tour[0] = 0;
             return;
@@ -12815,7 +12836,7 @@ void draw_versus_standings(const View *v)
         fit_text(fit, sizeof fit, x->name, X(v, x_won - 40) - X(v, xn), size);
         text_draw(v->c, fit, X(v, xn), text_top_for_center(cy, size), size,
                   out ? GRAY : medal[q] == 1 ? GOLD : medal[q] == 2 ? SILVER : medal[q] == 3 ? BRONZE
-                  : x->human >= 0 && x->human == versus_boss_driver ? ORANGE : x->ai >= 0 ? PALE : WHITE);
+                  : x->human >= 0 && (x->human == versus_boss_driver || x->human == versus_boss_driver2) ? ORANGE : x->ai >= 0 ? PALE : WHITE);
         int left = (int)(x->won * (1 - f) + 0.5f), shown = x->total - left; /* (the won points counting into the total) */
         if (standings) {
             int place = 1;
@@ -19035,7 +19056,9 @@ void ui_net_wait_notice(const char *title, const char *line)
  * players, fast and slowing like a slot machine, a tick each, and lands on the boss's driver; then the boss's portrait
  * and "<NAME> IS <BOSS>". Each machine its own (no game state); every one the same length. */
 enum { BI_SPIN = 3600, BI_LAND = 4200, BI_END = 7500 };
-static void compose_boss_intro(Image *c, int w, int b, int shown, int landed, int boss_car)
+/* (a 2-boss round, the user's 2026-12-05: two squares at the right, each its own driver, never the same one at once; the
+ * winner's side narrower) */
+static void compose_boss_intro(Image *c, int w, int b, int shown, int landed, int boss_car, int b2, int shown2, int boss_car2)
 {
     static const uint8_t black[3] = {0, 0, 0};
     memset(c->px, 0, (size_t)c->w * c->h * 3);
@@ -19047,77 +19070,100 @@ static void compose_boss_intro(Image *c, int w, int b, int shown, int landed, in
     }
     View v = view_fit(c);
     lettering();
-    const MatchCar *mw = NULL, *ms = NULL;
+    int two = b2 >= 0;
+    const MatchCar *mw = NULL, *ms = NULL, *ms2 = NULL;
     for (int i = 0; i < match_cars(); i++) {
         if (match_car(i)->human == w) mw = match_car(i);
         if (match_car(i)->human == shown) ms = match_car(i);
+        if (two && match_car(i)->human == shown2) ms2 = match_car(i);
     }
 #define CTR(str, xu, yu, sz, col) text_draw(c, str, X(&v, xu) - text_width(str, sz) / 2, text_top_for_center(Y(&v, yu), sz), sz, col)
     CTR("BOSS ROUND", 320, 64, S(&v, 40), TITLE);
     char nm[64], fit[64];
-    int ls = S(&v, 15), ns = S(&v, 20), pw = 176, ph = 88;
+    int ls = S(&v, 15), ns = S(&v, two ? 17 : 20), pw = two ? 140 : 176, ph = pw / 2, name_w = two ? 150 : 250;
+    int wx = two ? 120 : 160, vx = two ? 252 : 320, bx[2] = {two ? 385 : 480, 545}, by = two ? 195 : 175;
     /* the winner */
-    CTR("LAST SURVIVOR", 160, 150, ls, COPPER);
-    if (mw) draw_plate(&v, mw, X(&v, 160 - pw / 2), Y(&v, 175), S(&v, pw), S(&v, ph));
+    CTR("LAST SURVIVOR", wx, 150, ls, COPPER);
+    if (mw) draw_plate(&v, mw, X(&v, wx - pw / 2), Y(&v, by), S(&v, pw), S(&v, ph));
     snprintf(nm, sizeof nm, "%s", match_human_name(w) ? match_human_name(w) : "PLAYER");
     upper(nm);
-    fit_text(fit, sizeof fit, nm, S(&v, 250), ns);
-    CTR(fit, 160, 290, ns, WHITE);
-    CTR("VS", 320, 220, S(&v, 44), ORANGE);
-    /* the boss: the drivers running by, then the one */
-    CTR(landed ? "THE BOSS" : "SELECTING BOSS...", 480, 150, ls, COPPER);
-    if (ms) { /* landed: the driver's card is the boss's (Dark Tooth, with no card: his name on it) */
-        MatchCar card = *ms;
-        if (landed && boss_car >= 0) card.car = boss_car;
-        draw_plate(&v, &card, X(&v, 480 - pw / 2), Y(&v, 175), S(&v, pw), S(&v, ph));
+    fit_text(fit, sizeof fit, nm, S(&v, name_w), ns);
+    CTR(fit, wx, by + ph + 27, ns, WHITE);
+    CTR("VS", vx, by + ph / 2, S(&v, 44), ORANGE);
+    /* the bosses: the drivers running by, then the ones */
+    CTR(landed ? (two ? "THE BOSSES" : "THE BOSS") : (two ? "SELECTING BOSSES..." : "SELECTING BOSS..."),
+        two ? (bx[0] + bx[1]) / 2 : bx[0], 150, ls, COPPER);
+    for (int k = 0; k <= two; k++) {
+        const MatchCar *m = k ? ms2 : ms;
+        int car = k ? boss_car2 : boss_car, who = k ? shown2 : shown;
+        if (m) { /* landed: the driver's card is the boss's (Dark Tooth, with no card: his name on it) */
+            MatchCar card = *m;
+            if (landed && car >= 0) card.car = car;
+            draw_plate(&v, &card, X(&v, bx[k] - pw / 2), Y(&v, by), S(&v, pw), S(&v, ph));
+        }
+        snprintf(nm, sizeof nm, "%s", match_human_name(who) ? match_human_name(who) : "PLAYER");
+        upper(nm);
+        fit_text(fit, sizeof fit, nm, S(&v, name_w), ns);
+        CTR(fit, bx[k], by + ph + 27, ns, landed ? ORANGE : WHITE);
     }
-    snprintf(nm, sizeof nm, "%s", match_human_name(shown) ? match_human_name(shown) : "PLAYER");
-    upper(nm);
-    fit_text(fit, sizeof fit, nm, S(&v, 250), ns);
-    CTR(fit, 480, 290, ns, landed ? ORANGE : WHITE);
     if (landed && boss_car >= 0) {
-        char line[96], name[64];
-        snprintf(name, sizeof name, "%s", match_human_name(b) ? match_human_name(b) : "PLAYER");
-        snprintf(line, sizeof line, "%s IS %s!", name, profile_character_name(boss_car));
-        upper(line);
-        int sz = S(&v, 28), room = S(&v, 600);
-        if (text_width(line, sz) > room) sz = sz * room / text_width(line, sz);
-        CTR(line, 320, 360, sz, TITLE);
+        for (int k = 0; k <= two; k++) {
+            char line[96], name[64];
+            int d = k ? b2 : b, car = k ? boss_car2 : boss_car;
+            if (car < 0) continue;
+            snprintf(name, sizeof name, "%s", match_human_name(d) ? match_human_name(d) : "PLAYER");
+            snprintf(line, sizeof line, "%s IS %s!", name, profile_character_name(car));
+            upper(line);
+            int sz = S(&v, two ? 24 : 28), room = S(&v, 600);
+            if (text_width(line, sz) > room) sz = sz * room / text_width(line, sz);
+            CTR(line, 320, two ? 345 + 36 * k : 360, sz, TITLE);
+        }
     }
 #undef CTR
 }
-static void versus_boss_intro(int w, int b, int boss_car)
+static void versus_boss_intro(int w, int b, int boss_car, int b2, int boss_car2)
 {
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)), cand[16], nc = 0;
     if (humans > 16) humans = 16;
     int vp_human_left_match(int h); /* vplus/fixes.c: a player who left: not on the wheel */
     for (int i = 0; i < versus_wheel_n && i < 16; i++) /* (only those who could be drawn: the bottom 4) */
         if (versus_wheel[i] != w && versus_wheel[i] < humans && !vp_human_left_match(versus_wheel[i])) cand[nc++] = versus_wheel[i];
-    if (nc < 1) cand[nc++] = b;
-    int at = 0; /* the spin: steps growing from 55 ms, so it lands on b at BI_SPIN */
-    uint64_t steps[64];
+    for (int k = 0; k < 2; k++) { /* (the drawn ones on the wheel, whatever) */
+        int d = k ? b2 : b, in = 0;
+        if (d < 0) continue;
+        for (int i = 0; i < nc; i++) in |= cand[i] == d;
+        if (!in && nc < 16) cand[nc++] = d;
+    }
+    uint64_t steps[64]; /* the spin: steps growing from 55 ms, so it lands on b (and b2) at BI_SPIN */
     int ns = 0;
     for (double t = 0, d = 55; t < BI_SPIN && ns < 64; t += d, d *= 1.12) steps[ns++] = (uint64_t)t;
-    int start = 0; /* (the first shown: so the last step is b) */
-    for (int i = 0; i < nc; i++) if (cand[i] == b) start = ((i - (ns - 1)) % nc + nc) % nc;
+    int start = 0, start2 = 0; /* (the first shown: so the last step is b, b2. Never the same driver in both squares at
+                                * once: their offsets differ, as b and b2 do) */
+    for (int i = 0; i < nc; i++) {
+        if (cand[i] == b) start = ((i - (ns - 1)) % nc + nc) % nc;
+        if (cand[i] == b2) start2 = ((i - (ns - 1)) % nc + nc) % nc;
+    }
     Image canvas = {0, 0, NULL};
     display_hold = 0;
     Psyz_VideoSetDisplayRGB24Fill(1);
     uint64_t t0 = SDL_GetTicks();
     int last_step = -1, landed_sounded = 0, shot = 0;
-    fprintf(stderr, "versus: the boss intro: player %d against player %d as %s\n", w + 1, b + 1, profile_character_name(boss_car));
+    if (b2 >= 0)
+        fprintf(stderr, "versus: the boss intro: player %d against player %d as %s and player %d as %s\n", w + 1, b + 1,
+                profile_character_name(boss_car), b2 + 1, profile_character_name(boss_car2));
+    else fprintf(stderr, "versus: the boss intro: player %d against player %d as %s\n", w + 1, b + 1, profile_character_name(boss_car));
     for (;;) {
         uint64_t t = SDL_GetTicks() - t0;
         if (t >= BI_END) break;
         int step = 0;
         while (step + 1 < ns && steps[step + 1] <= t) step++;
         int landed = t >= BI_LAND;
-        int shown = landed ? b : cand[(start + step) % nc];
+        int shown = landed ? b : cand[(start + step) % nc], shown2 = b2 < 0 ? -1 : landed ? b2 : cand[(start2 + step) % nc];
         if (step != last_step && !landed) { menu_sound(0); last_step = step; }
         if (landed && !landed_sounded) { game_boom(); landed_sounded = 1; }
         PsyzSize size = Psyz_VideoGetDisplaySize();
         if (size.w > 0 && size.h > 0 && image_resize(&canvas, size.w, size.h)) {
-            compose_boss_intro(&canvas, w, b, shown, landed, boss_car);
+            compose_boss_intro(&canvas, w, b, shown, landed, boss_car, b2, shown2, boss_car2);
             Psyz_VideoSetDisplayRGB24(canvas.px, canvas.w, canvas.h);
             if (getenv("TM2PC_VERSUS_SHOT") && shot < 2 && t >= (uint64_t)(shot == 0 ? 1500 : 6000)) { /* tests: the intro */
                 char path[600];
@@ -19128,7 +19174,6 @@ static void versus_boss_intro(int w, int b, int boss_car)
         ui_audio_frame();
         ui_vsync();
     }
-    (void)at;
     display_to_game(&canvas); /* (held until the game draws again: freed under the screen, the intro stayed up) */
     image_free(&canvas);
 }
@@ -19344,8 +19389,8 @@ static void net_stats_report(int team)
         int car = mc->car;
         if (trun.versus && stats_duel_b >= 0) { /* a Versus boss round: only its two (the others sat it out); the boss's
                                                  * driver in Dark Tooth (the boss rule) */
-            if (mc->human != stats_duel_w && mc->human != stats_duel_b) continue;
-            if (mc->human == stats_duel_b) car = 14;
+            if (mc->human != stats_duel_w && mc->human != stats_duel_b && mc->human != stats_duel_b2) continue;
+            if (mc->human == stats_duel_b || mc->human == stats_duel_b2) car = 14; /* (a 2-boss round: both) */
         }
         human_of[i] = (uint8_t)mc->human;
         if (!oid || !memcmp(oid, none, MASTER_ID_BYTES)) continue; /* (a guest: no stats) */
@@ -19353,7 +19398,11 @@ static void net_stats_report(int team)
         int tm = vp_team_of_human(mc->human);
         *w++ = (uint8_t)mc->human; *w++ = (uint8_t)node; *w++ = (uint8_t)car; *w++ = (uint8_t)(tm < 0 ? 0xFF : tm);
         *w++ = rank_of[i];
-        *w++ = (uint8_t)(team >= 0 ? tm == team : results_winner == mc);
+        int won = team >= 0 ? tm == team : results_winner == mc;
+        if (trun.versus && stats_duel_b2 >= 0 && (mc->human == stats_duel_b || mc->human == stats_duel_b2) && results_winner &&
+            (results_winner->human == stats_duel_b || results_winner->human == stats_duel_b2))
+            won = 1; /* (a 2-boss round the bosses won: both) */
+        *w++ = (uint8_t)won;
         *w++ = (uint8_t)mc->kills; *w++ = (uint8_t)(mc->kills >> 8);
         *w++ = (uint8_t)mc->deaths; *w++ = (uint8_t)(mc->deaths >> 8);
         for (int k = 0; k < 4; k++) *w++ = (uint8_t)((uint32_t)mc->damage >> (8 * k));
@@ -19491,7 +19540,7 @@ static int battle_results(int result, int mode)
         if (survival_on) net_record_send(0, 0, result == 3 ? vp_survival_round() : vp_survival_round() - 1, result == 3,
                                          vp_survival_seconds());
         else net_stats_report(team);
-        stats_duel_w = stats_duel_b = -1; /* (the boss round's: its report only) */
+        stats_duel_w = stats_duel_b = stats_duel_b2 = -1; /* (the boss round's: its report only) */
     }
     if (results_skip) return 0; /* (a custom tournament's stage: counted, no screen) */
     if (trun.versus) { /* a Versus Tournament's stage: the standings a while, then on (no choices: every machine the same) */
