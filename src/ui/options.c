@@ -2703,6 +2703,7 @@ static int net_chat_n;
 typedef struct { MatchSetup match; GameType type; } NetPlEntry;
 static struct { int on, vote, n, first, last, cars; NetPlEntry e[NET_PLAYLIST_MAX]; } net_pl = {0, 1, 0, 0, -1, 1}; /*
                                     * (.cars: a car picked on the vote's screen between matches, the user's 2026-11-11) */
+static int net_pl_in_run;          /* (host) the playlist's matches under way (from Start until the lobby again) */
 static int net_pl_editing = -1;     /* the entry the match pages edit (its match in place of the profile's) */
 static int net_voice_mode = 1;      /* this player's voice chat: off, push to talk, open mic */
 static int net_car[4] = {-1, -1, -1, -1}; /* the local players' cars on the server (the game's numbers; -1 random) */
@@ -3101,6 +3102,17 @@ static int vote_look(int p)
 {
     return mod_is_look(net_skin[p]) && mod_car_base(net_skin[p]) == net_car[p] ? net_skin[p] : net_car[p];
 }
+/* the vote's car pick: a car the next match allows (the winner's Drivers rows; before it is known, the match player p
+ * voted for, else any of the cards'; Random and the mod cars: yes) */
+static int vote_driver_ok(int p, int car)
+{
+    if (car < 0 || car > TOUR_DARK_TOOTH || net_vote_n <= 0) return 1;
+    int card = net_vote_winner >= 0 && net_vote_winner < net_vote_n ? net_vote_winner :
+               p >= 0 && p < 4 && net_vote_mine[p] >= 0 && net_vote_mine[p] < net_vote_n ? net_vote_mine[p] : -1;
+    if (card >= 0) return battle_driver_allowed(&net_vote_card[card].type, car);
+    for (int i = 0; i < net_vote_n && i < 3; i++) if (battle_driver_allowed(&net_vote_card[i].type, car)) return 1;
+    return 0;
+}
 /* the car's next (dir 1) or last (-1) look: its own, then each skin that is on here and in the server's list (every
  * machine can load it) */
 static int vote_next_look(int car, int look, int dir)
@@ -3133,6 +3145,7 @@ static int net_driver_ok(int car)
     const NetSettings *ns = v->settings_len == (int)sizeof(NetSettings) ? (const NetSettings *)v->settings : NULL;
     const GameType *gt = lobby_is_host(l) ? battle_match_type() : ns ? &ns->type : NULL;
     int game = lobby_is_host(l) ? net_server.game : ns ? ns->game : -1;
+    if (lobby_is_host(l) && net_pl.on && net_pl.n > 0 && !net_pl_in_run) gt = &net_pl.e[net_pl.first < net_pl.n ? net_pl.first : 0].type;
     return !gt || game != NET_GAME_CHALLENGE || battle_driver_allowed(gt, car);
 }
 /* the game type's part of the ranked rules (net_ranked_rules; the UNRANKED tags of its pages) */
@@ -3276,6 +3289,13 @@ static void net_send_settings(void) /* (host) the game as it is now */
     s.match = *battle_match();
     s.type = *battle_match_type();
     s.pl_on = net_pl.on && net_pl.n > 0; /* (an empty playlist: no vote, the joiners not waiting for one) */
+    if (s.pl_on && !net_pl_in_run && net_server.game == NET_GAME_CHALLENGE) { /* (the lobby: the match Start plays, the
+                                * playlist's first: its Drivers rows the lobby's cars; the user's 2026-12-04, a Gun Game of
+                                * Mr. Grimm only and the lobby's players on other cars) */
+        int f = net_pl.first < net_pl.n ? net_pl.first : 0;
+        s.match = net_pl.e[f].match;
+        s.type = net_pl.e[f].type;
+    }
     s.vote_round = net_vote_round;
     s.vote_n = net_vote_n;
     s.vote_winner = net_vote_winner;
@@ -3493,6 +3513,7 @@ static int net_sync(void)
             net_countdown_show(0);
             net_send_settings();
             if (net_pl.on && net_pl.n) { /* a playlist: its first match */
+                net_pl_in_run = 1;
                 net_pl.last = net_pl.first < net_pl.n ? net_pl.first : 0;
                 battle_match_override(&net_pl.e[net_pl.last].match);
                 battle_type_override(&net_pl.e[net_pl.last].type);
@@ -4546,21 +4567,25 @@ static void net_vote_host_tick(uint64_t started)
     int left = net_vote_secs() - (int)((SDL_GetTicks() - started) / 1000);
     if (left < 0) left = 0;
     if (left != net_vote_left) { net_vote_left = left; net_send_settings(); }
+    static uint64_t won_at; /* (the cars locked before the winner may be ones it does not allow: each machine opens them) */
     if (net_vote_winner >= 0) { /* (the vote won: the cars' time, every car locked or the time up) */
-        if (net_vote_locked_n >= voters || left <= 0) {
+        if ((net_vote_locked_n >= voters && SDL_GetTicks() - won_at >= 1500) || left <= 0) {
             net_vote_go = 1;
             net_send_settings();
             fprintf(stderr, "network: the cars picked (%d of %d locked): on to the next match\n", net_vote_locked_n, voters);
         }
         return;
     }
-    if (voted < voters && left > 0) return;
+    /* (with the cars: the vote has the first half of the time, the cars the rest, picked by the winner's Drivers rows; the
+     * user's 2026-12-04: the cars were the match just played's, Mr. Grimm only, the next allowing every car) */
+    if (voted < voters && left > (net_vote_cars ? net_vote_secs() / 2 : 0)) return;
     int best = 0, tied[3], nt = 0;
     for (int i = 0; i < net_vote_n; i++) if (counts[i] > best) best = counts[i];
     for (int i = 0; i < net_vote_n; i++) if (counts[i] == best) tied[nt++] = i;
     net_vote_winner = tied[nt > 1 ? (int)SDL_rand(nt) : 0];
     net_next_entry = net_vote_entry[net_vote_winner];
-    net_vote_go = !net_vote_cars || net_vote_locked_n >= voters || left <= 0;
+    net_vote_go = !net_vote_cars || left <= 0;
+    won_at = SDL_GetTicks();
     net_send_settings();
     fprintf(stderr, "network: the vote won by match %d (%d of %d votes%s)\n", net_next_entry + 1, best, voters,
             nt > 1 ? ", a tie" : voted == voters ? ", everyone voted" : "");
@@ -4724,6 +4749,13 @@ static int net_action(int act, int arg)
                         net_pl.e[i].match.teams = atoi(tt);
                         tt = strchr(tt, ',');
                         if (tt) tt++;
+                    }
+                    const char *td = getenv("TM2PC_NET_PLAYLIST_DRIVERS"); /* tests: each match's Drivers ("8,3fff": hex) */
+                    for (int i = 0; td && *td && i < net_pl.n; i++) {
+                        net_pl.e[i].type.drivers = (unsigned)strtoul(td, NULL, 16);
+                        net_pl.e[i].match.drivers = net_pl.e[i].type.drivers;
+                        td = strchr(td, ',');
+                        if (td) td++;
                     }
                     net_pl.on = net_pl.vote = 1;
                     net_pl.first = 0;
@@ -5357,6 +5389,7 @@ static void build(PageId page)
         break;
     case PAGE_NET_SERVER:
         lobby_controls = 0;
+        if (net_pl_in_run && !netplay_in_match()) { net_pl_in_run = 0; net_send_settings(); } /* (the lobby again: Start plays the first) */
         net_server_rows();
         break;
     case PAGE_NET_PLAYER:
@@ -8187,7 +8220,8 @@ static void draw_vote_cards(const View *v, int top, int counts[3], int voted, in
         snprintf(s, sizeof s, "NEXT: %s   %d S", net_vote_card[net_vote_winner].type.name, net_vote_left);
     else if (net_vote_winner >= 0 && net_vote_winner < n) snprintf(s, sizeof s, "NEXT: %s", net_vote_card[net_vote_winner].type.name);
     else if (!net_vote_n) snprintf(s, sizeof s, "THE NEXT MATCH...");
-    else snprintf(s, sizeof s, "VOTES %d OF %d   %d S", voted, voters, net_vote_left);
+    else snprintf(s, sizeof s, "VOTES %d OF %d   %d S", voted, voters,
+                  net_vote_cars && net_vote_left > net_vote_secs() / 2 ? net_vote_left - net_vote_secs() / 2 : net_vote_left);
     upper(s);
     text_draw(v->c, s, X(v, 620 + e) - text_width(s, S(v, 11)), Y(v, top - 18), S(v, 11), net_vote_winner >= 0 ? WHITE : COPPER);
     if (net_vote_n > 1 || net_vote_winner < 0) text_draw(v->c, "VOTE FOR THE NEXT MATCH", X(v, x0), Y(v, top - 18), S(v, 11), COPPER);
@@ -13136,6 +13170,14 @@ static void net_play(CPU *c, int resume)
                 for (int p = 0; p < 4; p++) cs.match.player_team[p] = net_team[p];
                 battle_match_override(&cs.match);
                 battle_type_override(&cs.type);
+                net_carsel_host_game = 1;
+            } else if (l && lobby_is_host(l) && net_pl.on && net_pl.n > 0 && !net_pl_in_run && net_server.game == NET_GAME_CHALLENGE) {
+                /* the host with a playlist: car select by the match Start plays (its first), its Drivers rows */
+                static NetPlEntry hc; /* (a copy: car select's teams go back to the lobby's, not into the playlist) */
+                hc = net_pl.e[net_pl.first < net_pl.n ? net_pl.first : 0];
+                for (int p = 0; p < 4; p++) hc.match.player_team[p] = net_team[p];
+                battle_match_override(&hc.match);
+                battle_type_override(&hc.type);
                 net_carsel_host_game = 1;
             }
             four_setup(0, -1, -1);
@@ -18680,6 +18722,20 @@ static void net_vote_overlay(void)
             if (net_vote_winner >= 0 || net_vote_mine[p] >= 0) net_vote_row[p] = 1; /* (voted: their car next) */
             if (net_vote_row[p] == 0 && net_vote_winner < 0) continue; /* (on the cards: the vote's own, below) */
             prev[p] = b;
+            if (net_car[p] >= 0 && !get_net_spectate(p) && !vote_driver_ok(p, net_car[p])) { /* (the winner, or the match they
+                                                       * voted for, does not allow it: Random, open again) */
+                char line[96];
+                snprintf(line, sizeof line, "%s is off in the next match: %s gets a random car.", profile_character_name(net_car[p]),
+                         player_name(p));
+                net_chat_add("SERVER", line);
+                fprintf(stderr, "network: player %d's car %s is off in the next match: random\n", p + 1, profile_character_name(net_car[p]));
+                net_car[p] = -1;
+                if (net_skin[p] >= 0) { net_skin[p] = -1; lobby_set_skin(l, p, -1); net_skin_sent[p] = -1; }
+                int team = net_teams() ? get_net_team(p) : -1;
+                lobby_set_player(l, p, -1, team, net_ready[p]);
+                net_sent[p][0] = -1, net_sent[p][1] = team, net_sent[p][2] = net_ready[p];
+                if (net_vote_lock[p]) { net_vote_lock[p] = 0; lobby_set_vote(l, p, net_vote_round & 0xFF, vote_enc(net_vote_mine[p], 0)); }
+            }
             int car = get_net_spectate(p) ? VOTE_SPECTATE : net_car[p], was = net_vote_lock[p];
             if (auto_car >= -1) pressed &= (uint16_t)~(B_CROSS | B_START); /* (tests: the script's presses not the lock) */
             if (auto_car >= -1 && !net_vote_lock[p] && SDL_GetTicks() - started > 3000) { /* (tests: the car, its first skin
@@ -18708,7 +18764,7 @@ static void net_vote_overlay(void)
                     car += dir;
                     if (car < VOTE_SPECTATE) car = PROFILE_CHARACTERS - 1;
                     if (car >= PROFILE_CHARACTERS) car = VOTE_SPECTATE;
-                    if (car < 0 || (cs_available(car) && net_driver_ok(car))) break;
+                    if (car < 0 || (cs_available(car) && vote_driver_ok(p, car))) break;
                 }
                 net_vote_lock[p] = 0;
                 menu_sound(0);
