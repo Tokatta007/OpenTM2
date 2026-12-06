@@ -5981,8 +5981,8 @@ static void build(PageId page)
         static const char *const marker_name_values[3] = {"PLAYERS", "ALL CARS", "OFF"};
         add_choice("Marker names", "Names over the markers (close, locked-on, or lately hit cars): the players' only, or every "
                    "car's.", get_hud, set_hud, 15, marker_name_values, 3)->small = 1;
-        add_choice("Teammate smiley", "A smiley in your teammate's color over each teammate, in place of the triangle "
-                   "(teams, Tournament co-op, and Survival).", get_hud, set_hud, 19, onoff_values, 2)->small = 1;
+        add_choice("Teammate smiley", "A smiley over each teammate in place of the triangle: their team's color, or in co-op and Survival the player's own "
+                   "(red, blue, green, yellow).", get_hud, set_hud, 19, onoff_values, 2)->small = 1;
         add_choice("Lock-on reticle", "A red circle, as in Twisted Metal (2012), around the car your missiles would home on.",
                    get_hud, set_hud, 16, onoff_values, 2)->small = 1;
         add_choice("Team scores", "With teams: each team's score in its color under the message bar (kills, points, or "

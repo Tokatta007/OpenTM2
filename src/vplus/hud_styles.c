@@ -980,7 +980,7 @@ static int mark_project(const WmView *v, int player, int slot, int kind, double 
     return 1;
 }
 
-#define MARK_DETAIL_NEAR 4500.0 /* (world units from the camera: fighting range; the lock-on reaches 8000) */
+#define MARK_DETAIL_NEAR 8000.0 /* (world units from the camera: fighting range; the lock-on reaches 8000) */
 void hudstyle_marks(int player, int vw, int vh)
 {
     if (player < 0 || player > 3) return;
@@ -1091,7 +1091,11 @@ void hudstyle_marks(int player, int vw, int vh)
             float ts = s * 0.9f; /* (the triangle a little smaller than the bar's measure) */
             float top;
             if (settings_video.hud_team_smile && vp_mark_teammate(humans_view_human(player), car->slot, car->human)) {
-                /* Teammate smiley (Head-On's): a face in the teammate's color, dark eyes and smile, where the triangle was */
+                /* Teammate smiley (Head-On's): dark eyes and smile where the triangle was; the face in the team's color in a
+                 * team game, else (co-op, Survival) the player's own as car select's: red, blue, green, yellow (the user's) */
+                static const int player_face[4][3] = {{228, 24, 36}, {50, 110, 235}, {50, 190, 70}, {238, 190, 60}};
+                int face[3] = {col[0], col[1], col[2]};
+                if (!team_game && car->human >= 0) memcpy(face, player_face[car->human % 4], sizeof face);
                 float r = ts * 1.2f < 3.6f ? 3.6f : ts * 1.2f, cx = tx, cy = ty - r;
                 const int segs = 16;
                 for (int k = 0; k < segs; k++) {
@@ -1101,7 +1105,7 @@ void hudstyle_marks(int player, int vw, int vh)
                 }
                 for (int k = 0; k < segs; k++) {
                     float a0 = (float)(k * 6.2831853 / segs), a1 = (float)((k + 1) * 6.2831853 / segs);
-                    wm_tri(cx, cy, cx + cosf(a0) * r * sq, cy + sinf(a0) * r, cx + cosf(a1) * r * sq, cy + sinf(a1) * r, col);
+                    wm_tri(cx, cy, cx + cosf(a0) * r * sq, cy + sinf(a0) * r, cx + cosf(a1) * r * sq, cy + sinf(a1) * r, face);
                 }
                 float ew = r * 0.09f, eh = r * 0.3f;
                 wm_rect(cx - r * 0.32f * sq - ew * sq, cy - r * 0.48f, ew * 2 * sq, eh, dark, 0);
