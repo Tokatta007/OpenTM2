@@ -40,6 +40,12 @@ def one(secs, script, pad):
                TM2PC_NET_JOIN_ADDR='127.0.0.1:47200', TM2PC_TEST_NO_OWN_PAGE='1',  # (the scripts' X presses in the lobby: no player page)
                TM2PC_TEST_KILL='' if os.environ.get('NET_KILLS') == 'none' else os.environ.get('NET_KILLS') or KILLS,
                TM2PC_NET_NOTICE_SHOT=os.environ['CB_DEV'])  # (the network's notices: a BMP each, in the copy's folder)
+    if os.environ.get('NET_UI_SCRIPT'):  # (the sign-in's script: a split screen PC of 3-4 players presses Start later)
+        env['TM2PC_UI_SCRIPT'] = os.environ['NET_UI_SCRIPT']
+    if os.environ.get('NET_DEDICATED'):  # (--dedicated: machine 1 a dedicated server, nothing scripted: it hosts and starts on its own)
+        for k in ('TM2PC_UI_SCRIPT', 'TM2PC_NET_SCRIPT', 'TM2PC_PAD1_SCRIPT'):  # (the kills stay: every machine the same)
+            env.pop(k, None)
+        env.update(TM2PC_DEDICATED='1', TM2PC_DEDICATED_FILE=os.environ['NET_DEDICATED'])
     if os.environ.get('NET_PLAYLIST'):
         env.update(TM2PC_NET_PLAYLIST='4', TM2PC_NET_AUTOVOTE='1')
     extra = dict(extra, CBTest={'battle': ['lives = 1']})
@@ -105,6 +111,8 @@ def main():
     ap.add_argument('--quit-host', type=int, default=0, help='the host quits after this many seconds (another machine takes over)')
     ap.add_argument('--join-quit', action='append', default=[], help='K:LATE:QUIT, machine K joins LATE seconds late and quits '
                     'after QUIT seconds (another player joining and leaving, besides --late/--quit-last)')
+    ap.add_argument('--dedicated', help='machine 1 a dedicated server with this dedicated.ini (its players the others)')
+    ap.add_argument('--split-n', type=int, default=2, help='with --split: the players on each split screen PC (2-4)')
     ap.add_argument('--split', action='append', type=int, default=[], help='machine K a split screen of two players (its player 2 '
                     'signed in and through car select; with --machine-env K:TM2PC_TEST_SPECTATE=2 a spectator)')
     a = ap.parse_args()
@@ -119,7 +127,7 @@ def main():
         return 0
     runs = []
     pads = [P1, P2, '3100:cross+right,3300:-,3500:square,3520:-,3700:cross+left,3900:-']
-    host_script = HOST.replace(W(120), W(120 + 60 * (a.players - 2) + 100 * len(a.split)), 1)  # (the host waits for every
+    host_script = HOST.replace(W(120), W(120 + 60 * (a.players - 2) + 100 * len(a.split) * (a.split_n - 1)), 1)  # (the host waits for every
     # machine; a split screen's longer: its two players' car select in a team game)
     for k in range(a.players):
         dev = 'port-dev' if k == 0 else 'port-dev%d' % (k + 1)
@@ -141,10 +149,18 @@ def main():
             # host played the match without it)
             e.update(TM2PC_P2_SCRIPT='-,x', TM2PC_CARSEL_P2_SCRIPT='-,-,-,-,-,-,x',
                      TM2PC_PAD2_SCRIPT=','.join('%d:cross,%d:-' % (v, v + 8) for v in range(1000, 12000, 100)))
+            if a.split_n > 2:
+                e['NET_UI_SCRIPT'] = '-,right,-,x,-,-,-,x' + W(12) + ',start'
+            for q in range(3, a.split_n + 1):  # (--split-n 3 or 4: players 3 and 4 too, the same way)
+                e['TM2PC_P%d_SCRIPT' % q] = ('-,-,-,-,' if q == 3 else '-,-,-,-,-,') + 'down,down,down,down,down,x'  # (as compare_builds' FOUR)
+                e['TM2PC_CARSEL_P%d_SCRIPT' % q] = '-,-,-,-,-,-,x'
+                e['TM2PC_PAD%d_SCRIPT' % q] = ','.join('%d:cross,%d:-' % (v, v + 8) for v in range(1000 + 30 * q, 12000, 100))
         for me in a.machine_env:
             mk, kv = me.split(':', 1)
             if int(mk) == k + 1:
                 e[kv.split('=', 1)[0]] = kv.split('=', 1)[1].replace('{DEV}', str(REPO / 'build' / dev))
+        if a.dedicated and k == 0:
+            e['NET_DEDICATED'] = str(Path(a.dedicated).resolve())
         if a.game and k == 0:
             e['TM2PC_NET_GAME'] = str(a.game)
         if a.migrate_start and k > 0:

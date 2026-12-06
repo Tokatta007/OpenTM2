@@ -44,7 +44,9 @@
  *   won (Survival: all the rounds), the seconds (32: Co-op the level's, Survival the run's), the players in it, then the
  *   ids of those with one (count, then each 8). Counted as REPORT is. What 2: a Versus Tournament's end (Ranked as its
  *   stages are): the level and round bytes the winners' mask (low, high: bit k the k-th id; a tie, several), up to 16
- *   ids, then each id's car (picked at the start). */
+ *   ids, then each id's car (picked at the start).
+ * - ECHO (v1.1.12; Options > Online, Connection test): a few bytes (up to MASTER_ECHO_BYTES), sent back as ECHOED at
+ *   once, the same bytes (no bigger: nothing to amplify), MASTER_ECHO_RATE a second an address at most. */
 #ifndef TM2_NET_MASTER_H
 #define TM2_NET_MASTER_H
 
@@ -66,6 +68,7 @@ enum {
     MASTER_FRIENDS_PART = 12,      /* entries a FRIENDS packet */
     MASTER_FRIEND_BYTES = MASTER_ID_BYTES + MASTER_NAME_BYTES + 2 + MASTER_ADDR_BYTES + MASTER_SERVER_BYTES,
     MASTER_REPORT = 16, MASTER_REPORT_FORMAT = 1, MASTER_RULES_BYTES = 48, MASTER_RECORD = 17,
+    MASTER_ECHO = 19, MASTER_ECHOED = 20, MASTER_ECHO_BYTES = 16, MASTER_ECHO_RATE = 30,
     MASTER_ONLINE = 18, /* (v1.1.10) after a LIST's entries: the players online (2 bytes, low first), the profiles heard in MASTER_EXPIRE_MS */
     MASTER_REPORT_PLAYER_BYTES = MASTER_ID_BYTES + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 2 + 4 + 1,
     MASTER_REPORT_KILL_BYTES = 5, MASTER_REPORT_KILLS_PART = 200,

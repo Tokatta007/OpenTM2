@@ -33,5 +33,6 @@ int udp_relayed(const NetUdp *u, int node);
 /* the next datagram (0: none): from_node -1 when the sender is no known machine (a join, a LAN query): its address in
  * addr (a.b.c.d) and port, for udp_set_node */
 int udp_poll(NetUdp *u, int *from_node, char addr[48], uint16_t *port, void *buf, int cap);
+void udp_wait(NetUdp *u, int ms); /* until a datagram is waiting, or ms gone */
 
 #endif

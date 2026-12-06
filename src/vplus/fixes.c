@@ -354,6 +354,107 @@ static int glacier_fire_move(CPU *c)
     mem_w32(c, pick + 8, 119); mem_w32(c, lod + 8, 119);
     return 1;
 }
+/* ---- full health's own look (VP_HEALTH_HEART: the heart on full health, the cross on one third) ----
+ * The full (417) and the one third (418) health pickups share one model on every level, so their box's texture (page,
+ * CLUT and UVs: the HD textures' key, vplus/hd_textures.c) is the same. At each level's load the model is copied here,
+ * group and mesh and its primitives, the copy's textured primitives' CLUT word with bit 15 set (the PS1 ignores it;
+ * PSY-Z patch 34 masks it), and every full health pickup's node points at the copy: the HD heart is keyed on that CLUT.
+ * Always made, whatever the option (the level's data the same on every machine: online states, rollback); only the
+ * picture follows the option. The animation and the hit box stay the level's (shared). */
+#define HEART_AT 0x80DFE800u  /* (the port's spare RAM up to DM_TEXT, 0x80DFF000: group 0x40, mesh 0x2C, its primitives) */
+#define HEART_END 0x80DFF000u
+static uint32_t heart_copy, heart_orig;
+uint32_t vp_heart_model(int full) { return full ? heart_copy : heart_orig; }
+static int heart_debug(void) { static int on = -1; if (on < 0) on = getenv("TM2PC_HEART_DEBUG") != NULL; return on; }
+#define PICKUP_OBJECTS GA(0x8018F6BCu)
+static uint32_t pickup_child_at(uint32_t node);
+static void heart_model_build(void)
+{
+    CPU *c = &M.cpu;
+    uint32_t group = 0;
+    int again = 0;
+    for (int n = 0; n < 50 && !group; n++) { /* the health model: a 417's or a 418's child */
+        uint32_t node = mem_r32(c, PICKUP_OBJECTS + 4u * (uint32_t)n);
+        if (!node || (mem_r8(c, node) != 1 && mem_r8(c, node) != 4)) continue;
+        int id = mem_r16(c, node + 2);
+        if (id != 417 && id != 418 && id != 457 && id != 458) continue;
+        uint32_t child = mem_r32(c, pickup_child_at(node));
+        if (child == HEART_AT) again = 1; /* (the level's objects walked again, its nodes kept: the copy made already) */
+        else if (child && mem_r8(c, child) == 1) group = child;
+    }
+    if (!group && again && heart_orig) return;
+    heart_copy = heart_orig = 0;
+    if (!group) return;
+    int kids = mem_r8(c, group + 0x14), mesh_k = -1;
+    if (kids < 1 || kids > 8) return;
+    for (int k = 0; k < kids; k++) {
+        uint32_t ch = mem_r32(c, group + 0x18 + 4u * (uint32_t)k);
+        if (heart_debug()) {
+            fprintf(stderr, "heart: model %08X child %d %08X kind %d\n", group, k, ch, ch ? mem_r8(c, ch) : -1);
+            uint32_t ms[8];
+            int nm = 0;
+            if (ch && mem_r8(c, ch) == 0) ms[nm++] = ch;
+            if (ch && mem_r8(c, ch) == 3)
+                for (int f = 0; f < mem_r8(c, ch + 0x0B) && nm < 8; f++) ms[nm++] = mem_r32(c, ch + 0x20 + 4u * (uint32_t)f);
+            for (int j = 0; j < nm; j++) {
+                uint32_t m = ms[j], p = m ? mem_r32(c, m + 0x0C) : 0;
+                fprintf(stderr, "heart:   %08X kind %d", m, m ? mem_r8(c, m) : -1);
+                if (m && mem_r8(c, m) == 0)
+                    for (uint32_t i = 0; i < mem_r32(c, m + 0x10) && i < 16; i++) {
+                        int t = mem_r8(c, p) & 0x7F, cw = mem_r8(c, p + 1);
+                        fprintf(stderr, " [T%d clut %04X tpage %04X]", t, t ? mem_r16(c, p + 0x12 + 4u * (uint32_t)cw) : 0,
+                                t ? mem_r16(c, p + 0x16 + 4u * (uint32_t)cw) : 0);
+                        p += 4u * mem_r8(c, p + 2);
+                    }
+                fprintf(stderr, "\n");
+            }
+        }
+        if (ch && mem_r8(c, ch) == 0 && mesh_k < 0) mesh_k = k;
+    }
+    if (mesh_k < 0) return;
+    uint32_t mesh = mem_r32(c, group + 0x18 + 4u * (uint32_t)mesh_k), prims = mem_r32(c, mesh + 0x0C);
+    uint32_t count = mem_r32(c, mesh + 0x10), bytes = 0, at = prims;
+    if (heart_debug()) {
+        fprintf(stderr, "heart: mesh words");
+        for (uint32_t i = 0; i < 0x50; i += 4) fprintf(stderr, " %08X", mem_r32(c, mesh + i));
+        fprintf(stderr, "\n");
+    }
+    for (uint32_t i = 0; i < count && i < 256; i++) { /* the primitives' length: next = this + 4 * byte 2 */
+        uint32_t len = 4u * mem_r8(c, at + 2);
+        if (!len) return;
+        at += len, bytes += len;
+    }
+    /* (the primitives right after the mesh's 44 bytes, as the level's: the drawing reads them there, not by +0x0C) */
+    uint32_t g2 = HEART_AT, m2 = HEART_AT + 0x40, p2 = m2 + 0x2C;
+    if (count == 0 || count > 256 || p2 + bytes > HEART_END) return;
+    for (uint32_t i = 0; i < 0x18u + 4u * (uint32_t)kids; i += 4) mem_w32(c, g2 + i, mem_r32(c, group + i));
+    for (uint32_t i = 0; i < 0x2C; i += 4) mem_w32(c, m2 + i, mem_r32(c, mesh + i));
+    for (uint32_t i = 0; i < bytes; i += 4) mem_w32(c, p2 + i, mem_r32(c, prims + i));
+    mem_w32(c, m2 + 0x0C, p2);
+    mem_w32(c, g2 + 0x18 + 4u * (uint32_t)mesh_k, m2);
+    int marked = 0;
+    at = p2;
+    for (uint32_t i = 0; i < count; i++) { /* each textured primitive's first texture word: uv0 | CLUT << 16 */
+        int tex = mem_r8(c, at) & 0x7F, col = mem_r8(c, at + 1);
+        if (tex) {
+            uint32_t w = at + 0x10 + 4u * (uint32_t)col;
+            mem_w32(c, w, mem_r32(c, w) | 0x80000000u);
+            marked++;
+        }
+        at += 4u * mem_r8(c, at + 2);
+    }
+    heart_copy = g2, heart_orig = group;
+    int pointed = 0;
+    for (int n = 0; n < 50; n++) { /* the full health pickups: the copy */
+        uint32_t node = mem_r32(c, PICKUP_OBJECTS + 4u * (uint32_t)n);
+        if (!node || (mem_r8(c, node) != 1 && mem_r8(c, node) != 4)) continue;
+        int id = mem_r16(c, node + 2);
+        if ((id == 417 || id == 457) && mem_r32(c, pickup_child_at(node)) == group) mem_w32(c, pickup_child_at(node), g2), pointed++;
+    }
+    if (heart_debug())
+        fprintf(stderr, "heart: model %08X mesh %08X (%u primitives, %u bytes, %d textured) copied; %d full health pickups on it\n",
+                group, mesh, count, bytes, marked, pointed);
+}
 void F_800D1C70_orig(CPU *c);
 void vp_WorldLoadStartObjects(CPU *c)
 {
@@ -365,6 +466,7 @@ void vp_WorldLoadStartObjects(CPU *c)
         if (moved) fprintf(stderr, "vplus: Antarctica's fire missile out of its hidden box\n");
     }
     F_800D1C70_orig(c);
+    heart_model_build(); /* (the pickups registered now: full health's look its own) */
 }
 
 /* The shell's menu sounds (menuPlaySoundRun 80137D38: the select explosion 29, the cursor 28 through the
@@ -3174,8 +3276,46 @@ static void mine_debug(void)
         fprintf(stderr, "mines: vblank %llu, laid clocks %d (oldest %d), owner-down clocks %d (oldest %d), removed %d\n",
                 (unsigned long long)M.vblanks, na, ma, no, mo, ended);
 }
+/* The other machines' players' loops (turbo 0, machine gun 9, burn 32: instance slot + 1 in the id's list; a gun in the
+ * computer cars' shared list: instance 0x100 + slot) are kept in portCarSoundLoops, a bit each. In a step run again
+ * (rollback) the sound calls do nothing (SOUND_GATE), but portHumanLoopStop clears the bit all the same: a loop released
+ * in a re-run step lost its bit while its voice played on, and no later step stopped it (Oaf's machine gun on Moscow,
+ * 2026-12-06; reproduced: 3 machines with lag, a remote player's turbo held and let go, its 2 voices on for good on
+ * every machine, none without lag). So after each live step, every loop whose bit is clear is stopped by its instance
+ * (nothing playing: nothing done; as weaponTick stops the computer cars' guns each step they do not fire). The sound
+ * side only (not hashed, not in the snapshot). Decomp request 137: the bits left alone in a re-run. */
+static void remote_loops_sweep(void)
+{
+    extern int rbs_resimulating;
+    static uint32_t loops = 1;
+    if (loops == 1) loops = port_sym("portCarSoundLoops");
+    if (!loops || rbs_resimulating) return;
+    int n = (int)mem_r32(&M.cpu, GA(0x80181014u));
+    static int dbg = -1;
+    if (dbg < 0) dbg = getenv("TM2PC_LOOP_SWEEP_DEBUG") != NULL;
+    static int dbg_tick;
+    if (dbg && ++dbg_tick % 20 == 0) {
+        fprintf(stderr, "loop sweep %llu: gunP1 %02X P2 %02X shared %02X", (unsigned long long)M.vblanks,
+                mem_r8(&M.cpu, GA(0x80180A0Au)), mem_r8(&M.cpu, GA(0x80180A0Bu)), mem_r8(&M.cpu, GA(0x80180A0Cu)));
+        for (int h = 0; h < n && h < CARS_HUMANS_MAX; h++) {
+            int slot = (int16_t)mem_r16(&M.cpu, HUMAN_REC(h) + 4);
+            fprintf(stderr, " h%d slot %d loops %02X", h, slot, slot >= 0 && slot < 64 ? mem_r8(&M.cpu, loops + (uint32_t)slot) : 0);
+        }
+        fprintf(stderr, "\n");
+    }
+    for (int h = 0; h < n && h < CARS_HUMANS_MAX; h++) {
+        int slot = (int16_t)mem_r16(&M.cpu, HUMAN_REC(h) + 4);
+        if (slot < 0 || slot >= 64) continue;
+        int on = mem_r8(&M.cpu, loops + (uint32_t)slot);
+        static const int snd[3] = {0, 9, 32}; /* (TM2_PORT_LOOP_TURBO 1, _GUN 2, _BURN 4: instance slot + 1 in the id's list) */
+        for (int k = 0; k < 3; k++)
+            if (!(on & (1 << k))) guest_call(GA(0x800D3490u), (uint32_t)snd[k], (uint32_t)slot + 1, 0, 0); /* soundStopInstance */
+        if (!(on & 0x10)) guest_call(GA(0x800D3304u), 9, 0x100u + (uint32_t)slot, 0, 0); /* soundStopSharedLoop(9, TM2_PORT_SHARED_GUN(slot)) */
+    }
+}
 void vp_lives_frame(void)
 {
+    remote_loops_sweep();
     wreck_debug();
     mine_debug();
     cam_mode_fix();
@@ -4235,7 +4375,8 @@ static void split_message_print(CPU *c, int player, int x, int y)
     if (ui_survival()) id = (int)mem_r32(c, GA(0x80183F00u));   /* hudMessageCurrent[0] */
     else if (vp_gv() < split_msg[player & 3].until) id = split_msg[player & 3].id;
     else if ((mem_r32(c, GA(0x8018101Cu)) > 0 || mem_r32(c, GA(0x80181014u)) > 1) && !vp_dm()) { /* the cars still to beat */
-        int left = vp_duo() || mem_r32(c, GA(0x8018101Cu)) == 0 ? duo_enemies(player & 3) : (int)mem_r32(c, AI_REMAINING);
+        int left = vp_duo() || mem_r32(c, GA(0x8018101Cu)) == 0 ? duo_enemies(humans_view_human(player & 3)) : (int)mem_r32(c, AI_REMAINING); /* (the
+                                             * view's human: online not the view's number) */
         if (left > 12) { /* (past the table's "Enemies: 12": the true number) */
             char t[16];
             snprintf(t, sizeof t, "Enemies: %d", left);
@@ -4564,7 +4705,7 @@ void vp_FontSpritePrintCentered(CPU *c) /* fontSpritePrintCenteredXY(font, x, y,
         else if (o < 0 && k >= 0 && k < cars_ai_max()) lv = ai_life[k].left;
         if (lv >= 0) { snprintf(text, sizeof text, "Lives: %d", lv > 99 ? 99 : lv); spec_lives = 1; }
     }
-    if (c->r[7] == GA(0x8018208Cu) && (coop_one || spec_lives || (vp_dm() && score_text(score_player, text, sizeof text)))) { /* the lives line: the score */
+    if (c->r[7] == GA(0x8018208Cu) && (coop_one || spec_lives || (vp_dm() && humans_of_slot(score_player) >= 0 && score_text(humans_of_slot(score_player), text, sizeof text)))) { /* the lives line: the score */
         const uint32_t buf = DM_TEXT + 0x40, arg = c->r[29] + 20; /* (the text: the 6th argument, on the stack) */
         for (int i = 0; i < 16; i++) { mem_w8(c, buf + (uint32_t)i, (uint8_t)text[i]); if (!text[i]) break; }
         uint32_t was = mem_r32(c, arg);
@@ -4915,8 +5056,19 @@ static void pickups_round(void)
     }
     if (!pickup_model[17]) pickup_model[17] = pickup_model[18]; /* the two health pickups share one */
     if (!pickup_model[18]) pickup_model[18] = pickup_model[17];
+    { /* full health its own look (the heart's copy, heart_model_build), the one third the level's */
+        uint32_t vp_heart_model(int full);
+        if (vp_heart_model(1)) pickup_model[17] = vp_heart_model(1), pickup_model[18] = vp_heart_model(0);
+    }
     pickup_models_ready = 1;
     for (int n = 0; n < 50; n++) pickup_reroll(n); /* (each slot noted: pk_note, rolled or not) */
+    for (int n = 0; n < 50 && heart_debug(); n++) { /* (tests: where the health pickups are) */
+        uint32_t s = GA(0x80183F7Cu) + 16u * (uint32_t)n;
+        int kind = (int16_t)mem_r16(&M.cpu, s);
+        if (kind == 417 || kind == 418 || kind == 457 || kind == 458)
+            fprintf(stderr, "heart: slot %d kind %d at %d %d %d\n", n, kind, (int32_t)mem_r32(&M.cpu, s + 4),
+                    (int32_t)mem_r32(&M.cpu, s + 8), (int32_t)mem_r32(&M.cpu, s + 12));
+    }
     if (pickup_debug())
         for (int n = 0; n < 50; n++) {
             uint32_t node = mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n);
@@ -6058,7 +6210,8 @@ static void mode_status_print(CPU *c, int p, int x, int y)
 {
     char text[48];
     if (mode_is(MODE_JUGGERNAUT) || mode_is(MODE_ODDBALL) || mode_is(MODE_KING_OF_THE_HILL) || mode_is(MODE_GUN_GAME)) return; /* (in the message bar: port_message) */
-    if (!mode_status(p, text, sizeof text)) return;
+    p = humans_of_slot(p); /* (the view's player) */
+    if (p < 0 || !mode_status(p, text, sizeof text)) return;
     hud_text_print(c, x, y, text, 1);
 }
 /* Each player's score in the lives spot (the game's "Lives:" line: font 2, its green; one view centered on x 50, y 212;
@@ -6118,7 +6271,8 @@ static void score_dash_raise(uint32_t sprites, const char *text) /* a minus ("Ki
 static void score_line_print(CPU *c, int p, int x, int y, int split) /* split: 1 side by side, 2 one above the other */
 {
     char text[16];
-    if (!score_text(p, text, sizeof text)) return;
+    p = humans_of_slot(p); /* (the view's player: online a split PC's view 1 is another human, KinggzZ / Godslayer) */
+    if (p < 0 || !score_text(p, text, sizeof text)) return;
     const uint32_t buf = DM_TEXT + 0x40, ot = DM_TEXT + 0x660, mode = GA(split == 1 ? 0x80182160u : 0x80182234u);
     for (int i = 0; i < 16; i++) { mem_w8(c, buf + (uint32_t)i, (uint8_t)text[i]); if (!text[i]) break; }
     for (uint32_t o = 0; o < 12; o += 4) mem_w32(c, mode + o, mem_r32(c, GA(0x80181E28u) + o)); /* font 2's draw mode (unset outside co-op) */
@@ -6406,7 +6560,7 @@ static void timer_print(CPU *c, int p, int x, int y)
     char text[32], st[48];
     if (sd >= 0) snprintf(text, sizeof text, "SUDDEN DEATH %d:%02d", secs / 60, secs % 60);
     else snprintf(text, sizeof text, "%02d:%02d", secs / 60, secs % 60);
-    if (mode_status(p, st, sizeof st) && !mode_is(MODE_JUGGERNAUT) && !mode_is(MODE_ODDBALL) && !mode_is(MODE_KING_OF_THE_HILL) &&
+    if (humans_of_slot(p) >= 0 && mode_status(humans_of_slot(p), st, sizeof st) && !mode_is(MODE_JUGGERNAUT) && !mode_is(MODE_ODDBALL) && !mode_is(MODE_KING_OF_THE_HILL) &&
         !mode_is(MODE_GUN_GAME))
         y += 12; /* (under the mode's line; these four show theirs in the bar: right under it, the user's) */
     const uint32_t buf = DM_TEXT + 0xC0, ot = DM_TEXT + 0x660, sprites = 0x80DF6000u;
@@ -7010,6 +7164,16 @@ static int hill_status(int p, char *out, size_t n)
 /* ---- for the marks over the views (world_marks.c) ---- */
 #include "world_marks.h"
 int vp_slot_human(int slot) { return slot_human(slot); }
+/* hud_styles.c's teammate smiley: the car in slot `slot` (human `h`, -1 a computer car) is on the side of this view's
+ * human `me`: a team match's same team, or a co-op game's other player (the co-op tournament, a Survival) */
+int vp_mark_teammate(int me, int slot, int h)
+{
+    if (me < 0 || me >= CARS_HUMANS_MAX) return 0;
+    int mine = (int16_t)mem_r16(&M.cpu, HUMAN_REC(me) + 4);
+    if (slot == mine) return 0;
+    if (teams_on()) return vp_team_of_slot(mine) >= 0 && vp_team_of_slot(slot) == vp_team_of_slot(mine);
+    return h >= 0 && (mem_r8(&M.cpu, SETTINGS_BLOCK) == 2 || ui_survival());
+}
 int vp_mark_cars(WmCar *out, int max) /* the cars alive: place, health, color (team, else blip), name */
 {
     int slots[CARS_HUMANS_MAX + CARS_MAX], n = slot_count(slots), got = 0;

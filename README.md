@@ -6,7 +6,8 @@
   <a href="https://youtu.be/QdJrzCkjSc8">▶ Watch the release trailer</a> · <a href="https://opentm2.pages.dev">Website: opentm2.pages.dev</a>
 </p>
 
-<p align="center"><a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
+<p align="center"><a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+<a href="https://quiverlauncher.com/apps/twisted-metal-2-opentm2"><img alt="Get it on Quiver Launcher" src="https://img.shields.io/badge/Get_it_on-Quiver_Launcher-38BDF8?style=for-the-badge&labelColor=0E0E10" height="48"></a></p>
 
 A PC port of **Twisted Metal 2** (PlayStation, 1996) for Windows. The game's own code is recompiled from your copy of
 the game and runs on a native PC runtime, with online play, split-screen and many optional improvements.
@@ -40,6 +41,7 @@ OpenTM2 includes no game files. You need your own copy of Twisted Metal 2 for th
 New versions are offered when you start the game (`check = off` under `[update]` in `OpenTM2.ini` turns that off).
 With [RecompLauncher](https://recomplauncher.com), the launcher asks for your discs, runs the setup and installs the
 updates itself.
+[Quiver Launcher](https://quiverlauncher.com/apps/twisted-metal-2-opentm2) also installs OpenTM2 and keeps it up to date.
 
 ## Building from source
 

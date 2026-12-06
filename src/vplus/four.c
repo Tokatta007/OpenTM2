@@ -748,7 +748,28 @@ void four_views_again(void)
                                                                               * fixes.c, picks the rest: 3-4 players' own) */
     guest_call(GA(0x800D1C24u), mode, 0, 0, 0); /* viewSetSplitMode */
     if (four_vn()) four_views_create();
+    else { /* 1-2 players here: the game's own views made again, as the level's load makes them (arenaSetup). The split mode
+            * alone left the host's views: a host with one player has its mirror (mode 4) in view 2's place, and viewProc
+            * puts a mirror view at view 1's camera, turned back and down, so a split screen PC's player 2 saw from their
+            * partner's car, looking at the floor behind it; far off once the partner respawned elsewhere (Godslayer's
+            * photo, 2026-12-05: "the camera stuck somewhere", a split screen online) */
+        static const uint32_t modes[3][2] = {{1, 4}, {5, 6}, {2, 3}}; /* (one view and its mirror; side by side; top and bottom) */
+        guest_call(GA(0x80119CA0u), VIEW0_FRAMES, modes[mode][0], 0, 0);                            /* viewCreateWithCamera */
+        guest_call(GA(0x80119CA0u), mode ? VIEW1_FRAMES : VIEW0_FRAMES + 0x200u, modes[mode][1], 1, 0); /* (the mirror's pair) */
+    }
     guest_call(GA(0x800FB0B0u), 0, 0, 0, 0);    /* hudInitPanels */
+    /* the HUD records came with the host's state (snapshot, not hashed): a host with one player had only record 1's
+     * weapon pictures (UAdashInitDashboardIcons fills record 2 only with a split at the level's load), so this machine's
+     * player 2 to 4 got pickups and no weapons in their HUD (Godslayer's nephew, 2026-12-04). Theirs again from record 1:
+     * the count, the weapon pictures and names, the digits and the lap's (the same in every record the game fills) */
+    static const uint32_t icons[3][2] = {{0xFC, 0x588}, {0x620, 0x670}, {0x6B8, 0x70C}};
+    for (int k = 1; k < local && k < 4; k++) {
+        uint32_t to = RB_hudPlayerRecords + 1900u * (uint32_t)k;
+        if ((int16_t)mem_r16(&M.cpu, to + 0xFC) > 0) continue;
+        for (int r = 0; r < 3; r++)
+            for (uint32_t i = icons[r][0]; i < icons[r][1]; i += 4) mem_w32(&M.cpu, to + i, mem_r32(&M.cpu, RB_hudPlayerRecords + i));
+        fprintf(stderr, "views: player %d's HUD weapon pictures again (the host's state had none)\n", k + 1);
+    }
     fprintf(stderr, "views: this machine's %d views again (the host's state in place)\n", local);
 }
 

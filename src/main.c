@@ -62,6 +62,8 @@ static uint64_t boundary, max_boundaries = 0, max_vblanks = 0;
 static uint32_t *tape;
 static size_t tape_len;
 static int tape_by_vblank; /* --tape-vblank: one word per VBlank instead of per frame boundary */
+int main_dedicated; /* --dedicated (tests: TM2PC_DEDICATED): a dedicated server, no window or sound, in real time, the
+                     * settings read as in play (docs/DEDICATED.md) */
 static double start_time;
 static FILE *frame_log;
 static uint64_t last_boundary_vblank;
@@ -401,7 +403,9 @@ void rt_pace_vblank(void)
         summary();
         exit(M.unexpected ? 2 : 0);
     }
-    if (M.headless || rt_fast_forward)
+    extern volatile unsigned rt_heartbeat; /* (below) */
+    if (main_dedicated) rt_heartbeat++; /* (a dedicated server's battle frames: no picture shown, the watchdog still told) */
+    if ((M.headless && !main_dedicated) || rt_fast_forward)
         return;
     /* tests: TM2PC_BENCH=V0,V1, no pacing (as fast as the PC runs it) and the speed from VBlank V0 to V1 logged
      * ("bench: N VBlanks in S s = R per second"; 60 is real time): the performance pass's measure, 2026-11-15 */
@@ -685,6 +689,7 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "--trace")) M.trace = 1;
         else if (!strcmp(argv[i], "--frame-log") && i + 1 < argc) frame_log = fopen(argv[++i], "w");
         else if (!strcmp(argv[i], "--headless")) M.headless = 1;
+        else if (!strcmp(argv[i], "--dedicated")) M.headless = 1, main_dedicated = 1;
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) {
             if (!hw_wav_open(argv[++i])) { fprintf(stderr, "cannot write %s\n", argv[i]); return 1; }
         }
@@ -815,7 +820,8 @@ int main(int argc, char **argv)
             fprintf(stderr, "settings: tm2pc.ini copied to OpenTM2.ini (the game's new name)\n");
     }
     const char *ini = settings_path ? settings_path : path;
-    if (settings_path || !M.headless) {
+    if (getenv("TM2PC_DEDICATED")) M.headless = 1, main_dedicated = 1;
+    if (settings_path || !M.headless || main_dedicated) {
         if (disc) settings_set_disc(disc);
         settings_load(ini, !settings_path);
         if (!settings_path) SDL_CreateDirectory(music_folder()), music_make_folders(); /* (play: the music folder there for
@@ -892,11 +898,15 @@ int main(int argc, char **argv)
         error_box(msg);
         return 1;
     }
+    extern int gpu_null_banks_on; /* runtime/gpu_null.c: a dedicated server's texture banks, as its players' renderers */
+    gpu_null_banks_on = main_dedicated;
     if (!gpu_select_backend(M.headless ? &gpu_null_backend : &gpu_psyz_backend)) {
         fprintf(stderr, "cannot start the %s renderer\n", gpu_backend->name);
         return 1;
     }
-    if (!hw_audio_init(!M.headless))
+    if (main_dedicated) SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy"); /* (a dedicated server: sound runs, silent, no device: the
+                                                                       * game's title waits on its music playing) */
+    if (!hw_audio_init(!M.headless || main_dedicated))
         fprintf(stderr, "no audio output\n");
     if (!M.headless && !tape) {
         void input_init(void);

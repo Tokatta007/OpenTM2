@@ -67,7 +67,8 @@ int wm_lock_slot(int player)
     if (sel < 0 || sel > 2 || (int16_t)mem_r16(&M.cpu, rec + 0x7D6 + 2u * (uint32_t)sel) <= 0) return -1;
     const uint32_t out = WM_RAM; /* (its answer) */
     mem_w32(&M.cpu, out, 0);
-    guest_call(GA(0x80109F94u), (uint32_t)player, out, 1, 0);
+    guest_call(GA(0x80109F94u), (uint32_t)humans_view_human(player), out, 1, 0); /* (its owner: the view's human; online a
+                                                                                 * joiner's view 0 is not human 0) */
     uint32_t at = mem_r32(&M.cpu, out);
     if (!at) return -1;
     double tx = (int32_t)mem_r32(&M.cpu, at), ty = (int32_t)mem_r32(&M.cpu, at + 4);
@@ -75,7 +76,7 @@ int wm_lock_slot(int player)
     int n = vp_mark_cars(cars, 24), best = -1;
     double best_d = 400.0 * 400.0; /* (the target's object and its car's motion block: the same place, near enough) */
     for (int i = 0; i < n; i++) {
-        if (cars[i].human == player) continue;
+        if (cars[i].human == humans_view_human(player)) continue;
         double d = (cars[i].x - tx) * (cars[i].x - tx) + (cars[i].y - ty) * (cars[i].y - ty);
         if (d < best_d) { best_d = d; best = cars[i].slot; }
     }
@@ -110,3 +111,20 @@ void wm_drawn_place(int view, WmCar *car) /* the car's place as the view was dra
     car->y = drawn_pos[view][car->slot][1];
     car->z = drawn_pos[view][car->slot][2];
 }
+
+/* Who hit whom lately (feat_hooks.c's damage hook): a car's name and health over it show for a while after this
+ * view's player hit it (hud_styles.c), as Black's and TM2012's. This machine's drawing only: not game state. */
+uint64_t vp_gv(void); /* fixes.c */
+static uint64_t hit_gv[WM_SLOTS][WM_SLOTS];
+void wm_note_hit(int attacker, int victim)
+{
+    if (attacker < 0 || attacker >= WM_SLOTS || victim < 0 || victim >= WM_SLOTS || attacker == victim) return;
+    hit_gv[attacker][victim] = vp_gv() + 1; /* (0: never) */
+}
+int wm_hit_lately(int attacker, int victim, uint64_t window)
+{
+    if (attacker < 0 || attacker >= WM_SLOTS || victim < 0 || victim >= WM_SLOTS || !hit_gv[attacker][victim]) return 0;
+    uint64_t at = hit_gv[attacker][victim] - 1, now = vp_gv();
+    return now >= at && now - at < window;
+}
+void wm_hits_clear(void) { memset(hit_gv, 0, sizeof hit_gv); }

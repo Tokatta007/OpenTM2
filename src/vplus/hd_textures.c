@@ -11,7 +11,9 @@
  *
  * The same way, Vanilla Plus's Heart health pickups (VP_HEALTH_HEART, off by default; Gibbers's picture,
  * art/health_heart.png, as the later releases' heart): the health box's texture, found by its pixels (every arena's
- * pack has it, each where its VRAM has room), drawn with the heart's colors, whatever Textures is. */
+ * pack has it, each where its VRAM has room), drawn with the heart's colors, whatever Textures is. Only full health's:
+ * its model is a copy whose primitives' CLUT has bit 15 set (vplus/fixes.c heart_model_build; PSY-Z patch 34 masks the
+ * bit), and the heart's slot is keyed on that CLUT; the one third health pickups keep the cross (the user's 2026-12-06). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -150,7 +152,8 @@ void hdtex_arena_parsed(uint32_t buf)
         for (int i = 0; i < npics && !pic; i++) if (pics[i].crc == crc) pic = &pics[i];
         if (!pic && heart.rgba && bpp == 4 && w16 == 8 && h == 64 && hd_crc32(tim + 8 + clut_len + 12, 8 * 64 * 2) == HEART_PIX_CRC)
             pic = &heart;
-        if (pic == &heart && getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "hd textures: the health box at %d,%d: the heart\n", x, y);
+        if (pic == &heart && getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "hd textures: the health box at %d,%d (clut %04X): the heart\n", x, y,
+                                                       cy * 64 + cx / 16);
         if (!pic || nslots == SLOTS || bpp == 16) continue;
         int tpw = 16 / bpp, page_x = x & ~63, page_y = y & ~255, u0 = (x - page_x) * tpw, v0 = y - page_y;
         if (u0 + w16 * tpw > 256 || v0 + h > 256 || pic->w != 2 * w16 * tpw || pic->h != 2 * h) continue;
@@ -163,6 +166,7 @@ void hdtex_arena_parsed(uint32_t buf)
         }
         Slot one = {1, x, y, w16, h, cx, cy, cw, ch, pix_crc, clut_crc, page_x, page_y, cy * 64 + cx / 16, u0, v0,
                     u0 + w16 * tpw, v0 + h, pic};
+        if (pic == &heart) one.clut |= 0x8000; /* (full health's copy only: its CLUT word marked, vplus/fixes.c heart_model_build) */
         if (pic != &heart) slots[nslots++] = one;
         else if (nhearts < 4) hearts[nhearts++] = one;
     }

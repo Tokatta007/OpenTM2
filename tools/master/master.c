@@ -18,12 +18,10 @@
 #ifdef _WIN32
 #include <windows.h>
 static uint32_t now_ms(void) { return (uint32_t)GetTickCount64(); }
-static void nap(void) { Sleep(2); }
 #else
 #include <time.h>
 #include <unistd.h>
 static uint32_t now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000); }
-static void nap(void) { usleep(2000); }
 #endif
 
 enum { MACHINES = 4096, LISTING_MAX = 400 }; /* (a listing: 160 bytes up to v1.0.19, then the players there: lobby.c) */
@@ -34,6 +32,7 @@ typedef struct {
     uint32_t listed;              /* (an asker) its last LIST: one a second (the answers are many packets: no flood) */
     uint32_t relay_second, relay_bytes; /* (a sender through the relay) this second's bytes */
     uint32_t build;               /* (a host) its build's id */
+    uint32_t echo_second, echoes; /* (a connection test) this second's ECHOs */
     uint32_t registered;          /* (a host) its last REGISTER: the listing shown while this is fresh (other traffic from
                                    * the same address, a member's KEEP, a relay, a punch, keeps the entry only: a crashed
                                    * host back on the same port kept its old server listed, Enough Boxes's 2026-11-25) */
@@ -154,7 +153,7 @@ int main(int argc, char **argv)
         accounts_tick(now_ms());
         ranked_tick(now_ms());
         if (!servers_once || now_ms() - servers_at >= SERVERS_EVERY_MS) { servers_once = 1, servers_at = now_ms(); write_servers(now_ms()); }
-        if (n <= 0) { nap(); continue; }
+        if (n <= 0) { udp_wait(u, 2); continue; } /* (a packet at once: the connection test's pings timed true) */
         if (n < 2 || buf[0] != MASTER_CHANNEL) continue;
         uint32_t now = now_ms() ? now_ms() : 1;
         if (buf[1] == MASTER_REGISTER && n >= 2 + 8) { /* a host: its listing (the LAN answer: magic, build, ...) */
@@ -215,6 +214,14 @@ int main(int argc, char **argv)
             if (!relayed && now_ms() - told >= 10000) told = now_ms();
             relayed++;
             relayed_bytes += (uint32_t)n;
+        } else if (buf[1] == MASTER_ECHO && n <= 2 + MASTER_ECHO_BYTES) { /* a connection test's ping: back at once, as it came */
+            Machine *e = find(addr, from_port, 1, now);
+            if (!e) continue;
+            if (!e->heard) e->heard = now; /* (kept MASTER_EXPIRE_MS: the rate's count) */
+            if (now / 1000 != e->echo_second) e->echo_second = now / 1000, e->echoes = 0;
+            if (++e->echoes > MASTER_ECHO_RATE) continue;
+            buf[1] = MASTER_ECHOED;
+            udp_send_to(u, addr, from_port, buf, n);
         } else if (buf[1] == MASTER_ID) { /* a profile online: where it is; its friends and requests back */
             accounts_id(u, buf + 2, n - 2, addr, from_port, now);
         } else if (buf[1] == MASTER_FRIEND_ADD) {

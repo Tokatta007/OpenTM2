@@ -66,7 +66,10 @@ static void ui_vsync(void) /* presents (and handles window events); tests: the l
                             * Options coroutine (menu_fiber.c): the game's turn instead (it presents, polls, keeps time) */
 {
     if (menu_fiber_inside()) { menu_fiber_yield(); return; }
-    Psyz_VideoVSync(0); rt_heartbeat++; rt_live_shot(); netplay_poll();
+    extern int main_dedicated; /* main.c: a dedicated server has no window: a 60th of a second instead */
+    if (main_dedicated) SDL_DelayPrecise(16683333);
+    else Psyz_VideoVSync(0);
+    rt_heartbeat++; rt_live_shot(); netplay_poll();
     void gpu_escape_frame(void); /* runtime/gpu_psyz.c: Escape's "Quit?" on these screens too */
     gpu_escape_frame();
 } /* (presents (and handles window events); tests: the
@@ -263,6 +266,7 @@ static struct {
 } saving;
 /* (a save's) each player's mod car now, a skin or a mod character, by its mod's uid ("" the plain car): Dreaming Oni's
  * 2026-11-29, a reloaded run came back on the plain car */
+#define SAVE_DT2 "@dark-tooth-phase-2" /* (a save's skin: Dark Tooth's second phase, LOOK_DT2; no mod's uid starts with @) */
 static void saving_skins(void)
 {
     int mod_cars_human_car(int h); /* vplus/mod_cars.c */
@@ -270,6 +274,9 @@ static void saving_skins(void)
     for (int p = 0; p < PROFILE_SAVE_PLAYERS; p++) {
         int number = p < saving.players ? mod_cars_human_car(p) : -1;
         const char *uid = number >= 0x20 ? mod_car_uid(number) : NULL;
+        unsigned mod_dt2_mask(void); /* vplus/mod_cars.c */
+        if (number == 14 && (mod_dt2_mask() >> p & 1)) uid = SAVE_DT2; /* (Dark Tooth's second phase: kept as a skin is,
+                                                                          * Shuriken8147's 2026-12-06: a loaded run came back on his first) */
         snprintf(saving.skins[p], sizeof saving.skins[p], "%s", uid ? uid : "");
     }
 }
@@ -279,6 +286,7 @@ static int saved_skin_number(const char *uid, int car)
 {
     int mod_car_number_of(int mod_index), mod_car_base(int number), mod_car_on(int number);
     if (!uid || !uid[0]) return -1;
+    if (!strcmp(uid, SAVE_DT2)) return car == 14 ? LOOK_DT2 : -1;
     for (int i = 0; i < mods_count(); i++) {
         const Mod *m = mods_get(i);
         if (!m->ok || m->alt || strcmp(m->uid, uid)) continue;
@@ -471,7 +479,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE,
        ACT_NET_BAN,
        ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME, ACT_RP_WATCH, ACT_RP_RENAME, ACT_RP_DELETE,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
-       ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_NET_MODS_GET, ACT_NET_PASSWORD }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
+       ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_ONLINE_CONN_TEST, ACT_NET_MODS_GET, ACT_NET_PASSWORD }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
 static void lobby_cpu_remove(void);
 static void opponent_values_init(void);
 static const char *car_label(int number);
@@ -524,8 +532,10 @@ static char results_title_tour[64];  /* and its title */
 static char results_lines[3][48];    /* without the scoreboard (Survival): a few lines under the title */
 static int row_count;
 static int capturing = -1;            /* the row waiting for a button or key (X on a binding row) */
+static int capture_release;           /* a capture just ended: no presses until everything is let go */
+static int capture_esc;               /* Esc held (as the capture started: let go first) */
 static int bind_col;                  /* (Controls) the column marked: 0 CONTROLLER, 1 CONTROLLER ALT, 2 KEYBOARD (Left /
-                                       * Right; X sets it, Triangle clears it: the user's 2026-11-26) */
+                                       * Right; X sets it, Triangle or Delete clears it: the user's 2026-11-26) */
 static uint16_t capture_pads;         /* controller buttons held when it started */
 enum { SAVE_GAMEPLAY = 1, SAVE_VIDEO = 2, SAVE_AUDIO = 4, SAVE_CONTROLS = 8, SAVE_VPLUS = 16, SAVE_MUSIC = 32,
        SAVE_BATTLE = 64 /* the Challenge Match setup: the profile */ };
@@ -622,6 +632,10 @@ static int edit_player, rebuild_page;
  * earned), Rename and Delete (X twice). Names are entered on a letter grid
  * with the controller or typed on the keyboard. */
 static int startup;                   /* the profile screen at startup */
+extern int main_dedicated; /* main.c */
+static const char *script; /* (defined below) */
+static int ui_live(void) { return M.live_input || script || main_dedicated; } /* the port's screens, not the game's: a player's
+                                                                               * input, a test's script, or a dedicated server */
 static struct { int active, sel, top; } pgrid; /* choosing a portrait on the grid (top: the first row shown) */
 static struct { int active, ready, frames, game_type; uint64_t since; } delhold; /* deleting: X held DELETE_HOLD ms
                                                                          * (frames: ms so far); a game type, or the profile */
@@ -1089,6 +1103,7 @@ static int get_hud(int a)
     case 16: return settings_video.hud_reticle;
     case 17: return settings_video.hud_mirror_height;
     case 18: return !settings_video.hud_no_team_score;
+    case 19: return settings_video.hud_team_smile;
     default: return !settings_video.hud_no_messages;
     }
 }
@@ -1113,6 +1128,7 @@ static void set_hud(int a, int v)
     case 16: settings_video.hud_reticle = v; break;
     case 17: settings_video.hud_mirror_height = v; break;
     case 18: settings_video.hud_no_team_score = !v; break;
+    case 19: settings_video.hud_team_smile = v; break;
     default: settings_video.hud_no_messages = !v; break;
     }
     hud_changed();
@@ -2756,7 +2772,8 @@ int ui_net_carsel(void) { return net_carsel; } /* (vplus/mod_cars.c: no skins on
 int ui_online(void) { return net_hosting || net_in_server || netplay_lobby() != NULL; }
 static int net_carsel_host_game;    /* (a joiner) car select under the host's game */
 static int net_return;              /* the title: straight back to the lobby (after car select) */
-static int net_ready[4];            /* the local players who chose their car (their cells solid) */
+static int net_ready[4];            /* the local players marked ready (their cells solid): only by Ready itself, never by a
+                                     * car chosen; not ready on joining and after each match (the user's 2026-12-06) */
 /* a match over, back to the lobby: this PC's players not ready again (each readies up for the next one; the user's
  * 2026-11-26: everyone ready in the last match stayed READY); the lobby told as its choices are next sent */
 static void net_unready(void) { for (int p = 0; p < 4; p++) net_ready[p] = 0; }
@@ -2975,6 +2992,9 @@ static int net_countdown_secs(void) /* 5 (tests: TM2PC_NET_COUNTDOWN=N, 0 none: 
     return e ? atoi(e) : 5;
 }
 #define NET_COUNTDOWN net_countdown_secs()
+extern int main_dedicated; /* main.c: a dedicated server (docs/DEDICATED.md) */
+static int ded_should_start(const LobbyView *v);
+static uint64_t ded_hold_until;
 static int net_countdown;        /* (host) the seconds left (0 none, -1 just stopped: once in the settings) */
 static uint64_t net_countdown_at; /* (host) its start */
 #define NET_CHAT_COUNTDOWN "\x01" /* (a chat line's speaker: the countdown's, drawn in its color, no name) */
@@ -3575,11 +3595,23 @@ static int net_sync(void)
             return NET_REBUILD;
         }
     }
+    if (main_dedicated && lobby_is_host(l) && !net_countdown && SDL_GetTicks() >= ded_hold_until && ded_should_start(v)) { /* a dedicated server: its own start */
+        net_countdown = NET_COUNTDOWN > 0 ? NET_COUNTDOWN : 1;
+        net_countdown_at = SDL_GetTicks();
+        net_send_settings();
+        net_countdown_show(net_countdown);
+        fprintf(stderr, "dedicated: everyone ready, the countdown starts\n");
+    } else if (main_dedicated && lobby_is_host(l) && net_countdown > 0 && !ded_should_start(v)) { /* (a player not ready
+                                                                       * any more, or gone: the countdown stopped) */
+        net_countdown = -1;
+        fprintf(stderr, "dedicated: a player is not ready, the countdown stops\n");
+    }
     if (lobby_is_host(l) && net_countdown) {
         int left = net_countdown < 0 ? 0 : NET_COUNTDOWN - (int)((SDL_GetTicks() - net_countdown_at) / 1000);
         if (net_countdown < 0) { net_countdown = 0; net_send_settings(); net_countdown_show(0); } /* (the stop: sent once) */
         else if (left <= 0) { /* the match */
             net_countdown = 0;
+            ded_hold_until = SDL_GetTicks() + 5000; /* (a dedicated server: not its countdown again as the match loads) */
             net_countdown_show(0);
             net_send_settings();
             if (net_pl.on && net_pl.n) { /* a playlist: its first match */
@@ -4343,6 +4375,74 @@ static void friends_rows(void)
         rows[row_count - 1].text = status[i];
     }
 }
+/* Options > Online, Connection test (the user's 2026-12-03: the numbers and a short grade, A to E with + and -): pings to
+ * the masters (net/lobby.c), the closest master's. The grade: a score from the ping (a third of it: a far master is not
+ * a bad line), the jitter (x3), the loss (x20 a percent) and the spikes (x2): A under 30, B 60, C 100, D 160, E; each
+ * band in thirds, the low one +, the high one - (E: E+ to 200, E to 260, E- past it). */
+static ConnTest *conn_test;
+static char conn_text[24], conn_desc[160];
+static const char *conn_grade(const ConnResult *r)
+{
+    static char g[4];
+    if (r->ping < 0) return "-";
+    int score = r->ping / 3 + r->jitter * 3 + r->loss * 20 + r->spikes * 2;
+    static const int top[5] = {30, 60, 100, 160, 320};
+    int band = 0, lo = 0;
+    while (band < 4 && score >= top[band]) lo = top[band++];
+    int third = (score - lo) * 3 / (top[band] - lo);
+    snprintf(g, sizeof g, "%c%s", 'A' + band, third <= 0 ? "+" : third == 1 ? "" : "-");
+    return g;
+}
+static void conn_test_show(const ConnResult *r, int testing)
+{
+    if (testing) snprintf(conn_text, sizeof conn_text, "%d S", r->seconds_left); /* ("TESTING 6" cut the row's name short) */
+    else if (r->ping < 0) snprintf(conn_text, sizeof conn_text, "NO ANSWER");
+    else snprintf(conn_text, sizeof conn_text, "%s", conn_grade(r));
+    if (r->ping < 0 && !testing)
+        snprintf(conn_desc, sizeof conn_desc, "No master server answered. Check your internet connection and firewall, then try again.");
+    else if (r->ping < 0)
+        snprintf(conn_desc, sizeof conn_desc, "Testing...");
+    else
+        snprintf(conn_desc, sizeof conn_desc, "Ping %d ms, jitter %d ms, loss %d%%, lag spikes %d.%s", r->ping, r->jitter,
+                 r->loss, r->spikes, testing ? "" : " X tests again.");
+}
+static void conn_test_begin(void)
+{
+    ConnTest *netplay_conn_test_start(void); /* net/game_tm2.c */
+    if (conn_test) return;
+    conn_test = netplay_conn_test_start();
+    ConnResult r = {-1, 0, 0, 0, 15};
+    if (!conn_test) { r.seconds_left = 0; conn_test_show(&r, 0); return; }
+    conn_test_show(&r, 1);
+}
+static int conn_test_frame(void) /* each menu frame: 1 when the row's text changed */
+{
+    if (!conn_test) return 0;
+    static uint64_t last;
+    uint64_t now = SDL_GetTicks();
+    if (last && now - last > 1000) { /* (the menus closed meanwhile: its pings would all go at once) */
+        lobby_conn_test_end(conn_test);
+        conn_test = NULL;
+        conn_text[0] = conn_desc[0] = 0;
+        last = 0;
+        return 1;
+    }
+    last = now;
+    ConnResult r;
+    int testing = lobby_conn_test_tick(conn_test, &r);
+    char was[sizeof conn_text], was_desc[sizeof conn_desc];
+    memcpy(was, conn_text, sizeof was);
+    memcpy(was_desc, conn_desc, sizeof was_desc);
+    conn_test_show(&r, testing);
+    if (!testing) {
+        lobby_conn_test_end(conn_test);
+        conn_test = NULL;
+        last = 0;
+        fprintf(stderr, "network: connection test: %s (ping %d ms, jitter %d ms, loss %d%%, spikes %d)\n", conn_text, r.ping,
+                r.jitter, r.loss, r.spikes);
+    }
+    return strcmp(was, conn_text) || strcmp(was_desc, conn_desc);
+}
 /* the friend requests waiting (the master's list, fetched while in Network Play, Online): "1 REQUEST", "3 REQUESTS"; NULL
  * none. Shown on the rows that lead to Friends (the user's 2026-11-25: players did not know they had one) */
 static const char *friend_requests_text(void)
@@ -4930,6 +5030,9 @@ static int net_action(int act, int arg)
     case ACT_ONLINE_MASTERS_DEFAULT:
         net_named(8, "");
         return NET_REBUILD;
+    case ACT_ONLINE_CONN_TEST:
+        conn_test_begin();
+        return NET_REBUILD;
     case ACT_FRIEND_ADD:
         if (getenv("TM2PC_FRIEND_CODE")) { net_named(7, getenv("TM2PC_FRIEND_CODE")); return NET_REBUILD; } /* tests */
         name_start(0);
@@ -5344,6 +5447,10 @@ static void build(PageId page)
                        "guess an alias.", get_stats_name, set_stats_name, 0, onoff_values, 2);
         }
         add(ROW_HEADER, "Connection", NULL); /* (the user's 2026-11-29) */
+        add_page("Connection test", PAGE_ACTION, conn_desc[0] ? conn_desc : "About 15 seconds of pings to the master servers: "
+                 "your ping, jitter, and packet loss, and a grade from A to E.");
+        rows[row_count - 1].act = ACT_ONLINE_CONN_TEST;
+        rows[row_count - 1].text = conn_text[0] ? conn_text : "TEST";
         add_choice("High Ping Assist", "Auto: with a high ping to the host, your moves go early to arrive on time. Your "
                    "controls respond a bit later. A blue ping in the lobby means it is on.",
                    get_ping_assist, set_ping_assist, 0, assist_values, 2);
@@ -5870,11 +5977,13 @@ static void build(PageId page)
         add_choice("Enemy markers", "A triangle over each car in its radar color, red while your missiles are locked on it.",
                    get_hud, set_hud, 13,
                    onoff_values, 2)->small = 1;
-        add_choice("Marker health", "A thin health bar over each marker: green, yellow, red.", get_hud, set_hud, 14, onoff_values, 2)
-            ->small = 1;
+        add_choice("Marker health", "A thin health bar over a marker when the car is close, locked on, or you hit it lately: "
+                   "green, yellow, red.", get_hud, set_hud, 14, onoff_values, 2)->small = 1;
         static const char *const marker_name_values[3] = {"PLAYERS", "ALL CARS", "OFF"};
-        add_choice("Marker names", "Names over the markers: the players' only, or every car's.", get_hud, set_hud, 15,
-                   marker_name_values, 3)->small = 1;
+        add_choice("Marker names", "Names over the markers (close, locked-on, or lately hit cars): the players' only, or every "
+                   "car's.", get_hud, set_hud, 15, marker_name_values, 3)->small = 1;
+        add_choice("Teammate smiley", "A smiley over each teammate in place of the triangle: their team's color, or in co-op and Survival the player's own "
+                   "(red, blue, green, yellow).", get_hud, set_hud, 19, onoff_values, 2)->small = 1;
         add_choice("Lock-on reticle", "A red circle, as in Twisted Metal (2012), around the car your missiles would home on.",
                    get_hud, set_hud, 16, onoff_values, 2)->small = 1;
         add_choice("Team scores", "With teams: each team's score in its color under the message bar (kills, points, or "
@@ -5996,14 +6105,14 @@ static void build(PageId page)
                 h->col2 = p < 2 ? "KEYBOARD" : NULL;
                 add(ROW_HEADER, k ? "Weapons" : "Driving", NULL);
             }
-            const char *desc = p >= 2 ? "Left and Right pick the column. X or Enter, then the new button. Triangle clears it."
+            const char *desc = p >= 2 ? "Left and Right pick the column. X or Enter, then the new button. Triangle or Delete clears it."
                              : a == 4 ? "D-pad Up and the left stick's Up by default. Left and Right pick the column; X or "
-                                        "Enter, then the new button or key; Triangle clears it."
+                                        "Enter, then the new button or key; Triangle or Delete clears it."
                              : a == 5 ? "D-pad Down and the left stick's Down by default. Left and Right pick the column; X "
-                                        "or Enter, then the new button or key; Triangle clears it."
+                                        "or Enter, then the new button or key; Triangle or Delete clears it."
                              : a == 2 || a == 3 ? "The D-pad and the left stick by default. Left and Right pick the column; "
-                                                  "X or Enter, then the new button or key; Triangle clears it."
-                             : "Left and Right pick the column. X or Enter, then the new button or key. Triangle clears it.";
+                                                  "X or Enter, then the new button or key; Triangle or Delete clears it."
+                             : "Left and Right pick the column. X or Enter, then the new button or key. Triangle or Delete clears it.";
             Row *r = add_choice(bind_action_names[a], desc, get_binding, set_binding, p * 16 + a, bind_button_names + 1,
                                 BIND_BUTTONS_ALL); /* (L3, R3, the sticks too: turned into the actions) */
             r->tiny = 1;
@@ -9249,7 +9358,8 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
     static const char *const legend_choice[] = {ARROWS " = CHANGE", CIRCLE " = BACK"};
     static const char *const legend_back[] = {CIRCLE " = BACK"};
     static const char *const legend_press[] = {CROSS " = SET", ARROWS " = COLUMN", TRIANGLE " = CLEAR", CIRCLE " = BACK"};
-    static const char *const legend_waiting[] = {"PRESS A BUTTON OR KEY"};
+    static const char *const legend_press_keys[] = {CROSS " = SET", ARROWS " = COLUMN", "DEL = CLEAR", CIRCLE " = BACK"}; /* (the keyboard's hints: Delete clears) */
+    static const char *const legend_waiting[] = {"PRESS A BUTTON OR KEY", "ESC = CANCEL", "DEL = CLEAR"};
     static const char *const legend_music[] = {SQUARE " = PLAYBACK", ARROWS " = SONG", CIRCLE " = BACK"};
     static const char *const legend_profile[] = {CROSS " = SIGN IN", SQUARE " = EDIT", CIRCLE " = BACK"};
     if (sel >= 0 && rows[sel].profile) {
@@ -9292,11 +9402,11 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
         return;
     }
     if (capturing >= 0) {
-        draw_legend(&v, legend_waiting, 1);
+        draw_legend(&v, legend_waiting, 3);
         return;
     }
     if (sel >= 0 && rows[sel].press && !rows[sel].locked) {
-        draw_legend(&v, legend_press, 4);
+        draw_legend(&v, rows[sel].keys && menu_legend_kind() == 3 ? legend_press_keys : legend_press, 4);
         return;
     }
     if (sel >= 0 && rows[sel].kind == ROW_CHOICE && (rows[sel].locked || rows[sel].info))
@@ -9314,6 +9424,11 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
  * instead of reading the devices; "-" waits. */
 static const char *script;
 static int script_running(void) { return script != NULL; }
+static int key_held(SDL_Scancode k) /* (the keyboard's, not in tests) */
+{
+    int input_key_down(int key); /* runtime/input.c */
+    return !script && input_key_down((int)k);
+}
 static uint64_t script_tick;
 
 static uint16_t menu_script_input(int *menu_key);
@@ -9609,6 +9724,7 @@ static int run_open_on = -1; /* run: the page to show first, when not start (sta
  * screen's 8.3 million made them slow; the display scales the picture up */
 static PsyzSize menu_canvas_size(void)
 {
+    if (main_dedicated) { PsyzSize none = {0}; return none; } /* (a dedicated server: no window, no pictures drawn) */
     PsyzSize s = Psyz_VideoGetDisplaySize();
     const double most = 2560.0 * 1440.0;
     if (s.w > 0 && s.h > 0 && (double)s.w * s.h > most && !getenv("TM2PC_FULL_MENUS")) {
@@ -9712,6 +9828,17 @@ static int run(PageId start)
         int menu_key;
         uint16_t b = menu_input(&menu_key);
         uint16_t pressed = (uint16_t)(b & ~prev);
+        /* a binding just set: nothing pressed until every button and key is up. The new key can be the menus' Triangle
+         * (Turbo's key: the action on Triangle in Standard), and the next frame took it as Triangle's clear: the key's
+         * name for a blink, then NONE (eeeeirik's report, 2026-12-05) */
+        if (capture_release) { if (!b) capture_release = 0; pressed = 0; }
+        static int del_before = 1;
+        int del = key_held(SDL_SCANCODE_DELETE), del_pressed = del && !del_before && capturing < 0 && !capture_release;
+        del_before = del;
+        /* the menus' Triangle from the keyboard (Turbo's key): not a binding row's clear, Delete is (that key free to bind) */
+        int input_menu_triangle_key(void); /* runtime/input.c */
+        int tri_key = (pressed & B_TRIANGLE) && input_menu_triangle_key() > 0 && key_held((SDL_Scancode)input_menu_triangle_key()) &&
+                      !(input_pad_buttons() & B_TRIANGLE);
         if (script && (pressed & (B_CROSS | B_START)) && sel >= 0 && sel < row_count) /* tests: what X lands on */
             fprintf(stderr, "script: X on row %d (%s)\n", sel, rows[sel].label);
         menu_held = menu_key;
@@ -9748,6 +9875,11 @@ static int run(PageId start)
             unsigned talk = 0;
             for (int k = 0; k < SES_MAX_NODES; k++) if (voice_io_talking(netplay_lobby(), k)) talk |= 1u << k;
             if (talk != last_talk) { last_talk = talk; dirty = 1; }
+        }
+        if (open && conn_test_frame() && page == PAGE_ONLINE && !naming.active) { /* (the connection test's row) */
+            build(page);
+            if (sel >= row_count) sel = first_selectable();
+            dirty = 1;
         }
         if (open && (page == PAGE_NET_SERVER || page == PAGE_NET_PLAYER || page == PAGE_NET_BROWSER || page == PAGE_NET_VOTE ||
                      page == PAGE_NET_MODS || net_goto >= 0)) { /* a server:
@@ -9790,6 +9922,12 @@ static int run(PageId start)
                 else denied_sound();
                 key = 0;
                 capturing = -1;
+            }
+            { /* Esc: nothing changed, in any column (a controller's column with no controller plugged in waited for good:
+               * N4h's report, 2026-12-05; input_new_key never gives Esc) */
+                int esc = key_held(SDL_SCANCODE_ESCAPE);
+                if (esc && !capture_esc && capturing >= 0) { key = 0; new_pads = 0; capturing = -1; }
+                capture_esc = esc;
             }
             if (ccol == 2) new_pads = 0; /* (the keyboard's column: only a key) */
             else key = 0;                /* (a controller's: only a button) */
@@ -9843,6 +9981,7 @@ static int run(PageId start)
             if (capturing < 0) {
                 menu_sound(1);
                 dirty = 1;
+                capture_release = 1;
             }
             pressed = 0;
         }
@@ -10452,7 +10591,8 @@ static int run(PageId start)
                     menu_sound(0);
                     dirty = 1;
                 }
-            } else if (r->press && r->keys && (pressed & B_TRIANGLE)) { /* the marked column cleared (NONE) */
+            } else if (r->press && r->keys && (((pressed & B_TRIANGLE) && !tri_key) || del_pressed)) { /* the marked column cleared (NONE); on a
+                * keyboard Delete too (Triangle's key is Turbo's: eeeeirik's, 2026-12-05) */
                 if (binding_clear(r, binding_col(r))) {
                     changed |= SAVE_CONTROLS;
                     menu_sound(1);
@@ -10462,6 +10602,7 @@ static int run(PageId start)
                 dirty = 1;
             } else if (r->press && (pressed & (B_CROSS | B_START))) { /* (Enter on a keyboard too: it cycled the button) */
                 capturing = sel; /* buttons and keys held now (this X) do not count: only new presses */
+                capture_esc = key_held(SDL_SCANCODE_ESCAPE);
                 capture_pads = script ? b : input_pad_buttons();
                 if (!script) input_new_key();
                 menu_sound(0);
@@ -10777,7 +10918,7 @@ void ui_vblank(void)
         }
         select_held = sel;
     }
-    if ((!M.live_input && !script) || in_pause)
+    if ((!ui_live()) || in_pause)
         return;
     int key;
     menu_input(&key);
@@ -13062,7 +13203,7 @@ void ui_TwoPlayerMenu(CPU *c)
 {
     start_once();
     load_art();
-    if ((!M.live_input && !script) || !text_ready()) {
+    if ((!ui_live()) || !text_ready()) {
         F_8012F5F8_orig(c);
         return;
     }
@@ -13073,7 +13214,7 @@ void ui_OnePlayerMenu(CPU *c)
 {
     start_once();
     load_art();
-    if ((!M.live_input && !script) || !text_ready()) {
+    if ((!ui_live()) || !text_ready()) {
         local_from_title = 0;
         F_8012E908_orig(c); /* tests and tapes, or passwords on: the game's own */
         return;
@@ -13192,6 +13333,70 @@ static int net_next_match(void)
     net_vote_winner = -1;
     return lobby_view(l)->starts != net_starts_seen && net_launch() == NET_LAUNCH ? LOCAL_BATTLE : -1;
 }
+/* ---- A dedicated server (OpenTM2 --dedicated, docs/DEDICATED.md): no window, no sound, no players of its own. It signs
+ * in as a profile of its own, hosts a server at once (its players spectate: it never drives) and starts the match on its
+ * own: a countdown once 2 players or more are in and all of them ready. Its settings: dedicated.ini beside the game
+ * (name = , max_players = , lan = 0 / 1), else the defaults. ---- */
+extern int main_dedicated; /* main.c */
+static struct { char name[40]; int max_players, lan, loaded; } ded = {"OpenTM2 dedicated server", 8, 0, 0};
+static void ded_load(void)
+{
+    if (ded.loaded) return;
+    ded.loaded = 1;
+    char path[1100];
+    const char *base = SDL_GetBasePath();
+    snprintf(path, sizeof path, "%s%s", base ? base : "", "dedicated.ini");
+    if (getenv("TM2PC_DEDICATED_FILE")) snprintf(path, sizeof path, "%s", getenv("TM2PC_DEDICATED_FILE")); /* (tests) */
+    FILE *f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "dedicated: no %s, the defaults\n", path); return; }
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        char key[32], val[200];
+        if (sscanf(line, " %31[a-z_] = %199[^\r\n]", key, val) != 2) continue;
+        if (!strcmp(key, "name")) snprintf(ded.name, sizeof ded.name, "%s", val);
+        else if (!strcmp(key, "max_players")) ded.max_players = SDL_clamp(atoi(val), 2, 16);
+        else if (!strcmp(key, "lan")) ded.lan = atoi(val) != 0;
+    }
+    fclose(f);
+    fprintf(stderr, "dedicated: %s read (\"%s\", %d players, %s)\n", path, ded.name, ded.max_players, ded.lan ? "LAN" : "online");
+}
+static int ded_boot(void) /* (the title) signed in as its own profile: Network Play at once */
+{
+    ded_load();
+    static const char who[] = "Server";
+    if (!profile_signed_in() || SDL_strcasecmp(profile_name(), who)) {
+        if (!profile_use(who) && !profile_create(who, 0)) fprintf(stderr, "dedicated: no profile \"%s\"\n", who);
+    }
+    return 1;
+}
+static void ded_host(void) /* (Network Play's start) its server, hosted at once; its one player only watches */
+{
+    net_lan = ded.lan;
+    net_hosting = 1;
+    snprintf(net_server.name, sizeof net_server.name, "%s", ded.name);
+    net_action(ACT_NET_CREATE, NET_GAME_CHALLENGE);
+    Lobby *l = netplay_lobby();
+    if (!l) { fprintf(stderr, "dedicated: the server did not start\n"); return; }
+    lobby_set_spectate(l, 1);
+    net_server.max_players = ded.max_players;
+    net_send_settings();
+    run_open_on = PAGE_NET_SERVER;
+    fprintf(stderr, "dedicated: hosting \"%s\"\n", ded.name);
+}
+static int ded_should_start(const LobbyView *v) /* 2 players or more (not spectators), all of them ready */
+{
+    int players = 0;
+    for (int n = 0; n < SES_MAX_NODES; n++) {
+        if (!v->m[n].present) continue;
+        for (int i = 0; i < v->m[n].count; i++) {
+            if (lobby_player_spectates(&v->m[n], i)) continue;
+            if (!v->m[n].p[i].ready) return 0;
+            players++;
+        }
+    }
+    return players >= 2;
+}
+
 /* Network Play from the title: the players sign in (1-4), then its pages (nothing connected yet), then the title; from
  * the lobby, the game's car select (the lobby again after it: resume) */
 static void net_play(CPU *c, int resume)
@@ -13202,7 +13407,7 @@ static void net_play(CPU *c, int resume)
     int in = 1;
     if (!resume) {
         signin_min = 1;
-        in = signin_run();
+        in = main_dedicated ? (group_players = 1) : signin_run(); /* (a dedicated server: its one player, no sign-in) */
         signin_min = 2;
         saved_script = script;
         if (in && boom_queued) game_boom(); /* (Start: the select boom now) */
@@ -13214,6 +13419,7 @@ static void net_play(CPU *c, int resume)
         if (!resume) { /* tests: TM2PC_NET_SCRIPT drives the Network Play pages (on through car select) */
             if (getenv("TM2PC_NET_SCRIPT")) script = getenv("TM2PC_NET_SCRIPT");
             if (script) script_tick = 600 - 24;
+            if (main_dedicated) ded_host();
         } else run_open_on = PAGE_NET_SERVER;
         if (!resume && dj_state == 1) { /* a Join from Discord: the internet's servers, looked through as they come */
             dj_state = 2;
@@ -13335,7 +13541,7 @@ void ui_TitleScreen(CPU *c)
     start_once();
     apply_game_settings();
     load_art();
-    if ((!M.live_input && !script) || !text_ready() || !bg_title.px) {
+    if ((!ui_live()) || !text_ready() || !bg_title.px) {
         F_8012DF84_orig(c); /* tests and tapes, or without the pictures: the game's own */
         return;
     }
@@ -13417,7 +13623,7 @@ void ui_TitleScreen(CPU *c)
      * and again whenever O is pressed on the title menu */
     static int profiles_shown;
     uint64_t shown;
-    int chosen = profiles_shown ? title_run() : TITLE_PROFILES;
+    int chosen = main_dedicated ? ded_boot() : profiles_shown ? title_run() : TITLE_PROFILES; /* (a dedicated server: Network Play) */
     while (chosen == TITLE_PROFILES) {
         profiles_shown = 1;
         startup = 1;
@@ -13468,7 +13674,7 @@ void F_80133C08_orig(CPU *c);
 void ui_OptionsScreen(CPU *c)
 {
     start_once();
-    if (!M.live_input && !script) {
+    if (!ui_live()) {
         F_80133C08_orig(c);
         return;
     }
@@ -13918,7 +14124,7 @@ void ui_CarSelect(CPU *c)
 {
     start_once();
     load_art();
-    int live = (M.live_input || script) && text_ready() && portraits.px && bg_carsel.px;
+    int live = (ui_live()) && text_ready() && portraits.px && bg_carsel.px;
     int humans = mem_r8(&M.cpu, GA(0x8016475Cu) + 4);
     if (live && humans == 2 && vp_on(VP_CARSEL_MULTI) && getenv("TM2PC_CARSEL_SPLIT")) { /* the earlier port screen */
         c->r[2] = carsel_split();
@@ -13991,7 +14197,6 @@ void ui_CarSelect(CPU *c)
             for (int p = 0; p < play_players && p < 4 && !net_carsel_abort; p++) { /* (left for the host's start: as it was) */
                 net_car[p] = lobby_car[p];
                 net_skin[p] = lobby_skin[p];
-                net_ready[p] = 1;
             }
             if (net_carsel_abort) {
                 extern uint16_t rt_pad_tool[2];
@@ -15808,7 +16013,7 @@ void ui_PauseMenu(CPU *c)
     rbs_iteration_end();
     start_once();
     load_art();
-    if ((!M.live_input && !script) || !text_ready() || in_pause) {
+    if ((!ui_live()) || !text_ready() || in_pause) {
         F_80129528_orig(c); /* tests and tapes: the game's own */
         return;
     }
@@ -15921,7 +16126,7 @@ int humans_slot(int h);                    /* vplus/humans.c: human -> this PC's
 static int duel_active, duel_result;
 static int coop_duel_next(void) /* the co-op tournament was just won: its duel comes */
 {
-    return (M.live_input || script) && text_ready() && !getenv("TM2PC_NO_DUEL") && runner_result == RUNNER_WON &&
+    return (ui_live()) && text_ready() && !getenv("TM2PC_NO_DUEL") && runner_result == RUNNER_WON &&
            mem_r8(&M.cpu, SETTINGS_BLOCK) == 2 && mem_r8(&M.cpu, SETTINGS_BLOCK + 24) == 8;
 }
 static int tournament_menu(const char *title, const char *const *items, int count);
@@ -16041,7 +16246,7 @@ void ui_SessionRunner(CPU *c)
     } else {
         int custom = battle_live && (mode == 3 || mode == 4);
         if (custom) mem_w8(&M.cpu, SETTINGS_BLOCK + 36, (uint8_t)(survival_on ? 2 : battle_match()->difficulty));
-        if (custom && (mode == 3 || (mode == 4 && (M.live_input || script)))) /* the cars' cards dealt, as before a tournament
+        if (custom && (mode == 3 || (mode == 4 && (ui_live())))) /* the cars' cards dealt, as before a tournament
                                   * level (all players, no computer cars: the players' cards; the game's own LOADING over the globe
                                   * was low resolution, the user's). Mode 4 (2 players, no computer cars) too, the port's line-up
                                   * only: it had the game's LOADING globe, low resolution and stretched for a frame (the user's
@@ -16122,13 +16327,13 @@ static void guest_text_copy(char *out, size_t n, uint32_t a)
 }
 void ui_MessageLines(CPU *c)
 {
-    if (c->r[6] == STR_GAME_OVER && (M.live_input || script) && text_ready()) c->r[6] = STR_GAME_OVER + 9;
+    if (c->r[6] == STR_GAME_OVER && (ui_live()) && text_ready()) c->r[6] = STR_GAME_OVER + 9;
     uint32_t sp = c->r[29];
     char second[8] = {0}; /* the second line (screenShowMessageLines(s, font1, line1, x, y, font2, line2, ...): the stack's +24) */
     uint32_t l2 = mem_r32(c, sp + 24);
     for (int i = 0; i < 7 && l2; i++) second[i] = (char)toupper(mem_r8(c, l2 + (uint32_t)i));
     prepare_text = !strncmp(second, "PREPARE", 7) || c->r[6] == STR_GAME_OVER + 9;
-    if (!((M.live_input || script) && text_ready() && gfont_ready(2))) { F_8012B5FC_orig(c); return; }
+    if (!((ui_live()) && text_ready() && gfont_ready(2))) { F_8012B5FC_orig(c); return; }
     int w = 0, h = 0; /* the battle's last frame, as shown */
     unsigned char *shot = ui_capture_clean(&w, &h);
     image_free(&msg_frame);
@@ -16251,7 +16456,7 @@ void ui_PadWait(CPU *c) /* padWaitConfirmOrTimeout(min, max) */
     if (msg_inner || !msg_on) { F_801290CC_orig(c); return; }
     if (getenv("TM2PC_MSG_SHOT") && msg_canvas.px) image_save_bmp(&msg_canvas, getenv("TM2PC_MSG_SHOT")); /* tests: the picture */
     if (msg_menu) { c->r[4] = 45; c->r[5] = 45; } /* the level's menu soon after */
-    if (!msg_menu && (M.live_input || script)) { /* a story text: STORY_MIN, then the prompt and one press (online: player 1's) */
+    if (!msg_menu && (ui_live())) { /* a story text: STORY_MIN, then the prompt and one press (online: player 1's) */
         story_wait(story_msg_draw);
         c->r[2] = 1;
     } else
@@ -16407,7 +16612,7 @@ void ui_ScrollText(CPU *c)
     /* tests: TM2PC_TMENU_SCRIPT drives these menus (and the pages they open) */
     const char *saved_script = script, *menu_script = getenv("TM2PC_TMENU_SCRIPT");
     if (menu_script) { script = menu_script; script_tick = 600 - 24; }
-    if ((M.live_input || script) && text_ready() && (mode == 1 || mode == 2))
+    if ((ui_live()) && text_ready() && (mode == 1 || mode == 2))
         tournament_after(c, next, mode, level);
     if (mode == 2 && level == 8 && coop_duel_next() && c->r[2] == TITLE_SCREEN)
         c->r[2] = coop_duel();
@@ -16456,7 +16661,7 @@ void ui_ScrollText(CPU *c)
         battle_live = 0;
         replay_back = !replay_pending();
         c->r[2] = TITLE_SCREEN_FN;
-    } else if (battle_live && (mode == 3 || mode == 4) && (M.live_input || script) && text_ready()) {
+    } else if (battle_live && (mode == 3 || mode == 4) && (ui_live()) && text_ready()) {
         if (trun.on) tour_end();
         battle_back = 2; /* the match is over: its page again (and the menus' music) */
         c->r[2] = mem_r8(&M.cpu, S + 4) >= 2 ? GA(0x8012F5F8u) : GA(0x8012E908u);
@@ -18472,7 +18677,7 @@ static int win_frame(Image *sb, int *shown)
 {
     int vp_win_value(void), killcam_busy(void);
     int r = vp_win_value();
-    if (r < 0 || !battle_live || killcam_busy() || in_pause || !text_ready() || !(M.live_input || script)) return 0;
+    if (r < 0 || !battle_live || killcam_busy() || in_pause || !text_ready() || !(ui_live())) return 0;
     if (*shown == 4) return 1;
     PsyzSize size = Psyz_VideoGetDisplaySize();
     if (size.w <= 0 || size.h <= 0 || !image_resize(sb, size.w, size.h)) return 0;
@@ -18554,7 +18759,7 @@ static void scoreboard_frame(void)
     if (win_frame(&sb, &shown)) return; /* (the match won: its winner, until the results) */
     if (pm_frame(&sb, &shown)) return; /* (online: the Players menu, a kick vote's note) */
     if (shown == 2) { Psyz_VideoSetOverlay(NULL, 0, 0, NULL, 0); shown = 0; hudlay_overlay_ui(0); }
-    int live = feats_in_battle() && !in_pause && (M.live_input || script) && text_ready();
+    int live = feats_in_battle() && !in_pause && (ui_live()) && text_ready();
     /* a Versus Tournament (a custom tournament, so no match scoreboard): held, its standings so far (the user's 2026-11-08) */
     int vs_board = live && trun.versus && battle_live && versus_podium != 2 && input_scoreboard_held();
     if (vs_board) {
@@ -19634,6 +19839,9 @@ static int battle_results(int result, int mode)
         static int test_pick = -2, test_frames; /* tests: TM2PC_TEST_RESULTS_PICK=0 (REMATCH / RETRY) or 1, after a second */
         if (test_pick == -2) test_pick = getenv("TM2PC_TEST_RESULTS_PICK") ? atoi(getenv("TM2PC_TEST_RESULTS_PICK")) : -1;
         if (test_pick >= 0 && ++test_frames >= 60) { chosen = test_pick; test_frames = 0; }
+        static uint64_t ded_since; /* a dedicated server: nobody to press, EXIT after the scoreboard's time (the lobby again) */
+        if (main_dedicated && !ded_since) ded_since = SDL_GetTicks();
+        if (main_dedicated && SDL_GetTicks() - ded_since >= NET_SCOREBOARD_MS) { chosen = 1; ded_since = 0; }
         PsyzSize size = menu_canvas_size();
         if (size.w > 0 && size.h > 0 && (dirty || size.w != canvas.w || size.h != canvas.h) &&
             image_resize(&canvas, size.w, size.h)) {
@@ -19819,6 +20027,7 @@ static PsyzSize menu_canvas_size(void);
 static void survival_loading(void)
 {
     battle_overlay_off();
+    if (main_dedicated) return; /* (nothing shown) */
     /* the globe as it was shown: 4:3 between black bars on a wider window (wide_capture widens a frame by the last
      * round's stretch: a Survival after another stretched the globe as LOADING came up, the user's 2026-11-03) */
     Image raw = {0, 0, NULL}, shot = {0, 0, NULL};
@@ -19862,9 +20071,9 @@ void ui_CardScreen(CPU *c)
     static int test = -1;
     if (test < 0) test = getenv("TM2PC_TEST_LINEUP") != NULL;
     if (ui_survival()) { survival_loading(); return; } /* Survival: no line-up (its cars change every round) */
-    if (trun.versus && versus_podium == 2 && (M.live_input || script)) { survival_loading(); return; } /* the podium: not a battle, the
+    if (trun.versus && versus_podium == 2 && (ui_live())) { survival_loading(); return; } /* the podium: not a battle, the
                                                                                           * globe with LOADING (the user's) */
-    if (!M.live_input && !script && !test) { F_8012A910_orig(c); return; } /* (tapes: the game's) */
+    if (!ui_live() && !test) { F_8012A910_orig(c); return; } /* (tapes: the game's) */
     (void)opps; /* every line-up the port's, sharp (the game's own was low resolution, the user's) */
     tournament_lineup();
 }
@@ -19873,7 +20082,7 @@ void ui_CardScreen(CPU *c)
  * not a custom tournament's stage, Survival or the co-op duel) */
 int ui_round_ends_match(int r)
 {
-    if (!battle_live || trun.on || survival_on || duel_active || !(M.live_input || script)) return 0;
+    if (!battle_live || trun.on || survival_on || duel_active || !(ui_live())) return 0;
     int mode = mem_r8(&M.cpu, SETTINGS_BLOCK);
     if (!((mode == 3 && (r == 1 || r == 3)) || (mode == 4 && (r == 3 || r == 4)))) return 0;
     int vp_lives_left(int p), p = mode == 4 ? (r == 3 ? 1 : 0) : 0;
@@ -19916,7 +20125,7 @@ void ui_MainLoop(CPU *c) /* rtMainLoop: one round, its result */
         return;
     }
     int mode = mem_r8(&M.cpu, SETTINGS_BLOCK), r = (int)c->r[2];
-    if (!battle_live || !(M.live_input || script) || !text_ready()) return;
+    if (!battle_live || !(ui_live()) || !text_ready()) return;
     if ((mode == 3 && (r == 1 || r == 3)) || (mode == 4 && (r == 3 || r == 4))) {
         /* without "No round restarts": a player's lost life with lives left restarts the round */
         int p = mode == 4 ? (r == 3 ? 1 : 0) : 0;

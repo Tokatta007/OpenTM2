@@ -20,6 +20,7 @@ typedef struct {
 int vp_mark_cars(WmCar *out, int max);  /* the cars alive */
 int vp_hill_mark(int i, double *x, double *y, double *z, double *half, uint8_t rgb[3]); /* King of the Hill: 1 and hill i */
 int vp_slot_human(int slot);            /* 0-3, or -1 */
+int vp_mark_teammate(int me, int slot, int human); /* 1: the car in slot is human me's teammate (teams, co-op, Survival) */
 
 /* world_marks.c: a view's camera as the game has it for the frame */
 typedef struct {
@@ -31,6 +32,9 @@ int wm_project(const WmView *v, double x, double y, double z, double *sx, double
 void wm_capture(int view);                    /* four.c: as the view is drawn (renderScene) */
 void wm_drawn_place(int view, WmCar *car);   /* the car where the view was drawn with it */
 int wm_lock_slot(int player); /* the car a missile of the player's would home on now (their missiles chosen), -1 none */
+void wm_note_hit(int attacker_slot, int victim_slot);             /* feat_hooks.c: a hit that took health */
+int wm_hit_lately(int attacker_slot, int victim_slot, uint64_t window); /* within window gameplay VBlanks */
+void wm_hits_clear(void);
 #define WM_UP (1.0)           /* world z: up is positive */
 
 #endif

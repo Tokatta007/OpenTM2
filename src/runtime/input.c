@@ -300,7 +300,39 @@ static const bool *input_keys(int *n)
 {
     static bool none[SDL_SCANCODE_COUNT];
     const bool *k = SDL_GetKeyboardState(n);
+    /* tests: TM2PC_TEST_KEYS="ms:scancode,...", each key held 150 ms from that many ms after the first read (a window
+     * in the background reads no keyboard: the Controls page's keys, tests/ui) */
+    static int tk_n = -1;
+    static struct { uint32_t at; int key; } tk[64];
+    static uint64_t tk_t0;
+    static bool with[SDL_SCANCODE_COUNT];
+    if (tk_n < 0) {
+        tk_n = 0;
+        const char *e = getenv("TM2PC_TEST_KEYS");
+        for (const char *p = e; p && *p && tk_n < 64;) {
+            unsigned at, key;
+            if (sscanf(p, "%u:%u", &at, &key) != 2) break;
+            tk[tk_n].at = at, tk[tk_n].key = (int)key, tk_n++;
+            p = strchr(p, ',');
+            if (p) p++;
+        }
+        tk_t0 = SDL_GetTicks();
+    }
+    if (tk_n) {
+        uint64_t t = SDL_GetTicks() - tk_t0;
+        if (k && !input_keys_off) memcpy(with, k, sizeof with);
+        else memset(with, 0, sizeof with);
+        for (int i = 0; i < tk_n; i++)
+            if (t >= tk[i].at && t < tk[i].at + 150u && tk[i].key > 0 && tk[i].key < SDL_SCANCODE_COUNT) with[tk[i].key] = 1;
+        if (n) *n = SDL_SCANCODE_COUNT;
+        return with;
+    }
     return k && input_keys_off ? none : k;
+}
+int input_key_down(int key) /* (the keyboard's, as the menus read it) */
+{
+    const bool *k = input_keys(NULL);
+    return k && key > 0 && key < SDL_SCANCODE_COUNT && k[key];
 }
 
 /* Once per VBlank: fill M.pad_buttons (active-low) from the devices. */
