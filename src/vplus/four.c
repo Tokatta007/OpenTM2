@@ -748,6 +748,15 @@ void four_views_again(void)
                                                                               * fixes.c, picks the rest: 3-4 players' own) */
     guest_call(GA(0x800D1C24u), mode, 0, 0, 0); /* viewSetSplitMode */
     if (four_vn()) four_views_create();
+    else { /* 1-2 players here: the game's own views made again, as the level's load makes them (arenaSetup). The split mode
+            * alone left the host's views: a host with one player has its mirror (mode 4) in view 2's place, and viewProc
+            * puts a mirror view at view 1's camera, turned back and down, so a split screen PC's player 2 saw from their
+            * partner's car, looking at the floor behind it; far off once the partner respawned elsewhere (Godslayer's
+            * photo, 2026-12-05: "the camera stuck somewhere", a split screen online) */
+        static const uint32_t modes[3][2] = {{1, 4}, {5, 6}, {2, 3}}; /* (one view and its mirror; side by side; top and bottom) */
+        guest_call(GA(0x80119CA0u), VIEW0_FRAMES, modes[mode][0], 0, 0);                            /* viewCreateWithCamera */
+        guest_call(GA(0x80119CA0u), mode ? VIEW1_FRAMES : VIEW0_FRAMES + 0x200u, modes[mode][1], 1, 0); /* (the mirror's pair) */
+    }
     guest_call(GA(0x800FB0B0u), 0, 0, 0, 0);    /* hudInitPanels */
     /* the HUD records came with the host's state (snapshot, not hashed): a host with one player had only record 1's
      * weapon pictures (UAdashInitDashboardIcons fills record 2 only with a split at the level's load), so this machine's

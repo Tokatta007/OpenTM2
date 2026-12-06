@@ -980,6 +980,7 @@ static int mark_project(const WmView *v, int player, int slot, int kind, double 
     return 1;
 }
 
+#define MARK_DETAIL_NEAR 4500.0 /* (world units from the camera: fighting range; the lock-on reaches 8000) */
 void hudstyle_marks(int player, int vw, int vh)
 {
     if (player < 0 || player > 3) return;
@@ -999,7 +1000,7 @@ void hudstyle_marks(int player, int vw, int vh)
         int n = vp_mark_cars(cars, 24);
         for (int i = 0; i < n; i++) {
             WmCar *car = &cars[i];
-            if (!car->target || car->human == player) continue;
+            if (!car->target || car->human == humans_view_human(player)) continue; /* (online: the view's human) */
             wm_drawn_place(player, car);
             double hx = 0, hy = 0, d = 0;
             if (!mark_project(&v, player, car->slot, 2, car->x, car->y, car->z + WM_UP * 30, &hx, &hy, &d) || d > 20000) continue;
@@ -1038,6 +1039,8 @@ void hudstyle_marks(int player, int vw, int vh)
         WmCar cars[24];
         int n = vp_mark_cars(cars, 24), lock = wm_lock_slot(player);
         for (int i = 0; i < n; i++) wm_drawn_place(player, &cars[i]);
+        int mine = -1; /* the view's own car's slot (its hits) */
+        for (int i = 0; i < n; i++) if (cars[i].human >= 0 && cars[i].human == humans_view_human(player)) mine = cars[i].slot;
         int watched = -1; /* spectating: the car the camera follows (the nearest to it), as one's own */
         if (vp_watch_hud(player)) {
             double best = 700.0 * 700.0;
@@ -1086,12 +1089,43 @@ void hudstyle_marks(int player, int vw, int vh)
             if (!markers) continue;
             float tx = (float)hx, ty = (float)hy - 2; /* the triangle: its point down, over the car */
             float ts = s * 0.9f; /* (the triangle a little smaller than the bar's measure) */
-            wm_tri(tx - (ts + 0.6f) * sq, ty - ts * 1.4f - 0.4f, tx + (ts + 0.6f) * sq, ty - ts * 1.4f - 0.4f, tx, ty + 0.9f, dark);
-            /* (a team game: never red when locked on, the team's color only: red read as the red team, the user's; the
-             * lock-on reticle still shows the target) */
-            wm_tri(tx - ts * sq, ty - ts * 1.4f, tx + ts * sq, ty - ts * 1.4f, tx, ty, locked && !team_game ? red : col);
-            float top = ty - ts * 1.4f - 2;
-            if (health && car->max_hp > 0) {
+            float top;
+            if (settings_video.hud_team_smile && vp_mark_teammate(humans_view_human(player), car->slot, car->human)) {
+                /* Teammate smiley (Head-On's): a face in the teammate's color, dark eyes and smile, where the triangle was */
+                float r = ts * 1.2f < 3.6f ? 3.6f : ts * 1.2f, cx = tx, cy = ty - r;
+                const int segs = 16;
+                for (int k = 0; k < segs; k++) {
+                    float a0 = (float)(k * 6.2831853 / segs), a1 = (float)((k + 1) * 6.2831853 / segs);
+                    wm_tri(cx, cy, cx + cosf(a0) * (r + 0.8f) * sq, cy + sinf(a0) * (r + 0.8f),
+                           cx + cosf(a1) * (r + 0.8f) * sq, cy + sinf(a1) * (r + 0.8f), dark);
+                }
+                for (int k = 0; k < segs; k++) {
+                    float a0 = (float)(k * 6.2831853 / segs), a1 = (float)((k + 1) * 6.2831853 / segs);
+                    wm_tri(cx, cy, cx + cosf(a0) * r * sq, cy + sinf(a0) * r, cx + cosf(a1) * r * sq, cy + sinf(a1) * r, col);
+                }
+                float ew = r * 0.09f, eh = r * 0.3f;
+                wm_rect(cx - r * 0.32f * sq - ew * sq, cy - r * 0.48f, ew * 2 * sq, eh, dark, 0);
+                wm_rect(cx + r * 0.32f * sq - ew * sq, cy - r * 0.48f, ew * 2 * sq, eh, dark, 0);
+                float lt = r * 0.055f, px = 0, py = 0;
+                for (int k = 0; k <= 8; k++) { /* the smile: the lower part of a circle */
+                    float a = (float)(0.5 + (3.1415927 - 1.0) * k / 8);
+                    float x = cx + cosf(a) * r * 0.6f * sq, y = cy - r * 0.05f + sinf(a) * r * 0.55f;
+                    if (k) wm_line(px, py, x, y, lt, dark);
+                    px = x, py = y;
+                }
+                top = cy - r - 2.8f;
+            } else {
+                wm_tri(tx - (ts + 0.6f) * sq, ty - ts * 1.4f - 0.4f, tx + (ts + 0.6f) * sq, ty - ts * 1.4f - 0.4f, tx, ty + 0.9f, dark);
+                /* (a team game: never red when locked on, the team's color only: red read as the red team, the user's; the
+                 * lock-on reticle still shows the target) */
+                wm_tri(tx - ts * sq, ty - ts * 1.4f, tx + ts * sq, ty - ts * 1.4f, tx, ty, locked && !team_game ? red : col);
+                top = ty - ts * 1.4f - 2;
+            }
+            /* the name and the health only for a car in fighting range, one this player hit in the last 4 seconds, or the
+             * one their missiles lock on (as Black's and TM2012's): the triangles alone farther off, the view uncluttered
+             * (Gibbers', 2026-12-06: names, triangles and bars all over the arena online) */
+            int close = d < MARK_DETAIL_NEAR || locked || wm_hit_lately(mine, car->slot, 240);
+            if (health && close && car->max_hp > 0) {
                 int pct = car->hp * 100 / car->max_hp, hc[6];
                 pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
                 health_rgb(pct, hc);
@@ -1101,7 +1135,7 @@ void hudstyle_marks(int player, int vw, int vh)
                 wm_rect(tx - bw / 2 * sq, top - bh, bw * pct / 100 * sq, bh, fill, 0);
                 top -= bh + 3;
             }
-            if (names < 2 && (names == 1 || car->human >= 0)) {
+            if (close && names < 2 && (names == 1 || car->human >= 0)) {
                 wm_flush();
                 const int white[3] = {255, 255, 255};
                 wm_name(car->name, tx, top, s / 10.0f < 0.35f ? 0.35f : s / 10.0f, white);

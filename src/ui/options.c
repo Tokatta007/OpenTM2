@@ -266,6 +266,7 @@ static struct {
 } saving;
 /* (a save's) each player's mod car now, a skin or a mod character, by its mod's uid ("" the plain car): Dreaming Oni's
  * 2026-11-29, a reloaded run came back on the plain car */
+#define SAVE_DT2 "@dark-tooth-phase-2" /* (a save's skin: Dark Tooth's second phase, LOOK_DT2; no mod's uid starts with @) */
 static void saving_skins(void)
 {
     int mod_cars_human_car(int h); /* vplus/mod_cars.c */
@@ -273,6 +274,9 @@ static void saving_skins(void)
     for (int p = 0; p < PROFILE_SAVE_PLAYERS; p++) {
         int number = p < saving.players ? mod_cars_human_car(p) : -1;
         const char *uid = number >= 0x20 ? mod_car_uid(number) : NULL;
+        unsigned mod_dt2_mask(void); /* vplus/mod_cars.c */
+        if (number == 14 && (mod_dt2_mask() >> p & 1)) uid = SAVE_DT2; /* (Dark Tooth's second phase: kept as a skin is,
+                                                                          * Shuriken8147's 2026-12-06: a loaded run came back on his first) */
         snprintf(saving.skins[p], sizeof saving.skins[p], "%s", uid ? uid : "");
     }
 }
@@ -282,6 +286,7 @@ static int saved_skin_number(const char *uid, int car)
 {
     int mod_car_number_of(int mod_index), mod_car_base(int number), mod_car_on(int number);
     if (!uid || !uid[0]) return -1;
+    if (!strcmp(uid, SAVE_DT2)) return car == 14 ? LOOK_DT2 : -1;
     for (int i = 0; i < mods_count(); i++) {
         const Mod *m = mods_get(i);
         if (!m->ok || m->alt || strcmp(m->uid, uid)) continue;
@@ -1098,6 +1103,7 @@ static int get_hud(int a)
     case 16: return settings_video.hud_reticle;
     case 17: return settings_video.hud_mirror_height;
     case 18: return !settings_video.hud_no_team_score;
+    case 19: return settings_video.hud_team_smile;
     default: return !settings_video.hud_no_messages;
     }
 }
@@ -1122,6 +1128,7 @@ static void set_hud(int a, int v)
     case 16: settings_video.hud_reticle = v; break;
     case 17: settings_video.hud_mirror_height = v; break;
     case 18: settings_video.hud_no_team_score = !v; break;
+    case 19: settings_video.hud_team_smile = v; break;
     default: settings_video.hud_no_messages = !v; break;
     }
     hud_changed();
@@ -5969,11 +5976,13 @@ static void build(PageId page)
         add_choice("Enemy markers", "A triangle over each car in its radar color, red while your missiles are locked on it.",
                    get_hud, set_hud, 13,
                    onoff_values, 2)->small = 1;
-        add_choice("Marker health", "A thin health bar over each marker: green, yellow, red.", get_hud, set_hud, 14, onoff_values, 2)
-            ->small = 1;
+        add_choice("Marker health", "A thin health bar over a marker when the car is close, locked on, or you hit it lately: "
+                   "green, yellow, red.", get_hud, set_hud, 14, onoff_values, 2)->small = 1;
         static const char *const marker_name_values[3] = {"PLAYERS", "ALL CARS", "OFF"};
-        add_choice("Marker names", "Names over the markers: the players' only, or every car's.", get_hud, set_hud, 15,
-                   marker_name_values, 3)->small = 1;
+        add_choice("Marker names", "Names over the markers (close, locked-on, or lately hit cars): the players' only, or every "
+                   "car's.", get_hud, set_hud, 15, marker_name_values, 3)->small = 1;
+        add_choice("Teammate smiley", "A smiley in your teammate's color over each teammate, in place of the triangle "
+                   "(teams, Tournament co-op, and Survival).", get_hud, set_hud, 19, onoff_values, 2)->small = 1;
         add_choice("Lock-on reticle", "A red circle, as in Twisted Metal (2012), around the car your missiles would home on.",
                    get_hud, set_hud, 16, onoff_values, 2)->small = 1;
         add_choice("Team scores", "With teams: each team's score in its color under the message bar (kills, points, or "

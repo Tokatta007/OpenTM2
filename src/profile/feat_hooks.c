@@ -337,6 +337,10 @@ void feat_Damage(CPU *c) /* sub_800E5628(victim id, amount, dir, type, attacker 
     if (attacker >= 0 && attacker != victim_slot && key < HK + AI_MAX &&
         (attack == A_NAPALM || (attack == A_SPECIAL && car_of_slot(attacker) == 5)))
         igniter[key] = attacker + 1;
+    if (attacker >= 0 && attacker != victim_slot && after < before) {
+        void wm_note_hit(int attacker_slot, int victim_slot); /* vplus/world_marks.c: the name and health over it a while */
+        wm_note_hit(attacker, victim_slot);
+    }
     if (attacker >= 0 && attacker != victim_slot && after < before && key < HK + AI_MAX) {
         last_hit[key].slot = attacker;
         last_hit[key].attack = attack;

@@ -4565,7 +4565,7 @@ void vp_FontSpritePrintCentered(CPU *c) /* fontSpritePrintCenteredXY(font, x, y,
         else if (o < 0 && k >= 0 && k < cars_ai_max()) lv = ai_life[k].left;
         if (lv >= 0) { snprintf(text, sizeof text, "Lives: %d", lv > 99 ? 99 : lv); spec_lives = 1; }
     }
-    if (c->r[7] == GA(0x8018208Cu) && (coop_one || spec_lives || (vp_dm() && score_text(score_player, text, sizeof text)))) { /* the lives line: the score */
+    if (c->r[7] == GA(0x8018208Cu) && (coop_one || spec_lives || (vp_dm() && humans_of_slot(score_player) >= 0 && score_text(humans_of_slot(score_player), text, sizeof text)))) { /* the lives line: the score */
         const uint32_t buf = DM_TEXT + 0x40, arg = c->r[29] + 20; /* (the text: the 6th argument, on the stack) */
         for (int i = 0; i < 16; i++) { mem_w8(c, buf + (uint32_t)i, (uint8_t)text[i]); if (!text[i]) break; }
         uint32_t was = mem_r32(c, arg);
@@ -6059,7 +6059,8 @@ static void mode_status_print(CPU *c, int p, int x, int y)
 {
     char text[48];
     if (mode_is(MODE_JUGGERNAUT) || mode_is(MODE_ODDBALL) || mode_is(MODE_KING_OF_THE_HILL) || mode_is(MODE_GUN_GAME)) return; /* (in the message bar: port_message) */
-    if (!mode_status(p, text, sizeof text)) return;
+    p = humans_of_slot(p); /* (the view's player) */
+    if (p < 0 || !mode_status(p, text, sizeof text)) return;
     hud_text_print(c, x, y, text, 1);
 }
 /* Each player's score in the lives spot (the game's "Lives:" line: font 2, its green; one view centered on x 50, y 212;
@@ -6119,7 +6120,8 @@ static void score_dash_raise(uint32_t sprites, const char *text) /* a minus ("Ki
 static void score_line_print(CPU *c, int p, int x, int y, int split) /* split: 1 side by side, 2 one above the other */
 {
     char text[16];
-    if (!score_text(p, text, sizeof text)) return;
+    p = humans_of_slot(p); /* (the view's player: online a split PC's view 1 is another human, KinggzZ / Godslayer) */
+    if (p < 0 || !score_text(p, text, sizeof text)) return;
     const uint32_t buf = DM_TEXT + 0x40, ot = DM_TEXT + 0x660, mode = GA(split == 1 ? 0x80182160u : 0x80182234u);
     for (int i = 0; i < 16; i++) { mem_w8(c, buf + (uint32_t)i, (uint8_t)text[i]); if (!text[i]) break; }
     for (uint32_t o = 0; o < 12; o += 4) mem_w32(c, mode + o, mem_r32(c, GA(0x80181E28u) + o)); /* font 2's draw mode (unset outside co-op) */
@@ -6407,7 +6409,7 @@ static void timer_print(CPU *c, int p, int x, int y)
     char text[32], st[48];
     if (sd >= 0) snprintf(text, sizeof text, "SUDDEN DEATH %d:%02d", secs / 60, secs % 60);
     else snprintf(text, sizeof text, "%02d:%02d", secs / 60, secs % 60);
-    if (mode_status(p, st, sizeof st) && !mode_is(MODE_JUGGERNAUT) && !mode_is(MODE_ODDBALL) && !mode_is(MODE_KING_OF_THE_HILL) &&
+    if (humans_of_slot(p) >= 0 && mode_status(humans_of_slot(p), st, sizeof st) && !mode_is(MODE_JUGGERNAUT) && !mode_is(MODE_ODDBALL) && !mode_is(MODE_KING_OF_THE_HILL) &&
         !mode_is(MODE_GUN_GAME))
         y += 12; /* (under the mode's line; these four show theirs in the bar: right under it, the user's) */
     const uint32_t buf = DM_TEXT + 0xC0, ot = DM_TEXT + 0x660, sprites = 0x80DF6000u;
@@ -7011,6 +7013,16 @@ static int hill_status(int p, char *out, size_t n)
 /* ---- for the marks over the views (world_marks.c) ---- */
 #include "world_marks.h"
 int vp_slot_human(int slot) { return slot_human(slot); }
+/* hud_styles.c's teammate smiley: the car in slot `slot` (human `h`, -1 a computer car) is on the side of this view's
+ * human `me`: a team match's same team, or a co-op game's other player (the co-op tournament, a Survival) */
+int vp_mark_teammate(int me, int slot, int h)
+{
+    if (me < 0 || me >= CARS_HUMANS_MAX) return 0;
+    int mine = (int16_t)mem_r16(&M.cpu, HUMAN_REC(me) + 4);
+    if (slot == mine) return 0;
+    if (teams_on()) return vp_team_of_slot(mine) >= 0 && vp_team_of_slot(slot) == vp_team_of_slot(mine);
+    return h >= 0 && (mem_r8(&M.cpu, SETTINGS_BLOCK) == 2 || ui_survival());
+}
 int vp_mark_cars(WmCar *out, int max) /* the cars alive: place, health, color (team, else blip), name */
 {
     int slots[CARS_HUMANS_MAX + CARS_MAX], n = slot_count(slots), got = 0;
