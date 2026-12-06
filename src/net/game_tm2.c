@@ -1012,6 +1012,7 @@ static int match_open(const NetTransport *net, const uint32_t slots[SES_MAX_NODE
     ng.pend_len = 0;
     ng.migrations_seen = ses_stats(ng.ses)->migrations;
     ng.migrated_ms = ng.last_ms = 0;
+    lag_last_ms = lag_gap_max = 0; /* (the lag line's gap: this match's steps only, not the lobby's time since the last) */
     ng.gone = ng.back = ng.offered = ng.told_gone = 0;
     memset(ng.watch_id, 0, sizeof ng.watch_id); /* (host: a new match, every machine asked again) */
     ng.quiet_gone = rejoin;

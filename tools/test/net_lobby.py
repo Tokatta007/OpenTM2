@@ -42,6 +42,10 @@ def one(secs, script, pad):
                TM2PC_NET_NOTICE_SHOT=os.environ['CB_DEV'])  # (the network's notices: a BMP each, in the copy's folder)
     if os.environ.get('NET_UI_SCRIPT'):  # (the sign-in's script: a split screen PC of 3-4 players presses Start later)
         env['TM2PC_UI_SCRIPT'] = os.environ['NET_UI_SCRIPT']
+    if os.environ.get('NET_DEDICATED'):  # (--dedicated: machine 1 a dedicated server, nothing scripted: it hosts and starts on its own)
+        for k in ('TM2PC_UI_SCRIPT', 'TM2PC_NET_SCRIPT', 'TM2PC_PAD1_SCRIPT'):  # (the kills stay: every machine the same)
+            env.pop(k, None)
+        env.update(TM2PC_DEDICATED='1', TM2PC_DEDICATED_FILE=os.environ['NET_DEDICATED'])
     if os.environ.get('NET_PLAYLIST'):
         env.update(TM2PC_NET_PLAYLIST='4', TM2PC_NET_AUTOVOTE='1')
     extra = dict(extra, CBTest={'battle': ['lives = 1']})
@@ -107,6 +111,7 @@ def main():
     ap.add_argument('--quit-host', type=int, default=0, help='the host quits after this many seconds (another machine takes over)')
     ap.add_argument('--join-quit', action='append', default=[], help='K:LATE:QUIT, machine K joins LATE seconds late and quits '
                     'after QUIT seconds (another player joining and leaving, besides --late/--quit-last)')
+    ap.add_argument('--dedicated', help='machine 1 a dedicated server with this dedicated.ini (its players the others)')
     ap.add_argument('--split-n', type=int, default=2, help='with --split: the players on each split screen PC (2-4)')
     ap.add_argument('--split', action='append', type=int, default=[], help='machine K a split screen of two players (its player 2 '
                     'signed in and through car select; with --machine-env K:TM2PC_TEST_SPECTATE=2 a spectator)')
@@ -154,6 +159,8 @@ def main():
             mk, kv = me.split(':', 1)
             if int(mk) == k + 1:
                 e[kv.split('=', 1)[0]] = kv.split('=', 1)[1].replace('{DEV}', str(REPO / 'build' / dev))
+        if a.dedicated and k == 0:
+            e['NET_DEDICATED'] = str(Path(a.dedicated).resolve())
         if a.game and k == 0:
             e['TM2PC_NET_GAME'] = str(a.game)
         if a.migrate_start and k > 0:

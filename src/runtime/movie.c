@@ -96,6 +96,11 @@ void hle_moviecdPlayMovie(CPU *c)
         c->r[2] = 0;
         return;
     }
+    extern int main_dedicated; /* main.c: a dedicated server shows no movie (the title's looped until a button) */
+    if (main_dedicated) {
+        c->r[2] = 1; /* (as skipped) */
+        return;
+    }
     uint32_t sectors = (size + 2047) / 2048;
     if (strstr(name, "SLOGO") && skip_cb == GA(0x8012B82Cu)) /* the SingleTrac logo before the title: skipped by X or
         * Start from its first frame (the game's own check waits 35 frames first, so players pressed again and again:

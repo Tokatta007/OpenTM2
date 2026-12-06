@@ -119,6 +119,8 @@ float wide_k(void) { return cur_k; } /* the rows' k (the HUD's squeeze, hud_layo
  * and the WAITING FOR PLAYERS notice (the 2026-12-04 Versus event: the user's 3440x1440, SupaFlyKev's stream) */
 unsigned char *wide_capture(int *w, int *h)
 {
+    extern int main_dedicated; /* main.c: a dedicated server shows nothing (no GPU to read) */
+    if (main_dedicated) { *w = *h = 0; return NULL; }
     unsigned char *px = Psyz_VideoAllocCapturedFrame(w, h);
     if (!px || *w <= 1 || *h <= 1) return px;
     /* the port's own picture on the screen (a results board, the boss intro: at the window's size), or a frame this
