@@ -2772,7 +2772,8 @@ int ui_net_carsel(void) { return net_carsel; } /* (vplus/mod_cars.c: no skins on
 int ui_online(void) { return net_hosting || net_in_server || netplay_lobby() != NULL; }
 static int net_carsel_host_game;    /* (a joiner) car select under the host's game */
 static int net_return;              /* the title: straight back to the lobby (after car select) */
-static int net_ready[4];            /* the local players who chose their car (their cells solid) */
+static int net_ready[4];            /* the local players marked ready (their cells solid): only by Ready itself, never by a
+                                     * car chosen; not ready on joining and after each match (the user's 2026-12-06) */
 /* a match over, back to the lobby: this PC's players not ready again (each readies up for the next one; the user's
  * 2026-11-26: everyone ready in the last match stayed READY); the lobby told as its choices are next sent */
 static void net_unready(void) { for (int p = 0; p < 4; p++) net_ready[p] = 0; }
@@ -14196,7 +14197,6 @@ void ui_CarSelect(CPU *c)
             for (int p = 0; p < play_players && p < 4 && !net_carsel_abort; p++) { /* (left for the host's start: as it was) */
                 net_car[p] = lobby_car[p];
                 net_skin[p] = lobby_skin[p];
-                net_ready[p] = 1;
             }
             if (net_carsel_abort) {
                 extern uint16_t rt_pad_tool[2];
