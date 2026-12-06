@@ -78,7 +78,7 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_SANTA] = { "santa", "Antarctica Santa", VP_CAT_BATTLE,
         "Santa from the PC version stands in Antarctica as a pedestrian." },
     [VP_HEALTH_HEART] = { "health_heart", "Heart health pickups", VP_CAT_BATTLE,
-        "Health pickups show a heart in place of the red cross (Gibbers's picture).", NULL, 0, 0, 1 },
+        "Full health pickups show a heart (Gibbers's picture); the smaller health pickups keep the red cross.", NULL, 0, 0, 1 },
     [VP_FINAL_KILL_CAM] = { "final_kill_cam", "Final kill cam", VP_CAT_BATTLE,
         "A battle's last kill replayed before the results: 3, 2 or 1 shots from different cameras.", kill_cam_values, 4, 3 },
     [VP_SPAWN_SPACING] = { "spawn_spacing", "Spread-out spawns", VP_CAT_BALANCING,

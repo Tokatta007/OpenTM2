@@ -354,6 +354,107 @@ static int glacier_fire_move(CPU *c)
     mem_w32(c, pick + 8, 119); mem_w32(c, lod + 8, 119);
     return 1;
 }
+/* ---- full health's own look (VP_HEALTH_HEART: the heart on full health, the cross on one third) ----
+ * The full (417) and the one third (418) health pickups share one model on every level, so their box's texture (page,
+ * CLUT and UVs: the HD textures' key, vplus/hd_textures.c) is the same. At each level's load the model is copied here,
+ * group and mesh and its primitives, the copy's textured primitives' CLUT word with bit 15 set (the PS1 ignores it;
+ * PSY-Z patch 34 masks it), and every full health pickup's node points at the copy: the HD heart is keyed on that CLUT.
+ * Always made, whatever the option (the level's data the same on every machine: online states, rollback); only the
+ * picture follows the option. The animation and the hit box stay the level's (shared). */
+#define HEART_AT 0x80DFE800u  /* (the port's spare RAM up to DM_TEXT, 0x80DFF000: group 0x40, mesh 0x2C, its primitives) */
+#define HEART_END 0x80DFF000u
+static uint32_t heart_copy, heart_orig;
+uint32_t vp_heart_model(int full) { return full ? heart_copy : heart_orig; }
+static int heart_debug(void) { static int on = -1; if (on < 0) on = getenv("TM2PC_HEART_DEBUG") != NULL; return on; }
+#define PICKUP_OBJECTS GA(0x8018F6BCu)
+static uint32_t pickup_child_at(uint32_t node);
+static void heart_model_build(void)
+{
+    CPU *c = &M.cpu;
+    uint32_t group = 0;
+    int again = 0;
+    for (int n = 0; n < 50 && !group; n++) { /* the health model: a 417's or a 418's child */
+        uint32_t node = mem_r32(c, PICKUP_OBJECTS + 4u * (uint32_t)n);
+        if (!node || (mem_r8(c, node) != 1 && mem_r8(c, node) != 4)) continue;
+        int id = mem_r16(c, node + 2);
+        if (id != 417 && id != 418 && id != 457 && id != 458) continue;
+        uint32_t child = mem_r32(c, pickup_child_at(node));
+        if (child == HEART_AT) again = 1; /* (the level's objects walked again, its nodes kept: the copy made already) */
+        else if (child && mem_r8(c, child) == 1) group = child;
+    }
+    if (!group && again && heart_orig) return;
+    heart_copy = heart_orig = 0;
+    if (!group) return;
+    int kids = mem_r8(c, group + 0x14), mesh_k = -1;
+    if (kids < 1 || kids > 8) return;
+    for (int k = 0; k < kids; k++) {
+        uint32_t ch = mem_r32(c, group + 0x18 + 4u * (uint32_t)k);
+        if (heart_debug()) {
+            fprintf(stderr, "heart: model %08X child %d %08X kind %d\n", group, k, ch, ch ? mem_r8(c, ch) : -1);
+            uint32_t ms[8];
+            int nm = 0;
+            if (ch && mem_r8(c, ch) == 0) ms[nm++] = ch;
+            if (ch && mem_r8(c, ch) == 3)
+                for (int f = 0; f < mem_r8(c, ch + 0x0B) && nm < 8; f++) ms[nm++] = mem_r32(c, ch + 0x20 + 4u * (uint32_t)f);
+            for (int j = 0; j < nm; j++) {
+                uint32_t m = ms[j], p = m ? mem_r32(c, m + 0x0C) : 0;
+                fprintf(stderr, "heart:   %08X kind %d", m, m ? mem_r8(c, m) : -1);
+                if (m && mem_r8(c, m) == 0)
+                    for (uint32_t i = 0; i < mem_r32(c, m + 0x10) && i < 16; i++) {
+                        int t = mem_r8(c, p) & 0x7F, cw = mem_r8(c, p + 1);
+                        fprintf(stderr, " [T%d clut %04X tpage %04X]", t, t ? mem_r16(c, p + 0x12 + 4u * (uint32_t)cw) : 0,
+                                t ? mem_r16(c, p + 0x16 + 4u * (uint32_t)cw) : 0);
+                        p += 4u * mem_r8(c, p + 2);
+                    }
+                fprintf(stderr, "\n");
+            }
+        }
+        if (ch && mem_r8(c, ch) == 0 && mesh_k < 0) mesh_k = k;
+    }
+    if (mesh_k < 0) return;
+    uint32_t mesh = mem_r32(c, group + 0x18 + 4u * (uint32_t)mesh_k), prims = mem_r32(c, mesh + 0x0C);
+    uint32_t count = mem_r32(c, mesh + 0x10), bytes = 0, at = prims;
+    if (heart_debug()) {
+        fprintf(stderr, "heart: mesh words");
+        for (uint32_t i = 0; i < 0x50; i += 4) fprintf(stderr, " %08X", mem_r32(c, mesh + i));
+        fprintf(stderr, "\n");
+    }
+    for (uint32_t i = 0; i < count && i < 256; i++) { /* the primitives' length: next = this + 4 * byte 2 */
+        uint32_t len = 4u * mem_r8(c, at + 2);
+        if (!len) return;
+        at += len, bytes += len;
+    }
+    /* (the primitives right after the mesh's 44 bytes, as the level's: the drawing reads them there, not by +0x0C) */
+    uint32_t g2 = HEART_AT, m2 = HEART_AT + 0x40, p2 = m2 + 0x2C;
+    if (count == 0 || count > 256 || p2 + bytes > HEART_END) return;
+    for (uint32_t i = 0; i < 0x18u + 4u * (uint32_t)kids; i += 4) mem_w32(c, g2 + i, mem_r32(c, group + i));
+    for (uint32_t i = 0; i < 0x2C; i += 4) mem_w32(c, m2 + i, mem_r32(c, mesh + i));
+    for (uint32_t i = 0; i < bytes; i += 4) mem_w32(c, p2 + i, mem_r32(c, prims + i));
+    mem_w32(c, m2 + 0x0C, p2);
+    mem_w32(c, g2 + 0x18 + 4u * (uint32_t)mesh_k, m2);
+    int marked = 0;
+    at = p2;
+    for (uint32_t i = 0; i < count; i++) { /* each textured primitive's first texture word: uv0 | CLUT << 16 */
+        int tex = mem_r8(c, at) & 0x7F, col = mem_r8(c, at + 1);
+        if (tex) {
+            uint32_t w = at + 0x10 + 4u * (uint32_t)col;
+            mem_w32(c, w, mem_r32(c, w) | 0x80000000u);
+            marked++;
+        }
+        at += 4u * mem_r8(c, at + 2);
+    }
+    heart_copy = g2, heart_orig = group;
+    int pointed = 0;
+    for (int n = 0; n < 50; n++) { /* the full health pickups: the copy */
+        uint32_t node = mem_r32(c, PICKUP_OBJECTS + 4u * (uint32_t)n);
+        if (!node || (mem_r8(c, node) != 1 && mem_r8(c, node) != 4)) continue;
+        int id = mem_r16(c, node + 2);
+        if ((id == 417 || id == 457) && mem_r32(c, pickup_child_at(node)) == group) mem_w32(c, pickup_child_at(node), g2), pointed++;
+    }
+    if (heart_debug())
+        fprintf(stderr, "heart: model %08X mesh %08X (%u primitives, %u bytes, %d textured) copied; %d full health pickups on it\n",
+                group, mesh, count, bytes, marked, pointed);
+}
 void F_800D1C70_orig(CPU *c);
 void vp_WorldLoadStartObjects(CPU *c)
 {
@@ -365,6 +466,7 @@ void vp_WorldLoadStartObjects(CPU *c)
         if (moved) fprintf(stderr, "vplus: Antarctica's fire missile out of its hidden box\n");
     }
     F_800D1C70_orig(c);
+    heart_model_build(); /* (the pickups registered now: full health's look its own) */
 }
 
 /* The shell's menu sounds (menuPlaySoundRun 80137D38: the select explosion 29, the cursor 28 through the
@@ -4954,8 +5056,19 @@ static void pickups_round(void)
     }
     if (!pickup_model[17]) pickup_model[17] = pickup_model[18]; /* the two health pickups share one */
     if (!pickup_model[18]) pickup_model[18] = pickup_model[17];
+    { /* full health its own look (the heart's copy, heart_model_build), the one third the level's */
+        uint32_t vp_heart_model(int full);
+        if (vp_heart_model(1)) pickup_model[17] = vp_heart_model(1), pickup_model[18] = vp_heart_model(0);
+    }
     pickup_models_ready = 1;
     for (int n = 0; n < 50; n++) pickup_reroll(n); /* (each slot noted: pk_note, rolled or not) */
+    for (int n = 0; n < 50 && heart_debug(); n++) { /* (tests: where the health pickups are) */
+        uint32_t s = GA(0x80183F7Cu) + 16u * (uint32_t)n;
+        int kind = (int16_t)mem_r16(&M.cpu, s);
+        if (kind == 417 || kind == 418 || kind == 457 || kind == 458)
+            fprintf(stderr, "heart: slot %d kind %d at %d %d %d\n", n, kind, (int32_t)mem_r32(&M.cpu, s + 4),
+                    (int32_t)mem_r32(&M.cpu, s + 8), (int32_t)mem_r32(&M.cpu, s + 12));
+    }
     if (pickup_debug())
         for (int n = 0; n < 50; n++) {
             uint32_t node = mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n);
