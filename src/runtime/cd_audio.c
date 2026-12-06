@@ -520,6 +520,16 @@ void audio_volumes_vblank(void)
         }
     }
     known = 1;
+    static int vtrace = -1, vtick; /* tests: TM2PC_VOICE_TRACE=1, every sounding voice (its sample's start) each second */
+    if (vtrace < 0) vtrace = getenv("TM2PC_VOICE_TRACE") != NULL;
+    if (vtrace && ++vtick % 60 == 0) {
+        char line[1024];
+        int n = snprintf(line, sizeof line, "voices %llu:", (unsigned long long)M.vblanks);
+        for (int v = 0; v < ALL_VOICES && n < (int)sizeof line - 32; v++)
+            if (rc_io_read(&M.cpu, voice_reg(v) + 12, 2) & 0xFFFF)
+                n += snprintf(line + n, sizeof line - (size_t)n, " v%d s%04X", v, rc_io_read(&M.cpu, voice_reg(v) + 6, 2) & 0xFFFF);
+        fprintf(stderr, "%s\n", line);
+    }
     static int trace = -1, tick; /* tests: TM2PC_LOOP_TRACE=1, the menus' loop voices each half second */
     if (trace < 0) trace = getenv("TM2PC_LOOP_TRACE") != NULL;
     if (trace && ++tick % 30 == 0) {

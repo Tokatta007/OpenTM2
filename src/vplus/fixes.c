@@ -3174,8 +3174,46 @@ static void mine_debug(void)
         fprintf(stderr, "mines: vblank %llu, laid clocks %d (oldest %d), owner-down clocks %d (oldest %d), removed %d\n",
                 (unsigned long long)M.vblanks, na, ma, no, mo, ended);
 }
+/* The other machines' players' loops (turbo 0, machine gun 9, burn 32: instance slot + 1 in the id's list; a gun in the
+ * computer cars' shared list: instance 0x100 + slot) are kept in portCarSoundLoops, a bit each. In a step run again
+ * (rollback) the sound calls do nothing (SOUND_GATE), but portHumanLoopStop clears the bit all the same: a loop released
+ * in a re-run step lost its bit while its voice played on, and no later step stopped it (Oaf's machine gun on Moscow,
+ * 2026-12-06; reproduced: 3 machines with lag, a remote player's turbo held and let go, its 2 voices on for good on
+ * every machine, none without lag). So after each live step, every loop whose bit is clear is stopped by its instance
+ * (nothing playing: nothing done; as weaponTick stops the computer cars' guns each step they do not fire). The sound
+ * side only (not hashed, not in the snapshot). Decomp request 137: the bits left alone in a re-run. */
+static void remote_loops_sweep(void)
+{
+    extern int rbs_resimulating;
+    static uint32_t loops = 1;
+    if (loops == 1) loops = port_sym("portCarSoundLoops");
+    if (!loops || rbs_resimulating) return;
+    int n = (int)mem_r32(&M.cpu, GA(0x80181014u));
+    static int dbg = -1;
+    if (dbg < 0) dbg = getenv("TM2PC_LOOP_SWEEP_DEBUG") != NULL;
+    static int dbg_tick;
+    if (dbg && ++dbg_tick % 20 == 0) {
+        fprintf(stderr, "loop sweep %llu: gunP1 %02X P2 %02X shared %02X", (unsigned long long)M.vblanks,
+                mem_r8(&M.cpu, GA(0x80180A0Au)), mem_r8(&M.cpu, GA(0x80180A0Bu)), mem_r8(&M.cpu, GA(0x80180A0Cu)));
+        for (int h = 0; h < n && h < CARS_HUMANS_MAX; h++) {
+            int slot = (int16_t)mem_r16(&M.cpu, HUMAN_REC(h) + 4);
+            fprintf(stderr, " h%d slot %d loops %02X", h, slot, slot >= 0 && slot < 64 ? mem_r8(&M.cpu, loops + (uint32_t)slot) : 0);
+        }
+        fprintf(stderr, "\n");
+    }
+    for (int h = 0; h < n && h < CARS_HUMANS_MAX; h++) {
+        int slot = (int16_t)mem_r16(&M.cpu, HUMAN_REC(h) + 4);
+        if (slot < 0 || slot >= 64) continue;
+        int on = mem_r8(&M.cpu, loops + (uint32_t)slot);
+        static const int snd[3] = {0, 9, 32}; /* (TM2_PORT_LOOP_TURBO 1, _GUN 2, _BURN 4: instance slot + 1 in the id's list) */
+        for (int k = 0; k < 3; k++)
+            if (!(on & (1 << k))) guest_call(GA(0x800D3490u), (uint32_t)snd[k], (uint32_t)slot + 1, 0, 0); /* soundStopInstance */
+        if (!(on & 0x10)) guest_call(GA(0x800D3304u), 9, 0x100u + (uint32_t)slot, 0, 0); /* soundStopSharedLoop(9, TM2_PORT_SHARED_GUN(slot)) */
+    }
+}
 void vp_lives_frame(void)
 {
+    remote_loops_sweep();
     wreck_debug();
     mine_debug();
     cam_mode_fix();
