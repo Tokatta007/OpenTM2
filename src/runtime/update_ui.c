@@ -66,6 +66,16 @@ void update_pregame(const char *base)
     Uint64 t0 = SDL_GetTicks();
     while (update_state() == UPDATE_CHECKING && SDL_GetTicks() - t0 < 4000) SDL_Delay(20); /* (a slow answer: the game
                                                                                            * starts; Options shows it) */
+    extern int main_dedicated; /* main.c: a dedicated server: no window, updated without a question (a server of an older
+                                * version is in no player's list). The same version never twice: it would go round and round */
+    if (main_dedicated) {
+        const char *was = SDL_getenv_unsafe("TM2PC_UPDATED_TO");
+        if (update_state() != UPDATE_AVAILABLE || !update_self() || (was && !strcmp(was, update_version()))) return;
+        update_install();
+        while (update_state() == UPDATE_DOWNLOADING) SDL_Delay(100);
+        update_restart(); /* (in place; else the version there is) */
+        return;
+    }
     if (update_state() != UPDATE_AVAILABLE || !ask()) return;
     if (!update_self()) { update_install(); return; } /* (the download page, and the game starts) */
     char font[1100];

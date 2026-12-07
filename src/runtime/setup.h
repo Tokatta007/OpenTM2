@@ -15,3 +15,6 @@ int setup_prepare(const char *base, const char *ps1, const char *pc);
 
 /* The Options row: the game starts again, into the setup window (Windows; 0 if it could not) */
 int setup_restart(void);
+
+/* the menu pictures are there already (a dedicated server makes them with setup_prepare if not) */
+int setup_made(const char *base);

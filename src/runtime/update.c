@@ -81,6 +81,13 @@ static int json_string(const char *json, const char *key, const char *from, char
     return 1;
 }
 
+/* where to ask (NULL: never). Started by RecompLauncher: it installs the updates itself, so the game never asks */
+static const char *check_url(void)
+{
+    return getenv("TM2PC_UPDATE_URL") ? getenv("TM2PC_UPDATE_URL")
+         : settings_update_check && !getenv("RECOMPLAUNCHER") ? settings_update_url : NULL;
+}
+
 #ifdef _WIN32
 #include <windows.h>
 #include <winhttp.h>
@@ -303,8 +310,7 @@ void update_start(const char *base)
         if (t) SDL_DetachThread(t);
     }
     /* (started by RecompLauncher: it installs the updates itself, so the game never asks; its rule, recomplauncher.json) */
-    const char *url = getenv("TM2PC_UPDATE_URL") ? getenv("TM2PC_UPDATE_URL")
-                    : settings_update_check && !getenv("RECOMPLAUNCHER") ? settings_update_url : NULL;
+    const char *url = check_url();
     if (!url || !*url) return;
     SDL_SetAtomicInt(&state, UPDATE_CHECKING);
     SDL_Thread *t = SDL_CreateThread(check_thread, "update check", SDL_strdup(url));
@@ -341,6 +347,7 @@ static int restart_window_up(DWORD pid)
 void update_restart(void)
 {
     if (update_state() != UPDATE_READY) return;
+    SDL_setenv_unsafe("TM2PC_UPDATED_TO", latest, 1); /* (a dedicated server: never the same one twice, update_ui.c) */
     const char *exe = exe_path; /* (this one's name, as it started: the new one there now) */
     STARTUPINFOA si;
     PROCESS_INFORMATION pi;
@@ -355,7 +362,8 @@ void update_restart(void)
      * one's window is up (15 s at most), its own window answering meanwhile. */
     AllowSetForegroundWindow(pi.dwProcessId);
     fprintf(stderr, "update: restarting as %s\n", latest);
-    for (int t = 0; t < 150 && !restart_window_up(pi.dwProcessId); t++) {
+    extern int main_dedicated; /* main.c: a dedicated server has no window (and its port is the new one's at once) */
+    for (int t = 0; t < 150 && !main_dedicated && !restart_window_up(pi.dwProcessId); t++) {
         if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) break; /* (it ended: nothing to wait for) */
         SDL_PumpEvents();
         SDL_Delay(100);
@@ -411,10 +419,11 @@ static void find_target(void)
     const char *image = getenv("APPIMAGE"), *mount = getenv("APPDIR");
     char exe[1024];
     ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-    if (!image || image[0] != '/' || strlen(image) >= sizeof target - 8 || !mount || !*mount || n <= 0) return;
+    if (!image || image[0] != '/' || strlen(image) >= sizeof target - 8 || n <= 0) return;
     exe[n] = 0;
-    size_t m = strlen(mount);
-    if (strncmp(exe, mount, m) || (exe[m] != '/' && mount[m - 1] != '/')) return;
+    size_t m = mount ? strlen(mount) : 0;
+    /* (or unpacked by itself, no FUSE: a server's, APPIMAGE_EXTRACT_AND_RUN) */
+    if ((!m || strncmp(exe, mount, m) || (exe[m] != '/' && mount[m - 1] != '/')) && !strstr(exe, "/appimage_extracted_")) return;
     snprintf(target, sizeof target, "%s", image);
 #endif
     snprintf(parent_dir, sizeof parent_dir, "%s", target);
@@ -605,8 +614,7 @@ void update_start(const char *base)
 #else
     atexit(restart_now);
 #endif
-    const char *url = getenv("TM2PC_UPDATE_URL") ? getenv("TM2PC_UPDATE_URL")
-                    : settings_update_check && !getenv("RECOMPLAUNCHER") ? settings_update_url : NULL;
+    const char *url = check_url();
     if (!url || SDL_strncmp(url, "http", 4)) return;
     SDL_SetAtomicInt(&state, UPDATE_CHECKING);
     SDL_Thread *t = SDL_CreateThread(check_thread, "update check", SDL_strdup(url));
@@ -632,6 +640,7 @@ void update_install(void)
 void update_restart(void)
 {
     if (update_state() != UPDATE_READY) return;
+    SDL_setenv_unsafe("TM2PC_UPDATED_TO", latest, 1); /* (a dedicated server: never the same one twice, update_ui.c) */
     fprintf(stderr, "update: restarting as %s\n", latest);
     if (getenv("TM2PC_UPDATE_NO_RESTART")) exit(0); /* tests */
 #ifdef __APPLE__
@@ -658,3 +667,14 @@ void update_restart(void)
 }
 
 #endif
+
+void update_check_again(void)
+{
+    UpdateState st = update_state();
+    const char *url = check_url();
+    if ((st != UPDATE_NONE && st != UPDATE_FAILED) || !url || SDL_strncmp(url, "http", 4)) return;
+    SDL_SetAtomicInt(&state, UPDATE_CHECKING);
+    SDL_Thread *t = SDL_CreateThread(check_thread, "update check", SDL_strdup(url));
+    if (!t) SDL_SetAtomicInt(&state, UPDATE_NONE);
+    else SDL_DetachThread(t);
+}

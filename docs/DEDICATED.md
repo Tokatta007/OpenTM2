@@ -13,25 +13,40 @@ match. What comes next is at the end.
 OpenTM2.exe --dedicated
 ```
 
-It needs the same first-time setup as the game (the `ui/` folder made from the discs). It signs in as its own
-profile, `Server` (made the first time), and hosts at once.
+It needs your PlayStation disc's `.cue` (`--game=FILE` the first time), and makes its menu pictures from it at its first
+start, with no window. It signs in as its own profile, `Server` (made the first time), and hosts at once.
 
-Its settings are in `dedicated.ini` next to the executable:
+Its settings are in `dedicated.ini` with the game's own (next to the executable; on Linux, `~/.local/share/OpenTM2`):
 
 ```
 name = My dedicated server
 max_players = 16
 lan = 0
 pool = 0
+port = 27520
 ```
 
 - `name`: the server's name in the list.
 - `max_players`: 2 to 16 players. The server itself is not one of them.
 - `lan`: 1 for the LAN list only, 0 for the internet's.
 - `pool`: 1 to offer it to players who host (the shared pool, below). 0: an ordinary server in the list.
+- `port`: its UDP port. Each server on one machine needs its own.
 
 These, with the `Server` profile's match settings (arena, lives, rules), are its defaults: what the first player in
 finds, and what it goes back to whenever nobody is left on it.
+
+A newer version installs itself, at the start or while nobody is on the server (it looks every 15 minutes).
+
+### On a Linux server
+
+`tools/dedicated/setup.sh` sets up one or more on Debian or Ubuntu (22.04 or later, x86-64), kept running by systemd:
+
+```
+sudo sh setup.sh "Twisted Metal 2 (USA).cue" 2 "My servers"
+```
+
+Their UDP ports are 27531 and up, and they are in the shared pool (below). A match of 16 takes about 400 MB of memory and a
+quarter of a modern CPU core; an empty server, about 100 MB and almost nothing.
 
 ## What it does
 
@@ -72,7 +87,3 @@ machines join it and play, as in the other network tests. The owner's test switc
 last machine in), and `TM2PC_NET_TEST_OWNER_GAME=MS` (the name TEST SERVER, Private with the password `abc`, kill
 cam 2 shots, a playlist of 4 with the vote), each on the machines that may be the host (`--machine-env K:...`; the
 others then need `TM2PC_NET_JOIN_PASSWORD=abc`).
-
-## Next
-
-1. **Linux:** a build for a Linux server, and how many servers one machine can run.
