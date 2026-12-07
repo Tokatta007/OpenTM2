@@ -3048,7 +3048,7 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
         const char *at = strchr(p, '@');
         if (!at) break;
         unsigned long long v = strtoull(at + 1, NULL, 10);
-        int alive = who >= 1 && who <= CARS_HUMANS_MAX ? !mem_r8(&M.cpu, HUMAN_REC(who - 1) + 0x9C) : who >= 50 && who < 59 && ai_alive(who - 50);
+        int alive = who >= 1 && who <= CARS_HUMANS_MAX ? !mem_r8(&M.cpu, HUMAN_REC(who - 1) + 0x9C) : who >= 50 && who < 50 + cars_ai_max() && ai_alive(who - 50);
         if (alive && vp_gv() >= v && !(fired & (1u << n))) { /* 1-16 a player, 50+k computer car k */
             fired |= 1u << n;
             fprintf(stderr, "test: destroying car %d at %llu\n", who, (unsigned long long)M.vblanks);
