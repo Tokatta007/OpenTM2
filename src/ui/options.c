@@ -67,7 +67,7 @@ static void ui_vsync(void) /* presents (and handles window events); tests: the l
 {
     if (menu_fiber_inside()) { menu_fiber_yield(); return; }
     extern int main_dedicated; /* main.c: a dedicated server has no window: a 60th of a second instead */
-    if (main_dedicated) SDL_DelayPrecise(16683333);
+    if (main_dedicated) { void rt_stop_check(void); SDL_DelayNS(16683333); rt_stop_check(); } /* (main.c: stopped) */
     else Psyz_VideoVSync(0);
     rt_heartbeat++; rt_live_shot(); netplay_poll();
     void gpu_escape_frame(void); /* runtime/gpu_psyz.c: Escape's "Quit?" on these screens too */
@@ -3578,8 +3578,27 @@ static void ded_reply(Lobby *l) /* to its host: the server's game as it is (thei
     lobby_owner_reply(l, &og, (int)sizeof og);
     fprintf(stderr, "dedicated: its game sent to its host (machine %d)\n", lobby_owner(l));
 }
+/* A newer version, while nobody is on the server (looked for every 15 minutes): downloaded, then started instead, if
+ * still nobody is. An older version's server is in no player's list */
+static void ded_update_frame(Lobby *l)
+{
+    static Uint64 last;
+    Uint64 now = SDL_GetTicks();
+    int empty = !netplay_in_match() && lobby_owner(l) < 0;
+    for (int k = 0; k < SES_MAX_NODES; k++) empty &= k == lobby_node(l) || !lobby_view(l)->m[k].present;
+    if (!empty) return;
+    UpdateState st = update_state();
+    const char *was = SDL_getenv_unsafe("TM2PC_UPDATED_TO");
+    if (st == UPDATE_READY) update_restart();
+    else if (st == UPDATE_AVAILABLE && update_self() && !(was && !strcmp(was, update_version()))) update_install();
+    else if (st == UPDATE_FAILED || st == UPDATE_NONE) {
+        if (!last) last = now;
+        if (now - last >= 15 * 60000) last = now, update_check_again();
+    }
+}
 static void ded_owner_frame(Lobby *l)
 {
+    ded_update_frame(l);
     NetSettings *const owned = &ded_owned;
     static uint8_t buf[LOBBY_OWN_MAX];
     static int told = -1;
@@ -13809,16 +13828,15 @@ static int net_next_match(void)
 /* ---- A dedicated server (OpenTM2 --dedicated, docs/DEDICATED.md): no window, no sound, no players of its own. It signs
  * in as a profile of its own, hosts a server at once (its players spectate: it never drives) and starts the match on its
  * own: a countdown once 2 players or more are in and all of them ready. Its settings: dedicated.ini beside the game
- * (name = , max_players = , lan = 0 / 1, pool = 0 / 1), else the defaults. ---- */
+ * (name = , max_players = , lan = 0 / 1, pool = 0 / 1, port = ), else the defaults. ---- */
 extern int main_dedicated; /* main.c */
-static struct { char name[40]; int max_players, lan, pool, loaded; } ded = {"OpenTM2 dedicated server", 16, 0, 0, 0};
+static struct { char name[40]; int max_players, lan, pool, port, loaded; } ded = {"OpenTM2 dedicated server", 16, 0, 0, 0, 0};
 static void ded_load(void)
 {
     if (ded.loaded) return;
     ded.loaded = 1;
     char path[1100];
-    const char *base = SDL_GetBasePath();
-    snprintf(path, sizeof path, "%s%s", base ? base : "", "dedicated.ini");
+    snprintf(path, sizeof path, "%sdedicated.ini", folder); /* (with the settings and profiles) */
     if (getenv("TM2PC_DEDICATED_FILE")) snprintf(path, sizeof path, "%s", getenv("TM2PC_DEDICATED_FILE")); /* (tests) */
     FILE *f = fopen(path, "r");
     if (!f) { fprintf(stderr, "dedicated: no %s, the defaults\n", path); return; }
@@ -13830,6 +13848,7 @@ static void ded_load(void)
         else if (!strcmp(key, "max_players")) ded.max_players = SDL_clamp(atoi(val), 2, 16);
         else if (!strcmp(key, "lan")) ded.lan = atoi(val) != 0;
         else if (!strcmp(key, "pool")) ded.pool = atoi(val) != 0;
+        else if (!strcmp(key, "port")) ded.port = SDL_clamp(atoi(val), 0, 65535);
     }
     fclose(f);
     fprintf(stderr, "dedicated: %s read (\"%s\", %d players, %s)\n", path, ded.name, ded.max_players, ded.lan ? "LAN" : "online");
@@ -13848,9 +13867,11 @@ static void ded_host(void) /* (Network Play's start) its server, hosted at once;
     net_lan = ded.lan;
     net_hosting = 1;
     snprintf(net_server.name, sizeof net_server.name, "%s", ded.name);
+    void netplay_set_port(int port); /* net/game_tm2.c */
+    netplay_set_port(ded.port);
     net_action(ACT_NET_CREATE, NET_GAME_CHALLENGE);
     Lobby *l = netplay_lobby();
-    if (!l) { fprintf(stderr, "dedicated: the server did not start\n"); return; }
+    if (!l) { fprintf(stderr, "dedicated: the server did not start\n"); exit(1); } /* (its port taken; systemd tries again) */
     lobby_set_spectate(l, 1);
     lobby_set_pool(l, ded.pool && !ded.lan); /* (Host Server's "Dedicated") */
     lobby_set_dedicated(l, 1); /* (a player in charge: its owner, net/lobby.h) */

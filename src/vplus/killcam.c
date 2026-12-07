@@ -790,7 +790,8 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
             if (!rw_snaps[i].used) { oldest = i; break; }
             if (rw_snaps[i].frame < rw_snaps[oldest].frame) oldest = i;
         }
-        save(&rw_snaps[oldest]);
+        extern int main_dedicated; /* main.c: a dedicated server has no photo mode (256 MB of them) */
+        if (!main_dedicated) save(&rw_snaps[oldest]);
         rw_last_gv = vp_gv();
     }
     if (rw_requested) { /* photo mode asked for a moment: the present kept, the replay to it */

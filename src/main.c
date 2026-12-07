@@ -13,6 +13,7 @@
  * menu, which poll the pads without reaching a frame boundary).
  * --frame-log writes VBlanks and game ticks per frame boundary. */
 #include <math.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -408,6 +409,8 @@ void rt_pace_vblank(void)
         exit(M.unexpected ? 2 : 0);
     }
     extern volatile unsigned rt_heartbeat; /* (below) */
+    void rt_stop_check(void); /* (below) */
+    if (main_dedicated) rt_stop_check();
     if (main_dedicated) rt_heartbeat++; /* (a dedicated server's battle frames: no picture shown, the watchdog still told) */
     if ((M.headless && !main_dedicated) || rt_fast_forward)
         return;
@@ -455,6 +458,8 @@ void rt_pace_wait(void)
         if (interp_extra((next - t) * NTSC_VBLANK_HZ)) continue;
 #ifdef _WIN32
         if (next - t > 0.002) Sleep(1);
+#else
+        if (next - t > 0.002) SDL_DelayNS(1000000); /* (v1.1.13 had none here: a whole core, busy waiting) */
 #endif
     }
 }
@@ -596,8 +601,9 @@ static int load_boot_exe(void)
  * Started from a terminal it prints there; with its output redirected
  * (tests) it writes to that; started from Explorer or a shortcut, its
  * messages go to tm2pc.log next to the executable. */
-static void setup_output(int prepare)
+static void setup_output(int prepare, int dedicated)
 {
+    (void)dedicated;
 #ifdef _WIN32
     /* Started by RecompLauncher (RECOMPLAUNCHER set): the log still goes to tm2pc.log (players send it with a bug);
      * stdout stays the launcher's when it reads it (--prepare's progress lines). --prepare logs to tm2pc-setup.log. */
@@ -627,7 +633,7 @@ static void setup_output(int prepare)
     /* macOS, Linux: the log players send with a bug, in the data folder, when the game was started from the desktop (an
      * app, an AppImage, Steam). From a terminal, or with stderr in a file (tests), it stays there. */
     struct stat st;
-    if (prepare || isatty(2) || (!fstat(2, &st) && S_ISREG(st.st_mode))) return;
+    if (prepare || dedicated /* (a server's: systemd keeps it) */ || isatty(2) || (!fstat(2, &st) && S_ISREG(st.st_mode))) return;
     char *pref = SDL_GetPrefPath(NULL, "OpenTM2"), path[1100], prev[1100];
     if (!pref) return;
     snprintf(path, sizeof path, "%sOpenTM2.log", pref);
@@ -680,11 +686,24 @@ static void SDLCALL sdl_log_too(void *data, int category, SDL_LogPriority priori
     if (sdl_log_was) sdl_log_was(sdl_log_was_data, category, priority, message);
 }
 
+static volatile sig_atomic_t stop_asked;
+static void on_stop(int sig) { (void)sig; stop_asked = 1; }
+void rt_stop_check(void) { if (stop_asked) { fprintf(stderr, "dedicated: stopped\n"); exit(0); } }
+
 int main(int argc, char **argv)
 {
     int prepare = 0; /* --prepare: the first-time setup without a window (RecompLauncher's setup step), then exit */
-    for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--prepare")) prepare = 1;
-    setup_output(prepare);
+    int dedicated = 0;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--prepare")) prepare = 1;
+        if (!strcmp(argv[i], "--dedicated")) dedicated = 1;
+    }
+    setup_output(prepare, dedicated);
+    if (dedicated) { /* (a server stopped, systemd's SIGTERM or Ctrl+C: its players told first, rt_stop_check) */
+        SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+        signal(SIGTERM, on_stop);
+        signal(SIGINT, on_stop);
+    }
     SDL_GetLogOutputFunction(&sdl_log_was, &sdl_log_was_data);
     SDL_SetLogOutputFunction(sdl_log_too, NULL);
 #ifdef _WIN32
@@ -866,10 +885,12 @@ int main(int argc, char **argv)
         if (!settings_path || getenv("TM2PC_UPDATE_URL")) update_pregame(base); /* (play: a newer version, before the game? tests: theirs only) */
         static char chosen[1024];
         snprintf(chosen, sizeof chosen, "%s", disc ? disc : "");
-        if ((!settings_path || getenv("TM2PC_SETUP_PS1")) && !ui_shot_arg) { /* (play: the menu pictures from the discs) */
+        if ((!settings_path || getenv("TM2PC_SETUP_PS1")) && !ui_shot_arg && !main_dedicated) { /* (play: the menu pictures from the discs) */
             if (!setup_pregame(base, setup_forced, chosen, sizeof chosen)) return 0;
             disc = chosen;
         }
+        if (main_dedicated && !setup_made(base) && !setup_prepare(base, disc, pc_arg)) return 1; /* (a server: no window) */
+        if (main_dedicated) settings_discord = 0;
         snprintf(path, sizeof path, "%sui/movie_portraits.txt", base);
         profile_load_movie_portraits(path); /* before the profile: its portrait may be one */
         profile_load();

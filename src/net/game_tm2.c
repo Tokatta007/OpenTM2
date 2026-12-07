@@ -1722,7 +1722,9 @@ uint32_t netplay_input(int kind, int human, uint32_t live)
 static Lobby *lob;
 Lobby *netplay_lobby(void) { return lob; }
 static int net_loopback(void) { return getenv("TM2PC_NET_LOCAL") != NULL; } /* (tests: this PC only, no firewall prompt) */
-static uint16_t net_port(void) { return getenv("TM2PC_NET_PORT") ? (uint16_t)atoi(getenv("TM2PC_NET_PORT")) : LOBBY_PORT; }
+static uint16_t port_set; /* (a dedicated server's dedicated.ini) */
+void netplay_set_port(int port) { port_set = (uint16_t)port; }
+static uint16_t net_port(void) { return port_set ? port_set : getenv("TM2PC_NET_PORT") ? (uint16_t)atoi(getenv("TM2PC_NET_PORT")) : LOBBY_PORT; }
 void netplay_leave(void)
 {
     voice_io_close();

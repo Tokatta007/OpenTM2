@@ -30,6 +30,7 @@ int update_self(void);             /* this copy can update itself (always on Win
 void update_install(void);        /* UPDATE_AVAILABLE: download and swap, in the background */
 void update_restart(void);        /* UPDATE_READY: the new executable started, this one ends */
 void update_bytes(int *got, int *total); /* the download so far (total 0: not known) */
+void update_check_again(void);    /* (a dedicated server) asked again: UPDATE_CHECKING, then the answer */
 void update_cancel(void);         /* the download stopped (the old files kept) */
 /* at start, before the game's window (the user's: the update all before the game): the check (a few seconds at most),
  * then "New update vX is available..." Yes / No; Yes: a window with the download's bar, then the new version started

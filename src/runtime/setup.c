@@ -272,6 +272,16 @@ static int confirm_ps1_only(SDL_Window *win)
     return SDL_ShowMessageBox(&box, &pressed) && pressed == 1;
 }
 
+int setup_made(const char *base) /* the menu pictures are there, of this builder's version (or made by tools/art) */
+{
+    char probe[1200];
+    int with_pc;
+    snprintf(ui_dir, sizeof ui_dir, "%sui", base);
+    snprintf(probe, sizeof probe, "%s/title.bmp", ui_dir);
+    int version = made_version(&with_pc);
+    return version >= UI_BUILD_VERSION || (!version && is_file(probe));
+}
+
 int setup_pregame(const char *base, int forced, char *disc, size_t cap)
 {
     snprintf(ui_dir, sizeof ui_dir, "%sui", base);
