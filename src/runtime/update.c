@@ -364,10 +364,59 @@ void update_restart(void)
     exit(0);
 }
 
-#else /* (not Windows: no updater) */
+#else /* macOS, Linux: a newer version is told, and its download page opened (no files swapped) */
 
-void update_start(const char *base) { (void)base; }
-void update_install(void) {}
+#define DOWNLOAD_PAGE "https://github.com/Tokatta007/OpenTM2/releases/latest"
+#ifdef __APPLE__
+#define DOWNLOAD_ENDS ".dmg"
+#else
+#define DOWNLOAD_ENDS ".AppImage"
+#endif
+
+static int SDLCALL check_thread(void *url)
+{
+    /* the system's curl, as a program of its own (no shell): no HTTPS library in the game */
+    const char *args[] = {"curl", "-fsSL", "--max-time", "10", "-A", "TM2PC-Updater/" TM2PC_VERSION, (const char *)url, NULL};
+    size_t len = 0;
+    int code = -1, found = 0;
+    SDL_Process *p = SDL_CreateProcess(args, true);
+    char *json = p ? SDL_ReadProcess(p, &len, &code) : NULL;
+    if (json && !code && json_string(json, "tag_name", NULL, latest, sizeof latest, NULL)) {
+        const char *at = json, *end;
+        char u[1024];
+        while (json_string(json, "browser_download_url", at, u, sizeof u, &end)) { /* (one for this system) */
+            size_t n = strlen(u), e = strlen(DOWNLOAD_ENDS);
+            if (n > e && !SDL_strcasecmp(u + n - e, DOWNLOAD_ENDS)) { snprintf(zip_url, sizeof zip_url, "%s", u); break; }
+            at = end;
+        }
+        found = zip_url[0] && version_newer(latest, TM2PC_VERSION);
+        fprintf(stderr, "update: the newest is %s (this is %s)%s\n", latest, TM2PC_VERSION,
+                found ? ": an update" : zip_url[0] ? "" : ", none for this system");
+    } else {
+        fprintf(stderr, "update: no answer from %s\n", (const char *)url);
+    }
+    SDL_free(json);
+    if (p) SDL_DestroyProcess(p);
+    SDL_free(url);
+    SDL_SetAtomicInt(&state, found ? UPDATE_AVAILABLE : UPDATE_NONE);
+    return 0;
+}
+
+void update_start(const char *base)
+{
+    (void)base;
+    const char *url = getenv("TM2PC_UPDATE_URL") ? getenv("TM2PC_UPDATE_URL")
+                    : settings_update_check && !getenv("RECOMPLAUNCHER") ? settings_update_url : NULL;
+    if (!url || SDL_strncmp(url, "http", 4)) return;
+    SDL_SetAtomicInt(&state, UPDATE_CHECKING);
+    SDL_Thread *t = SDL_CreateThread(check_thread, "update check", SDL_strdup(url));
+    if (!t) SDL_SetAtomicInt(&state, UPDATE_NONE);
+    else SDL_DetachThread(t);
+}
+void update_install(void) /* (the Options row, and Yes before the game: the download page) */
+{
+    if (update_state() == UPDATE_AVAILABLE && !SDL_OpenURL(DOWNLOAD_PAGE)) fprintf(stderr, "update: cannot open %s\n", DOWNLOAD_PAGE);
+}
 void update_restart(void) {}
 
 #endif

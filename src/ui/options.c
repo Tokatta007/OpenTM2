@@ -5204,8 +5204,13 @@ static void build(PageId page)
             UpdateState us = update_state();
             if (us == UPDATE_AVAILABLE) {
                 snprintf(label, sizeof label, "Update to %s", update_version());
+#ifdef _WIN32
                 snprintf(desc, sizeof desc, "A new version is out (this is %s): download it and restart. Your settings, profiles "
                          "and music stay as they are.", update_current());
+#else
+                snprintf(desc, sizeof desc, "A new version is out (this is %s): opens its download page. Your settings, profiles, "
+                         "and music stay as they are.", update_current());
+#endif
             } else if (us == UPDATE_DOWNLOADING) {
                 snprintf(label, sizeof label, "Downloading %s: %d%%", update_version(), update_progress());
                 snprintf(desc, sizeof desc, "The new version is on its way; keep playing meanwhile.");

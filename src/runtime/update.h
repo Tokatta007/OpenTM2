@@ -3,7 +3,7 @@
  * A release is a zip of the game's own files (tm2pc.exe, fonts/, ui/, ...) as they go next to the executable; the
  * latest one is found by a GitHub Releases "latest" answer (tag_name, an asset whose name ends in .zip). The player's
  * own files are never written: tm2pc.ini, profiles/, music/, mods/, screenshots/, tm2pc.log. Windows only (WinHTTP);
- * elsewhere it finds nothing. */
+ * on macOS and Linux a newer version is told and its download page opened. */
 #ifndef TM2PC_UPDATE_H
 #define TM2PC_UPDATE_H
 
