@@ -50,7 +50,16 @@ void port_config_sync(void)
     if (mesh_cap == 1) { mesh_cap = port_sym("portMeshListCap"); packet_bytes = port_sym("portPacketBufferBytes"); }
     int caps = !getenv("TM2PC_RETAIL_CAPS");
     if (mesh_cap) mem_w32(&M.cpu, mesh_cap, caps ? 2048u : 0u);
-    if (packet_bytes) mem_w32(&M.cpu, packet_bytes, caps ? 390320u : 0u); /* (request 47 revised: a 390,400-byte buffer per view, 80 of slack) */
+    /* request 138 (FAR_DISTANCE.md 8): one view has the packet buffers of all four (1,561,520 bytes), two have two each;
+     * 3 or 4 one each (390,320), as before. The C clamps to a view's share. Farthest's detail still aims at 390,320
+     * (portFarLodBudgetBytes 0), so the rest is room for the frames that jump. (tests: TM2PC_PACKET_VIEWS=0, as before) */
+    static uint32_t packet_views = 1;
+    static int share = -1;
+    if (packet_views == 1) packet_views = port_sym("portPacketViews");
+    if (share < 0) share = !(getenv("TM2PC_PACKET_VIEWS") && !atoi(getenv("TM2PC_PACKET_VIEWS")));
+    int four_vn(void); /* vplus/four.c: 3 or 4 views here, else 0 */
+    if (packet_views) mem_w32(&M.cpu, packet_views, !share || four_vn() ? 0u : mem_r32(&M.cpu, GA(0x801809E4u)) /* viewSplitScreenMode */ ? 2u : 1u);
+    if (packet_bytes) mem_w32(&M.cpu, packet_bytes, !caps ? 0u : packet_views && share ? 1561520u : 390320u);
     /* 20 steps a second in every mode, co-op too, and every step 3 ticks, the first after a load or a pause too (the
      * user's: one rate everywhere; decomp request 48 (ONLINE_ROLLBACK.md) stage 1, FIXED_TICKS: retail's co-op ran 15, and a step measured
      * up to 5 ticks after a pause or a load). (tests: TM2PC_RETAIL_TICKS=1, retail's measured ticks) */

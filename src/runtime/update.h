@@ -2,8 +2,9 @@
  *
  * A release is a zip of the game's own files (tm2pc.exe, fonts/, ui/, ...) as they go next to the executable; the
  * latest one is found by a GitHub Releases "latest" answer (tag_name, an asset whose name ends in .zip). The player's
- * own files are never written: tm2pc.ini, profiles/, music/, mods/, screenshots/, tm2pc.log. Windows only (WinHTTP);
- * elsewhere it finds nothing. */
+ * own files are never written: tm2pc.ini, profiles/, music/, mods/, screenshots/, tm2pc.log.
+ * On macOS and Linux the release's .dmg or .AppImage, and the app or the AppImage replaced whole (update_self 0: not
+ * one of those, or its folder can't be written; then the download page is opened). */
 #ifndef TM2PC_UPDATE_H
 #define TM2PC_UPDATE_H
 
@@ -25,6 +26,7 @@ const char *update_version(void); /* the newer version's name ("v1.2.0") */
 const char *update_current(void); /* this build's */
 int update_progress(void);        /* 0..100 while downloading */
 const char *update_error(void);
+int update_self(void);             /* this copy can update itself (always on Windows) */
 void update_install(void);        /* UPDATE_AVAILABLE: download and swap, in the background */
 void update_restart(void);        /* UPDATE_READY: the new executable started, this one ends */
 void update_bytes(int *got, int *total); /* the download so far (total 0: not known) */

@@ -16,6 +16,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include <SDL3/SDL.h>
 #include "runtime/runtime.h"
 #include "runtime/gpu_backend.h"
@@ -620,7 +624,23 @@ static void setup_output(int prepare)
         if (!keep_stdout) freopen(path, "a", stdout);
     }
 #else
-    (void)prepare;
+    /* macOS, Linux: the log players send with a bug, in the data folder, when the game was started from the desktop (an
+     * app, an AppImage, Steam). From a terminal, or with stderr in a file (tests), it stays there. */
+    struct stat st;
+    if (prepare || isatty(2) || (!fstat(2, &st) && S_ISREG(st.st_mode))) return;
+    char *pref = SDL_GetPrefPath(NULL, "OpenTM2"), path[1100], prev[1100];
+    if (!pref) return;
+    snprintf(path, sizeof path, "%sOpenTM2.log", pref);
+    snprintf(prev, sizeof prev, "%sOpenTM2-prev.log", pref);
+    SDL_free(pref);
+    rename(path, prev);
+    FILE *f = fopen(path, "w"); /* (tried first: a failed freopen would leave no stderr at all) */
+    if (!f) return;
+    fclose(f);
+    if (freopen(path, "w", stderr)) {
+        setvbuf(stderr, NULL, _IONBF, 0);
+        freopen(path, "a", stdout);
+    }
 #endif
 }
 

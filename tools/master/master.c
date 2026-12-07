@@ -104,7 +104,7 @@ static void write_servers(uint32_t now)
         if (len >= 156) json_str(f, s + 154, 2); else fputs("\"\"", f);
         fputs(", \"who\": ", f);
         if (len >= 396) json_str(f, s + 156, 240); else fputs("\"\"", f);
-        fprintf(f, ", \"ranked\": %d}", len >= 397 ? s[396] : 0);
+        fprintf(f, ", \"ranked\": %d, \"pool\": %d}", len >= 397 ? s[396] : 0, len >= 398 ? s[397] : 0);
     }
     fputs(n ? "\n]}\n" : "]}\n", f);
     if (fclose(f)) return;

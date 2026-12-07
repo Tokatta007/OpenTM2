@@ -1,0 +1,245 @@
+diff --git a/psyz/include/psyz/gpu.h b/psyz/include/psyz/gpu.h
+index d4b0abc..d808bb0 100644
+--- a/psyz/include/psyz/gpu.h
++++ b/psyz/include/psyz/gpu.h
+@@ -112,6 +112,21 @@ void Psyz_GpuPushPrecise(const float* xyw, int n);
+ void Psyz_GpuPushPreciseDepth(const float* xyw, int n, int depth, float bias);
+ void Psyz_GpuClearDepth(void);
+ 
++/**
++ * @brief A model drawn in its own order over the depth buffer (OpenTM2)
++ *
++ * The depth buffer hides what is behind, but two layers of one model that
++ * nearly touch (a car's paint over its body) fight where their depths cross;
++ * the PS1 drew a model's polygons in its order table's order, the later on
++ * top. Push such a model's opaque polygons twice: first each with depth 3
++ * (tested and written, nothing drawn: marks where the model is in front),
++ * then each with depth 4 (drawn in order, untested, only where marked).
++ * Before the first pass, Psyz_GpuDepthModel(mark): a mark 1..255 not used
++ * since the last Psyz_GpuClearDepth (which clears the marks too). Returns 0
++ * when the renderer has no stencil buffer (draw the model with depth 1 then).
++ */
++int Psyz_GpuDepthModel(int mark);
++
+ /**
+  * @brief Write a GP1 word to control the display
+  *
+diff --git a/psyz/src/platform/sdl3_common.h b/psyz/src/platform/sdl3_common.h
+index 13f68bd..5801945 100644
+--- a/psyz/src/platform/sdl3_common.h
++++ b/psyz/src/platform/sdl3_common.h
+@@ -1028,8 +1028,10 @@ typedef struct {
+     float w; // depth for perspective-correct interpolation (1: affine)
+     unsigned char uvb[4]; // precise polygons: their texels u0 v0 u1 v1 (inclusive; 0 0 0 0: none), the lookups kept inside
+     float zbias;          // Psyz_GpuPushPreciseDepth's bias: this much farther (w's units; 0: none)
+-    unsigned char depth;  // its polygon's depth test (Psyz_GpuPushPreciseDepth: 0 none, 1 test and write, 2 test); not a shader input
+-    unsigned char pad_[3];
++    unsigned char depth;  // its polygon's depth test (Psyz_GpuPushPreciseDepth: 0 none, 1 test and write, 2 test, 3 and 4 a
++                          // model's two passes); not a shader input
++    unsigned char car;    // depth 3 and 4: the model's stencil mark (Psyz_GpuDepthModel); not a shader input
++    unsigned char pad_[2];
+ } Vertex;
+ 
+ // ===== SDL3 reserved TPAGE flags, invalid on real hardware =====
+diff --git a/psyz/src/platform/sdl3_gl.c b/psyz/src/platform/sdl3_gl.c
+index a927721..aee5b50 100644
+--- a/psyz/src/platform/sdl3_gl.c
++++ b/psyz/src/platform/sdl3_gl.c
+@@ -737,6 +737,7 @@ void Psyz_VideoSetGameAspect(float aspect) { (void)aspect; }
+ void Psyz_GpuPushPrecise(const float* xyw, int n) { (void)xyw; (void)n; }
+ void Psyz_GpuPushPreciseDepth(const float* xyw, int n, int depth, float bias) { (void)xyw; (void)n; (void)depth; (void)bias; }
+ void Psyz_GpuClearDepth(void) {}
++int Psyz_GpuDepthModel(int mark) { (void)mark; return 0; } // (OpenTM2: no stencil buffer here)
+ 
+ int Psyz_VideoLoadImageHD(int x, int y, int w, int h, const unsigned char* rgb, int pw, int ph) {
+     // not supported by this renderer
+diff --git a/psyz/src/platform/sdl3_gpu.c b/psyz/src/platform/sdl3_gpu.c
+index f7447fe..a2f7db1 100644
+--- a/psyz/src/platform/sdl3_gpu.c
++++ b/psyz/src/platform/sdl3_gpu.c
+@@ -151,11 +151,15 @@ static SDL_GPUTransferBuffer* tex_upload_transfer = NULL;
+ static SDL_GPUTransferBuffer* tex_download_transfer = NULL;
+ static SDL_GPUGraphicsPipeline* pipe_tri[BLEND_COUNT];
+ // with the depth buffer (Psyz_GpuPushPreciseDepth): per blend, the depth test none / test and write / test only
+-static SDL_GPUGraphicsPipeline* pipe_tri_depth[BLEND_COUNT][3];
++static SDL_GPUGraphicsPipeline* pipe_tri_depth[BLEND_COUNT][5]; // (OpenTM2: 3 and 4, a model's two passes)
+ static SDL_GPUTexture* depth_tex = NULL; // as big as the render target, made on its first use
+ static Uint32 depth_w, depth_h;
+ static bool depth_clear = true; // the next depth pass starts it empty
+-#define DEPTH_FORMAT SDL_GPU_TEXTUREFORMAT_D32_FLOAT
++// (OpenTM2) the depth buffer's format: with a stencil when the device has one (Psyz_GpuDepthModel's marks), else
++// depth alone
++static SDL_GPUTextureFormat depth_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
++static bool depth_stencil = false;
++#define DEPTH_FORMAT depth_format
+ static SDL_GPUGraphicsPipeline* pipe_clear = NULL;
+ static SDL_GPUCommandBuffer* pending_cmd = NULL;
+ 
+@@ -348,10 +352,14 @@ static SDL_GPUGraphicsPipeline* CreatePsxPipeline(
+                 .enable_blend = true,
+             },
+     };
+-    const SDL_GPUColorTargetDescription target = {
++    SDL_GPUColorTargetDescription target = {
+         .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+         .blend_state = blend[mode],
+     };
++    if (depth == 3) { // (OpenTM2: a model's first pass draws nothing, only its depths and its mark)
++        target.blend_state.enable_color_write_mask = true;
++        target.blend_state.color_write_mask = 0;
++    }
+     const SDL_GPUGraphicsPipelineCreateInfo info = {
+         .vertex_shader = vs,
+         .fragment_shader = fs,
+@@ -363,12 +371,29 @@ static SDL_GPUGraphicsPipeline* CreatePsxPipeline(
+                 .num_vertex_attributes = LENU(attribs),
+             },
+         .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+-        // depth (-1: no depth target): 1/w, nearer is greater; a tie passes (the later polygon, as the PS1's order)
++        // depth (-1: no depth target): 1/w, nearer is greater; a tie passes (the later polygon, as the PS1's order).
++        // (OpenTM2) 3: a model's first pass, tested and written, its mark put where it passes, nothing drawn; 4: its
++        // second, untested, drawn only where marked (Psyz_GpuDepthModel)
+         .depth_stencil_state =
+             {
+                 .compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL,
+-                .enable_depth_test = depth > 0,
+-                .enable_depth_write = depth == 1,
++                .enable_depth_test = depth > 0 && depth != 4,
++                .enable_depth_write = depth == 1 || depth == 3,
++                .enable_stencil_test = depth == 3 || depth == 4,
++                .front_stencil_state = {
++                    .fail_op = SDL_GPU_STENCILOP_KEEP,
++                    .pass_op = depth == 3 ? SDL_GPU_STENCILOP_REPLACE : SDL_GPU_STENCILOP_KEEP,
++                    .depth_fail_op = SDL_GPU_STENCILOP_KEEP,
++                    .compare_op = depth == 4 ? SDL_GPU_COMPAREOP_EQUAL : SDL_GPU_COMPAREOP_ALWAYS,
++                },
++                .back_stencil_state = {
++                    .fail_op = SDL_GPU_STENCILOP_KEEP,
++                    .pass_op = depth == 3 ? SDL_GPU_STENCILOP_REPLACE : SDL_GPU_STENCILOP_KEEP,
++                    .depth_fail_op = SDL_GPU_STENCILOP_KEEP,
++                    .compare_op = depth == 4 ? SDL_GPU_COMPAREOP_EQUAL : SDL_GPU_COMPAREOP_ALWAYS,
++                },
++                .compare_mask = 0xFF,
++                .write_mask = depth == 3 ? 0xFF : 0,
+             },
+         .target_info =
+             {
+@@ -557,9 +582,22 @@ static bool CreateGpuResources(void) {
+     if (shaders_ok) {
+         for (int i = 0; i < BLEND_COUNT; i++) {
+             pipe_tri[i] = CreatePsxPipeline(psx_vs, psx_fs, (BlendMode)i, -1);
++            if (i == 0) { // (OpenTM2) a depth format with a stencil, if the device has one
++                static const SDL_GPUTextureFormat with_stencil[2] = {
++                    SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT, SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT};
++                depth_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
++                depth_stencil = false;
++                for (int f = 0; f < 2 && !depth_stencil; f++) {
++                    if (SDL_GPUTextureSupportsFormat(device, with_stencil[f], SDL_GPU_TEXTURETYPE_2D,
++                                                     SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)) {
++                        depth_format = with_stencil[f];
++                        depth_stencil = true;
++                    }
++                }
++            }
+             if (SDL_GPUTextureSupportsFormat(device, DEPTH_FORMAT, SDL_GPU_TEXTURETYPE_2D,
+                                              SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)) {
+-                for (int d = 0; d < 3; d++) {
++                for (int d = 0; d < (depth_stencil ? 5 : 3); d++) {
+                     pipe_tri_depth[i][d] = CreatePsxPipeline(psx_vs, psx_fs, (BlendMode)i, d);
+                 }
+             }
+@@ -1464,7 +1502,7 @@ static void QuitPlatform(void) {
+                 SDL_ReleaseGPUGraphicsPipeline(device, pipe_tri[i]);
+                 pipe_tri[i] = NULL;
+             }
+-            for (int d = 0; d < 3; d++) {
++            for (int d = 0; d < 5; d++) {
+                 if (pipe_tri_depth[i][d]) {
+                     SDL_ReleaseGPUGraphicsPipeline(device, pipe_tri_depth[i][d]);
+                     pipe_tri_depth[i][d] = NULL;
+@@ -1852,9 +1890,10 @@ int Draw_ExequeSync() { return 0; }
+ // caller flushes the GP0 queue long before this many polygons wait in it)
+ #define PRECISE_FIFO_SIZE 16384
+ static struct {
+-    int n, depth;
++    int n, depth, car;
+     float bias, xyw[12];
+ } precise_fifo[PRECISE_FIFO_SIZE];
++static int depth_model; // (OpenTM2) Psyz_GpuDepthModel's mark, for the pushes of depth 3 and 4
+ static unsigned precise_head, precise_tail; // pushed, taken
+ static bool precise_on = false;
+ void Psyz_GpuPushPreciseDepth(const float* xyw, int n, int depth, float bias) {
+@@ -1865,7 +1904,8 @@ void Psyz_GpuPushPreciseDepth(const float* xyw, int n, int depth, float bias) {
+     }
+     int k = precise_head++ % PRECISE_FIFO_SIZE;
+     precise_fifo[k].n = xyw && n >= 3 && n <= 4 ? n : 0;
+-    precise_fifo[k].depth = depth >= 0 && depth <= 2 && pipe_tri_depth[0][0] ? depth : 0;
++    precise_fifo[k].depth = depth >= 0 && depth <= (pipe_tri_depth[0][4] ? 4 : 2) && pipe_tri_depth[0][0] ? depth : 0;
++    precise_fifo[k].car = depth_model;
+     precise_fifo[k].bias = bias > -1e6f && bias < 1e6f ? bias : 0; // (negative: nearer, as an order-table bias in front)
+     if (precise_fifo[k].n) {
+         memcpy(precise_fifo[k].xyw, xyw, sizeof(float) * 3 * (size_t)n);
+@@ -1877,6 +1917,13 @@ void Psyz_GpuClearDepth(void) {
+     Draw_FlushBuffer();
+     depth_clear = true;
+ }
++int Psyz_GpuDepthModel(int mark) {
++    if (!pipe_tri_depth[0][4] || mark < 1 || mark > 255) {
++        return 0;
++    }
++    depth_model = mark;
++    return 1;
++}
+ static bool PreciseQueued(int n) { // the next polygon has precise corners waiting (a 3D one)
+     return precise_on && precise_tail != precise_head && precise_fifo[precise_tail % PRECISE_FIFO_SIZE].n == n;
+ }
+@@ -1896,6 +1943,7 @@ static void PreciseApply(Vertex* v, int n, int semi) {
+         v[i].y = p[i * 3 + 1];
+         v[i].w = p[i * 3 + 2];
+         v[i].depth = depth;
++        v[i].car = (unsigned char)precise_fifo[k].car;
+         v[i].zbias = depth ? precise_fifo[k].bias : 0;
+         u0 = v[i].u < u0 ? v[i].u : u0;
+         u1 = v[i].u > u1 ? v[i].u : u1;
+@@ -2921,8 +2969,9 @@ void Draw_FlushBuffer(void) {
+         .clear_depth = 0.0f, // (1/w: 0 is infinitely far)
+         .load_op = depth_clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
+         .store_op = SDL_GPU_STOREOP_STORE,
+-        .stencil_load_op = SDL_GPU_LOADOP_DONT_CARE,
+-        .stencil_store_op = SDL_GPU_STOREOP_DONT_CARE,
++        .stencil_load_op = !depth_stencil ? SDL_GPU_LOADOP_DONT_CARE : depth_clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
++        .stencil_store_op = depth_stencil ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE,
++        .clear_stencil = 0,
+     };
+     if (with_depth) {
+         depth_clear = false;
+@@ -2967,20 +3016,27 @@ void Draw_FlushBuffer(void) {
+      * also no longer ends where only the depth changes but the pipeline (depth 0, 3 and up alike) does not. */
+     SDL_GPUGraphicsPipeline* bound = NULL;
+ #define BIND(p) do { SDL_GPUGraphicsPipeline* p_ = (p); if (p_ != bound) { SDL_BindGPUGraphicsPipeline(pass, p_); bound = p_; } } while (0)
+-#define PIPE_DEPTH(d) ((d) <= 2 ? (d) : 0)
++#define PIPE_DEPTH(d) ((d) <= 4 ? (d) : 0)
++    int stencil_ref = -1; // (OpenTM2: the mark of depth 3 and 4, set when it changes)
+     while (start < n_indices) {
+         Vertex* v = &vertex_buf[index_buf[start]];
+         bool need_subtract = is_subtract_abr(v);
+         int depth = PIPE_DEPTH(v->depth);
++        int car = depth >= 3 ? v->car : 0;
+         int end = start + prim_size;
+         while (end < n_indices) {
+             v = &vertex_buf[index_buf[end]];
+             bool next_subtract = is_subtract_abr(v);
+-            if (next_subtract != need_subtract || PIPE_DEPTH(v->depth) != depth) {
++            if (next_subtract != need_subtract || PIPE_DEPTH(v->depth) != depth ||
++                (depth >= 3 && v->car != car)) {
+                 break;
+             }
+             end += prim_size;
+         }
++        if (with_depth && depth >= 3 && car != stencil_ref) {
++            SDL_SetGPUStencilReference(pass, (Uint8)car);
++            stencil_ref = car;
++        }
+ #define PIPE(blend) (with_depth ? pipe_tri_depth[blend][depth] : pipe_tri[blend])
+         while (need_subtract && start < end) {
+             int group_end = SubtractGroupEnd(start, end);

@@ -220,6 +220,7 @@ static void polygon_depth(const uint32_t *words, int count, const float *xyw, in
     Psyz_GpuPushPreciseDepth(xyw, xyw ? ((words[0] >> 24) & 8 ? 4 : 3) : 0, depth, bias);
     command(words, count);
 }
+static int depth_model(int mark) { return Psyz_GpuDepthModel(mark); }
 static void clear_depth(void)
 {
     flush();
@@ -469,6 +470,7 @@ static void resolution_vblank(void)
         apply_resolution();
 }
 
+unsigned gpu_shown; /* runtime/hle.c: the pictures shown (the battle speed's log) */
 uint64_t gpu_last_present_ns; /* vplus/interp.c (uncapped): when a frame was last shown */
 extern volatile unsigned rt_heartbeat; /* main.c: the freeze watchdog */
 static void present_log(void) /* tests: TM2PC_PRESENT_LOG, the time between frames shown (ms) */
@@ -478,6 +480,7 @@ static void present_log(void) /* tests: TM2PC_PRESENT_LOG, the time between fram
     uint64_t now = SDL_GetTicksNS();
     if (on && gpu_last_present_ns) fprintf(stderr, "present: %.1f ms\n", (double)(now - gpu_last_present_ns) / 1e6);
     gpu_last_present_ns = now;
+    gpu_shown++;
     rt_heartbeat++;
 }
 void gpu_psyz_present(void) /* vplus/interp.c (uncapped): what was drawn, shown now (no VBlank) */
@@ -569,4 +572,5 @@ static void download_bank(int bank, int x, int y, int w, int h, uint16_t *p)
 static int banks(void) { return Psyz_VideoBanksSupported(); }
 
 const GpuBackend gpu_psyz_backend = {"psyz", init, command, upload, download, copy, fill, gp1, vblank, capture, polygon,
-                                     upload_bank, download_bank, banks, polygon_depth, clear_depth};
+                                     upload_bank, download_bank, banks, polygon_depth, clear_depth,
+                                     depth_model};

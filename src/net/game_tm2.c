@@ -1393,7 +1393,8 @@ static void frame_body(void)
         memcpy(w, ng.live[j], sizeof w);
         /* (the host, the vote to go back to the lobby passed: a flag in its first player's input from now on, 0x8000 of the
          * throttle word; every machine ends the match at the step it comes in: cb_advance) */
-        if (j == 0 && lob && lobby_is_host(lob) && lobby_back_progress(lob, NULL, NULL, NULL, NULL, NULL) == LOBBY_BACK_PASSED)
+        /* (a dedicated server has no input of its own: every player's machine sets it, once told it passed) */
+        if (j == 0 && lob && (lobby_is_host(lob) || !lobby_view(lob)->m[lobby_host_node(lob)].count) && lobby_back_progress(lob, NULL, NULL, NULL, NULL, NULL) == LOBBY_BACK_PASSED)
             w[3] |= 0x8000;
         local[ng.first + j] = pack(w);
     }
@@ -1712,7 +1713,8 @@ uint32_t netplay_input(int kind, int human, uint32_t live)
 {
     if (!netplay_on() || kind < 0 || kind >= NG_KINDS || human < 0 || human >= NG_PLAYERS) return live;
     if (human >= ng.first && human < ng.first + ng.count && human - ng.first < NG_LOCAL) /* (in the Players menu: still) */
-        ng.live[human - ng.first][kind] = ui_net_menu_holds(human - ng.first) ? (kind == 0 ? 0xFFFFu : kind == 1 || kind == 3 ? 4096u : 0u) : live;
+        ng.live[human - ng.first][kind] = ui_net_menu_holds(human - ng.first) ? (kind == 0 ? 0xFFFFu : kind == 1 ? 4096u | (live & 0xE000u) /* (the
+                                         * codes' last press kept: vplus/humans.c) */ : kind == 3 ? 4096u : 0u) : live;
     return human < ng.humans ? ng.cur[human][kind] : live;
 }
 
@@ -1965,6 +1967,13 @@ void netplay_lan_search(void)
     if (internet) lan = lobby_master_search(net_masters(), net_loopback()); /* (the internet's list: every master) */
     else lan = lobby_lan_search(net_loopback());
 }
+static LanSearch *pool_search; /* Host Server: the shared pool's dedicated servers (its own question: the browser's answers stay) */
+void netplay_pool_search(int on)
+{
+    lobby_lan_search_free(pool_search);
+    pool_search = on ? lobby_master_search(net_masters(), net_loopback()) : NULL;
+}
+int netplay_pool_results(LobbyListing *out, int max) { return pool_search ? lobby_lan_results(pool_search, out, max) : 0; }
 int netplay_lan_results(LobbyListing *out, int max) { return lan ? lobby_lan_results(lan, out, max) : 0; }
 int netplay_online_count(void) /* (ui/options.c: the server list) the masters' last count, kept through a refresh */
 {
@@ -1992,16 +2001,18 @@ int netplay_match_begin(void)
     int watch = ng.node >= 0 && v->start.first[ng.node] == 0xFF && (lobby_rejoining(lob) || lobby_spectating(lob)); /* (in
                                                                          * to watch: no players; a spectator: every match) */
     if (ng.node < 0 || (v->start.first[ng.node] == 0xFF && !watch)) return 0;
+    int serve = watch && lobby_is_host(lob); /* (a dedicated server: the match's host, with no player of its own) */
+    if (serve) watch = 0;
     uint32_t slots[SES_MAX_NODES] = {0};
-    ng.nodes = 0;
+    ng.nodes = 1u << ng.host;
     for (int n = 0; n < SES_MAX_NODES; n++) {
         if (v->start.first[n] == 0xFF || !v->m[n].count) continue;
         ng.nodes |= 1u << n;
         for (int j = 0; j < v->m[n].count && v->start.first[n] + j < RB_MAX_SLOTS; j++) slots[n] |= 1u << (v->start.first[n] + j);
     }
     ng.watch = watch;
-    ng.first = watch ? 0 : v->start.first[ng.node];
-    ng.count = watch ? 0 : v->m[ng.node].count;
+    ng.first = watch || serve ? 0 : v->start.first[ng.node];
+    ng.count = watch || serve ? 0 : v->m[ng.node].count;
     memset(ng.names, 0, sizeof ng.names);
     for (int n = 0; n < SES_MAX_NODES; n++)
         for (int j = 0; v->start.first[n] != 0xFF && j < v->m[n].count && v->start.first[n] + j < NG_PLAYERS; j++)

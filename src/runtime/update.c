@@ -148,6 +148,7 @@ static int http_get(const char *url, char **mem, size_t *len, size_t max, FILE *
     return ok;
 }
 
+int update_self(void) { return 1; }
 static char exe_path[1100]; /* (this executable, as it started) */
 static int SDLCALL check_thread(void *url)
 {
@@ -364,10 +365,296 @@ void update_restart(void)
     exit(0);
 }
 
-#else /* (not Windows: no updater) */
+#else /* macOS, Linux: the AppImage or the app replaced whole; any other copy (built from source, or a folder that can't be
+       * written): the download page opened instead */
 
-void update_start(const char *base) { (void)base; }
-void update_install(void) {}
-void update_restart(void) {}
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#endif
+
+#define DOWNLOAD_PAGE "https://github.com/Tokatta007/OpenTM2/releases/latest"
+#ifdef __APPLE__
+#define DOWNLOAD_ENDS ".dmg"
+#else
+#define DOWNLOAD_ENDS ".AppImage"
+#endif
+
+static char target[1024];   /* what an update replaces: the .AppImage, or the .app ("" none: the download page) */
+static char parent_dir[1024]; /* its folder, no slash at the end */
+static int asset_size;      /* the download's size as the release says (0: not said) */
+
+int update_self(void) { return target[0] != 0; }
+
+static void fail(const char *what)
+{
+    snprintf(error_text, sizeof error_text, "%s", what);
+    fprintf(stderr, "update: %s\n", what);
+    SDL_SetAtomicInt(&state, UPDATE_FAILED);
+}
+
+static void find_target(void)
+{
+    target[0] = 0;
+#ifdef __APPLE__
+    const char *base = SDL_GetBasePath(); /* (an app's: X.app/Contents/Resources/) */
+    static const char in[] = "/Contents/Resources/";
+    size_t n = base ? strlen(base) : 0, k = sizeof in - 1;
+    if (n < k + 5 || n - k >= sizeof target || strcmp(base + n - k, in) || SDL_strncasecmp(base + n - k - 4, ".app", 4)) return;
+    if (strstr(base, "/AppTranslocation/")) return; /* (run from where it was downloaded: macOS's own read-only copy) */
+    snprintf(target, sizeof target, "%.*s", (int)(n - k), base);
+#else
+    /* (the AppImage this runs from, not one it was started by: a terminal's, say. This executable is in its mount) */
+    const char *image = getenv("APPIMAGE"), *mount = getenv("APPDIR");
+    char exe[1024];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (!image || image[0] != '/' || strlen(image) >= sizeof target - 8 || !mount || !*mount || n <= 0) return;
+    exe[n] = 0;
+    size_t m = strlen(mount);
+    if (strncmp(exe, mount, m) || (exe[m] != '/' && mount[m - 1] != '/')) return;
+    snprintf(target, sizeof target, "%s", image);
+#endif
+    snprintf(parent_dir, sizeof parent_dir, "%s", target);
+    char *slash = strrchr(parent_dir, '/');
+    if (slash) *slash = 0;
+    struct stat st;
+    if (!slash || stat(target, &st) || access(slash == parent_dir ? "/" : parent_dir, W_OK) || access(target, W_OK)) target[0] = 0;
+}
+
+/* a program of the system's, no shell: 1 when it ended well */
+static int run(const char *const *args)
+{
+    int code = -1;
+    SDL_Process *p = SDL_CreateProcess(args, false);
+    if (!p) return 0;
+    SDL_WaitProcess(p, true, &code);
+    SDL_DestroyProcess(p);
+    return code == 0;
+}
+
+/* the download to a file by the system's curl, its progress the file's size */
+static int download(const char *to)
+{
+    if (strncmp(zip_url, "https://", 8) && !getenv("TM2PC_UPDATE_URL")) return 0;
+    const char *args[] = {"curl", "-fsSL", "--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "60", "-A",
+                          "TM2PC-Updater/" TM2PC_VERSION, "-o", to, zip_url, NULL};
+    SDL_SetAtomicInt(&total_bytes, asset_size);
+    SDL_SetAtomicInt(&got_bytes, 0);
+    SDL_Process *p = SDL_CreateProcess(args, false);
+    if (!p) return 0;
+    int code = -1;
+    struct stat st;
+    while (!SDL_WaitProcess(p, false, &code)) {
+        if (SDL_GetAtomicInt(&cancel)) { SDL_KillProcess(p, true); SDL_WaitProcess(p, true, &code); code = -1; break; }
+        if (!stat(to, &st)) {
+            SDL_SetAtomicInt(&got_bytes, (int)st.st_size);
+            if (asset_size) SDL_SetAtomicInt(&progress, (int)((long long)st.st_size * 100 / asset_size));
+        }
+        SDL_Delay(50);
+    }
+    SDL_DestroyProcess(p);
+    if (code || stat(to, &st) || (asset_size && st.st_size != asset_size)) return 0;
+    SDL_SetAtomicInt(&got_bytes, (int)st.st_size);
+    SDL_SetAtomicInt(&progress, 100);
+    return 1;
+}
+
+#ifdef __APPLE__
+static char old_app[1100]; /* (the app set aside, beside it: removed at the next start) */
+static void remove_app(const char *app)
+{
+    size_t n = strlen(app);
+    struct stat st;
+    if (n < 12 || strcmp(app + n - 4, ".app") || !strstr(app, "/.OpenTM2-") || lstat(app, &st)) return;
+    const char *args[] = {"/bin/rm", "-rf", app, NULL};
+    run(args);
+}
+/* the disk image's app copied beside this one, checked, then the two changed places */
+static const char *put_in_place(const char *file)
+{
+    char mnt[1200], from[1300], fresh[1100];
+    snprintf(mnt, sizeof mnt, "%supdate/image", base_dir);
+    snprintf(from, sizeof from, "%s/OpenTM2.app", mnt);
+    snprintf(fresh, sizeof fresh, "%s/.OpenTM2-new.app", parent_dir);
+    SDL_CreateDirectory(mnt);
+    const char *attach[] = {"/usr/bin/hdiutil", "attach", "-quiet", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mnt, file, NULL};
+    const char *detach[] = {"/usr/bin/hdiutil", "detach", "-quiet", "-force", mnt, NULL};
+    const char *copy[] = {"/usr/bin/ditto", from, fresh, NULL};
+    const char *check[] = {"/usr/bin/codesign", "--verify", "--strict", fresh, NULL};
+    if (!run(attach)) return "the download could not be opened";
+    remove_app(fresh);
+    int ok = run(copy);
+    run(detach);
+    SDL_RemovePath(mnt);
+    if (!ok || !run(check)) { remove_app(fresh); return "the new version could not be copied"; }
+    remove_app(old_app);
+    if (rename(target, old_app)) { remove_app(fresh); return "the new version could not be put in place"; }
+    if (rename(fresh, target)) {
+        rename(old_app, target);
+        remove_app(fresh);
+        return "the new version could not be put in place";
+    }
+    return NULL;
+}
+#else
+/* the new AppImage over this one, the same name (its shortcuts still start it; the old one runs on from its open file) */
+static const char *put_in_place(const char *file)
+{
+    unsigned char head[11] = {0};
+    FILE *f = fopen(file, "rb");
+    size_t n = f ? fread(head, 1, sizeof head, f) : 0;
+    if (f) fclose(f);
+    if (n != sizeof head || memcmp(head, "\177ELF", 4) || memcmp(head + 8, "AI\002", 3)) return "the download is not an AppImage";
+    struct stat st;
+    mode_t mode = stat(target, &st) ? 0755 : (st.st_mode & 0777) | 0500;
+    if (chmod(file, mode) || rename(file, target)) return "the new version could not be put in place";
+    return NULL;
+}
+#endif
+
+static int SDLCALL install_thread(void *unused)
+{
+    (void)unused;
+    char file[1300];
+#ifdef __APPLE__
+    snprintf(file, sizeof file, "%supdate", base_dir);
+    SDL_CreateDirectory(file);
+    snprintf(file, sizeof file, "%supdate/OpenTM2.dmg", base_dir);
+#else
+    snprintf(file, sizeof file, "%s.new", target); /* (beside it: a rename puts it in place whole) */
+#endif
+    remove(file);
+    if (!download(file)) {
+        remove(file);
+        fail(SDL_GetAtomicInt(&cancel) ? "the update was stopped" : "the download failed");
+        SDL_SetAtomicInt(&cancel, 0);
+        return 0;
+    }
+    const char *wrong = put_in_place(file);
+    remove(file);
+    if (wrong) { /* (the old version is as it was; tried again, the download page) */
+        target[0] = 0;
+        fail(wrong);
+        return 0;
+    }
+    fprintf(stderr, "update: %s in place (%s)\n", latest, target);
+    SDL_SetAtomicInt(&state, UPDATE_READY);
+    return 0;
+}
+
+static int SDLCALL check_thread(void *url)
+{
+    /* the system's curl, as a program of its own (no shell): no HTTPS library in the game */
+    const char *args[] = {"curl", "-fsSL", "--max-time", "10", "-A", "TM2PC-Updater/" TM2PC_VERSION, (const char *)url, NULL};
+    size_t len = 0;
+    int code = -1, found = 0;
+    SDL_Process *p = SDL_CreateProcess(args, true);
+    char *json = p ? SDL_ReadProcess(p, &len, &code) : NULL;
+    if (json && !code && json_string(json, "tag_name", NULL, latest, sizeof latest, NULL)) {
+        const char *at = json, *end;
+        char u[1024];
+        while (json_string(json, "browser_download_url", at, u, sizeof u, &end)) { /* (one for this system) */
+            size_t n = strlen(u), e = strlen(DOWNLOAD_ENDS);
+            if (n > e && !SDL_strcasecmp(u + n - e, DOWNLOAD_ENDS) && !strncmp(u, "http", 4)) {
+                snprintf(zip_url, sizeof zip_url, "%s", u);
+                for (const char *s = at; (s = strstr(s, "\"size\":")) && s < end; s += 7) asset_size = atoi(s + 7); /* (its own: the last before its address) */
+                break;
+            }
+            at = end;
+        }
+        found = zip_url[0] && version_newer(latest, TM2PC_VERSION);
+        fprintf(stderr, "update: the newest is %s (this is %s)%s\n", latest, TM2PC_VERSION,
+                found ? target[0] ? ": an update" : ": an update, by its download page" : zip_url[0] ? "" : ", none for this system");
+    } else {
+        fprintf(stderr, "update: no answer from %s\n", (const char *)url);
+    }
+    SDL_free(json);
+    if (p) SDL_DestroyProcess(p);
+    SDL_free(url);
+    SDL_SetAtomicInt(&state, found ? UPDATE_AVAILABLE : UPDATE_NONE);
+    return 0;
+}
+
+#ifndef __APPLE__
+static char **restart_args;
+static void restart_now(void) /* (at exit, the last: the profiles written and the servers told first) */
+{
+    if (!restart_args) return;
+    fflush(NULL);
+    for (int fd = 3; fd < 4096; fd++) { /* (this one's files end with it: not before, it runs from one of them) */
+        int fl = fcntl(fd, F_GETFD);
+        if (fl >= 0) fcntl(fd, F_SETFD, fl | FD_CLOEXEC);
+    }
+    execv(target, restart_args);
+    fprintf(stderr, "update: cannot start the new version (%s)\n", strerror(errno));
+}
+#endif
+
+void update_start(const char *base)
+{
+    snprintf(base_dir, sizeof base_dir, "%s", base);
+    find_target();
+#ifdef __APPLE__
+    if (target[0]) {
+        snprintf(old_app, sizeof old_app, "%s/.OpenTM2-old.app", parent_dir);
+        remove_app(old_app);
+    }
+#else
+    atexit(restart_now);
+#endif
+    const char *url = getenv("TM2PC_UPDATE_URL") ? getenv("TM2PC_UPDATE_URL")
+                    : settings_update_check && !getenv("RECOMPLAUNCHER") ? settings_update_url : NULL;
+    if (!url || SDL_strncmp(url, "http", 4)) return;
+    SDL_SetAtomicInt(&state, UPDATE_CHECKING);
+    SDL_Thread *t = SDL_CreateThread(check_thread, "update check", SDL_strdup(url));
+    if (!t) SDL_SetAtomicInt(&state, UPDATE_NONE);
+    else SDL_DetachThread(t);
+}
+
+void update_install(void)
+{
+    if (update_state() != UPDATE_AVAILABLE && update_state() != UPDATE_FAILED) return;
+    if (!update_self()) {
+        if (!SDL_OpenURL(DOWNLOAD_PAGE)) fprintf(stderr, "update: cannot open %s\n", DOWNLOAD_PAGE);
+        return;
+    }
+    SDL_SetAtomicInt(&progress, 0);
+    SDL_SetAtomicInt(&cancel, 0);
+    SDL_SetAtomicInt(&state, UPDATE_DOWNLOADING);
+    SDL_Thread *t = SDL_CreateThread(install_thread, "update install", NULL);
+    if (t) SDL_DetachThread(t);
+    else fail("cannot start the download");
+}
+
+void update_restart(void)
+{
+    if (update_state() != UPDATE_READY) return;
+    fprintf(stderr, "update: restarting as %s\n", latest);
+    if (getenv("TM2PC_UPDATE_NO_RESTART")) exit(0); /* tests */
+#ifdef __APPLE__
+    /* (by the system, as from the Finder: a new app, not this one's process) */
+    const char *args[40] = {"/usr/bin/open", "-n", target};
+    int n = 3, argc = *_NSGetArgc();
+    char **argv = *_NSGetArgv();
+    if (argc > 1) args[n++] = "--args";
+    for (int i = 1; i < argc && n < 39; i++) args[n++] = argv[i];
+    if (!run(args)) { fail("cannot start the new version"); return; }
+#else
+    /* (as it was started: its disc, its options; the same process, so Steam still has its game) */
+    static char line[8192], *args[64];
+    FILE *f = fopen("/proc/self/cmdline", "rb");
+    size_t len = f ? fread(line, 1, sizeof line - 1, f) : 0;
+    if (f) fclose(f);
+    int n = 0;
+    for (size_t i = 0; i < len && n < 63; i += strlen(line + i) + 1) args[n++] = line + i;
+    if (!n) args[n++] = target;
+    args[0] = target;
+    restart_args = args;
+#endif
+    exit(0);
+}
 
 #endif

@@ -50,6 +50,7 @@ typedef struct {
     int hud_no_team_score; /* with teams: each team's score (kills, points, lives) under the message bar hidden */
     int hud_team_smile;   /* a smiley in the teammate's color over each teammate, not the triangle (Head-On's; off by default) */
     int hud_mirror_height; /* the rear-view mirror's eye: 0 the original's (the chase camera's, high), 1 on the car's roof */
+    int hud_camera;       /* one view's camera in a battle (Select + Up): 0 the game's first, 1, 2 the others */
     int draw_distance;    /* 0 the game's (4800), 1 far (6000), 2 farthest (8000) */
     int widescreen;       /* battles as wide as the window (Hor+: more to the sides), vplus/wide.c; 0: 4:3 (default on) */
     int frame_rate;       /* 0 the game's (each 20 Hz step shown 3 VBlanks), 1 60 fps (in-between frames, vplus/interp.c; default),
@@ -70,7 +71,7 @@ extern VideoSettings settings_video;
 typedef struct {
     int no_radar, full_weapons, no_target, no_messages, no_turbo, no_speed, no_lives;
     int style, buttons, mirror, low_top, layout, size, no_energy, turbo_bar;
-    int markers, no_marker_health, marker_names, reticle, mirror_height, no_team_score, team_smile;
+    int markers, no_marker_health, marker_names, reticle, mirror_height, no_team_score, team_smile, camera;
 } HudSettings;
 extern HudSettings hud_players[4];
 void hud_select(int p);

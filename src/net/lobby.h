@@ -64,8 +64,8 @@ static inline int lobby_player_spectates(const LobbyMachine *m, int i) { return 
  * reads human 1's record; the user's host spectating, 2026-11-28). Returns how many */
 static inline int lobby_start_order(const LobbyMachine m[], int host, int order[])
 {
-    int n = 0, host_last = host >= 0 && host < 16 && m[host].present && lobby_machine_watches(&m[host]);
-    for (int k = 0; k < 16; k++)
+    int n = 0, host_last = host >= 0 && host < SES_MAX_NODES && m[host].present && lobby_machine_watches(&m[host]);
+    for (int k = 0; k < SES_MAX_NODES; k++)
         if (m[k].present && m[k].count && !lobby_node_watches(&m[k], k, host) && !(host_last && k == host)) order[n++] = k;
     if (host_last && m[host].count) order[n++] = host;
     return n;
@@ -92,6 +92,7 @@ typedef struct {
     LobbyMachine m[SES_MAX_NODES];       /* by node; node 0 the host */
     uint32_t starts;                     /* matches started: a new value = L_START arrived, `start` holds it */
     uint8_t match_on;                    /* the host is in a match (a machine waiting to come back: over, the lobby) */
+    int8_t owner;                        /* a dedicated server's: the machine in charge (-1 none; lobby_set_dedicated) */
     LobbyStart start;
 } LobbyView;
 
@@ -128,6 +129,22 @@ const LobbyView *lobby_view(const Lobby *l);
 /* this machine's players' choices (the host's go straight into the lobby) */
 void lobby_set_player(Lobby *l, int local, int car, int team, int ready);
 void lobby_set_skin(Lobby *l, int local, int skin); /* their car's skin (the server's mod list's index, -1 none) */
+/* A dedicated server (docs/DEDICATED.md): one of the players is in charge of it, its owner, and runs it from their own
+ * lobby as if it were their server. The host (the server) chooses the owner: the player machine there longest; when the
+ * owner leaves, the next one; the owner may hand it to another (lobby_owner_ask(LOBBY_OWN_HAND)). The owner's asks go
+ * to the host: the game's settings (the UI's packing) and Start, which the host's UI takes (lobby_owner_take); kicks,
+ * bans and the hand-over, which the lobby does itself. Every machine sees the owner in LobbyView.owner. */
+enum { LOBBY_OWN_SETTINGS = 1, LOBBY_OWN_START = 2, LOBBY_OWN_KICK = 3, LOBBY_OWN_BAN = 4, LOBBY_OWN_HAND = 5,
+       LOBBY_OWN_MAX = 16000 }; /* (LOBBY_OWN_MAX: the most bytes of one ask, or of the host's reply) */
+void lobby_set_dedicated(Lobby *l, int on);  /* (host) a dedicated server: an owner chosen */
+int lobby_owner(const Lobby *l);             /* the owner's node (-1 none) */
+int lobby_is_owner(const Lobby *l);          /* this machine is the owner */
+void lobby_owner_ask(Lobby *l, int kind, const void *data, int len); /* (the owner) to the host; KICK/BAN/HAND: data a node byte */
+int lobby_owner_take(Lobby *l, int *kind, void *data, int max); /* (host) the owner's next SETTINGS / START ask; (the
+                                                                 * owner) the host's reply (SETTINGS): its length (0: none) */
+void lobby_owner_reply(Lobby *l, const void *data, int len); /* (host) to the owner: the server's settings as they are
+                                                              * (the UI's packing; the owner's lobby_owner_take) */
+void lobby_set_server_name(Lobby *l, const char *name); /* (host) the server's name, as every machine sees it */
 /* messages of other modules (net/lobby_mods.c) on the lobby's reliable channel: first byte LOBBY_EXT_FIRST.. */
 enum { LOBBY_EXT_FIRST = 64 };
 void lobby_on_ext(Lobby *l, void (*fn)(void *ctx, int from, const uint8_t *data, int len), void *ctx);
@@ -190,6 +207,8 @@ typedef struct {
     int ping;                           /* (found) ms */
     uint8_t ranked;                     /* (v1.1.0: set by the lobby, lobby_set_ranked) 0 not said (an older host; Co-op or
                                          * Survival with Ranked off), 1 Ranked, 2 Unranked */
+    uint8_t pool;                       /* (set by the lobby, lobby_set_pool) a dedicated server of the shared pool: 2 free
+                                         * (nobody on it), 1 in use; 0 any other server */
 } LobbyListing;
 void lobby_set_listing(Lobby *l, const LobbyListing *info); /* (host) what the LAN browser shows; players kept by the lobby */
 /* a private server's password (LOBBY_PASSWORD - 1 letters at most; "" none): the host's, needed to join it (else
@@ -197,6 +216,7 @@ void lobby_set_listing(Lobby *l, const LobbyListing *info); /* (host) what the L
  * that got in, so a new host (the old one left) asks the same. */
 enum { LOBBY_PASSWORD = 24 };
 void lobby_set_password(Lobby *l, const char *password);
+void lobby_set_pool(Lobby *l, int on); /* (a dedicated server) one of the shared pool (docs/DEDICATED.md): in its listing */
 void lobby_set_ranked(Lobby *l, int ranked); /* (host) the listing's ranked byte (LobbyListing.ranked) */
 typedef struct LanSearch LanSearch;
 LanSearch *lobby_lan_search(int loopback);                       /* the question sent */

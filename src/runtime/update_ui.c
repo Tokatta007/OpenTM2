@@ -14,7 +14,9 @@ static int ask(void) /* "Yes" (1) or "No" */
     const char *answer = getenv("TM2PC_UPDATE_ANSWER"); /* tests: yes / no */
     if (answer) return !SDL_strcasecmp(answer, "yes");
     char msg[256];
-    snprintf(msg, sizeof msg, "New update %s is available (you have %s).\n\nDo you want to update OpenTM2 before starting?",
+    if (update_self()) snprintf(msg, sizeof msg, "New update %s is available (you have %s).\n\nDo you want to update OpenTM2 before starting?",
+             update_version(), update_current());
+    else snprintf(msg, sizeof msg, "New update %s is available (you have %s).\n\nDo you want to open its download page?",
              update_version(), update_current());
     const SDL_MessageBoxButtonData buttons[] = {
         {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Yes"},
@@ -65,6 +67,7 @@ void update_pregame(const char *base)
     while (update_state() == UPDATE_CHECKING && SDL_GetTicks() - t0 < 4000) SDL_Delay(20); /* (a slow answer: the game
                                                                                            * starts; Options shows it) */
     if (update_state() != UPDATE_AVAILABLE || !ask()) return;
+    if (!update_self()) { update_install(); return; } /* (the download page, and the game starts) */
     char font[1100];
     snprintf(font, sizeof font, "%sfonts/AveriaSerifLibre-Bold.ttf", ui_res_folder()); /* (shipped: options.c) */
     if (!text_ready()) text_init(font);

@@ -294,7 +294,8 @@ static void load_from(const State *s)
  * (human_rec_state_word; the table's field rows have them too). */
 extern const struct { uint32_t addr, size; } rc_rb_ptrs[];
 extern const unsigned rc_rb_ptrs_count;
-enum { OBJ_MASKS = 42 }; /* (the table's ptr rows, then the port's own: the last three) */
+enum { OBJ_MASKS = 44 }; /* (the table's ptr rows, then the port's own: the last five) */
+uint32_t four_pool_end(void); /* vplus/four.c */
 static uint32_t cam_lo[OBJ_MASKS], cam_hi[OBJ_MASKS];
 static void masks_now(void) /* (the objects as the pointers name them now) */
 {
@@ -316,6 +317,11 @@ static void masks_now(void) /* (the objects as the pointers name them now) */
     cam_hi[OBJ_MASKS - 2] = RB_viewModeTable + 0x600u;
     cam_lo[OBJ_MASKS - 3] = rc_port_config;
     cam_hi[OBJ_MASKS - 3] = rc_port_config ? rc_port_config + 4u : 0;
+    /* views 3-4's own objects (a machine with 3-4 players): the end of the object pool, on every machine */
+    cam_lo[OBJ_MASKS - 4] = four_pool_end();
+    cam_hi[OBJ_MASKS - 4] = four_pool_end() + 6u * 0x128u;
+    cam_lo[OBJ_MASKS - 5] = RB_viewFollowObjects + 8u; /* (and their skies' pointers; the other two kinds are not hashed) */
+    cam_hi[OBJ_MASKS - 5] = RB_viewFollowObjects + 16u;
 }
 static int hashed_word(uint32_t a, uint32_t *w) /* 0: left out; else *w as hashed */
 {

@@ -650,6 +650,11 @@ static void camera_update(CPU *c)
 
 void F_8011C530_orig(CPU *c);
 void mirrors_toggle(int p); /* mirrors.c */
+/* One view: the camera (Select + Up: record +0x10C, 2..4) the player chose, kept in their profile (hud_camera; the game
+ * starts each map on 2: issue 123). Put back in a battle's first steps, here, where the player's own press acts. The view is this
+ * machine's (not in the state's hash); for a second, as a rollback may bring the step before it back. */
+static int cam_steps;
+void four_cam_round(void) { cam_steps = 60; } /* (fixes.c hud_round: a round starts) */
 void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 players flips player 1's half (top or left); none with 4 */
 {
     uint32_t car = c->r[4];
@@ -688,7 +693,25 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
      * hash (Terror, Sage: "Connection trouble" after the mirror) */
     int rear_key = before == 0 && who == 0 ? mem_r8(c, car + 0xD9) : 0;
     if (rear_key) mem_w8(c, car + 0xD9, 0);
+    uint32_t cam = mem_r32(c, car + 0x10C);
     F_8011C530_orig(c);
+    extern int killcam_replaying;
+    int replay_playing(void); /* vplus/replay.c */
+    if (before == 0 && who == 0 && !again && !killcam_replaying && !replay_playing()) {
+        uint32_t now = mem_r32(c, car + 0x10C);
+        uint32_t cam_kept = 2u + (uint32_t)hud_of(0)->camera;
+        if (now != cam && now >= 2 && now <= 4) { /* (the player's press) */
+            cam_steps = 0;
+            if (now != cam_kept) {
+                hud_players[0].camera = (int)now - 2;
+                if (profile_hud_owner(0)[0]) profile_hud_save(0);
+            }
+        }
+        else if (cam_steps > 0 && cam_steps-- && now == 2 && cam_kept != 2 && !mem_r8(c, car + 0xA7) && !mem_r8(c, car + 0x9C)) {
+            guest_call(GA(0x800E7380u), car, cam_kept, 0, 0); /* carSetViewMode */
+            fprintf(stderr, "camera: view %u again\n", cam_kept);
+        }
+    }
     if (rear_key) mem_w8(c, car + 0xD9, (uint8_t)rear_key);
     if (getenv("TM2PC_HOTKEY_DEBUG") && (mem_r32(c, GA(0x80180A6Cu)) != radar || mem_r32(c, GA(0x80180A70u)) != list))
         fprintf(stderr, "hotkeys %llu: radar %08x -> %08x, list %08x -> %08x\n", (unsigned long long)M.vblanks, radar, mem_r32(c, GA(0x80180A6Cu)), list, mem_r32(c, GA(0x80180A70u)));
@@ -738,6 +761,23 @@ void four_one_view_again(void) /* (net/game_tm2.c: watching, one player here: a 
     guest_call(GA(0x800FB0B0u), 0, 0, 0, 0); /* hudInitPanels */
     fprintf(stderr, "views: one view again (watching: the host's split came with its state)\n");
 }
+/* (online, the host's state in place) views 3-4's own objects (each one's camera, the camera's place, the sky) at the end
+ * of the game's object pool, where nothing else is: left out of the machines' hash (net/rb_state.c). Made by the game they
+ * came after the battle's last object and moved its count: a PC with 3-4 players of its own in a match hosted by one with
+ * fewer never had the host's state again, a re-sync every second the whole match (found 2026-12-07) */
+uint32_t four_pool_end(void) { return GA(0x8019A950u) + 0x128u * 346u; } /* csObjectPool: 352 objects, the last 6 */
+static void view_objects(void)
+{
+    if (mem_r32(&M.cpu, GA(0x801810DCu)) > 346u) return; /* (csPoolCount: the pool full, the game's own way) */
+    const uint32_t of[3] = {RB_viewCameraObjects, RB_viewCameraObjectTable, RB_viewFollowObjects};
+    for (uint32_t k = 2; k < (uint32_t)four_vn() && k < 4; k++)
+        for (uint32_t a = 0; a < 3; a++) {
+            uint32_t from = mem_r32(&M.cpu, of[a] + (a == 2 ? 4u : 0u)), to = four_pool_end() + 0x128u * (3u * (k - 2) + a);
+            if (!from || mem_r32(&M.cpu, of[a] + 4u * k)) continue; /* (the host's own: its state has them) */
+            for (uint32_t i = 0; i < 0x128u; i += 4) mem_w32(&M.cpu, to + i, mem_r32(&M.cpu, from + i));
+            mem_w32(&M.cpu, of[a] + 4u * k, to);
+        }
+}
 void four_views_again(void)
 {
     int local = humans_local_count();
@@ -747,8 +787,12 @@ void four_views_again(void)
     uint32_t mode = local < 2 ? 0u : local == 2 ? (settings_video.split == 1 ? 2u : 1u) : 2u; /* (viewSetSplitMode; its hook,
                                                                               * fixes.c, picks the rest: 3-4 players' own) */
     guest_call(GA(0x800D1C24u), mode, 0, 0, 0); /* viewSetSplitMode */
-    if (four_vn()) four_views_create();
-    else { /* 1-2 players here: the game's own views made again, as the level's load makes them (arenaSetup). The split mode
+    if (four_vn()) {
+        view_objects();
+        four_views_create();
+        for (uint32_t k = 2; k < (uint32_t)four_vn(); k++) /* viewSetParent (viewCreateWithCamera's, for a camera it makes) */
+            guest_call(GA(0x801562D4u), mem_r32(&M.cpu, RB_viewCameraObjectTable + 4u * k), k, 0, 0);
+    } else { /* 1-2 players here: the game's own views made again, as the level's load makes them (arenaSetup). The split mode
             * alone left the host's views: a host with one player has its mirror (mode 4) in view 2's place, and viewProc
             * puts a mirror view at view 1's camera, turned back and down, so a split screen PC's player 2 saw from their
             * partner's car, looking at the floor behind it; far off once the partner respawned elsewhere (Godslayer's

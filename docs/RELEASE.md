@@ -39,6 +39,11 @@ answer before the game goes on), `TM2PC_UPDATE_AUTO` (download and swap at once)
    `assets/mods`) in a folder named for the version.
 3. On GitHub, a new release with the tag exactly the version (`v0.9.1`) and the zip attached.
 
+4. macOS and Linux: a `.dmg` and an `.AppImage`, built from the same source and the same game executable as the Windows
+   one (their logs print the simulation id, which must be the Windows build's). Never as a `.zip`: the Windows updater
+   takes the release's first one. There the game updates itself from them: the AppImage or the app is replaced whole. A
+   copy that can't be (built from source, run from the disk image) opens the download page instead.
+
 ## Where the releases live
 
 This repository's GitHub releases (public): `UPDATE_URL_DEFAULT` asks for its "latest". A release carries only

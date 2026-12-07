@@ -3048,7 +3048,7 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
         const char *at = strchr(p, '@');
         if (!at) break;
         unsigned long long v = strtoull(at + 1, NULL, 10);
-        int alive = who >= 1 && who <= CARS_HUMANS_MAX ? !mem_r8(&M.cpu, HUMAN_REC(who - 1) + 0x9C) : who >= 50 && who < 59 && ai_alive(who - 50);
+        int alive = who >= 1 && who <= CARS_HUMANS_MAX ? !mem_r8(&M.cpu, HUMAN_REC(who - 1) + 0x9C) : who >= 50 && who < 50 + cars_ai_max() && ai_alive(who - 50);
         if (alive && vp_gv() >= v && !(fired & (1u << n))) { /* 1-16 a player, 50+k computer car k */
             fired |= 1u << n;
             fprintf(stderr, "test: destroying car %d at %llu\n", who, (unsigned long long)M.vblanks);
@@ -4590,6 +4590,8 @@ int four_hud_narrow(int player); /* vplus/four.c */
 void mirrors_round(void); /* mirrors.c: each player's mirror as the setting again */
 static void hud_round(void)
 {
+    void four_cam_round(void); /* four.c: the player's camera again */
+    four_cam_round();
     mirrors_round();
     /* the rear-view mirror (Customize HUD): on from the start in one view (the camera button still toggles it) */
     if (hud_of(0)->mirror && !mem_r32(&M.cpu, GA(0x801809E4u)) && !mem_r32(&M.cpu, GA(0x801809DCu)) &&
@@ -5232,9 +5234,36 @@ void vp_MoveCodes(CPU *c)
         mem_w32(c, rec + 0xF4, 0x21431020u);
         trade_blocked = 1;
     }
-    int humans_rearm(int h); /* vplus/humans.c: every direction let go since the last step (quick keys) */
-    if (on && who >= 0 && who <= 15 && humans_rearm(who)) mem_w8(c, rec + 0xF0, 1);
+    /* the codes read by the port (vplus/humans.c, Joodeh's 2026-12-06): this step's press, from the input, added to the
+     * code as the game's own press would be (and "armed": the game then sees whether the code is done); the game's own
+     * reading sees no direction. The press is the flip of a bit kept in the record's spare byte +0xF3 (every machine
+     * the same, rolled back with the rest); none in a battle's first frames */
+    int humans_codes_port(void), humans_code_in(int h);
+    int humans_code_dirs(int h, int show);
+    int port_codes = on && who >= 0 && who <= 15 && humans_codes_port();
+    if (port_codes) {
+        int in = humans_code_in(who), tog = in >> 2 & 1;
+        int press = tog != (mem_r8(c, rec + 0xF3) & 1) && !(rf < 6 && !no_guard);
+        mem_w8(c, rec + 0xF3, (uint8_t)tog);
+        if (press) {
+            int n = (int8_t)mem_r8(c, rec + 0xF1);
+            if (n < 0 || n > 7) n = 0;
+            mem_w32(c, rec + 0xF4, mem_r32(c, rec + 0xF4) | (uint32_t)((in & 3) + 1) << ((7 - n) * 4));
+            mem_w8(c, rec + 0xF1, (uint8_t)(n + 1));
+            mem_w8(c, rec + 0xF2, 0);
+        }
+        mem_w8(c, rec + 0xF0, (uint8_t)press);
+        humans_code_dirs(who, 0);
+    } else {
+        int humans_rearm(int h); /* vplus/humans.c: every direction let go since the last step (quick keys) */
+        if (on && who >= 0 && who <= 15 && humans_rearm(who)) mem_w8(c, rec + 0xF0, 1);
+    }
     F_800DECA8_orig(c);
+    if (port_codes) {
+        /* "armed" left as the game leaves it (no direction held), though only this step's press counts: the
+         * record the same as before the port read the codes */
+        mem_w8(c, rec + 0xF0, (uint8_t)!humans_code_dirs(who, 1));
+    }
     if (trade_blocked && mem_r32(c, rec + 0xF4) == 0x21431022u) {
         if (vp_msg_player >= 0) mem_w8(c, GA(0x80180A04u), 1); /* (this machine's player: the "can't" sound, as the game's) */
         if (cheat_dbg) fprintf(stderr, "controls: weapons for health refused (off in the game type)\n");

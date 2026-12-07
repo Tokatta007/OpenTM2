@@ -159,6 +159,7 @@ def main():
             mk, kv = me.split(':', 1)
             if int(mk) == k + 1:
                 e[kv.split('=', 1)[0]] = kv.split('=', 1)[1].replace('{DEV}', str(REPO / 'build' / dev))
+        script = e.get('NET_SCRIPT') or script  # (--machine-env K:NET_SCRIPT=..., that machine's own menu script)
         if a.dedicated and k == 0:
             e['NET_DEDICATED'] = str(Path(a.dedicated).resolve())
         if a.game and k == 0:

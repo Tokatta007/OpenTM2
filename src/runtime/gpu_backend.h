@@ -36,6 +36,9 @@ typedef struct GpuBackend {
      * its bias (that much farther, in its depth's units: ties), and emptying the buffer before a view (NULL: none, polygons in command order as the PS1). */
     void (*polygon_depth)(const uint32_t *words, int count, const float *xyw, int depth, float bias);
     void (*clear_depth)(void);
+    /* PSY-Z patch 35: the next polygons with depth 3 and 4 are a model's two passes, with this mark (1..255, new since
+     * clear_depth); 0: no stencil buffer (NULL: none) */
+    int (*depth_model)(int mark);
 } GpuBackend;
 
 extern const GpuBackend gpu_null_backend;
