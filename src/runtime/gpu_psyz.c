@@ -220,6 +220,7 @@ static void polygon_depth(const uint32_t *words, int count, const float *xyw, in
     Psyz_GpuPushPreciseDepth(xyw, xyw ? ((words[0] >> 24) & 8 ? 4 : 3) : 0, depth, bias);
     command(words, count);
 }
+static int depth_model(int mark) { return Psyz_GpuDepthModel(mark); }
 static void clear_depth(void)
 {
     flush();
@@ -569,4 +570,5 @@ static void download_bank(int bank, int x, int y, int w, int h, uint16_t *p)
 static int banks(void) { return Psyz_VideoBanksSupported(); }
 
 const GpuBackend gpu_psyz_backend = {"psyz", init, command, upload, download, copy, fill, gp1, vblank, capture, polygon,
-                                     upload_bank, download_bank, banks, polygon_depth, clear_depth};
+                                     upload_bank, download_bank, banks, polygon_depth, clear_depth,
+                                     depth_model};

@@ -109,6 +109,122 @@ static int depth_active(void)
 }
 
 int gpu_order_ties; /* vplus/podium.c: its scene's near-ties inside a slot to the later polygon (send_polygon) */
+/* A car's model drawn in the PS1's order over the depth buffer (Gibbers's Twister, 2026-12-06: its paint over the body
+ * in pink and yellow patches that moved as the car did). A car's polygons are layers: paint and stripes a hair over
+ * the body, some dipping under it by up to a world unit, and the PS1 drew them in its order table's order, the later
+ * (nearer slot) on top. With the depth buffer the nearest surface won wherever the layers crossed. Now each car's
+ * polygons are held as the order table gives them and drawn together where its last one comes: first their depths
+ * (the depth test against all that is drawn so far: the world still hides a car, and the car what is behind it), then
+ * their pictures in order, only where the car came out in front (PSY-Z patch 35, Psyz_GpuDepthModel). Every other
+ * polygon is drawn as before. Tests: TM2PC_NO_CAR_ORDER=1, as before.
+ * The packets of each car's model, as the emitter wrote them (vplus/precise.c): [a, b) guest addresses, the car's id,
+ * the polygons among them */
+enum { CAR_RANGES = 128, CAR_IDS = 64 };
+static struct { uint32_t a, b; int id, polys; } car_rng[CAR_RANGES];
+static int car_rng_n;
+void gpu_car_ranges_forget(uint32_t a, uint32_t b) /* (an emitter's whole output: what was there before is gone) */
+{
+    a &= (GUEST_RAM_BYTES - 1u), b &= (GUEST_RAM_BYTES - 1u);
+    int k = 0;
+    for (int i = 0; i < car_rng_n; i++)
+        if (car_rng[i].b <= a || car_rng[i].a >= b) car_rng[k++] = car_rng[i];
+    car_rng_n = k;
+}
+static int is_poly_packet(uint32_t a) /* (a packet whose first command is a polygon) */
+{
+    uint32_t head = mem_r32(&M.cpu, 0x80000000u | (a & (GUEST_RAM_BYTES - 4)));
+    return (head >> 24) && (mem_r32(&M.cpu, 0x80000000u | ((a + 4) & (GUEST_RAM_BYTES - 4))) >> 29) == 1;
+}
+void gpu_car_range(uint32_t a, uint32_t b, int id)
+{
+    if (car_rng_n >= CAR_RANGES || b <= a || id <= 0 || id >= CAR_IDS) return;
+    a &= (GUEST_RAM_BYTES - 1u), b &= (GUEST_RAM_BYTES - 1u);
+    int polys = 0;
+    for (uint32_t p = a; p < b;) { /* (the emitter's packets one after another: each its tag word and its words) */
+        uint32_t n = mem_r32(&M.cpu, 0x80000000u | p) >> 24;
+        polys += is_poly_packet(p);
+        p += 4 * (n + 1);
+    }
+    static int dbg = -1, said;
+    if (dbg < 0) dbg = getenv("TM2PC_CAR_ORDER_LOG") != NULL;
+    if (dbg && said < 20) {
+        said++, fprintf(stderr, "car order: car %d's packets %06X..%06X, %d polygons:", id, a, b, polys);
+        for (int i = 0; i < 12; i++) fprintf(stderr, " %08X", mem_r32(&M.cpu, 0x80000000u | (a + 4u * (uint32_t)i)));
+        fputc('\n', stderr);
+    }
+    car_rng[car_rng_n].a = a, car_rng[car_rng_n].b = b, car_rng[car_rng_n].id = id, car_rng[car_rng_n++].polys = polys;
+}
+static int car_rng_of(uint32_t addr) /* the range holding a packet, or -1 */
+{
+    addr &= (GUEST_RAM_BYTES - 1u);
+    for (int i = 0; i < car_rng_n; i++)
+        if (addr - car_rng[i].a < car_rng[i].b - car_rng[i].a) return i;
+    return -1;
+}
+static int gpu_car_of(uint32_t addr) { int r = car_rng_of(addr); return r < 0 ? 0 : car_rng[r].id; }
+/* the held polygons, each with its car and the draw mode and texture window it was given with */
+enum { HELD_MAX = 4096 };
+static struct { uint32_t w[16]; float xyw[12], bias; uint32_t e1, e2; uint8_t n, depth, car; } held[HELD_MAX];
+static int held_n, car_seen[CAR_IDS], car_held[CAR_IDS], car_mark;
+static uint32_t last_e1 = 0xE1000000u;
+static int car_order_on(void)
+{
+    static int off = -1;
+    if (off < 0) off = getenv("TM2PC_NO_CAR_ORDER") != NULL;
+    return !off && gpu_backend->depth_model;
+}
+static int car_hold(const uint32_t *w, int n, const float *xyw, int nv, int depth, float bias)
+{
+    int id;
+    if (!car_order_on() || held_n >= HELD_MAX || n > 16 || !(id = gpu_car_of(cmd_addr[0]))) return 0;
+    held[held_n].n = (uint8_t)n, held[held_n].depth = (uint8_t)depth, held[held_n].car = (uint8_t)id;
+    memcpy(held[held_n].w, w, 4u * (unsigned)n);
+    memcpy(held[held_n].xyw, xyw, sizeof(float) * 3u * (unsigned)nv);
+    held[held_n].bias = bias, held[held_n].e1 = last_e1, held[held_n].e2 = last_e2;
+    held_n++, car_held[id]++;
+    return 1;
+}
+static void car_state(uint32_t e1, uint32_t e2, uint32_t *at1, uint32_t *at2) /* (the draw mode and window as given) */
+{
+    if (e1 != *at1) gpu_backend->command(&e1, 1), *at1 = e1;
+    if (e2 != *at2) gpu_backend->command(&e2, 1), *at2 = e2;
+}
+static void car_draw(int id) /* a car's held polygons: its depths, then its pictures in order (or as before) */
+{
+    if (!car_held[id]) return;
+    uint32_t e1 = last_e1, e2 = last_e2, at1 = e1, at2 = e2;
+    int model = car_mark < 255 && gpu_backend->depth_model(++car_mark);
+    static int dbg = -1, said; /* tests: TM2PC_CAR_ORDER_LOG=1, the first cars drawn this way */
+    if (dbg < 0) dbg = getenv("TM2PC_CAR_ORDER_LOG") != NULL;
+    if (dbg && said < 40) said++, fprintf(stderr, "car order: car %d, %d polygons held, stencil %d, mark %d\n", id, car_held[id], model, car_mark);
+    for (int pass = model ? 0 : 1; pass < 2; pass++)
+        for (int i = 0; i < held_n; i++) {
+            if (held[i].car != id || (pass == 0 && held[i].depth != 1)) continue;
+            car_state(held[i].e1, held[i].e2, &at1, &at2);
+            int d = !model ? held[i].depth : pass == 0 ? 3 : held[i].depth == 1 ? 4 : 2;
+            gpu_backend->polygon_depth(held[i].w, held[i].n, held[i].xyw, d, held[i].bias);
+        }
+    car_state(e1, e2, &at1, &at2);
+    int k = 0; /* (the car's taken out of the held list) */
+    for (int i = 0; i < held_n; i++)
+        if (held[i].car != id) {
+            if (k != i) held[k] = held[i];
+            k++;
+        }
+    held_n = k, car_held[id] = 0;
+}
+static void car_walk_packet(uint32_t a) /* (the order table's walk, after each packet: a car's last one draws it) */
+{
+    int r;
+    if (!car_rng_n || (r = car_rng_of(a)) < 0 || !is_poly_packet(a)) return;
+    int id = car_rng[r].id;
+    if (++car_seen[id] >= car_rng[r].polys) car_draw(id);
+}
+static void car_walk_end(void) /* (and at its end: whatever is still held) */
+{
+    for (int id = 1; id < CAR_IDS && held_n; id++) car_draw(id);
+    memset(car_seen, 0, sizeof car_seen);
+}
 int gpu_shadow_ground; /* vplus/fixes.c: portVisual bit 10 on (decomp request 102, RENDER_ANSWERS R10.2) */
 /* a car's shadow (see-through, at its own slot or nearer): its depth test pulled this far toward the eye (w units, 8 a
  * world unit) so it stays over the ground under it: 2 slots. With 5 (until 2026-11-08) the shadow showed through its
@@ -362,16 +478,16 @@ static int send_polygon(const uint32_t *w, int n, const int *vtx, int nv, const 
             if (depth == 2 && over > -wide) push = -shadow_pull(wide);
         }
     }
-    static long long dlog = -1; /* tests: TM2PC_DEPTH_LOG=<VBlank>, from then each depth-tested polygon's slot and corners */
+    static long long dlog = -1; /* tests: TM2PC_DEPTH_LOG=<VBlank>, in that VBlank and the next 3 (a frame drawn) each depth-tested polygon's slot and corners */
     if (dlog < 0) dlog = getenv("TM2PC_DEPTH_LOG") ? atoll(getenv("TM2PC_DEPTH_LOG")) : 0;
     unsigned long long rt_vblanks_now(void);
-    if (dlog && depth && rt_vblanks_now() >= (unsigned long long)dlog) {
+    if (dlog && depth && rt_vblanks_now() >= (unsigned long long)dlog && rt_vblanks_now() < (unsigned long long)dlog + 4) {
         float lo = xyw[2], hi = xyw[2];
         for (int i = 1; i < nv; i++) {
             if (xyw[i * 3 + 2] < lo) lo = xyw[i * 3 + 2];
             if (xyw[i * 3 + 2] > hi) hi = xyw[i * 3 + 2];
         }
-        fprintf(stderr, "depth poly: v%llu slot %d w %.1f..%.1f op %08X%s", rt_vblanks_now(), gpu_ot_slot, lo, hi, w[0], try ? " whole" : "");
+        fprintf(stderr, "depth poly: v%llu slot %d w %.1f..%.1f op %08X car %d%s", rt_vblanks_now(), gpu_ot_slot, lo, hi, w[0], gpu_car_of(cmd_addr[0]), try ? " whole" : "");
         for (int i = 0; i < nv; i++) fprintf(stderr, " %.1f,%.1f,%.1f", xyw[i * 3], xyw[i * 3 + 1], xyw[i * 3 + 2]);
         fputc('\n', stderr);
     }
@@ -389,7 +505,8 @@ static int send_polygon(const uint32_t *w, int n, const int *vtx, int nv, const 
          * painting a hair behind its wall): each slot pushes a quarter of a depth unit farther; a slot is 1-32 world
          * units (8-256 depth units), so two surfaces only that much apart are drawn by their slots */
         PTRACE("drawn with the depth test (bias %.2f, push %.1f)", (float)gpu_ot_slot * 0.25f + push, push);
-        gpu_backend->polygon_depth(w, n, xyw, depth, (float)gpu_ot_slot * 0.25f + push);
+        if (!car_hold(w, n, xyw, nv, depth, (float)gpu_ot_slot * 0.25f + push))
+            gpu_backend->polygon_depth(w, n, xyw, depth, (float)gpu_ot_slot * 0.25f + push);
         return 1;
     }
     extern unsigned gte_precise_stats[6];
@@ -561,7 +678,7 @@ static void execute(void)
         begin_transfer();
     } else {
         if (op == 0xE1)
-            gpustat_draw = (gpustat_draw & ~0x87FFu) | (cmd[0] & 0x7FF) | ((cmd[0] & 0x800) << 4);
+            gpustat_draw = (gpustat_draw & ~0x87FFu) | (cmd[0] & 0x7FF) | ((cmd[0] & 0x800) << 4), last_e1 = cmd[0];
         else if (op == 0xE2)
             last_e2 = cmd[0];
         else if (op == 0xE6)
@@ -721,7 +838,8 @@ static void gpu_dma_inner(uint32_t madr, uint32_t bcr, uint32_t chcr)
         static int otlog = -1;
         if (otlog < 0) otlog = getenv("TM2PC_OT_LOG") != NULL;
         if (otlog) fprintf(stderr, "ot walk %08X%s\n", madr, gpu_ot_world ? " (3D)" : "");
-        if (depth_active() && gpu_backend->clear_depth) gpu_backend->clear_depth(); /* (each view's 3D its own) */
+        car_walk_end(); /* (a list before: nothing held, as a rule) */
+        if (depth_active() && gpu_backend->clear_depth) gpu_backend->clear_depth(), car_mark = 0; /* (each view's 3D its own) */
         int port_ot_slot(uint32_t addr); /* vplus/port_config.c */
         /* a list that comes back to a packet it passed (a packet linked twice) would be drawn again and again, a million
          * times: the game frozen (the user's Gun Game at a respawn, 2026-10-29?). Brent's check: the walk's mark moved
@@ -765,10 +883,12 @@ static void gpu_dma_inner(uint32_t madr, uint32_t bcr, uint32_t chcr)
                 gpu_write_gp0(mem_r32(&M.cpu, word_addr));
             }
             word_addr = 0;
+            if (n) car_walk_packet(a);
             if ((head & 0xFFFFFF) == 0xFFFFFF) /* the end (only this: with 16 MB a link may have bit 23) */
                 break;
             a = head & (GUEST_RAM_BYTES - 4);
         }
+        car_walk_end();
         gpu_ot_slot = -1;
         gpu_walking = 0;
         return;
