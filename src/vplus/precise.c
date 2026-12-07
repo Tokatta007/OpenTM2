@@ -171,6 +171,9 @@ void vp_ModelEmit(CPU *c)
         if (again || !ot || mem_r32(c, db + 8) <= mem_r32(c, db + 12)) break; /* (the buffer not run out) */
         memcpy(ot, ot_kept, OT_BYTES), memcpy(walked, walked_kept, sizeof walked), walked_n = kept_n;
         mem_w32(c, db + 8, cur0);
+        static uint32_t stats = 1; /* (what the first try left out, not counted: decomp request 138) */
+        if (stats == 1) stats = port_sym("portPacketViews") ? port_sym("portRenderStats") : 0;
+        if (stats) mem_w32(c, stats + 8, 0), mem_w32(c, stats + 12, 0);
         c->r[4] = r4, c->r[5] = r5, c->r[6] = r6, c->r[7] = r7;
         entries_to(c, entries, sky, end);
         if (gte_precise_on >= 2) {
