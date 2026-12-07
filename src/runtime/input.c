@@ -338,6 +338,14 @@ int input_key_down(int key) /* (the keyboard's, as the menus read it) */
 /* Once per VBlank: fill M.pad_buttons (active-low) from the devices. */
 static uint16_t player_pad_bits(int p);
 static uint16_t start_select_bits(int p, uint16_t bits, int with_keys);
+uint16_t input_key_pad_bits(int p) /* a player's PS1 buttons held on the keyboard alone (player 1: the arrows too) */
+{
+    const bool *keys = input_keys(0);
+    uint16_t bits = action_key_bits(keys, p);
+    for (unsigned i = 0; keys && p == 0 && i < sizeof menu_keys / sizeof menu_keys[0]; i++)
+        if (keys[menu_keys[i].key]) bits |= menu_keys[i].bits;
+    return bits;
+}
 void input_poll(void)
 {
     static int frames;

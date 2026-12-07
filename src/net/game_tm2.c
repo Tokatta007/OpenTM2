@@ -1712,7 +1712,8 @@ uint32_t netplay_input(int kind, int human, uint32_t live)
 {
     if (!netplay_on() || kind < 0 || kind >= NG_KINDS || human < 0 || human >= NG_PLAYERS) return live;
     if (human >= ng.first && human < ng.first + ng.count && human - ng.first < NG_LOCAL) /* (in the Players menu: still) */
-        ng.live[human - ng.first][kind] = ui_net_menu_holds(human - ng.first) ? (kind == 0 ? 0xFFFFu : kind == 1 || kind == 3 ? 4096u : 0u) : live;
+        ng.live[human - ng.first][kind] = ui_net_menu_holds(human - ng.first) ? (kind == 0 ? 0xFFFFu : kind == 1 ? 4096u | (live & 0xE000u) /* (the
+                                         * codes' last press kept: vplus/humans.c) */ : kind == 3 ? 4096u : 0u) : live;
     return human < ng.humans ? ng.cur[human][kind] : live;
 }
 

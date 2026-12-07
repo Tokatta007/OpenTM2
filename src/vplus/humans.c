@@ -292,9 +292,96 @@ static uint16_t std_now(int L)
     uint16_t mine = (uint16_t)~local_pad(L);
     return as_standard(L, mine | (uint32_t)input_stick_bits(L) << 16);
 }
+/* The energy codes read by the port (Joodeh's 2026-12-06, with videos of the PC version beside OpenTM2: on a keyboard the
+ * codes still came "sluggish", and not at all while driving). The game counts a direction only after a step with no
+ * direction held (carReadMoveCodes' "armed"): keys rolled into each other (Right still down as Up goes down), or Up
+ * held as the gas, made a code's press count for nothing. The PC version counts every key going down. Now each VBlank
+ * this PC's players' presses are queued: a keyboard key of a code direction (Forward, Reverse, Steer left / right)
+ * counts as it goes down, whatever else is held; a controller's directions as the game counts them (after none held:
+ * a D-pad's diagonal is not two presses). Each step sends the next one in the input (the steer word's bits 13-15: a
+ * bit that flips with each press and the press's direction; a late player's input repeated by the host, or the Players
+ * menu, never presses twice), and vp_MoveCodes adds it to the code in the game's place (vplus/fixes.c). */
+static const uint8_t code_of[4] = {0x1A, 0x1B, 0x17, 0x16};  /* their actions: the code's nibbles 1..4 */
+static uint8_t cq[4][8], cq_n[4], kb_was[4], pad_armed[4], cq_tog[4], cq_dir[4];
+static uint64_t cq_at[4][8], cq_vb[4];
+static uint16_t code_hidden[HUMANS_MAX];
+static uint16_t code_bit(int i) /* the Standard button of the code's direction i */
+{
+    int b = bare_ok ? bare[code_of[i]] : 0;
+    return b >= 1 && b <= 14 ? (uint16_t)button_bit[b] : (uint16_t)(0x0010u << i);
+}
+static void code_push(int L, int nib)
+{
+    if (cq_n[L] == 8) { memmove(cq[L], cq[L] + 1, 7); memmove(cq_at[L], cq_at[L] + 1, 7 * sizeof cq_at[L][0]); cq_n[L]--; }
+    cq[L][cq_n[L]] = (uint8_t)nib;
+    cq_at[L][cq_n[L]++] = M.vblanks;
+    static int dbg = -1; /* (tests: TM2PC_MOVE_DEBUG) */
+    if (dbg < 0) dbg = getenv("TM2PC_MOVE_DEBUG") != NULL;
+    if (dbg) fprintf(stderr, "controls: player %d code press %d at VBlank %llu\n", L + 1, nib, (unsigned long long)M.vblanks);
+}
+uint16_t input_key_pad_bits(int p); /* runtime/input.c: the keyboard's buttons alone (the arrows, the actions' keys) */
+static void codes_watch(int L, uint16_t d)
+{
+    uint8_t kb = 0;
+    uint16_t kbstd = L < 2 ? (uint16_t)(as_standard(L, input_key_pad_bits(L)) & d) : 0;
+    for (int i = 0; i < 4; i++)
+        if (kbstd & code_bit(i)) kb |= (uint8_t)(1u << i);
+    for (int i = 0; i < 4; i++)
+        if ((kb >> i & 1) && !(kb_was[L] >> i & 1)) code_push(L, i + 1);
+    kb_was[L] = kb;
+    uint16_t pad = (uint16_t)(d & ~kbstd); /* (the controller's: as the game counts them) */
+    if (!pad) pad_armed[L] = 1;
+    else if (pad_armed[L]) {
+        pad_armed[L] = 0;
+        for (int i = 0; i < 4; i++)
+            if (pad & code_bit(i)) code_push(L, i + 1);
+    }
+}
+static uint32_t code_step(int L) /* a step's press in the input (bits 13-15 of the steer word) */
+{
+    if (cq_vb[L] != M.vblanks + 1) { /* (the same VBlank again: a step's input written again, the same) */
+        while (cq_n[L] && M.vblanks - cq_at[L][0] > 15) { /* (pressed over a quarter second ago: a pause's menus) */
+            memmove(cq[L], cq[L] + 1, 7);
+            memmove(cq_at[L], cq_at[L] + 1, 7 * sizeof cq_at[L][0]);
+            cq_n[L]--;
+        }
+        if (cq_n[L]) {
+            cq_dir[L] = (uint8_t)(cq[L][0] - 1);
+            cq_tog[L] ^= 1;
+            memmove(cq[L], cq[L] + 1, 7);
+            memmove(cq_at[L], cq_at[L] + 1, 7 * sizeof cq_at[L][0]);
+            cq_n[L]--;
+        }
+        cq_vb[L] = M.vblanks + 1;
+    }
+    return (uint32_t)cq_tog[L] << 15 | (uint32_t)cq_dir[L] << 13;
+}
+static uint8_t code_in[HUMANS_MAX]; /* each human's this step: bit 2 the flip, bits 0-1 the direction */
+int humans_code_in(int h) { return h >= 0 && h < HUMANS_MAX ? code_in[h] : 0; }
+int humans_codes_port(void) /* the port reads the codes (not a replay recorded before it did) */
+{
+    int replay_old_codes(void); /* vplus/replay.c */
+    return humans_on() && !replay_old_codes();
+}
+int humans_code_dirs(int h, int show) /* the code's directions out of human h's word while the game reads the codes
+                                         * (or back in): whether one of them is held */
+{
+    if (h < 0 || h >= HUMANS_MAX || !a_pad) return 0;
+    uint32_t a = a_pad + 2u * (uint32_t)h;
+    uint16_t D = 0;
+    for (int i = 0; i < 4; i++) D |= code_bit(i);
+    uint16_t m = (uint16_t)((D >> 8) | (D << 8));
+    if (show) { mem_w16(&M.cpu, a, code_hidden[h]); return (code_hidden[h] & m) != 0; }
+    code_hidden[h] = mem_r16(&M.cpu, a);
+    mem_w16(&M.cpu, a, (uint16_t)(code_hidden[h] & ~m));
+    return (code_hidden[h] & m) != 0;
+}
 void humans_vblank(void) /* (runtime/hle.c, each VBlank after the pads) */
 {
-    if (!feats_in_battle() || !syms()) return;
+    if (!feats_in_battle() || !syms()) {
+        for (int L = 0; L < 4; L++) cq_n[L] = 0, kb_was[L] = 0xF, pad_armed[L] = 0, cq_tog[L] = 0, cq_dir[L] = 0, cq_vb[L] = 0;
+        return;
+    }
     uint16_t D = dir_mask();
     for (int L = 0; L < 4; L++) {
         if (humans_of_slot(L) < 0) continue;
@@ -302,6 +389,7 @@ void humans_vblank(void) /* (runtime/hle.c, each VBlank after the pads) */
         if (!dir_watched[L]) dir_watched[L] = 1, dir_seen[L] = 0, dir_kept[L] = 0xFFFF;
         dir_seen[L] |= d;
         dir_kept[L] &= d;
+        codes_watch(L, d);
     }
 }
 static uint16_t dir_step(int L, uint16_t held, int *arm) /* a step's buttons (set = held), its taps in; *arm its armed */
@@ -384,7 +472,9 @@ void humans_frame(void) /* each step (hle_SetFrameStart, after the kill cam's fr
         uint16_t raw = (uint16_t)killcam_input(0, h, L >= 0 ? (uint16_t)~std : 0xFFFFu); /* (active low) */
         uint16_t held = (uint16_t)~raw;
         mem_w16(&M.cpu, a_pad + 2u * (uint32_t)h, (uint16_t)((held >> 8) | (held << 8))); /* padButtonsDecoded's half layout */
-        uint32_t steer = killcam_input(1, h, L >= 0 ? steer_of(L, mine_all) : 4096u);
+        uint32_t steer = killcam_input(1, h, L >= 0 ? steer_of(L, mine_all) | (L < 4 ? code_step(L) : 0) : 4096u);
+        code_in[h] = (uint8_t)((steer >> 13) & 7); /* (the codes' press: bits 13-15; the tilt is 0..4096) */
+        steer &= 0x1FFFu;
         if (a_steer) mem_w16(&M.cpu, a_steer + 2u * (uint32_t)h, (uint16_t)steer);
         /* (bit 15: the weapons-for-health button, Easy Energy Attacks: the easy word has no bit left; the throttle is
          * 0..4096) */
