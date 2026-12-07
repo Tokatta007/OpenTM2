@@ -4590,6 +4590,8 @@ int four_hud_narrow(int player); /* vplus/four.c */
 void mirrors_round(void); /* mirrors.c: each player's mirror as the setting again */
 static void hud_round(void)
 {
+    void four_cam_round(void); /* four.c: the player's camera again */
+    four_cam_round();
     mirrors_round();
     /* the rear-view mirror (Customize HUD): on from the start in one view (the camera button still toggles it) */
     if (hud_of(0)->mirror && !mem_r32(&M.cpu, GA(0x801809E4u)) && !mem_r32(&M.cpu, GA(0x801809DCu)) &&

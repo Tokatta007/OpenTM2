@@ -28,7 +28,7 @@ static void nap(void) { usleep(1000); }
 void net_desync_dump(int32_t step, int host); /* (the game's, net/game_tm2.c: a test dump; none here) */
 void net_desync_dump(int32_t step, int host) { (void)step; (void)host; }
 
-enum { PORT = 47100, N = 4 };
+enum { PORT = 47100, N = 19 };
 static Lobby *lb[N];
 static int fails;
 
@@ -43,6 +43,24 @@ static int wait_for(Cond c, int ms)
         nap();
     }
     return c();
+}
+static int machines_want;
+static int machines_in(void) /* machines 1..machines_want in, each knowing every other */
+{
+    for (int i = 1; i <= machines_want; i++) {
+        if (!lb[i] || lobby_status(lb[i]) != LOBBY_IN) return 0;
+        int n = 0;
+        for (int k = 0; k < SES_MAX_NODES; k++) n += lobby_view(lb[i])->m[k].count;
+        if (n != machines_want + lobby_view(lb[0])->m[0].count) return 0;
+    }
+    return 1;
+}
+static int last_refused(void) { return lb[machines_want + 1] && lobby_status(lb[machines_want + 1]) == LOBBY_REFUSED_FULL; }
+static int many_started(void)
+{
+    for (int i = 1; i <= machines_want; i++)
+        if (lobby_view(lb[i])->starts != 1 || memcmp(&lobby_view(lb[i])->start, &lobby_view(lb[0])->start, sizeof(LobbyStart))) return 0;
+    return 1;
 }
 static void check(const char *what, int ok)
 {
@@ -314,6 +332,21 @@ int main(void)
         int listed_new = 0;
         for (int i = 0; i < nf; i++) listed_new |= found[i].port == lobby_port(lb[1]);
         check("the new host is listed by the master", listed_new);
+        for (int i = 0; i < N; i++) { lobby_free(lb[i]); lb[i] = NULL; }
+    }
+    /* a dedicated server: 16 players' machines and the server, which has no player; a player's server: 16 machines */
+    for (int ded = 1; ded >= 0; ded--) {
+        lb[0] = lobby_host((uint16_t)(PORT + 5 + ded), 1, "Full Server", 1, host_names);
+        if (ded) lobby_set_dedicated(lb[0], 1);
+        machines_want = ded ? 16 : 15;
+        for (int i = 1; i <= machines_want; i++) lb[i] = lobby_join("127.0.0.1", (uint16_t)(PORT + 5 + ded), 1, 1, a_names);
+        check(ded ? "a dedicated server: 16 machines in" : "a player's server: 15 machines in with the host", wait_for(machines_in, 8000));
+        lb[machines_want + 1] = lobby_join("127.0.0.1", (uint16_t)(PORT + 5 + ded), 1, 1, b_names);
+        check("one more is refused: full", wait_for(last_refused, 5000));
+        int8_t cars[SES_MAX_NODES] = {0};
+        lobby_start(lb[0], 5, 1, cars);
+        check("its Start reaches every machine: 16 players", wait_for(many_started, 5000) && lobby_view(lb[0])->start.humans == 16);
+        check("the server is one of them only if it plays", (lobby_view(lb[0])->start.first[0] == 0xFF) == ded);
         for (int i = 0; i < N; i++) { lobby_free(lb[i]); lb[i] = NULL; }
     }
     printf(fails ? "%d checks failed\n" : "all checks passed\n", fails);

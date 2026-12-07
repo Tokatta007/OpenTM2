@@ -133,7 +133,8 @@ struct Session {
     uint32_t banned;               /* (host) machines kicked: no rejoining this session */
     int kicked;                    /* this machine was removed */
     int away_self;                 /* this machine: SES_AWAY_* (ses_set_away) */
-    uint32_t away_all;             /* (a machine) every machine's, as the host last said: 2 bits each */
+    uint64_t away_all;             /* (a machine) every machine's, as the host last said: 2 bits each */
+    int no_player;                 /* (host) a dedicated server: no vote of its own (ses_set_no_player) */
     int patient;                   /* (the lobby's, a match on: ses_set_patient) */
     uint32_t stepped_ms;           /* the last ses_step: a longer gap, this machine stalled (a load): no one timed for it */
     SesStats st;
@@ -690,9 +691,12 @@ void ses_receive(Session *s, int from, const void *data, int len, uint32_t now_m
         if (is_host || from == s->host) node_left(s, from, now_ms);
         return;
     }
-    if (type == P_INPUT && end - q >= 4 + 10 + 4 + 4 + 4 * RB_MAX_SLOTS + 2) {
+    if (type == P_INPUT && end - q >= 4 + 10 + 5 + 4 + 4 * RB_MAX_SLOTS + 2) {
         int32_t its_now = (int32_t)g32(&q);
-        uint32_t its_ts = g32(&q), echo = g32(&q), held = g16(&q), away = g32(&q), fills = g32(&q);
+        uint32_t its_ts = g32(&q), echo = g32(&q), held = g16(&q);
+        uint64_t away = g32(&q);
+        away |= (uint64_t)g8(&q) << 32; /* (2 bits a machine, 17 of them) */
+        uint32_t fills = g32(&q);
         if (is_host) p->away = (int)(away >> (2 * from)) & 3; /* (a machine: its own) */
         else if (from == s->host) s->away_all = away;         /* (the host: everyone's) */
         p->echo_ts = its_ts;
@@ -954,7 +958,7 @@ int ses_step(Session *s, const RbInput local[RB_MAX_SLOTS], uint32_t now_ms)
         if (s->kick.target >= 0) { /* the kick vote: more than half of the others (the target not counted) */
             int others = 0, yes = 0;
             for (int n = 0; n < SES_MAX_NODES; n++) {
-                if (n == s->kick.target || (n != s->node && !s->peer[n].present)) continue;
+                if (n == s->kick.target || (n == s->node ? s->no_player : !s->peer[n].present)) continue; /* (a dedicated server: no vote) */
                 others++;
                 yes += (int)((s->kick.yes >> n) & 1);
             }
@@ -1042,10 +1046,11 @@ static void send_to(Session *s, int to, uint32_t now_ms)
     q = p32(q, now_ms ? now_ms : 1); /* (the ping: our clock, its clock back and how long we held it) */
     q = p32(q, p->echo_ts);
     q = p16(q, p->echo_ts ? (now_ms - p->echo_at > 0xFFFF ? 0xFFFF : now_ms - p->echo_at) : 0);
-    uint32_t away = (uint32_t)(s->away_self & 3) << (2 * s->node); /* (what each machine is doing: the host tells all) */
+    uint64_t away = (uint64_t)(s->away_self & 3) << (2 * s->node); /* (what each machine is doing: the host tells all) */
     if (s->host == s->node)
-        for (int n = 0; n < SES_MAX_NODES; n++) if (n != s->node && s->peer[n].present) away |= (uint32_t)(s->peer[n].away & 3) << (2 * n);
-    q = p32(q, away);
+        for (int n = 0; n < SES_MAX_NODES; n++) if (n != s->node && s->peer[n].present) away |= (uint64_t)(s->peer[n].away & 3) << (2 * n);
+    q = p32(q, (uint32_t)away);
+    q = p8(q, (uint32_t)(away >> 32));
     q = p32(q, s->host == s->node ? p->fill_sent : 0); /* (host: the R_FILLs sent to it so far) */
     for (int i = 0; i < RB_MAX_SLOTS; i++) q = p32(q, (uint32_t)rb_known_through(s->rb, i));
     int na = p->ack_n > ACKS_MAX ? ACKS_MAX : p->ack_n;
@@ -1278,6 +1283,7 @@ void ses_send_voice(Session *s, uint16_t seq, const uint8_t *data, int len, uint
 
 int ses_host(const Session *s) { return s->host; }
 int ses_ready(const Session *s) { return s->ready; }
+void ses_set_no_player(Session *s, int on) { s->no_player = on; }
 uint32_t ses_local_slots(const Session *s) { return s->peer[s->node].slots; }
 Rollback *ses_rollback(Session *s) { return s->rb; }
 const SesStats *ses_stats(const Session *s) { return &s->st; }

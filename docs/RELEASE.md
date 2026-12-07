@@ -41,8 +41,8 @@ answer before the game goes on), `TM2PC_UPDATE_AUTO` (download and swap at once)
 
 4. macOS and Linux: a `.dmg` and an `.AppImage`, built from the same source and the same game executable as the Windows
    one (their logs print the simulation id, which must be the Windows build's). Never as a `.zip`: the Windows updater
-   takes the release's first one. There the game only tells of a newer version, when the release has a file for the
-   system, and opens the download page.
+   takes the release's first one. There the game updates itself from them: the AppImage or the app is replaced whole. A
+   copy that can't be (built from source, run from the disk image) opens the download page instead.
 
 ## Where the releases live
 

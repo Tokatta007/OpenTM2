@@ -42,7 +42,7 @@ OpenTM2 includes no game files. You need your own copy of Twisted Metal 2 for th
      sharper.
 3. OpenTM2 makes its menu pictures from your discs (nothing made from them leaves your PC) and starts the game.
 
-New versions are offered when you start the game (on macOS and Linux, with a link to the download; `check = off` under `[update]` in `OpenTM2.ini` turns that off).
+New versions are offered when you start the game (`check = off` under `[update]` in `OpenTM2.ini` turns that off).
 With [RecompLauncher](https://recomplauncher.com), the launcher asks for your discs, runs the setup and installs the
 updates itself.
 [Quiver Launcher](https://quiverlauncher.com/apps/twisted-metal-2-opentm2) also installs OpenTM2 and keeps it up to date.

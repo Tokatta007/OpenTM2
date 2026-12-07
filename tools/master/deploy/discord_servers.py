@@ -55,7 +55,9 @@ def what(s):
 
 
 def message(data, now):
-    servers = sorted(data.get('servers', []), key=lambda s: (-s['players'], s['name'].lower()))
+    every = data.get('servers', [])
+    free = sum(s.get('pool') == 2 for s in every)  # (a dedicated server nobody is on: counted, not listed)
+    servers = sorted((s for s in every if s.get('pool') != 2), key=lambda s: (-s['players'], s['name'].lower()))
     lines = []
     if now - data.get('updated', 0) > STALE_S:
         lines.append('The server list is down right now. The in-game browser may still work.')
@@ -85,11 +87,15 @@ def message(data, now):
                 lines.append('Players: ' + ', '.join(plain(w) for w in who))
             elif s['host'].strip():
                 lines.append('Host: ' + plain(s['host']))
+    if free and now - data.get('updated', 0) <= STALE_S:
+        lines.append('')
+        lines.append(f"**Available dedicated servers: {free}** (Host Server > Hosted on)")
     lines.append('')
     lines.append(f'Updated <t:{int(now)}:R>')
     text = '\n'.join(lines)
     if len(text) > 1990:  # (Discord's 2000 letters)
-        text = text[:1900].rsplit('\n', 1)[0] + '\n...and more in the game\'s browser.\n' + lines[-1]
+        tail = '\n...and more in the game\'s browser.\n' + '\n'.join(lines[-3:] if free else lines[-1:])
+        text = text[:1980 - len(tail)].rsplit('\n', 1)[0] + tail
     return text
 
 

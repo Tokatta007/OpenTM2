@@ -12,7 +12,7 @@
 #include "rollback.h"
 
 enum {
-    SES_MAX_NODES = 16,
+    SES_MAX_NODES = 17, /* (16 players' machines, and a dedicated server, which has no player: the 17th only there) */
     SES_STEP_MS = 50,          /* the game's 20 steps a second */
     SES_HASH_EVERY = 8,        /* a state hash sent every Nth step */
     SES_TIMEOUT_MS = 5000,     /* a machine silent this long has left (2 s dropped one whose PC stalled a moment; the others
@@ -130,6 +130,7 @@ const SesStats *ses_stats(const Session *s);
 /* voice (voice.h): a machine's encoded frames go through the host to everyone (the host never decodes what it
  * relays; 8 speakers at once at most); each machine gets every other speaker's frames from the callback (muting: the
  * listener drops them) */
+void ses_set_no_player(Session *s, int on); /* (host) a dedicated server: not one of the voters */
 enum { SES_VOICE_TALKERS = 8 };
 typedef void (*SesVoiceFn)(void *ctx, int speaker, uint16_t seq, const uint8_t *data, int len);
 void ses_on_voice(Session *s, SesVoiceFn fn, void *ctx);
