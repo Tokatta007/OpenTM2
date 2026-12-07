@@ -9,7 +9,7 @@
 <p align="center"><a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 <a href="https://quiverlauncher.com/apps/twisted-metal-2-opentm2"><img alt="Get it on Quiver Launcher" src="https://img.shields.io/badge/Get_it_on-Quiver_Launcher-38BDF8?style=for-the-badge&labelColor=0E0E10" height="48"></a></p>
 
-A PC port of **Twisted Metal 2** (PlayStation, 1996) for Windows. The game's own code is recompiled from your copy of
+A PC port of **Twisted Metal 2** (PlayStation, 1996) for Windows, macOS, and Linux. The game's own code is recompiled from your copy of
 the game and runs on a native PC runtime, with online play, split-screen and many optional improvements.
 
 OpenTM2 includes no game files. You need your own copy of Twisted Metal 2 for the PlayStation (USA).
@@ -30,15 +30,19 @@ OpenTM2 includes no game files. You need your own copy of Twisted Metal 2 for th
 
 ## Playing
 
-1. Download the latest release from [Releases](https://github.com/Tokatta007/OpenTM2/releases) and unzip it anywhere.
-2. Start `OpenTM2.exe`. The first time, a setup window asks for your game discs:
+1. Download the latest release from [Releases](https://github.com/Tokatta007/OpenTM2/releases):
+   - **Windows:** unzip the `.zip` anywhere and start `OpenTM2.exe`.
+   - **macOS** (11 or later): open the `.dmg` and drag OpenTM2 to Applications. The first time, macOS says it can't check
+     the app: open System Settings > Privacy & Security, scroll down, and choose **Open Anyway**.
+   - **Linux** (x86-64, Steam Deck too): make the `.AppImage` executable (its Properties > Permissions) and start it.
+2. The first time, a setup window asks for your game discs:
    - **The PlayStation disc (USA), needed:** a disc image as a `.cue` file with its `.bin` file(s). Extract the `.cue`
      and all its `.bin` files into one folder, then choose the `.cue`.
    - **The 1997 PC version, optional, but highly recommended:** its disc image (`.iso`, `.cue`/`.bin`, `.mdf`/`.mds` or `.img`/`.ccd`) or installed folder. With it, the menus and arena textures are
      sharper.
 3. OpenTM2 makes its menu pictures from your discs (nothing made from them leaves your PC) and starts the game.
 
-New versions are offered when you start the game (`check = off` under `[update]` in `OpenTM2.ini` turns that off).
+New versions are offered when you start the game (on macOS and Linux, with a link to the download; `check = off` under `[update]` in `OpenTM2.ini` turns that off).
 With [RecompLauncher](https://recomplauncher.com), the launcher asks for your discs, runs the setup and installs the
 updates itself.
 [Quiver Launcher](https://quiverlauncher.com/apps/twisted-metal-2-opentm2) also installs OpenTM2 and keeps it up to date.
@@ -67,7 +71,8 @@ On macOS and Linux the same two commands without `-DCMAKE_C_COMPILER` (the syste
 as on Windows. A Windows build can also be made on macOS or Linux with llvm-mingw's release for that system (a CMake
 toolchain file naming its `x86_64-w64-mingw32-clang`).
 
-Builds of the same source play each other online whatever the system: the lobby compares the simulation id
+The downloads on the Releases page play each other online, and so do your own builds of the same source and the same
+game executable (a recompiled build can't join the release's players: theirs is the hybrid build below). The lobby compares the simulation id
 (`tools/recomp/sim_id.py`, made from the game's executable, the recompiler and the port's source), and the game runs the
 same on each, frame for frame (`tools/test/xos_state.py`, `tools/test/net_xos.py`).
 
