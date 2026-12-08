@@ -20,6 +20,7 @@ const char *const vp_category_names[VP_CAT_COUNT] = {
     [VP_CAT_MENUS] = "Menus",
     [VP_CAT_CAR_SELECT] = "Car Select",
     [VP_CAT_BATTLE] = "Battle",
+    [VP_CAT_OPTIONAL] = "Optional Settings",
 };
 
 /* the user's order (2026-10-28): like options side by side; the characters as car select has them (Roadkill first) */
@@ -32,6 +33,7 @@ const VpChangeId vp_menu_order[VP_COUNT] = {
     VP_STEADY_SHADOW, VP_GLACIER_FIRE,
     VP_LIVES_PER_LEVEL, VP_COOP_SPECTATE, VP_NO_ROUND_RESTARTS, VP_SPAWN_SPACING, VP_AI_UNJAM, VP_BAL_PICKUPS, VP_BAL_MISSILES,
     VP_BAL_GUNS, VP_BAL_GUN_RANGE, VP_BAL_SHIELD, VP_BAL_HELD_SHIELD, VP_BAL_MINES, VP_BAL_FREEZE, VP_BAL_RICOCHET, VP_BAL_PICKUP_PASS, VP_BAL_AI_LAVA,
+    VP_FIRE_KILLS, VP_NO_WALL_DAMAGE,
     VP_BAL_ROADKILL, VP_BAL_TWISTER, VP_BAL_AXEL, VP_BAL_SHADOW, VP_BAL_HAMMERHEAD, VP_BAL_OUTLAW2, VP_BAL_GRIMM, VP_BAL_GRASSHOPPER,
     VP_BAL_THUMPER, VP_BAL_SLAM, VP_BAL_MINION,
 };
@@ -77,7 +79,7 @@ const VpChange vp_changes[VP_COUNT] = {
         "Car Info screens now correctly show each car's stats, based on the game code's actual measurements (armor, special, speed)." },
     [VP_SANTA] = { "santa", "Antarctica Santa", VP_CAT_BATTLE,
         "Santa from the PC version stands in Antarctica as a pedestrian." },
-    [VP_HEALTH_HEART] = { "health_heart", "Heart health pickups", VP_CAT_BATTLE,
+    [VP_HEALTH_HEART] = { "health_heart", "Heart health pickups", VP_CAT_OPTIONAL,
         "Full health pickups show a heart (Gibbers's picture); the smaller health pickups keep the red cross.", NULL, 0, 0, 1 },
     [VP_FINAL_KILL_CAM] = { "final_kill_cam", "Final kill cam", VP_CAT_BATTLE,
         "A battle's last kill replayed before the results: 3, 2 or 1 shots from different cameras.", kill_cam_values, 4, 3 },
@@ -85,7 +87,7 @@ const VpChange vp_changes[VP_COUNT] = {
         "A car never starts or respawns on top of another: it starts at the clearest spot instead." },
     [VP_COOP_SPECTATE] = { "coop_spectate", "Modern tournament lives", VP_CAT_BALANCING,
         "Game over only when every player is out of lives.\nOff: one death with no lives left is game over." },
-    [VP_PHOTO_REWIND] = { "photo_rewind", "Photo mode rewind", VP_CAT_MENUS,
+    [VP_PHOTO_REWIND] = { "photo_rewind", "Photo mode rewind", VP_CAT_OPTIONAL,
         "Photo mode can go back up to 30 seconds (L2 and R2, X plays from there). Uses about 150 MB.",
         NULL, 0, 0, 1 },
     [VP_BAL_MISSILES] = { "bal_missiles", "Missile damage swap", VP_CAT_BALANCING,
@@ -141,6 +143,10 @@ const VpChange vp_changes[VP_COUNT] = {
         "pickups, so bombs can't get stuck behind one." },
     [VP_BAL_AI_LAVA] = { "bal_ai_lava", "Computer cars burn in lava", VP_CAT_BALANCING,
         "In Challenge Matches and Survival, computer cars burn in lava like players (unless hazards are off)." },
+    [VP_FIRE_KILLS] = { "fire_kills", "Deadly fire", VP_CAT_OPTIONAL,
+        "A car on fire can burn to death, as in Twisted Metal 3 and 4. Always off online.", NULL, 0, 0, 1 },
+    [VP_NO_WALL_DAMAGE] = { "no_wall_damage", "No wall damage", VP_CAT_OPTIONAL,
+        "Crashing into a wall doesn't hurt your car. Always off online.", NULL, 0, 0, 1 },
     [VP_BAL_SLAM] = { "bal_slam", "Mr. Slam balancing", VP_CAT_CHARACTERS,
         "No pickups or special while his arm swings. His shield and machine guns still work." },
     [VP_AI_UNJAM] = { "ai_unjam", "Computer cars unjam", VP_CAT_BALANCING,
@@ -183,6 +189,7 @@ int vp_online_rules(void)
 int vp_on(VpChangeId id)
 {
     if (vp_retired(id)) return 0;
+    if ((id == VP_FIRE_KILLS || id == VP_NO_WALL_DAMAGE) && vp_online_rules()) return 0;
     init();
     if (id == VP_FINAL_KILL_CAM && ui_net_kill_cam() >= 0) return ui_net_kill_cam() > 0;
     /* Duplicate cars: only with the decomp's car groups in the build (request 32 step 1: every car its own group

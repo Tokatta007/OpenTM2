@@ -62,7 +62,7 @@ def message(data, now):
     if now - data.get('updated', 0) > STALE_S:
         lines.append('The server list is down right now. The in-game browser may still work.')
     elif not servers:
-        lines.append('No servers open right now. Host one from Network Play!')
+        lines.append('No servers open right now.')
     else:
         players = sum(s['players'] for s in servers)
         lines.append(f"**{len(servers)} {'server' if len(servers) == 1 else 'servers'} open, "

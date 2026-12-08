@@ -11,6 +11,7 @@
 #include "feats.h"
 #include "profile.h"
 #include "vplus/cars.h"
+#include "vplus/vplus.h"
 extern int killcam_replaying; /* vplus/killcam.c */
 void killcam_destroyed(int own, int killer);
 
@@ -322,6 +323,7 @@ void feat_Damage(CPU *c) /* sub_800E5628(victim id, amount, dir, type, attacker 
         attacker != r16s(rec + (human ? 4u : 6u)))
         fprintf(stderr, "team hit attack: slot %d -> slot %d, attack %d\n", attacker, r16s(rec + (human ? 4u : 6u)), attack);
     c->r[5] = (uint32_t)vp_mode_damage(r16s(rec + (human ? 4u : 6u)), attacker, attack == A_RAM, (int)c->r[5]);
+    if (attack == A_RAM && human && attacker < 0 && vp_on(VP_NO_WALL_DAMAGE)) c->r[5] = 0; /* (a ram with no car: a wall) */
     uint32_t hp_at = rec + (human ? 0x1F0u : 0x5A0u);
     int32_t before = r32s(hp_at), amount = (int32_t)c->r[5];
     F_800E5628_orig(c);
@@ -792,13 +794,13 @@ void feat_GroundFires(CPU *c)
     if (burn_test >= 0 && in_battle && M.vblanks >= (uint64_t)burn_test) {
         for (int k = 0; k < h; k++) { /* (the players too: state +0x9C + 0x1A burning, stats +0x14C + 0x22 its time) */
             mem_w8(&M.cpu, human_rec(k) + 0xB6, 1);
-            mem_w16(&M.cpu, human_rec(k) + 0x16E, 0);
+            mem_w16(&M.cpu, human_rec(k) + 0x16E, mem_r16(&M.cpu, human_rec(k) + 0x16E) & 3);
             if (M.vblanks % 120 == 0) fprintf(stderr, "burn test: player %d (slot %d) hp %d\n", k + 1, r16s(human_rec(k) + 4),
                                               r32s(human_rec(k) + 0x1F0));
         }
         for (int k = 0; k < a && k < AI_MAX; k++) {
             mem_w8(&M.cpu, ai_rec(k) + 0x086, 1);
-            mem_w16(&M.cpu, ai_rec(k) + 0x51E, 0);
+            mem_w16(&M.cpu, ai_rec(k) + 0x51E, mem_r16(&M.cpu, ai_rec(k) + 0x51E) & 3);
             if (M.vblanks % 120 == 0) fprintf(stderr, "burn test: computer car %d (slot %d) hp %d\n", k, r16s(ai_rec(k) + 6),
                                               r32s(ai_rec(k) + 0x5A0));
         }
@@ -807,6 +809,20 @@ void feat_GroundFires(CPU *c)
         before[i] = i < HK ? (i < h ? r32s(human_rec(i) + 0x1F0) : 0) : (i - HK < a ? r32s(ai_rec(i - HK) + 0x5A0) : 0);
     F_8010C160_orig(c);
     if (!in_battle) return;
+    /* Deadly fire (KinggzZ's, 2026-12-08): the last 5 HP burn too, 1 in 4 frames by the burn's own clock (no rand()). At 0
+     * the car's update destroys it, as lava does; a hit in the last 6 seconds gets the kill (feat_Destroyed). Not once
+     * the match is won, nor the computer's Dark Tooth (his stages are carApplyDamage's). */
+    int vp_dm_over(void), vp_round_won_hidden(void); /* vplus/fixes.c */
+    if (vp_on(VP_FIRE_KILLS) && !vp_dm_over() && (!mem_r32(&M.cpu, GA(0x80180FB0u)) || vp_round_won_hidden()))
+        for (int i = 0; i < HK + AI_MAX; i++) {
+            int hm = i < HK;
+            if (hm ? i >= h : i - HK >= a) continue;
+            uint32_t rec = hm ? human_rec(i) : ai_rec(i - HK), hp_at = rec + (hm ? 0x1F0u : 0x5A0u);
+            int32_t hp = r32s(hp_at);
+            if (hp < 1 || hp > 5 || hp != before[i] || !mem_r8(&M.cpu, rec + (hm ? 0xB6u : 0x86u))) continue; /* (burning) */
+            if (hm ? r32s(rec + 0x1F4) != 1 : !mem_r8(&M.cpu, rec + 0x34) || r32s(rec + 0x30) == 0xF0) continue;
+            if (!(mem_r16(&M.cpu, rec + (hm ? 0x16Eu : 0x51Eu)) & 3)) mem_w32(&M.cpu, hp_at, (uint32_t)(hp - 1));
+        }
     for (int i = 0; i < HK + AI_MAX; i++) {
         int32_t now = i < HK ? (i < h ? r32s(human_rec(i) + 0x1F0) : 0) : (i - HK < a ? r32s(ai_rec(i - HK) + 0x5A0) : 0);
         if (now < before[i]) { /* the Juggernaut's toughness on the burn too (it bypasses carApplyDamage, where

@@ -50,6 +50,7 @@ extern const char *const mod_kind_folders[MOD_KINDS]; /* "characters", "skins", 
 
 int mods_scan(const char *game_folder); /* reads <game folder>/mods: the count found */
 int mods_rescan(void);              /* again (a download added one) */
+void mods_make_folders(void); /* mods/ and each kind's folder, made if missing */
 const char *mods_game_folder(void);
 int mods_count(void);
 const Mod *mods_get(int i);
@@ -67,6 +68,8 @@ int mods_generation(void);
  * Survival; the game's Tournament never), [mods] random_characters */
 int mods_cpu_characters(void);
 void mods_set_cpu_characters(int on);
+int mods_used(void); /* Use mods: off, only a server's are on */
+void mods_set_used(int on);
 int mods_cpu_skins(void);
 void mods_set_cpu_skins(int on);
 /* Online: a server's mods are on and every other mod is off while it is set (uids: 32 hex digits each, and each one's

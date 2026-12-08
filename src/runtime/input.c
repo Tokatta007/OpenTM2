@@ -685,6 +685,17 @@ uint16_t input_pad_buttons(void)
     for (int i = 0; i < all_count; i++) bits |= gamepad_bits(all[i]);
     return bits;
 }
+/* The same with the keyboard's menu keys (X, C, Enter ...): what skips a kill cam or a video (Joodeh's, 2026-12-08: the
+ * keyboard never skipped one). None while a chat message is typed. */
+uint16_t input_skip_buttons(void)
+{
+    int ui_chat_typing(void); /* ui/options.c */
+    uint16_t bits = input_pad_buttons();
+    const bool *keys = ui_chat_typing() ? NULL : input_keys(0);
+    for (unsigned i = 0; keys && i < sizeof menu_keys / sizeof menu_keys[0]; i++)
+        if (keys[menu_keys[i].key]) bits |= menu_keys[i].bits;
+    return bits;
+}
 int input_pad_lstick_any(void) /* (the Controls page's capture) any controller's left stick: bit d, BIND_LSTICK + d tilted */
 {
     SDL_UpdateGamepads();

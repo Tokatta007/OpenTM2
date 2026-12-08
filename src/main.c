@@ -863,7 +863,7 @@ int main(int argc, char **argv)
     if (settings_path || !M.headless || main_dedicated) {
         if (disc) settings_set_disc(disc);
         settings_load(ini, !settings_path);
-        if (!settings_path) SDL_CreateDirectory(music_folder()), music_make_folders(); /* (play: the music folder there for
+        if (!settings_path) SDL_CreateDirectory(music_folder()), music_make_folders(), mods_make_folders(); /* (play: the music folder there for
                                                     * the player's songs, a player's "it doesn't create one", 2026-11-22;
                                                     * and each arena's, empty, the user's 2026-11-25) */
         { /* the video settings a report needs, in the log (Ryupichu's Wobble had to be asked for, 2026-11-22) */

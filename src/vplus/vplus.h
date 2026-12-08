@@ -12,13 +12,14 @@
 #include <stdio.h>
 #include <stdint.h>
 
-typedef enum { /* in the order the Options page lists them (Balancing, the longest, last) */
+typedef enum { /* in the order the Options page lists them (Balancing, the longest, late) */
     VP_CAT_CAR_SELECT,
     VP_CAT_MENUS,
     VP_CAT_BATTLE,          /* what a battle shows: kill messages, the kill cam, Santa */
     VP_CAT_BUG_FIX,
     VP_CAT_BALANCING,       /* "Global Balancing": the rules for everyone */
     VP_CAT_CHARACTERS,      /* "Character Balancing": each car's own */
+    VP_CAT_OPTIONAL,        /* "Optional Settings": off in both presets (plus_off), the player turns them on */
     VP_CAT_COUNT
 } VpCategory;
 
@@ -78,6 +79,8 @@ typedef enum {
     VP_PARIS_SIGN,          /* Paris's hidden password sign: its arrows in the right order (Gibbers's painting) */
     VP_BAL_HELD_SHIELD,     /* a player held by Mr. Slam's claw or caught in Twister's tornado fights back: weapons, energy attacks but the jump (fixes.c vp_WeaponTick) */
     VP_HEALTH_HEART,        /* the health pickup's box with a heart, not the cross (Gibbers's picture, vplus/hd_textures.c; off by default) */
+    VP_FIRE_KILLS,          /* burning takes the last 5 HP too (profile/feat_hooks.c; KinggzZ's; off by default, never online) */
+    VP_NO_WALL_DAMAGE,      /* a player's car hitting a wall takes no damage (profile/feat_hooks.c; KinggzZ's; as above) */
     VP_COUNT
 } VpChangeId;
 
