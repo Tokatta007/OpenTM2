@@ -150,7 +150,7 @@ static GameType *add_builtin(const char *name, int mode, const char *desc)
     battle_type_standard(t, mode);
     snprintf(t->name, sizeof t->name, "%s", name);
     /* (said, so the secret ones off are not taken for a bug: the user's 2026-11-25) */
-    snprintf(builtin_desc_text[builtin_count], sizeof builtin_desc_text[0], "%s Napalm, Minion's volley, invisibility, and trading weapons for health are off.",
+    snprintf(builtin_desc_text[builtin_count], sizeof builtin_desc_text[0], "%s Off: Napalm, Minion's volley, invisibility, and Weapons for Health.",
              desc);
     builtin_descs[builtin_count] = builtin_desc_text[builtin_count];
     builtin_count++;

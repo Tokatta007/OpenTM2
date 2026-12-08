@@ -2278,18 +2278,17 @@ static void build_battle(PageId page)
         if (t->mode == MODE_KING_OF_THE_HILL)
             add_page("King of the Hill", PAGE_BATTLE_KOTH, "The hills: how many, where, and when they move.");
         if (t->mode == MODE_LAST_CAR) {
-            add_choice("Team lives", "With teams: each team's extra lives pooled (its members' lives added together). A "
-                       "wrecked car comes back while its team has a life left; a team is out when its pool is empty and its "
-                       "last car is destroyed. The team scores show each pool.", get_gt_flag, set_gt_flag, GT_TEAM_LIVES,
+            add_choice("Team lives", "Each team shares its lives. A team is out when they're used up and its "
+                                     "last car is destroyed. The scores show what's left.", get_gt_flag, set_gt_flag, GT_TEAM_LIVES,
                        onoff_values, 2);
             add_choice("Sudden death", "A countdown on screen; at zero a car explodes. Off: no countdown.", get_gt_flag,
                        set_gt_flag, GT_SUDDEN, sudden_values, SUDDEN_STEPS);
             if (t->sudden_death) {
-                add_choice("Sudden death start", "When the countdown starts: once only two cars are left, or at the start of "
-                           "the match (then at each zero the worst car of all still in explodes, and it starts again).",
+                add_choice("Sudden death start", "When the countdown starts: once two cars are left, or at the start of the "
+                                                 "match (each zero destroys the worst car).",
                            get_gt_flag, set_gt_flag, GT_SUDDEN_START, sudden_start_values, SD_START_COUNT);
-                add_choice("Sudden death end", "Which car explodes when the countdown reaches zero: the one with less health "
-                           "left (its share of its own full health), or the one that has dealt the least damage this match.",
+                add_choice("Sudden death end", "Which car explodes at zero: the one with the smallest share of its health "
+                                               "left, or the one that dealt the least damage.",
                            get_gt_flag, set_gt_flag, GT_SUDDEN_END, sudden_end_values, SUDDEN_END_COUNT);
             }
         }
@@ -2414,8 +2413,7 @@ static void build_battle(PageId page)
         add_choice("Ammo per roulette switch", "How many of the weapon each roulette switch gives.", get_gt_flag, set_gt_flag,
                    GT_ROULETTE_COUNT, number_values, 9)->locked = !edit_gt.roulette;
         static const char *const roulette_add_values[2] = {"REPLACE", "ADD"};
-        add_choice("Roulette weapons", "Replace: only the roulette's weapon (pickups give more of it; no specials). Add: it is "
-                   "added to each car's weapons, specials as usual.", get_gt_flag, set_gt_flag, GT_ROULETTE_ADD,
+        add_choice("Roulette weapons", "Replace: only the roulette's weapon (no specials). Add: it's added to each car's weapons, specials as usual.", get_gt_flag, set_gt_flag, GT_ROULETTE_ADD,
                    roulette_add_values, 2)->locked = !edit_gt.roulette;
         add(ROW_HEADER, "Rules", NULL);
         add_choice("Infinite weapons", "The players' weapons never run out.", get_gt_flag, set_gt_flag, GT_INFINITE,
@@ -2446,16 +2444,16 @@ static void build_battle(PageId page)
                        : e == ENERGY_INVISIBILITY ? "This energy attack on or off (always off online)." : "This energy attack on or off.",
                        get_gt_energy, set_gt_energy, e, onoff_values, 2);
             if (e == ENERGY_MINES) /* (beside the mines, the user's 2026-11-26) */
-                add_choice("Mine timer", "How long a dropped mine stays: 15 seconds after its owner is destroyed, or "
-                           "15 seconds after it is laid, or never (it stays until a car drives over it).", get_gt_flag, set_gt_flag, GT_MINES, mines_values, MINES_COUNT);
+                add_choice("Mine timer", "How long mines stay: 15 seconds after their owner is destroyed, 15 seconds "
+                                         "after they're dropped, or until driven over.", get_gt_flag, set_gt_flag, GT_MINES, mines_values, MINES_COUNT);
         }
         break;
     case PAGE_BATTLE_HAZARDS:
         if (port_sym("portArenaOptions")) { /* (decomp request 38, ARENA_SWITCHES.md: TM2_PORT_HAZARDS) */
             add_choice("Hazards", "Antarctica's collapsing ice, lava burns, fire patches and Hong Kong's trains. Off: the ice "
                        "holds, lava and fire don't burn, no trains.", get_match_rule, set_match_rule, MR_HAZARDS, onoff_values, 2);
-            add_choice("Destructibles", "The LA bridge, Moscow's bridges and dish, the Eiffel Tower, New York's target, "
-                       "Holland's barns and Hong Kong's trains as targets. Off: they can't be destroyed.", get_match_rule,
+            add_choice("Destructibles", "Bridges, Moscow's dish, the Eiffel Tower, New York's target, Holland's "
+                                        "barns, and Hong Kong's trains can be destroyed.", get_match_rule,
                        set_match_rule, MR_DESTRUCTIBLES, onoff_values, 2);
         } else {
             add_locked("Hazards", "Coming: Antarctica's falling ice, Amazonia's lava and Hong Kong's vehicles, on or off.",
@@ -2596,11 +2594,11 @@ static void add_tour_rows(void)
         add_choice("Sudden death", "A countdown on screen; at zero a car explodes. Off: no countdown. In the "
                    "boss rounds too.", get_tour, set_tour, 7 << 2, sudden_values, SUDDEN_STEPS)->small = 1;
         if (t->versus_sudden) {
-            add_choice("Sudden death start", "When the countdown starts: once only two cars are left, or at the start of "
-                       "the stage (then at each zero the worst car of all still in explodes, and it starts again).",
+            add_choice("Sudden death start", "When the countdown starts: once two cars are left, or at the start of the "
+                                             "stage (each zero destroys the worst car).",
                        get_tour, set_tour, 8 << 2, sudden_start_values, SD_START_COUNT)->small = 1;
-            add_choice("Sudden death end", "Which car explodes when the countdown reaches zero: the one with less health "
-                       "left (its share of its own full health), or the one that has dealt the least damage this stage.",
+            add_choice("Sudden death end", "Which car explodes at zero: the one with the smallest share of its health "
+                                           "left, or the one that dealt the least damage.",
                        get_tour, set_tour, 9 << 2, sudden_end_values, SUDDEN_END_COUNT)->small = 1;
         }
         add_choice("Winner's ending", "On: after the final standings, everyone watches the champion's car's ending "
@@ -4931,8 +4929,8 @@ static void assist_row(int node)
     static char value[2][16], desc[2][240];
     snprintf(value[me], sizeof value[me], "%d MS", steps * 50);
     if (me)
-        snprintf(desc[me], sizeof desc[me], "Your ping to the host is high: your moves go %d ms early to arrive on time, and your "
-                 "controls respond that much later. Options > Online turns it off.", steps * 50);
+        snprintf(desc[me], sizeof desc[me], "Your ping is high: your moves go %d ms early to arrive on time, so "
+                                            "controls respond later. Turn it off in Online Settings.", steps * 50);
     else
         snprintf(desc[me], sizeof desc[me], "Their ping to the host is high: their moves go %d ms early to arrive on time. Their "
                  "ping shows blue in the lobby.", steps * 50);
@@ -5750,9 +5748,8 @@ static void build(PageId page)
             add_locked("Downloading", "The server's mods are on their way. Each one is checked when it is in: data files "
                        "only, exactly the server's.", progress);
         } else {
-            snprintf(ask, sizeof ask, "This server uses %d mod%s you do not have. Download %s into your mods folder? They "
-                     "stay there: Options > Mods turns them on or off when you play offline.", n, n == 1 ? "" : "s",
-                     n == 1 ? "it" : "them");
+            snprintf(ask, sizeof ask, "This server uses %d mod%s you don't have. Download %s? Options > Mods can turn %s off "
+                     "when you play offline.", n, n == 1 ? "" : "s", n == 1 ? "it" : "them", n == 1 ? "it" : "them");
             add(ROW_HEADER, "Missing mods", NULL);
             for (int i = 0, k = 0; i < lobby_mods_count() && k < LOBBY_MODS_MAX; i++) {
                 const LobbyMod *m = lobby_mods_get(i);
@@ -5860,8 +5857,7 @@ static void build(PageId page)
             any = 1;
             if (!m->ok) snprintf(descs[i], sizeof descs[i], "Can't be turned on: %s.", m->why);
             else if (m->alt) /* (a server's other version, beside the player's own: Oaf's 2026-11-29) */
-                snprintf(descs[i], sizeof descs[i], "A server's version of this mod%s%s, downloaded when you joined it: "
-                         "used online with that server. Offline, your own version is used.", m->version[0] ? ", version " : "", m->version);
+                snprintf(descs[i], sizeof descs[i], "A server's version of this mod%s%s, used online with that server. Offline, your own is used.", m->version[0] ? ", version " : "", m->version);
             else if (m->kind == MOD_SKIN && m->base >= 0)
                 snprintf(descs[i], sizeof descs[i], "A skin for %s%s%s%s%s. In car select, Select changes the car's look.",
                          profile_character_name(m->base), m->author[0] ? ", by " : "", m->author,
@@ -5920,7 +5916,7 @@ static void build(PageId page)
         friends_rows();
         break;
     case PAGE_ONLINE: { /* Online Settings: your player ID, the master servers */
-        static char code[12], list_text[24], list_desc[600];
+        static char code[12], list_text[24];
         uint8_t id[MASTER_ID_BYTES], secret[MASTER_SECRET_BYTES];
         add(ROW_HEADER, "Your player ID", NULL);
         if (profile_online_identity(id, secret)) {
@@ -5932,17 +5928,16 @@ static void build(PageId page)
         } else add_locked("Player ID", "Sign in with a profile: the ID is your profile's.", "-");
         if (profile_signed_in()) {
             add(ROW_HEADER, "Website stats", NULL);
-            add_choice("Show my username", "On: your profile's name shows on the OpenTM2 Stats website and its leaderboards. "
-                       "Off: an alias instead, such as PLAYER 7F3A. Your numbers count either way. Players you meet may still "
-                       "guess an alias.", get_stats_name, set_stats_name, 0, onoff_values, 2);
+            add_choice("Show my username", "On: the Stats website shows your profile's name. Off: an alias. Your stats "
+                                           "count either way, but players may guess it's you.", get_stats_name, set_stats_name, 0, onoff_values, 2);
         }
         add(ROW_HEADER, "Connection", NULL); /* (the user's 2026-11-29) */
         add_page("Connection test", PAGE_ACTION, conn_desc[0] ? conn_desc : "About 15 seconds of pings to the master servers: "
                  "your ping, jitter, and packet loss, and a grade from A to E.");
         rows[row_count - 1].act = ACT_ONLINE_CONN_TEST;
         rows[row_count - 1].text = conn_text[0] ? conn_text : "TEST";
-        add_choice("High Ping Assist", "Auto: with a high ping to the host, your moves go early to arrive on time. Your "
-                   "controls respond a bit later. A blue ping in the lobby means it is on.",
+        add_choice("High Ping Assist", "Auto: with a high ping, your moves go early to arrive on time, so controls "
+                                       "respond later. A blue ping means it's on.",
                    get_ping_assist, set_ping_assist, 0, assist_values, 2);
         add_choice("Discord status", "On: your Discord profile shows you playing OpenTM2 and what you are doing (Discord's app "
                    "running on this PC).", get_discord, set_discord, 0, onoff_values, 2);
@@ -5954,9 +5949,8 @@ static void build(PageId page)
         uint16_t pt[8];
         int n = masters_parse(custom ? settings_masters : MASTERS_DEFAULT, a, pt, 8);
         snprintf(list_text, sizeof list_text, "%s (%d)", custom ? "YOURS" : "DEFAULT", n);
-        snprintf(list_desc, sizeof list_desc, "Server list, friends and stats come from these: %s. "
-                 "X types your own (host:port, comma separated).", custom ? settings_masters : MASTERS_DEFAULT);
-        add_page("Master servers", PAGE_ACTION, list_desc);
+        add_page("Master servers", PAGE_ACTION, "Where the server list, friends, and stats come from. X types your own "
+                 "(host:port, separated by commas).");
         rows[row_count - 1].act = ACT_ONLINE_MASTERS;
         rows[row_count - 1].text = list_text;
         add_page("Default master servers", custom ? PAGE_ACTION : PAGE_NONE, "The game's own list again.");
@@ -6255,8 +6249,8 @@ static void build(PageId page)
         add_choice("Split screen", "2 and 3 players. Select + Up in a battle switches it, and it stays that way.",
                    get_split, set_split, 0, split_values, 2);
         if (hdtex_available())
-            add_choice("Textures", "Sharpest: the PC version's sharper copies of the arenas' textures where they are the same "
-                       "pictures (never the ones it changed). PlayStation: the PlayStation's only.",
+            add_choice("Textures", "Sharpest: the PC version's sharper arena textures where they match. "
+                                   "PlayStation: only the PlayStation's textures.",
                        get_textures, set_textures, 0, textures_values, 2);
         add_choice("Dithering", "The PlayStation's color dithering. Auto uses it only at 1X.", get_dithering, set_dithering, 0, dithering_values, 3);
         add_choice("Wobble", "The PlayStation's shaky 3D. Smooth: steady corners. None (the default, recommended): "
@@ -6270,9 +6264,11 @@ static void build(PageId page)
         else
             add_choice("Draw distance", "How far away the arena and the cars are drawn. Original: as the PlayStation.",
                        get_draw_distance, set_draw_distance, 0, draw_distance_values, 3);
-        add_choice("Renderer", "Direct3D 12 (the default) suits most PCs. Try Vulkan if the game is slow or runs out of "
-                   "memory. Linux uses Vulkan either way. Takes effect when you restart the game.",
+#ifdef _WIN32 /* (macOS: Metal, Linux: Vulkan, always) */
+        add_choice("Renderer", "Direct3D 12 suits most PCs. Try Vulkan if the game is slow or runs out of "
+                               "memory. Takes effect when you restart.",
                    get_renderer, set_renderer, 0, renderer_values, 2);
+#endif
         add_page("Customize HUD", PAGE_HUD, "Choose what the battle screen shows.");
         for (int i = 0; i < row_count; i++) rows[i].small = 1; /* the list size: the values fit */
         break;
@@ -6363,8 +6359,8 @@ static void build(PageId page)
         add_choice("Targets can attack", "Off: a target has only its machine gun and ramming.", get_gt_flag, set_gt_flag,
                    GT_HUNTED_ATTACK, onoff_values, 2);
         static const char *const hunted_team_values[2] = {"ONE BY ONE", "SWAP TEAM"};
-        add_choice("With teams", "One by one: a target's killer takes its place. Swap team: the targets are all on one team; "
-                   "kill one and your team has them (a random teammate). Teammates guard their targets.", get_gt_flag, set_gt_flag,
+        add_choice("With teams", "One by one: a target's killer takes its place. Swap team: one team has all "
+                                 "the targets; kill one and your team has them.", get_gt_flag, set_gt_flag,
                    GT_HUNTED_TEAMS, hunted_team_values, 2);
         break;
     case PAGE_BATTLE_GUN:
@@ -6510,9 +6506,8 @@ static void build(PageId page)
         static const char *const at_end_values[2] = {"REPEAT", "NEXT SONG"};
         add_choice("When a song ends", "For tracks set to Random or In order: the next song plays (Random: another at random), "
                    "or the same song starts over.", get_music_at_end, set_music_at_end, 0, at_end_values, 2)->small = 1;
-        add_choice("Include the arena's original song", "On: an arena's original song is one of the songs its Random, In "
-                   "order, or folder plays. Each arena has a folder in the music folder for its own songs (Folder Random, Folder "
-                   "In Order).",
+        add_choice("Include the arena's original song", "On: an arena's original song plays too, with Random, In Order, or a "
+                                                        "folder. Each arena has its own folder in the music folder.",
                    get_music_original, set_music_original, 0, onoff_values, 2)->small = 1;
         Row *h = add(ROW_HEADER, "Tracks", NULL);
         h->col1 = "PLAYBACK";
@@ -6575,11 +6570,10 @@ static void build(PageId page)
         add_choice("Easy Energy Attacks", "Up freeze, Down rear fire, Left mines, Right shield. Steer with the stick, or move the attacks to other "
                    "buttons below to steer with the D-pad.",
                    get_easy_energy, set_easy_energy, p, onoff_values, 2)->small = 1;
-        add_choice("Vibration", "How strongly the controller shakes: when you're hit, your car is destroyed, you fire a weapon or "
-                   "the machine guns, or you're held by Mr. Slam's claw or Twister's tornado.",
+        add_choice("Vibration", "How strongly the controller shakes when you're hit, grabbed, or destroyed, and when you fire.",
                    get_rumble, set_rumble, p, rumble_values, 5)->small = 1;
-        add_choice("Light bar", "A PlayStation controller's light: your player's color (red, blue, green, yellow), or your team's in "
-                   "team games; your car's health (green, yellow, red, flashing when nearly destroyed); or off.",
+        add_choice("Light bar", "A PlayStation controller's light: your player or team color, your car's "
+                                "health (green, yellow, then red), or off.",
                    get_light_bar, set_light_bar, p, light_bar_values, 3)->small = 1;
         add_choice("Layout","The game's button layout. Changing it resets this player's controller buttons.",
                    get_keypad, set_keypad, p, keypad_values, 4)->small = 1; /* (near last: right above the buttons it sets, the user's) */
@@ -6602,10 +6596,10 @@ static void build(PageId page)
                 add(ROW_HEADER, k ? "Weapons" : "Driving", NULL);
             }
             const char *desc = p >= 2 ? "Left and Right pick the column. X or Enter, then the new button. Triangle or Delete clears it."
-                             : a == 4 ? "D-pad Up and the left stick's Up by default. Left and Right pick the column; X or "
-                                        "Enter, then the new button or key; Triangle or Delete clears it."
-                             : a == 5 ? "D-pad Down and the left stick's Down by default. Left and Right pick the column; X "
-                                        "or Enter, then the new button or key; Triangle or Delete clears it."
+                             : a == 4 ? "Up on the D-pad and left stick by default. Left and Right pick the column; "
+                                        "X or Enter sets it; Triangle or Delete clears it."
+                             : a == 5 ? "Down on the D-pad and left stick by default. Left and Right pick the "
+                                        "column; X or Enter sets it; Triangle or Delete clears it."
                              : a == 2 || a == 3 ? "The D-pad and the left stick by default. Left and Right pick the column; "
                                                   "X or Enter, then the new button or key; Triangle or Delete clears it."
                              : "Left and Right pick the column. X or Enter, then the new button or key. Triangle or Delete clears it.";
@@ -9846,7 +9840,7 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
         static char why[600];
         const Row *sr = &rows[sel];
         if ((sr->rank_check || sr->unranked) && row_unranked(sr))
-            snprintf(why, sizeof why, "%s%sUnranked online: this setting turns Ranked off.", sr->desc ? sr->desc : "", sr->desc ? " " : "");
+            snprintf(why, sizeof why, "%s%sTurns off Ranked.", sr->desc ? sr->desc : "", sr->desc ? " " : "");
         draw_description(&v, (sr->rank_check || sr->unranked) && row_unranked(sr) ? why : sr->desc);
     }
     if (delhold.active) {
@@ -10245,7 +10239,12 @@ static void desc_check(void)
         if (NET_PAGE(pg) || pg == PAGE_LOBBY || pg == PAGE_NET_MODS || pg == PAGE_FRIENDS) continue; /* (network state) */
         build((PageId)pg);
         for (int i = 0; i < row_count; i++) {
+            static char tagged[600];
             const char *p = rows[i].desc;
+            if (p && (rows[i].rank_check || rows[i].unranked)) { /* (with its UNRANKED tag's words) */
+                snprintf(tagged, sizeof tagged, "%s Turns off Ranked.", p);
+                p = tagged;
+            }
             int line = 0;
             while (p && *p && line < DESC_LINES) { /* as draw_description */
                 int n = 0, fit = 0;

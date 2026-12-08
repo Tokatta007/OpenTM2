@@ -84,7 +84,7 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_SPAWN_SPACING] = { "spawn_spacing", "Spread-out spawns", VP_CAT_BALANCING,
         "A car never starts or respawns on top of another: it starts at the clearest spot instead." },
     [VP_COOP_SPECTATE] = { "coop_spectate", "Modern tournament lives", VP_CAT_BALANCING,
-        "Game over only when every player is out of lives; those out watch until the rest win or lose.\nOff: one death with no lives left is game over." },
+        "Game over only when every player is out of lives.\nOff: one death with no lives left is game over." },
     [VP_PHOTO_REWIND] = { "photo_rewind", "Photo mode rewind", VP_CAT_MENUS,
         "Photo mode can go back up to 30 seconds (L2 and R2, X plays from there). Uses about 150 MB.",
         NULL, 0, 0, 1 },
@@ -93,14 +93,15 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_BAL_SHIELD] = { "bal_shield", "No wasted shield", VP_CAT_BALANCING,
         "Casting the shield while one is already up is refused and costs nothing (originally it took the energy)." },
     [VP_BAL_HELD_SHIELD] = { "bal_held_shield", "Fight back when grabbed", VP_CAT_BALANCING,
-        "A player held by Mr. Slam's claw or caught in Twister's tornado can still shoot, raise a shield, and use other energy attacks except mines and the jump." },
+        "While held by Mr. Slam or Twister, you can still shoot, shield, and use "
+        "energy attacks (except mines and the jump)." },
     [VP_BAL_MINES] = { "bal_mines", "Permanent mines", VP_CAT_BALANCING,
         "Mines stay until something drives over them. Each driver keeps at most 3: a 4th removes their oldest." },
     [VP_BAL_FREEZE] = { "bal_freeze", "Freeze diminishing returns", VP_CAT_BALANCING,
         "A car frozen again while frozen, or within a second of thawing, is frozen half as long as the last time." },
     [VP_BAL_RICOCHET] = { "bal_ricochet", "Safe ricochet launch", VP_CAT_BALANCING,
-        "A ricochet bomb fired while driving fast no longer hits its own car before it gets clear, and one that can't be "
-        "fired (too many in the arena) isn't used up." },
+        "A ricochet bomb fired at high speed doesn't hit your own car, and one that "
+        "can't be fired (too many out) isn't used up." },
     [VP_BAL_GUNS] = { "bal_guns", "No chance machine guns", VP_CAT_BALANCING,
         "Every machine-gun bullet that connects does damage; the original flipped a coin per bullet. The same damage on average." },
     [VP_BAL_HAMMERHEAD] = { "bal_hammerhead", "Hammerhead balancing", VP_CAT_CHARACTERS,
@@ -131,23 +132,25 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_CARSEL_BORDERS] = { "carsel_borders", "Color borders in car select", VP_CAT_CAR_SELECT,
         "With 2-4 players, each big portrait gets a border and a P1-P4 tag in the player's color." },
     [VP_BAL_ROADKILL] = { "bal_roadkill", "Roadkill balancing", VP_CAT_CHARACTERS,
-        "His boomerang does 12 damage going out (was 10) and 40 coming back, and always gives its charge back when it returns to his car. The original sometimes let it vanish next to him." },
+        "His boomerang does 12 damage going out (was 10) and 40 coming back, and "
+        "always returns its charge when it reaches his car." },
     [VP_BAL_GUN_RANGE] = { "bal_gun_range", "Machine gun range", VP_CAT_BALANCING,
         "Machine-gun bullets fly 25% farther before they fade, as in the PC version." },
     [VP_BAL_PICKUP_PASS] = { "bal_pickup_pass", "Shots through pickups", VP_CAT_BALANCING,
-        "Ricochet bombs, missiles, bullets, and Dark Tooth's swoop pass through pickups. The original could trap a ricochet bomb between a pickup and a wall." },
+        "Ricochet bombs, missiles, bullets, and Dark Tooth's swoop pass through "
+        "pickups, so bombs can't get stuck behind one." },
     [VP_BAL_AI_LAVA] = { "bal_ai_lava", "Computer cars burn in lava", VP_CAT_BALANCING,
-        "In Challenge Matches and Survival, computer cars burn in lava like players (not with hazards off). Tournaments keep the original: they burn only near their target." },
+        "In Challenge Matches and Survival, computer cars burn in lava like players (unless hazards are off)." },
     [VP_BAL_SLAM] = { "bal_slam", "Mr. Slam balancing", VP_CAT_CHARACTERS,
         "No pickups or special while his arm swings. His shield and machine guns still work." },
     [VP_AI_UNJAM] = { "ai_unjam", "Computer cars unjam", VP_CAT_BALANCING,
-        "Computer cars stuck against other cars back out and take another way, instead of piling up. On levels with "
-        "broken route data (Roof Tops), they follow the level's routes instead of driving into roof edges." },
+        "Computer cars stuck against each other back out and go around. On Roof "
+        "Tops, they no longer drive into the roof edges." },
     [VP_STEADY_SHADOW] = { "steady_shadow", "Steady car shadows", VP_CAT_BUG_FIX,
         "Car shadows follow the car's tilt without rocking with its suspension, so they no longer grow and shrink." },
     [VP_GLACIER_FIRE] = { "glacier_fire", "Antarctica's fire missile", VP_CAT_BUG_FIX,
-        "The fire missile pickup on Antarctica's ice floes can be picked up. The original placed it inside an "
-        "invisible box that kept every car from collecting it. Always on online." },
+        "The fire missile on Antarctica's ice floes can be picked up. The original "
+        "trapped it in an invisible box. Always on online." },
     [VP_PASSWORDS_OFF] = { "passwords_off", "Remove password menu", VP_CAT_MENUS,
         "Saving and progression has made passwords obsolete. Feel free to turn it back on for nostalgia." },
 };
