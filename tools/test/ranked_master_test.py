@@ -211,7 +211,7 @@ try:
         for part in reports(b'MATCHBAD', rules(), bad, []):
             send(sock, i, REPORT, part)
     for m in range(15):
-        rep = reports(b'GROUP%03d' % m, rules(), pl, kills)
+        rep = reports(b'%03dGROUP' % m, rules(), pl, kills)
         for i in (0, 1, 2):
             for part in rep:
                 send(sock, i, REPORT, part)
@@ -220,6 +220,16 @@ try:
     flags = (WORK / 'tm2_flags.log').read_text(encoding='utf-8') if (WORK / 'tm2_flags.log').exists() else ''
     after = json.loads((WORK / 'tm2_ranked.json').read_text(encoding='utf-8'))['totals']['matches']
     check('impossible numbers: refused and flagged', 'impossible numbers' in flags and after == before + 15)
+    # 10. v1.1.14 and before: key bytes 4-6 a count each machine keeps itself (machines that joined at different times
+    # differ there): one match; and a Deathmatch score below 0 (more suicides than kills): 0, not refused
+    neg = [player(ids[0], 0, 0, 7, 0xFF, 1, 1, 2, 0, 300), player(ids[1], 1, 1, 8, 0xFF, 2, 0, 0xFFFE, 1, 50),
+           player(ids[2], 2, 2, 9, 0xFF, 3, 0, 0, 1, 20)]
+    for i in (0, 1, 2):
+        for part in reports(b'DIFF' + bytes([7 + 5 * i, i, 0]) + b'M', rules(), neg, []):
+            send(sock, i, REPORT, part)
+    time.sleep(1.5)
+    last = json.loads((WORK / 'tm2_ranked.json').read_text(encoding='utf-8'))['totals']['matches']
+    check('machines that joined at different times: one match, counted', last == after + 1)
     check('the same players 15 times in a day: flagged once, with their wins', flags.count('15 ranked matches together') == 1 and
           'Alpha' in flags and '15 wins' in flags)
 finally:

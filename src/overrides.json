@@ -87,6 +87,7 @@
   "800E7EDC": "wrap:vp_AiCarDrive",
   "80124384": "wrap:feat_Target",
   "801334C0": "wrap:vp_LevelStart",
+  "800EF5D0": "wrap:vp_CarUpdateContacts",
   "8012CC10": "wrap:vp_CarAccept",
   "8014DA30": "wrap:vp_FileLoad",
   "80120EF4": "wrap:vp_InstallImage",

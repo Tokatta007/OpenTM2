@@ -115,6 +115,8 @@ static struct {
     uint16_t tag;                        /* this match's (from its seed): its session's packets only */
     uint32_t sent_ms;                    /* the last send while waiting (SEND_EVERY_MS apart: no packet a millisecond) */
     char names[NG_PLAYERS][LOBBY_NAME];          /* every human's name, as the match began (a machine gone: still known) */
+    uint8_t ids[NG_PLAYERS][8];          /* every human's online id (0: a guest), and its machine's first human: as the match */
+    uint8_t mfirst[NG_PLAYERS];          /* began, or as they dropped in (the Ranked report: the same on every machine) */
     uint8_t *raw;                        /* a state as killcam_state_save writes it */
     uint8_t *pend;                       /* the host's state as it came (packed), kept until this machine's battle step */
     int pend_len;
@@ -1876,6 +1878,8 @@ static void dropin_learn(void)
             int h = f + i;
             if (h < from) continue;
             snprintf(ng.names[h], sizeof ng.names[h], "%s", v->m[n].p[i].name);
+            memcpy(ng.ids[h], v->m[n].p[i].online_id, sizeof ng.ids[h]);
+            ng.mfirst[h] = (uint8_t)f;
             ng.mid[h] = v->m[n].id;
             humans_add(h, n == ng.node ? i : -1, v->m[n].p[i].table);
             if (v->m[n].p[i].team >= 0) battle_match()->player_team[h & 15] = (uint8_t)v->m[n].p[i].team;
@@ -2016,9 +2020,14 @@ int netplay_match_begin(void)
     ng.first = watch || serve ? 0 : v->start.first[ng.node];
     ng.count = watch || serve ? 0 : v->m[ng.node].count;
     memset(ng.names, 0, sizeof ng.names);
+    memset(ng.ids, 0, sizeof ng.ids);
     for (int n = 0; n < SES_MAX_NODES; n++)
-        for (int j = 0; v->start.first[n] != 0xFF && j < v->m[n].count && v->start.first[n] + j < NG_PLAYERS; j++)
-            snprintf(ng.names[v->start.first[n] + j], sizeof ng.names[0], "%s", v->m[n].p[j].name);
+        for (int j = 0; v->start.first[n] != 0xFF && j < v->m[n].count && v->start.first[n] + j < NG_PLAYERS; j++) {
+            int h = v->start.first[n] + j;
+            snprintf(ng.names[h], sizeof ng.names[0], "%s", v->m[n].p[j].name);
+            memcpy(ng.ids[h], v->m[n].p[j].online_id, sizeof ng.ids[h]);
+            ng.mfirst[h] = v->start.first[n];
+        }
     ng.humans = v->start.humans;
     void vp_back_reset(void); /* vplus/fixes.c: no vote to go back to the lobby passed yet */
     vp_back_reset();
@@ -2040,6 +2049,15 @@ int netplay_match_begin(void)
     ng.saw_match_on = rejoin || lobby_view(lob)->match_on; /* (let back in: a match was on; the end may come before
                                                             * this machine's battle has even loaded) */
     return match_open(&net, slots, v->start.delay ? v->start.delay : netplay_input_delay(), rejoin);
+}
+/* human h of the match for the Ranked report: its online id (all 0: a guest) and its machine's first human. 0: not in it
+ * any more (its machine left: at the same step on every machine) */
+int netplay_match_human(int h, const uint8_t **id, int *machine)
+{
+    if (h < 0 || h >= ng.humans || h >= NG_PLAYERS || ((ng.gone >> h) & 1)) return 0;
+    *id = ng.ids[h];
+    *machine = ng.mfirst[h];
+    return 1;
 }
 /* back in the lobby: the match over on this machine */
 void netplay_match_end(void)

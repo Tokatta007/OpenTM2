@@ -381,6 +381,9 @@ static void apply(const uint8_t *p, const uint8_t *kb, int nk)
 }
 
 /* ---- the reports ---- */
+/* the same match: the seed (4 bytes) and the last byte (a stage or a level). The 3 between were, up to v1.1.14, the starts
+ * the sender's PC had seen: fewer on one that joined later, so its report never met the others' */
+static int same_key(const uint8_t *a, const uint8_t *b) { return !memcmp(a, b, 4) && a[7] == b[7]; }
 static uint64_t fnv64(const uint8_t *b, int n, uint64_t h) { for (int i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211ull; return h; }
 static void log_report(const uint8_t *key, const Sender *s)
 {
@@ -408,7 +411,7 @@ void ranked_report(const uint8_t *d, int n, uint32_t now)
         return;
     Pend *pd = NULL, *free_one = NULL;
     for (int k = 0; k < PEND; k++) {
-        if (pend[k].used && pend[k].kind == 0 && !memcmp(pend[k].key, q, 8)) pd = &pend[k];
+        if (pend[k].used && pend[k].kind == 0 && same_key(pend[k].key, q)) pd = &pend[k];
         if (!pend[k].used && !free_one) free_one = &pend[k];
     }
     if (!pd) {
@@ -434,6 +437,10 @@ void ranked_report(const uint8_t *d, int n, uint32_t now)
         int count = q[11 + O_COUNT], len = O_PLAYERS + count * MASTER_REPORT_PLAYER_BYTES;
         if (count < 2 || count > SENDERS || m < 11 + len || len > P0_MAX) return;
         memcpy(s->p0, q + 11, (size_t)len);
+        for (int i = 0; i < count; i++) { /* (kills below 0, a Deathmatch's suicides up to v1.1.14: 0, not an impossible number) */
+            uint8_t *e = s->p0 + O_PLAYERS + i * MASTER_REPORT_PLAYER_BYTES;
+            if (e[15] & 0x80) e[14] = e[15] = 0;
+        }
         s->p0n = len;
         s->nk = (int)u16(s->p0 + O_NK);
         if (s->nk > KILLS || parts != 1 + (s->nk + MASTER_REPORT_KILLS_PART - 1) / MASTER_REPORT_KILLS_PART) { s->p0n = 0; return; }
@@ -478,7 +485,7 @@ void ranked_record(const uint8_t *d, int n, uint32_t now)
     if (!listed) return;
     Pend *pd = NULL, *free_one = NULL;
     for (int k = 0; k < PEND; k++) {
-        if (pend[k].used && pend[k].kind == 1 && !memcmp(pend[k].key, q, 8)) pd = &pend[k];
+        if (pend[k].used && pend[k].kind == 1 && same_key(pend[k].key, q)) pd = &pend[k];
         if (!pend[k].used && !free_one) free_one = &pend[k];
     }
     if (!pd) {

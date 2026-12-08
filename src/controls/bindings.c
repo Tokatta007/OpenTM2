@@ -62,20 +62,20 @@ const char *const bind_action_names[BIND_ACTIONS] = {
     "Tight turn", "Turbo", "Fire weapon", "Machine gun", "Previous weapon", "Next weapon",
 };
 
-const char *const bind_button_names[BIND_TOUCHPAD + 1] = {
+const char *const bind_button_names[BIND_BUTTONS_ALL + 1] = {
     "-", "SELECT", "START", "L1", "L2", "UP", "DOWN", "LEFT", "RIGHT",
     "R1", "R2", "TRIANGLE", "CROSS", "SQUARE", "CIRCLE", "L3", "R3", "RS UP", "RS DOWN", "RS LEFT", "RS RIGHT",
-    "LS UP", "LS DOWN", "LS LEFT", "LS RIGHT", "TOUCHPAD",
+    "LS UP", "LS DOWN", "LS LEFT", "LS RIGHT", "TOUCHPAD", "PS",
 };
-const char *const bind_button_names_xbox[BIND_TOUCHPAD + 1] = {
+const char *const bind_button_names_xbox[BIND_BUTTONS_ALL + 1] = {
     "-", "VIEW", "MENU", "LB", "LT", "UP", "DOWN", "LEFT", "RIGHT",
     "RB", "RT", "Y", "A", "X", "B", "LS", "RS", "RS UP", "RS DOWN", "RS LEFT", "RS RIGHT",
-    "LS UP", "LS DOWN", "LS LEFT", "LS RIGHT", "SHARE",
+    "LS UP", "LS DOWN", "LS LEFT", "LS RIGHT", "SHARE", "GUIDE",
 };
-static const char *const button_keys[BIND_TOUCHPAD + 1] = {
+static const char *const button_keys[BIND_BUTTONS_ALL + 1] = {
     "default", "select", "start", "l1", "l2", "up", "down", "left", "right",
     "r1", "r2", "triangle", "cross", "square", "circle", "l3", "r3", "rs_up", "rs_down", "rs_left", "rs_right",
-    "ls_up", "ls_down", "ls_left", "ls_right", "touchpad",
+    "ls_up", "ls_down", "ls_left", "ls_right", "touchpad", "guide",
 };
 
 const char *const bind_extra_names[BIND_EXTRAS] = {"Next song", "Previous song", "Push to talk", "Scoreboard", "Quit game",
@@ -141,7 +141,7 @@ static const char *const layout_keys[4] = {"standard", "run_n_gun", "control_fre
 int bind_extra_button(int i) { return i >= 0 && i < BIND_EXTRAS ? extra_button[i] : 0; }
 void bind_set_extra_button(int i, int button)
 {
-    if (i >= 0 && i < BIND_EXTRAS && button >= 0 && button <= BIND_TOUCHPAD) extra_button[i] = button;
+    if (i >= 0 && i < BIND_EXTRAS && button >= 0 && button <= BIND_BUTTONS_ALL) extra_button[i] = button;
 }
 int bind_extra_key(int i) { return i >= 0 && i < BIND_EXTRAS ? extra_key[i] : 0; }
 /* an energy attack's button: its own, else (Easy Energy Attacks on) the first four's D-pad direction, Up freeze, Down
@@ -366,6 +366,42 @@ void bind_reset(int player)
     }
 }
 
+void bind_reset_all(int player)
+{
+    if (player < 0 || player > 3) return;
+    bind_reset(player);
+    if (player < 2) settings_game.keypad[player] = 0;
+    else keypad34[player - 2] = 0;
+    memset(energy_button[player], 0, sizeof energy_button[player]);
+    if (player < 2) memset(energy_key[player], 0, sizeof energy_key[player]);
+    if (player == 1) memset(keys[1], 0, sizeof keys[1]);
+    if (player) return;
+    static const int pad_default[BIND_PADS] = {SDL_SCANCODE_RETURN, SDL_SCANCODE_BACKSPACE};
+    static const int extra_default[BIND_EXTRAS] = {SDL_SCANCODE_PAGEDOWN, SDL_SCANCODE_PAGEUP, SDL_SCANCODE_V, SDL_SCANCODE_TAB,
+                                                   SDL_SCANCODE_ESCAPE, SDL_SCANCODE_T};
+    for (int a = 0; a < BIND_ACTIONS; a++) bind_set_key(0, a, default_keys[a]); /* (taken from whatever had them) */
+    for (int w = 0; w < BIND_PADS; w++) bind_set_pad_key(w, pad_default[w]);
+    for (int i = 0; i < BIND_EXTRAS; i++) {
+        bind_set_extra_key(i, extra_default[i]);
+        extra_button[i] = i == BIND_SCOREBOARD ? BIND_TOUCHPAD : 0;
+    }
+}
+
+int bind_key_used(int scancode)
+{
+    for (int p = 0; p < 2; p++) {
+        for (int a = 0; a < BIND_ACTIONS; a++)
+            if (keys[p][a] == scancode) return 1;
+        for (int i = 0; i < BIND_ENERGY; i++)
+            if (energy_key[p][i] == scancode) return 1;
+    }
+    for (int i = 0; i < BIND_EXTRAS; i++)
+        if (extra_key[i] == scancode) return 1;
+    for (int i = 0; i < BIND_PADS; i++)
+        if (pad_key[i] == scancode) return 1;
+    return 0;
+}
+
 int bind_is_custom(int player)
 {
     if (player < 0 || player > 3) return 0;
@@ -430,7 +466,7 @@ int bind_ini_key(const char *key, const char *val)
         size_t n = strlen(name);
         if (strncmp(key, name, n)) continue;
         if (!key[n]) {
-            for (int b = 0; b <= BIND_TOUCHPAD; b++)
+            for (int b = 0; b <= BIND_BUTTONS_ALL; b++)
                 if (!strcmp(val, b ? button_keys[b] : "none")) extra_button[i] = b;
             return 1;
         }
