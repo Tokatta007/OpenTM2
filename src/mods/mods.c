@@ -567,6 +567,15 @@ static Switch *switch_of(const char *uid, int add)
     w->on = 1;
     return w;
 }
+static int use_mods = 1; /* Options > Mods, Use mods (Joodeh's, 2026-12-08): off, none is on; each one's own switch kept */
+int mods_used(void) { return use_mods; }
+void mods_set_used(int on)
+{
+    if (use_mods == on) return;
+    use_mods = on;
+    generation++;
+    settings_save_section("mods");
+}
 static int cpu_characters = 1; /* random computer drivers include the characters that are on */
 int mods_cpu_characters(void) { return cpu_characters; }
 void mods_set_cpu_characters(int on)
@@ -585,6 +594,7 @@ void mods_set_cpu_skins(int on)
 }
 void mods_ini_key(const char *key, const char *val)
 {
+    if (!SDL_strcasecmp(key, "use_mods")) { use_mods = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "random_skins")) { cpu_skins = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "random_characters")) { cpu_characters = SDL_strcasecmp(val, "off") != 0; return; }
     Switch *w = switch_of(key, 1);
@@ -592,7 +602,9 @@ void mods_ini_key(const char *key, const char *val)
 }
 void mods_ini_write(FILE *f)
 {
-    fprintf(f, "[mods]\n; random_characters: Random computer drivers include the mod characters that are on (Challenge Match,\n"
+    fprintf(f, "[mods]\n; use_mods: off, no mod is used (a server's still are); each one's own switch below is kept\nuse_mods = %s\n",
+            use_mods ? "on" : "off");
+    fprintf(f, "; random_characters: Random computer drivers include the mod characters that are on (Challenge Match,\n"
                ";   Custom Tournament, Survival; never the game's Tournament): on or off\n");
     fprintf(f, "random_characters = %s\n", cpu_characters ? "on" : "off");
     fprintf(f, "; random_skins: Random computer drivers can wear the skins that are on (the same places): on or off\n");
@@ -635,6 +647,7 @@ int mod_on(const Mod *m)
         return 0;
     }
     if (m->alt) return 0; /* (a server's other version: offline the player's own) */
+    if (!use_mods) return 0;
     const Switch *w = switch_of(m->uid, 0);
     return !w || w->on;
 }

@@ -32,6 +32,7 @@ const VpChangeId vp_menu_order[VP_COUNT] = {
     VP_STEADY_SHADOW, VP_GLACIER_FIRE,
     VP_LIVES_PER_LEVEL, VP_COOP_SPECTATE, VP_NO_ROUND_RESTARTS, VP_SPAWN_SPACING, VP_AI_UNJAM, VP_BAL_PICKUPS, VP_BAL_MISSILES,
     VP_BAL_GUNS, VP_BAL_GUN_RANGE, VP_BAL_SHIELD, VP_BAL_HELD_SHIELD, VP_BAL_MINES, VP_BAL_FREEZE, VP_BAL_RICOCHET, VP_BAL_PICKUP_PASS, VP_BAL_AI_LAVA,
+    VP_FIRE_KILLS, VP_NO_WALL_DAMAGE,
     VP_BAL_ROADKILL, VP_BAL_TWISTER, VP_BAL_AXEL, VP_BAL_SHADOW, VP_BAL_HAMMERHEAD, VP_BAL_OUTLAW2, VP_BAL_GRIMM, VP_BAL_GRASSHOPPER,
     VP_BAL_THUMPER, VP_BAL_SLAM, VP_BAL_MINION,
 };
@@ -141,6 +142,10 @@ const VpChange vp_changes[VP_COUNT] = {
         "pickups, so bombs can't get stuck behind one." },
     [VP_BAL_AI_LAVA] = { "bal_ai_lava", "Computer cars burn in lava", VP_CAT_BALANCING,
         "In Challenge Matches and Survival, computer cars burn in lava like players (unless hazards are off)." },
+    [VP_FIRE_KILLS] = { "fire_kills", "Deadly fire", VP_CAT_BALANCING,
+        "A car on fire can burn to death, as in Twisted Metal 3 and 4. Always off online.", NULL, 0, 0, 1 },
+    [VP_NO_WALL_DAMAGE] = { "no_wall_damage", "No wall damage", VP_CAT_BALANCING,
+        "Crashing into a wall doesn't hurt your car. Always off online.", NULL, 0, 0, 1 },
     [VP_BAL_SLAM] = { "bal_slam", "Mr. Slam balancing", VP_CAT_CHARACTERS,
         "No pickups or special while his arm swings. His shield and machine guns still work." },
     [VP_AI_UNJAM] = { "ai_unjam", "Computer cars unjam", VP_CAT_BALANCING,
@@ -183,6 +188,7 @@ int vp_online_rules(void)
 int vp_on(VpChangeId id)
 {
     if (vp_retired(id)) return 0;
+    if ((id == VP_FIRE_KILLS || id == VP_NO_WALL_DAMAGE) && vp_online_rules()) return 0;
     init();
     if (id == VP_FINAL_KILL_CAM && ui_net_kill_cam() >= 0) return ui_net_kill_cam() > 0;
     /* Duplicate cars: only with the decomp's car groups in the build (request 32 step 1: every car its own group

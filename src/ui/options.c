@@ -1364,6 +1364,8 @@ static void set_discord(int a, int v) /* (0 the status, 1 Join) */
     settings_save_section("network");
 }
 static void set_ping_assist(int a, int v) { (void)a; settings_ping_assist = v != 0; settings_save_section("network"); }
+static int get_use_mods(int a) { (void)a; return mods_used(); }
+static void set_use_mods(int a, int v) { (void)a; mods_set_used(v); rebuild_page = 1; } /* (the rows under it) */
 static int get_cpu_characters(int a) { (void)a; return mods_cpu_characters(); }
 static void set_cpu_characters(int a, int v) { (void)a; mods_set_cpu_characters(v); }
 static int get_cpu_skins(int a) { (void)a; return mods_cpu_skins(); }
@@ -5730,6 +5732,7 @@ static void build(PageId page)
         else add_page("Game discs", PAGE_DISCS, "Recommended: add the 1997 PC version (its disc image or folder) for menu pictures twice as sharp. The game restarts into its setup.");
         rows[row_count - 1].text = *settings_pc_version() ? "PS1 + PC" : "PS1 ONLY";
         add_page("Mods", PAGE_MODS, "Skins, cars, arenas and tournaments from your mods folder: turn each on or off.");
+        if (!mods_used()) rows[row_count - 1].text = "OFF";
         { /* (macOS, Linux: a hidden folder; the Steam Deck's Game Mode opens no window, so its path too: Joodeh's, 2026-12-08) */
             static char where[700];
 #ifdef _WIN32
@@ -5843,15 +5846,19 @@ static void build(PageId page)
         static const char *const descs3[3] = {"New looks for the game's cars: turn each on or off.",
                                               "Cars of their own, after the game's in car select: turn each on or off.",
                                               "New arenas, in every arena list: turn each on or off."};
-        add_choice("Mod Cars in Random", "On: Random computer drivers can be mod cars, in Challenge Match, Custom "
+        add_choice("Use mods", "Off: no mods, and your choices are kept for when it's on again. Servers you join still use theirs.",
+                   get_use_mods, set_use_mods, 0, onoff_values, 2);
+        Row *rc = add_choice("Mod Cars in Random", "On: Random computer drivers can be mod cars, in Challenge Match, Custom "
                    "Tournament, and Survival.", get_cpu_characters, set_cpu_characters, 0, onoff_values, 2);
-        add_choice("Mod Skins in Random", "On: Random computer drivers can wear the skins that are on, in Challenge Match, "
+        rc->locked = !mods_used();
+        rc = add_choice("Mod Skins in Random", "On: Random computer drivers can wear the skins that are on, in Challenge Match, "
                    "Custom Tournament, and Survival.", get_cpu_skins, set_cpu_skins, 0, onoff_values, 2);
+        rc->locked = !mods_used();
         for (int k = 0; k < 3; k++) {
             int n = 0;
             for (int i = 0; i < mods_count(); i++) n += mods_get(i)->kind == kinds[k];
             snprintf(counts[k], sizeof counts[k], "%d", n);
-            add_page(names[k], PAGE_MOD_LIST, descs3[k]);
+            add_page(names[k], mods_used() ? PAGE_MOD_LIST : PAGE_NONE, mods_used() ? descs3[k] : "Turn on Use mods first.");
             rows[row_count - 1].arg = kinds[k];
             rows[row_count - 1].text = counts[k];
         }
