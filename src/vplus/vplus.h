@@ -12,13 +12,14 @@
 #include <stdio.h>
 #include <stdint.h>
 
-typedef enum { /* in the order the Options page lists them (Balancing, the longest, last) */
+typedef enum { /* in the order the Options page lists them (Balancing, the longest, late) */
     VP_CAT_CAR_SELECT,
     VP_CAT_MENUS,
     VP_CAT_BATTLE,          /* what a battle shows: kill messages, the kill cam, Santa */
     VP_CAT_BUG_FIX,
     VP_CAT_BALANCING,       /* "Global Balancing": the rules for everyone */
     VP_CAT_CHARACTERS,      /* "Character Balancing": each car's own */
+    VP_CAT_OPTIONAL,        /* "Optional Settings": off in both presets (plus_off), the player turns them on */
     VP_CAT_COUNT
 } VpCategory;
 

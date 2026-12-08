@@ -20,6 +20,7 @@ const char *const vp_category_names[VP_CAT_COUNT] = {
     [VP_CAT_MENUS] = "Menus",
     [VP_CAT_CAR_SELECT] = "Car Select",
     [VP_CAT_BATTLE] = "Battle",
+    [VP_CAT_OPTIONAL] = "Optional Settings",
 };
 
 /* the user's order (2026-10-28): like options side by side; the characters as car select has them (Roadkill first) */
@@ -142,9 +143,9 @@ const VpChange vp_changes[VP_COUNT] = {
         "pickups, so bombs can't get stuck behind one." },
     [VP_BAL_AI_LAVA] = { "bal_ai_lava", "Computer cars burn in lava", VP_CAT_BALANCING,
         "In Challenge Matches and Survival, computer cars burn in lava like players (unless hazards are off)." },
-    [VP_FIRE_KILLS] = { "fire_kills", "Deadly fire", VP_CAT_BALANCING,
+    [VP_FIRE_KILLS] = { "fire_kills", "Deadly fire", VP_CAT_OPTIONAL,
         "A car on fire can burn to death, as in Twisted Metal 3 and 4. Always off online.", NULL, 0, 0, 1 },
-    [VP_NO_WALL_DAMAGE] = { "no_wall_damage", "No wall damage", VP_CAT_BALANCING,
+    [VP_NO_WALL_DAMAGE] = { "no_wall_damage", "No wall damage", VP_CAT_OPTIONAL,
         "Crashing into a wall doesn't hurt your car. Always off online.", NULL, 0, 0, 1 },
     [VP_BAL_SLAM] = { "bal_slam", "Mr. Slam balancing", VP_CAT_CHARACTERS,
         "No pickups or special while his arm swings. His shield and machine guns still work." },
