@@ -5738,7 +5738,8 @@ static void build(PageId page)
 #ifdef _WIN32
             snprintf(where, sizeof where, "Where your mods, replays, screenshots, and music are.");
 #else
-            snprintf(where, sizeof where, "Your mods, replays, screenshots, and music are in\n%s", folder);
+            const char *ui_folder(void); /* (below) */
+            snprintf(where, sizeof where, "Your mods, replays, screenshots, and music are in\n%s", ui_folder());
 #endif
             add_page("Open game folder", PAGE_ACTION, where);
             rows[row_count - 1].act = ACT_OPEN_FOLDER;
