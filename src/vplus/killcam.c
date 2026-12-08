@@ -625,9 +625,8 @@ static void rw_step(void) /* each SetFrameStart while rewinding: a frame played 
     rw_frame++;
     int stop = 0;
     if (rw == 2) { /* playing: X stops it there; O back to the present (and the pause menu) at once */
-        uint16_t input_pad_buttons(void);
         static uint16_t prev = 0xFFFF;
-        uint16_t live = M.live_input ? input_pad_buttons() : 0, pr = (uint16_t)(live & ~prev);
+        uint16_t live = M.live_input ? input_skip_buttons() : 0, pr = (uint16_t)(live & ~prev);
         prev = live;
         stop = (pr & 0x6000) != 0;
         if (pr & 0x2000) rw_back_now = 1;
@@ -721,6 +720,8 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
             fputc('\n', stderr);
         }
     }
+    static uint16_t skip_prev;
+    if (state != 2) skip_prev = 0xFFFF; /* (X held from the battle into the kill cam: not a press) */
     if (rw) { rw_step(); return; }
     if (state == 2 && rw_requested) { /* photo mode rewind asked for during the kill cam: the battle back, then the moment */
         sounds_stop();
@@ -733,10 +734,8 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
         return; /* (the next frame starts the rewind) */
     }
     if (state == 2) {
-        /* X (a local game: any controller here) skips the rest of it */
-        uint16_t input_pad_buttons(void); /* runtime/input.c: every gamepad and the keyboard, set = held */
-        static uint16_t skip_prev = 0xFFFF;
-        uint16_t live = M.live_input ? input_pad_buttons() : 0, skip = (uint16_t)(live & ~skip_prev & 0x4000);
+        /* X (a local game: any controller here, or the keyboard's X) skips the rest of it */
+        uint16_t live = M.live_input ? input_skip_buttons() : 0, skip = (uint16_t)(live & ~skip_prev & 0x4000);
         skip_prev = live;
         if (getenv("TM2PC_TEST_KILLCAM_SKIP")) skip = 1; /* tests: every shot skipped at once (the others still watching: their wait) */
         if (skip) replay_frame = kill_frame + AFTER; /* this shot ends: the next one (the last: the battle back) */

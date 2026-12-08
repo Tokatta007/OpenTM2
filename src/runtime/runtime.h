@@ -164,6 +164,7 @@ void cd_audio_skip_vblank(void);
 
 /* input.c: the controllers and keys, for the Controls pages */
 uint16_t input_pad_buttons(void);
+uint16_t input_skip_buttons(void);
 int input_new_key(void);
 int input_controller_count(void);
 void input_set_menu_player(int player); /* the port's menus read player 1's controller (or 2's) and the keyboard */

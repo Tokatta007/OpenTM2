@@ -541,6 +541,14 @@ int mods_scan(const char *game_folder)
 }
 int mods_count(void) { return count; }
 int mods_rescan(void) { return scanned_folder[0] ? mods_scan(scanned_folder) : count; } /* (after a download) */
+void mods_make_folders(void) /* (mods/ and each kind's, for the player to fill: no zip brings them on macOS and Linux) */
+{
+    for (int k = 0; k < MOD_KINDS && scanned_folder[0]; k++) {
+        char dir[640];
+        snprintf(dir, sizeof dir, "%smods/%s", scanned_folder, mod_kind_folders[k]);
+        SDL_CreateDirectory(dir);
+    }
+}
 const char *mods_game_folder(void) { return scanned_folder; }
 
 void settings_save_section(const char *name); /* settings.c */

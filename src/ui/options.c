@@ -478,7 +478,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE,
        ACT_NET_MODE, ACT_NET_REFRESH, ACT_NET_JOIN, ACT_NET_NAME, ACT_NET_GAME, ACT_NET_CREATE, ACT_NET_SAY, ACT_NET_START,
        ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_VOTEKICK, ACT_NET_MAKE_HOST,
        ACT_NET_BAN,
-       ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME, ACT_RP_WATCH, ACT_RP_RENAME, ACT_RP_DELETE,
+       ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_OPEN_FOLDER, ACT_QUIT_GAME, ACT_RP_WATCH, ACT_RP_RENAME, ACT_RP_DELETE,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
        ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_ONLINE_CONN_TEST, ACT_NET_MODS_GET, ACT_NET_PASSWORD, ACT_CONTROLS_RESET }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
 static void lobby_cpu_remove(void);
@@ -5730,6 +5730,16 @@ static void build(PageId page)
         else add_page("Game discs", PAGE_DISCS, "Recommended: add the 1997 PC version (its disc image or folder) for menu pictures twice as sharp. The game restarts into its setup.");
         rows[row_count - 1].text = *settings_pc_version() ? "PS1 + PC" : "PS1 ONLY";
         add_page("Mods", PAGE_MODS, "Skins, cars, arenas and tournaments from your mods folder: turn each on or off.");
+        { /* (macOS, Linux: a hidden folder; the Steam Deck's Game Mode opens no window, so its path too: Joodeh's, 2026-12-08) */
+            static char where[700];
+#ifdef _WIN32
+            snprintf(where, sizeof where, "Where your mods, replays, screenshots, and music are.");
+#else
+            snprintf(where, sizeof where, "Your mods, replays, screenshots, and music are in\n%s", folder);
+#endif
+            add_page("Open game folder", PAGE_ACTION, where);
+            rows[row_count - 1].act = ACT_OPEN_FOLDER;
+        }
         add_page("Quit Game", PAGE_ACTION, "Close OpenTM2 (it asks first).");
         rows[row_count - 1].act = ACT_QUIT_GAME;
         break;
@@ -10270,6 +10280,22 @@ static void desc_check(void)
     lettering();
 }
 
+static void open_folder(void) /* the game's folder in the system's file manager */
+{
+#ifdef _WIN32
+    const char *url = folder[0] ? folder : "."; /* (a path opens as it is) */
+#else
+    char url[3 * sizeof folder + 8], *w = url + snprintf(url, sizeof url, "file://"); /* (a URL: macOS's "Application Support") */
+    for (const char *p = folder; *p; p++)
+        if (SDL_isalnum((unsigned char)*p) || strchr("/-_.~", *p)) *w++ = *p;
+        else w += snprintf(w, 4, "%%%02X", (unsigned char)*p);
+    *w = 0;
+#endif
+    int ok = SDL_OpenURL(url);
+    fprintf(stderr, "options: the game's folder %s%s%s\n", folder, ok ? " opened" : " did not open: ", ok ? "" : SDL_GetError());
+    if (!ok) denied_sound();
+}
+
 static int run(PageId start)
 {
     desc_check();
@@ -10825,6 +10851,8 @@ static int run(PageId start)
                 if (r->act == ACT_QUIT_GAME) { /* the quit question over the menu (Escape's: YES closes, NO stays here) */
                     void ui_quit_ask(void);
                     ui_quit_ask();
+                } else if (r->act == ACT_OPEN_FOLDER) {
+                    open_folder();
                 } else if (r->act == ACT_SETUP) { /* (this game ends: the new one opens the setup window) */
                     setup_restart();
                 } else if (r->act == ACT_UPDATE) { /* the update: download it, or (in place) restart */
@@ -18430,6 +18458,7 @@ static const char *const np_items[5] = {"RESUME", "OPTIONS", "PLAYERS", "TEXT CH
 /* TEXT CHAT (the user's 2026-11-25): the keyboard over the game (this player's car held meanwhile, as in the menu),
  * Start sends: the lobby's chat (one chat in the lobby and the match), the lines under the kill feed a while */
 static int tc_on;                     /* this PC's player typing (pm_open's) */
+int ui_chat_typing(void) { return tc_on; }
 enum { TC_SHOWN = 3, TC_MS = 8000 };
 static struct { char name[24], text[48]; uint8_t col[3]; uint32_t at; } tc_line[TC_SHOWN]; /* (the newest last) */
 static int tc_next = -1;              /* the next lobby chat line to show (-1: from the match's start on) */
@@ -20766,7 +20795,7 @@ static uint64_t video_start;
 static uint16_t video_prev;
 static int video_skip(void) /* a press of X, Start or Circle half a second in (scripted tests: never) */
 {
-    uint16_t b = input_pad_buttons(), pressed = (uint16_t)(b & ~video_prev);
+    uint16_t b = input_skip_buttons(), pressed = (uint16_t)(b & ~video_prev);
     video_prev = b;
     return !script && M.live_input && M.vblanks > video_start + 30 && (pressed & (B_CROSS | B_START | B_CIRCLE));
 }
@@ -20776,7 +20805,7 @@ void ui_mod_ending(int number)
     int mod_car_picture(int number, const char *file, char *path, int size);
     if (mod_car_picture(number, "ending.mpg", path, sizeof path)) { /* its video; then its page only with a story */
         video_start = M.vblanks;
-        video_prev = input_pad_buttons();
+        video_prev = input_skip_buttons();
         int played = mod_video_play(path, video_skip);
         Psyz_VideoSetDisplayRGB24(NULL, 0, 0);
         if (played && !mod_car_picture(number, "ending.txt", path, sizeof path)) return;
@@ -20788,11 +20817,11 @@ void ui_mod_ending(int number)
     Psyz_VideoSetDisplayRGB24Fill(1);
     Psyz_VideoSetDisplayRGB24(canvas.px, canvas.w, canvas.h);
     uint64_t start = M.vblanks;
-    uint16_t prev = input_pad_buttons(); /* (a button held from before: not a press) */
+    uint16_t prev = input_skip_buttons(); /* (a button held from before: not a press) */
     for (;;) {
         rt_vblank();
         Psyz_VideoSetDisplayRGB24(canvas.px, canvas.w, canvas.h);
-        uint16_t b = input_pad_buttons(), pr = (uint16_t)(b & ~prev);
+        uint16_t b = input_skip_buttons(), pr = (uint16_t)(b & ~prev);
         prev = b;
         if (script || !M.live_input ? M.vblanks > start + 180 : M.vblanks > start + 120 && (pr & (B_CROSS | B_START | B_CIRCLE)))
             break;

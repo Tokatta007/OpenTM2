@@ -50,6 +50,7 @@ extern const char *const mod_kind_folders[MOD_KINDS]; /* "characters", "skins", 
 
 int mods_scan(const char *game_folder); /* reads <game folder>/mods: the count found */
 int mods_rescan(void);              /* again (a download added one) */
+void mods_make_folders(void); /* mods/ and each kind's folder, made if missing */
 const char *mods_game_folder(void);
 int mods_count(void);
 const Mod *mods_get(int i);
