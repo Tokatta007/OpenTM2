@@ -29,12 +29,12 @@ enum {
 };
 
 /* the game's button numbers (bindings.h) as PS1 pad bits */
-static const uint16_t button_bits[BIND_TOUCHPAD + 1] = {
+static const uint16_t button_bits[BIND_BUTTONS_ALL + 1] = {
     0, PSX_SELECT, PSX_START, PSX_L1, PSX_L2, PSX_UP, PSX_DOWN, PSX_LEFT, PSX_RIGHT,
     PSX_R1, PSX_R2, PSX_TRIANGLE, PSX_CROSS, PSX_SQUARE, PSX_CIRCLE, PSX_L3, PSX_R3,
     0, 0, 0, 0, /* (the right stick's directions, BIND_STICK..: no PS1 bit, stick_held) */
     0, 0, 0, 0, /* (the left stick's, BIND_LSTICK..: the same) */
-    0, /* (the touchpad: no PS1 bit) */
+    0, 0, /* (the touchpad, the PS button: no PS1 bit) */
 };
 
 static const struct { SDL_Scancode key; uint16_t bits; } menu_keys[] = {
@@ -44,6 +44,21 @@ static const struct { SDL_Scancode key; uint16_t bits; } menu_keys[] = {
     {SDL_SCANCODE_X, PSX_CROSS},         {SDL_SCANCODE_C, PSX_CIRCLE},
     {SDL_SCANCODE_Z, PSX_SQUARE},
 };
+
+/* the menus' keys held, as player 1's buttons in the game. In a battle not a key bound in Controls: it does what it is
+ * bound to alone (the arrows on the weapons also drove, NakedSwoleRat's; Z, X, C also accelerated, turned, braked,
+ * Joodeh's), nor X and C at all (the tight turn's and the brake's keys by default: with another key, theirs no more) */
+int feats_in_battle(void); /* profile/feat_hooks.c: a match is running */
+static uint16_t menu_key_bits(const bool *keys)
+{
+    uint16_t bits = 0;
+    int battle = feats_in_battle();
+    for (unsigned i = 0; keys && i < sizeof menu_keys / sizeof menu_keys[0]; i++) {
+        SDL_Scancode k = menu_keys[i].key;
+        if (keys[k] && !(battle && (k == SDL_SCANCODE_X || k == SDL_SCANCODE_C || bind_key_used(k)))) bits |= menu_keys[i].bits;
+    }
+    return bits;
+}
 
 #define STICK_DEADZONE 12000
 #define TRIGGER_THRESHOLD 8000
@@ -66,11 +81,20 @@ static void mark_players(void)
     static const Uint8 color[4][3] = {{255, 0, 0}, {0, 0, 255}, {0, 255, 0}, {255, 200, 0}};
     for (int i = 0; i < all_count; i++)
         SDL_SetGamepadPlayerIndex(all[i], -1);
-    for (int p = 0; p < PLAYERS; p++)
-        if (pads[p]) {
-            SDL_SetGamepadPlayerIndex(pads[p], p);
-            SDL_SetGamepadLED(pads[p], color[p][0], color[p][1], color[p][2]);
+    /* the light bar: as a controller becomes a player's only. Each second (open_gamepads) put the player's color back over
+     * the health's, which vplus/rumble.c sends once as it changes (Joodeh's DualShock 4, its light always the player's) */
+    void rumble_light_again(int player); /* vplus/rumble.c */
+    static SDL_JoystickID lit[PLAYERS];
+    for (int p = 0; p < PLAYERS; p++) {
+        SDL_JoystickID id = pads[p] ? SDL_GetGamepadID(pads[p]) : 0;
+        if (pads[p]) SDL_SetGamepadPlayerIndex(pads[p], p);
+        if (id && id != lit[p]) {
+            int off = bind_light_bar(p) == 2;
+            SDL_SetGamepadLED(pads[p], off ? 0 : color[p][0], off ? 0 : color[p][1], off ? 0 : color[p][2]);
+            rumble_light_again(p);
         }
+        lit[p] = id;
+    }
     M.pad_connected[1] = pads[1] != 0 || bind_player_has_keys(1);
 }
 
@@ -217,10 +241,14 @@ static bool gamepad_touchpad(SDL_Gamepad *g)
     return SDL_GamepadHasButton(g, SDL_GAMEPAD_BUTTON_TOUCHPAD) ? SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_TOUCHPAD)
                                                                 : SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_MISC1);
 }
+/* the PS button (Xbox: Guide) held (BIND_GUIDE) */
+static bool gamepad_guide(SDL_Gamepad *g) { return g && SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_GUIDE); }
 /* the right stick tilted one way (BIND_STICK + 0 up, 1 down, 2 left, 3 right) past the deadzone */
 static bool stick_held(SDL_Gamepad *g, int b)
 {
-    if (!g || input_pads_off || b < BIND_STICK || b > BIND_LSTICK + 3) return 0;
+    if (!g || input_pads_off || b < BIND_STICK || b > BIND_BUTTONS_ALL) return 0;
+    if (b == BIND_TOUCHPAD) return gamepad_touchpad(g);
+    if (b == BIND_GUIDE) return gamepad_guide(g);
     int left = b >= BIND_LSTICK, d = b - (left ? BIND_LSTICK : BIND_STICK);
     int v = SDL_GetGamepadAxis(g, d < 2 ? (left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)
                                         : (left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX));
@@ -230,6 +258,7 @@ static bool stick_held(SDL_Gamepad *g, int b)
 static bool extra_button_held(SDL_Gamepad *g, uint16_t bits, int b)
 {
     if (b == BIND_TOUCHPAD) return gamepad_touchpad(g);
+    if (b == BIND_GUIDE) return gamepad_guide(g);
     if (b >= BIND_STICK && b <= BIND_LSTICK + 3) return stick_held(g, b);
     return b > 0 && b <= BIND_BUTTONS_ALL && (bits & button_bits[b]);
 }
@@ -240,11 +269,11 @@ int input_stick_bits(int p)
 {
     if (p < 0 || p >= PLAYERS || input_pads_off) return 0;
     int m = 0;
-    for (int d = 0; d < 8; d++) if (stick_held(pads[p], BIND_STICK + d)) m |= 1 << d; /* (bits 4-7: the left stick's) */
+    for (int d = 0; d < 10; d++) if (stick_held(pads[p], BIND_STICK + d)) m |= 1 << d; /* (bits 4-7: the left stick's; 8 the touchpad, 9 PS) */
     const bool *keys = p < 2 ? input_keys(NULL) : NULL;
     for (int a = 0; keys && a < BIND_ACTIONS; a++) {
         int b = bind_button(p, a), k = bind_key(p, a);
-        if (b >= BIND_STICK && b <= BIND_LSTICK + 3 && k > 0 && k < SDL_SCANCODE_COUNT && keys[k]) m |= 1 << (b - BIND_STICK);
+        if (b >= BIND_STICK && b <= BIND_BUTTONS_ALL && k > 0 && k < SDL_SCANCODE_COUNT && keys[k]) m |= 1 << (b - BIND_STICK);
     }
     return m;
 }
@@ -342,8 +371,7 @@ uint16_t input_key_pad_bits(int p) /* a player's PS1 buttons held on the keyboar
 {
     const bool *keys = input_keys(0);
     uint16_t bits = action_key_bits(keys, p);
-    for (unsigned i = 0; keys && p == 0 && i < sizeof menu_keys / sizeof menu_keys[0]; i++)
-        if (keys[menu_keys[i].key]) bits |= menu_keys[i].bits;
+    if (p == 0) bits |= menu_key_bits(keys);
     return bits;
 }
 void input_poll(void)
@@ -365,8 +393,7 @@ void input_poll(void)
     }
     uint16_t p1 = player_pad_bits(0) | action_key_bits(keys, 0);
     uint16_t p2 = player_pad_bits(1) | action_key_bits(keys, 1);
-    for (unsigned i = 0; keys && i < sizeof menu_keys / sizeof menu_keys[0]; i++)
-        if (keys[menu_keys[i].key]) p1 |= menu_keys[i].bits;
+    p1 |= menu_key_bits(keys);
     p1 = start_select_bits(0, p1, 1); /* (in a match: Start and Select as Controls has them) */
     p2 = start_select_bits(1, p2, 0);
     M.pad_connected[1] = pads[1] != 0 || bind_player_has_keys(1); /* keys can change on the Controls page */
@@ -389,7 +416,7 @@ int feats_in_battle(void); /* profile/feat_hooks.c: a match is running */
 static int pad_bind_held(int p, int b)
 {
     if (b <= 0 || p < 0 || p >= PLAYERS || !pads[p]) return 0;
-    if (b >= BIND_STICK && b <= BIND_LSTICK + 3) return stick_held(pads[p], b);
+    if (b >= BIND_STICK && b <= BIND_BUTTONS_ALL) return stick_held(pads[p], b);
     return b <= 16 && (gamepad_bits_ex(pads[p], 0) & button_bits[b]) != 0;
 }
 static uint16_t start_select_bits(int p, uint16_t bits, int with_keys)
@@ -523,7 +550,7 @@ uint16_t input_easy_buttons(int p) /* the D-pad of a player with energy attacks 
     for (int i = 0; i < BIND_ENERGY; i++) {
         int b = bind_energy_button(p, i), k = bind_energy_key(p, i);
         int held = b >= 5 && b <= 8 ? !codes && pads[p] && SDL_GetGamepadButton(pads[p], dpad[b - 5]) /* (the D-pad itself, not the stick) */
-                 : b >= BIND_STICK && b <= BIND_LSTICK + 3 ? stick_held(pads[p], b) /* (the sticks) */
+                 : b >= BIND_STICK && b <= BIND_BUTTONS_ALL ? stick_held(pads[p], b) /* (the sticks) */
                                     : b && (pad & button_bits[b]);
         if (held || (keys && k > 0 && k < SDL_SCANCODE_COUNT && keys[k])) bits |= as[i];
     }
@@ -545,7 +572,7 @@ int input_easy_trade(int p)
     static const SDL_GamepadButton dpad[4] = {SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
                                               SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT};
     int held = b >= 5 && b <= 8 ? pads[p] && SDL_GetGamepadButton(pads[p], dpad[b - 5]) /* (as input_easy_buttons) */
-             : b >= BIND_STICK && b <= BIND_LSTICK + 3 ? stick_held(pads[p], b)
+             : b >= BIND_STICK && b <= BIND_BUTTONS_ALL ? stick_held(pads[p], b)
              : b && (pad & button_bits[b]) != 0;
     return held || (keys && k > 0 && k < SDL_SCANCODE_COUNT && keys[k]);
 }
@@ -620,7 +647,7 @@ int input_scoreboard_held(void)
     int k = bind_extra_key(BIND_SCOREBOARD), b = bind_extra_button(BIND_SCOREBOARD);
     if (keys && k > 0 && k < SDL_SCANCODE_COUNT && keys[k]) return 1;
     for (int i = 0; b && i < all_count; i++)
-        if (extra_button_held(all[i], b == BIND_TOUCHPAD ? 0 : gamepad_bits_ex(all[i], 0), b)) return 1;
+        if (extra_button_held(all[i], b >= BIND_TOUCHPAD ? 0 : gamepad_bits_ex(all[i], 0), b)) return 1;
     return 0;
 }
 
@@ -634,6 +661,12 @@ int input_text_chat_held(void)
     return input_extra_held(BIND_TEXT_CHAT, input_keys(0), gamepad_bits_ex(pads[0], 0));
 }
 
+int input_pad_guide(void) /* any gamepad's PS button (Xbox: Guide) held (the Controls page's capture) */
+{
+    for (int i = 0; i < all_count; i++)
+        if (gamepad_guide(all[i])) return 1;
+    return 0;
+}
 /* Any gamepad's touchpad held (the Controls page's capture: not a PS1 button) */
 int input_pad_touchpad(void)
 {
@@ -685,7 +718,7 @@ int input_quit_button_pressed(void)
         SDL_UpdateGamepads();
         pads_raw = 1;
         for (int i = 0; i < all_count && !held; i++)
-            held = extra_button_held(all[i], b == BIND_TOUCHPAD ? 0 : gamepad_bits_ex(all[i], 0), b);
+            held = extra_button_held(all[i], b >= BIND_TOUCHPAD ? 0 : gamepad_bits_ex(all[i], 0), b);
         pads_raw = 0;
     }
     int pressed = held && !was;

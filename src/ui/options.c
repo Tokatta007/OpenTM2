@@ -60,6 +60,7 @@ void humans_clear_tables(void);
 void humans_local_table(int L, uint8_t out[128]);
 void netplay_match_end(void);
 int netplay_in_match(void);
+int netplay_match_human(int h, const uint8_t **id, int *machine); /* net/game_tm2.c */
 const char *netplay_human_name(int h); /* net/game_tm2.c: a server's match's player h, as it began (NULL: none) */
 #include "menu_fiber.h"
 static void ui_vsync(void) /* presents (and handles window events); tests: the live shot; a server's packets. Inside the online
@@ -479,7 +480,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE,
        ACT_NET_BAN,
        ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME, ACT_RP_WATCH, ACT_RP_RENAME, ACT_RP_DELETE,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
-       ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_ONLINE_CONN_TEST, ACT_NET_MODS_GET, ACT_NET_PASSWORD }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
+       ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_ONLINE_CONN_TEST, ACT_NET_MODS_GET, ACT_NET_PASSWORD, ACT_CONTROLS_RESET }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
 static void lobby_cpu_remove(void);
 static void opponent_values_init(void);
 static const char *car_label(int number);
@@ -1163,6 +1164,7 @@ static int get_map(int a) { (void)a; return settings_game.map; }
 static void set_map(int a, int v) { (void)a; settings_game.map = v; changed |= SAVE_GAMEPLAY; apply_game_settings(); }
 static int get_difficulty(int a) { (void)a; return settings_game.difficulty; }
 static void set_difficulty(int a, int v) { (void)a; settings_game.difficulty = v; changed |= SAVE_GAMEPLAY; apply_game_settings(); }
+static int controls_reset_ask, controls_reset_row; /* (Controls' reset: pressed once; its row) */
 static int get_keypad(int a) { return bind_is_custom(a) ? 4 : settings_game.keypad[a]; }
 static void set_keypad(int a, int v)
 {
@@ -6580,7 +6582,13 @@ static void build(PageId page)
                    "team games; your car's health (green, yellow, red, flashing when nearly destroyed); or off.",
                    get_light_bar, set_light_bar, p, light_bar_values, 3)->small = 1;
         add_choice("Layout","The game's button layout. Changing it resets this player's controller buttons.",
-                   get_keypad, set_keypad, p, keypad_values, 4)->small = 1; /* (last: right above the buttons it sets, the user's) */
+                   get_keypad, set_keypad, p, keypad_values, 4)->small = 1; /* (near last: right above the buttons it sets, the user's) */
+        add_page(controls_reset_ask ? "Press again to reset" : "Reset buttons and keys", PAGE_ACTION,
+                 p ? "Puts this player's controller buttons and keys below back to their defaults."
+                   : "Puts every controller button and keyboard key below back to its default."); /* (Joodeh's, 2026-12-08) */
+        rows[row_count - 1].act = ACT_CONTROLS_RESET;
+        rows[row_count - 1].small = 1;
+        controls_reset_row = row_count - 1;
         /* the actions by what they do (the user's 2026-11-26): driving, then the weapons; Forward and Reverse beside
          * Accelerate and Brake */
         static const int action_order[BIND_ACTIONS] = {0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 10, 11};
@@ -6611,7 +6619,7 @@ static void build(PageId page)
         eh->col1 = "CONTROLLER";
         eh->col2 = "KEYBOARD";
         add(ROW_HEADER, "Energy attacks", NULL); /* (the user's: their own buttons, with the D-pad's option) */
-        static const int energy_order[BIND_ENERGY] = {0, 8, 1, 2, 3, 6, 4, 7, 5}; /* napalm and volley: their own rows, none by
+        static const int energy_order[BIND_ENERGY] = {0, 8, 1, 2, 3, 6, 4, 7, 5, BIND_ENERGY_TRADE}; /* napalm and volley: their own rows, none by
                                                                           * default (Gibbers's), as the Energy page's order */
         for (int k = 0; k < BIND_ENERGY; k++) {
             int i = energy_order[k];
@@ -6657,7 +6665,7 @@ static void build(PageId page)
                                 : i == BIND_TEXT_CHAT ? "Online: opens the chat's keyboard in a match. Start sends, and you're "
                                                         "back in the game. T by default."
                                                 : "Custom music on Random or In order. No controller button by default.",
-                                get_extra_button, set_extra_button, i, bind_button_names, BIND_TOUCHPAD + 1);
+                                get_extra_button, set_extra_button, i, bind_button_names, BIND_BUTTONS_ALL + 1);
             r->tiny = 1;
             r->press = 1;
             r->keys = 1;
@@ -7030,7 +7038,7 @@ static void draw_button(const View *v, int button, int cx, int cy, int size, Tex
     if (button >= 11 && button <= 14) {
         if (kind == 2) draw_xbox_face(v, button, cx, cy, cap_h * 15 / 10, size);
         else draw_ps_symbol(v, button, cx, cy, cap_h * 13 / 10);
-    } else if (button >= 1 && button <= BIND_TOUCHPAD) {
+    } else if (button >= 1 && button <= BIND_BUTTONS_ALL) {
         const char *name = (kind == 2 ? bind_button_names_xbox : bind_button_names)[button];
         text_draw(v->c, name, cx - text_width(name, size) / 2, text_top_for_center(cy, size), size, color);
     } else {
@@ -9748,7 +9756,7 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                         int has_keys = r->extra || (r->padrow ? p_of == 0 : p_of < 2);
                         if (i == sel) { /* the marked column (Left / Right: the user's 2026-11-26) */
                             int b = col == 1 ? alt : button, pad = S(&v, BAR_PAD);
-                            const char *bn = b >= 1 && b <= BIND_TOUCHPAD
+                            const char *bn = b >= 1 && b <= BIND_BUTTONS_ALL
                                                  ? (glyph_kind == 2 ? bind_button_names_xbox : bind_button_names)[b] : "-";
                             int bw = b >= 11 && b <= 14 ? size : text_width(bn, size), cx = X(&v, col == 1 ? ALT_COLUMN : PAD_COLUMN);
                             if (col == 2) draw_bar(&v, right - text_width(key, size) - pad, right + pad, cy, size);
@@ -10397,6 +10405,11 @@ static int run(PageId start)
                 open = 0;
             }
         }
+        if (controls_reset_ask && (page != PAGE_CONTROLS || sel != controls_reset_row)) { /* (moved off it: not pressed) */
+            int at = sel;
+            controls_reset_ask = 0;
+            if (page == PAGE_CONTROLS) { build(page); sel = at; dirty = 1; }
+        }
         if (open && capturing >= 0) { /* the next controller button or key pressed is the row's */
             static const struct { uint16_t bit; int button; } buttons[] = {
                 {B_SELECT, 1}, {B_START, 2}, {1 << 10, 3}, {1 << 8, 4}, {B_UP, 5}, {B_DOWN, 6},
@@ -10425,12 +10438,16 @@ static int run(PageId start)
             else key = 0;                /* (a controller's: only a button) */
             static int touch_before = 1; /* (held when the capture started: not a press) */
             int touch = !script && input_pad_touchpad();
-            if (touch && !touch_before && cr->extra && ccol != 2 && capturing >= 0) { /* the touchpad: only the extra controls (no PS1 button) */
-                cr->set(cr->arg, BIND_TOUCHPAD);
+            int input_pad_guide(void); /* runtime/input.c */
+            static int guide_before = 1;
+            int guide = !script && input_pad_guide();
+            if (((touch && !touch_before) || (guide && !guide_before)) && ccol != 2 && capturing >= 0) { /* the touchpad, the PS button */
+                binding_set_button(cr, ccol, touch && !touch_before ? BIND_TOUCHPAD : BIND_GUIDE);
                 key = 0;
                 capturing = -1;
             }
             touch_before = touch;
+            guide_before = guide;
             int input_pad_stick_any(void);   /* runtime/input.c: any controller's right stick (bit d: BIND_STICK + d) */
             static int stick_before = 0xF;   /* (tilted when the capture started: not a press) */
             int stick = script || ccol == 2 ? 0 : input_pad_stick_any(), stick_new = stick & ~stick_before;
@@ -10815,6 +10832,17 @@ static int run(PageId start)
                     if (update_state() == UPDATE_READY) update_restart();
                     else update_install();
                     build(page);
+                    dirty = 1;
+                } else if (r->act == ACT_CONTROLS_RESET) { /* (twice: it asks first) */
+                    controls_reset_ask = !controls_reset_ask;
+                    if (!controls_reset_ask) {
+                        bind_reset_all(edit_player);
+                        changed |= SAVE_CONTROLS;
+                        apply_game_settings();
+                        fprintf(stderr, "controls: player %d's buttons and keys reset\n", edit_player + 1);
+                    }
+                    build(page);
+                    sel = controls_reset_row;
                     dirty = 1;
                 } else if (r->act == ACT_RECHECK_PADS) {
                     input_recheck();
@@ -16631,6 +16659,9 @@ static uint32_t coop_duel(void)
     int car[4] = {(int8_t)saved[8], (int8_t)saved[9], four_car_of(2), four_car_of(3)}, difficulty = saved[36];
     int mod_cars_human_car(int h), mod_car_is_character(int number); /* vplus/mod_cars.c */
     int number[4]; /* (a mod character's number: its own ending, never its base car's) */
+    int look[4]; /* (the skin, the mod car, or Dark Tooth's second phase each drove: theirs in the duel too, N4h's report) */
+    unsigned mod_dt2_mask(void); /* vplus/mod_cars.c */
+    for (int p = 0; p < 4; p++) look[p] = mod_cars_human_car(p) >= 0x20 ? mod_cars_human_car(p) : car[p] == 14 && (mod_dt2_mask() >> p & 1) ? LOOK_DT2 : car[p];
     for (int p = 0; p < 4; p++) number[p] = mod_cars_human_car(p) >= 0x20 && mod_car_is_character(mod_cars_human_car(p)) ? mod_cars_human_car(p) : -1;
     fprintf(stderr, "co-op: the duel (%d players: %s, %s%s%s%s%s)\n", n, profile_character_name(car[0]), profile_character_name(car[1]),
             n > 2 ? ", " : "", n > 2 ? profile_character_name(car[2]) : "", n > 3 ? ", " : "", n > 3 ? profile_character_name(car[3]) : "");
@@ -16658,7 +16689,7 @@ static uint32_t coop_duel(void)
     guest_call(GA(0x80137814u), S, 8, 0, 0);           /* level 8 */
     guest_call(GA(0x801377FCu), S, 0, 0, 0);           /* from its start (no Dark Tooth stage) */
     for (int p = 0; p < 2; p++) {
-        guest_call(GA(0x801378A4u), S, (uint32_t)p, (uint32_t)car[p], 0);
+        guest_call(GA(0x801378A4u), S, (uint32_t)p, (uint32_t)look[p], 0);
         guest_call(GA(0x80137820u), S, (uint32_t)p, 1, 0); /* one life */
     }
     guest_call(GA(0x8011ED88u), (uint32_t)(n > 2 ? 3 : 4), 0, 0, 0); /* gameSetMode: a death is a round's end (3 / 4) */
@@ -19922,11 +19953,13 @@ static int net_match_rules(RankedRules *r) /* the rules as the match has them: i
     const LobbyView *lv = lobby_view(netplay_lobby());
     if (!net_ranked_rules(r)) return 0;
     r->machines = 0;
-    for (int n = 0; n < SES_MAX_NODES; n++) {
-        if (lv->start.first[n] == 0xFF || !lv->m[n].count) continue;
-        int plays = 0;
-        for (int i = 0; i < lv->m[n].count; i++) plays |= !lobby_player_spectates(&lv->m[n], i);
-        r->machines += plays;
+    uint32_t machines = 0; /* (the match's own list, not the lobby's: that changes as players leave, at another time on each PC) */
+    for (int h = 0; h < 32; h++) {
+        const uint8_t *id;
+        int machine;
+        if (lv->start.spec >> h & 1 || !netplay_match_human(h, &id, &machine) || machine > 31 || machines >> machine & 1) continue;
+        machines |= 1u << machine;
+        r->machines++;
     }
     r->cpus = 0;
     for (int i = 0; i < match_cars(); i++) r->cpus += match_car(i)->ai >= 0;
@@ -19948,7 +19981,7 @@ static void net_record_send(int what, int level, int round, int won, int secs)
     }
     uint8_t m[400], *w = m;
     for (int k = 0; k < 4; k++) *w++ = (uint8_t)(lv->start.seed >> (8 * k));
-    for (int k = 0; k < 3; k++) *w++ = (uint8_t)(lv->starts >> (8 * k));
+    for (int k = 0; k < 3; k++) *w++ = 0; /* (0 since v1.1.15: see net_stats_report) */
     *w++ = (uint8_t)level; /* (the key: the run, and its level) */
     *w++ = MASTER_REPORT_FORMAT; *w++ = (uint8_t)what;
     char ver[12] = {0};
@@ -19992,7 +20025,7 @@ static void net_versus_send(const int *human_gold, int n)
     if (v.table != RANK_MAIN || r.kind != RK_VERSUS) { if (v.why) fprintf(stderr, "stats: no Versus win counted (%s)\n", v.why); return; }
     uint8_t m[400], *w = m;
     for (int k = 0; k < 4; k++) *w++ = (uint8_t)(lv->start.seed >> (8 * k));
-    for (int k = 0; k < 3; k++) *w++ = (uint8_t)(lv->starts >> (8 * k));
+    for (int k = 0; k < 3; k++) *w++ = 0; /* (0 since v1.1.15: see net_stats_report) */
     *w++ = 0xEE; /* (the key: the tournament's last start, and "its end") */
     *w++ = MASTER_REPORT_FORMAT; *w++ = 2;
     char ver[12] = {0};
@@ -20039,8 +20072,10 @@ static void net_stats_report(int team)
         return;
     }
     if (trun.versus && versus_podium == 2) { fprintf(stderr, "stats: not reported (the podium round)\n"); return; }
-    uint8_t m[1200], *w = m, key[8]; /* (the key: the same on every machine, the match's seed and its number) */
-    for (int k = 0; k < 4; k++) key[k] = (uint8_t)(lv->start.seed >> (8 * k)), key[4 + k] = (uint8_t)(lv->starts >> (8 * k));
+    uint8_t m[1200], *w = m, key[8]; /* (the key: the same on every machine, the match's seed; 0s after it. Up to v1.1.14 the
+                                         * starts this PC had seen: fewer on a PC that joined later, so its report was
+                                         * another match's, and no match with many such PCs counted: Oaf's 2026-12-08) */
+    for (int k = 0; k < 4; k++) key[k] = (uint8_t)(lv->start.seed >> (8 * k)), key[4 + k] = 0;
     if (trun.versus) /* (a Versus Tournament's stages and its boss round may share a start: each its own key) */
         key[7] ^= (uint8_t)((trun.stage + 1) | (stats_duel_b >= 0 ? 0x40 : 0));
     const MatchKill *mk;
@@ -20083,13 +20118,9 @@ static void net_stats_report(int team)
         human_of[i] = mc->ai >= 0 ? 0xFE : 0xFF;
         if (mc->human < 0 || *count >= 16) continue;
         const uint8_t *oid = NULL;
-        int node = -1, spect = 0;
-        for (int n = 0; n < SES_MAX_NODES && !oid; n++)
-            if (lv->start.first[n] != 0xFF && mc->human >= lv->start.first[n] && mc->human < lv->start.first[n] + lv->m[n].count) {
-                oid = lv->m[n].p[mc->human - lv->start.first[n]].online_id;
-                node = n, spect = lobby_player_spectates(&lv->m[n], mc->human - lv->start.first[n]);
-            }
-        if (spect) continue;
+        int node = -1;
+        if (mc->human < 32 && lv->start.spec >> mc->human & 1) continue; /* (a spectator) */
+        if (!netplay_match_human(mc->human, &oid, &node)) oid = NULL; /* (left: not listed) */
         int car = mc->car;
         if (trun.versus && stats_duel_b >= 0) { /* a Versus boss round: only its two (the others sat it out); the boss's
                                                  * driver in Dark Tooth (the boss rule) */
@@ -20107,14 +20138,15 @@ static void net_stats_report(int team)
             (results_winner->human == stats_duel_b || results_winner->human == stats_duel_b2))
             won = 1; /* (a 2-boss round the bosses won: both) */
         *w++ = (uint8_t)won;
-        *w++ = (uint8_t)mc->kills; *w++ = (uint8_t)(mc->kills >> 8);
+        int kills = mc->kills < 0 ? 0 : mc->kills; /* (Deathmatch: below 0 after suicides; the masters refuse it) */
+        *w++ = (uint8_t)kills; *w++ = (uint8_t)(kills >> 8);
         *w++ = (uint8_t)mc->deaths; *w++ = (uint8_t)(mc->deaths >> 8);
         for (int k = 0; k < 4; k++) *w++ = (uint8_t)((uint32_t)mc->damage >> (8 * k));
         *w++ = (uint8_t)(mc->lives < 0 ? 0 : mc->lives);
         (*count)++;
     }
     if (*count < 2) { fprintf(stderr, "stats: not reported (fewer than 2 players with an online id)\n"); return; }
-    int sent = friends_send(MASTER_REPORT, m, (int)(w - m));
+    int sent = friends_send(MASTER_REPORT, m, (int)(w - m)), listed = *count; /* (m used again below) */
     for (int part = 1; part < parts; part++) { /* the kills */
         int from = (part - 1) * MASTER_REPORT_KILLS_PART, n = nk - from < MASTER_REPORT_KILLS_PART ? nk - from : MASTER_REPORT_KILLS_PART;
         w = m;
@@ -20133,7 +20165,7 @@ static void net_stats_report(int team)
     for (int b = 0; b < 15; b++)
         if (v.tags >> b & 1) snprintf(tags + strlen(tags), sizeof tags - strlen(tags), "%s%s", tags[0] ? ", " : "", ranked_tag_names[b]);
     fprintf(stderr, "stats: %s report: %d players, %d kills, %d parts, table %d%s%s\n", sent ? "sent the" : "no masters for the",
-            *count, nk, parts, v.table, tags[0] ? "; tags: " : "", tags);
+            listed, nk, parts, v.table, tags[0] ? "; tags: " : "", tags);
 }
 static int battle_results(int result, int mode)
 {

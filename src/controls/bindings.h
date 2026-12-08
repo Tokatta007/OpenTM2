@@ -13,14 +13,15 @@ void bind_set_light_bar(int player, int v);
 #define BIND_STICK 17       /* the right stick's Up, Down, Left, Right (17..20): any action's, as a button (Sage's, 2026-11-23) */
 #define BIND_LSTICK 21      /* the left stick's Up, Down, Left, Right (21..24): a direction with an action of its own stops
                              * being the D-pad's (the user's, 2026-11-23); none given: the D-pad's, as always */
-#define BIND_BUTTONS_ALL 24 /* and L3 (15), R3 (16), the sticks (17-24): the game has no such buttons; a player's own
+#define BIND_BUTTONS_ALL 26 /* and L3 (15), R3 (16), the sticks (17-24), the touchpad and the PS button (25, 26): the game has no such buttons; a player's own
                              * machine turns them into the actions' Standard buttons (vplus/humans.c) */
-#define BIND_TOUCHPAD 25    /* the touchpad (PS4/PS5; Share on other pads): only for the extra controls (not a PS1 button) */
+#define BIND_TOUCHPAD 25    /* the touchpad (PS4/PS5; Share on other pads) */
+#define BIND_GUIDE 26       /* the PS button (Xbox: Guide) (Joodeh's, 2026-12-08) */
 
 /* The rebindable actions, in the order the Controls page lists them. */
 extern const char *const bind_action_names[BIND_ACTIONS];
-extern const char *const bind_button_names[BIND_TOUCHPAD + 1];      /* [1..25]: PlayStation */
-extern const char *const bind_button_names_xbox[BIND_TOUCHPAD + 1]; /* the same buttons on an Xbox pad */
+extern const char *const bind_button_names[BIND_BUTTONS_ALL + 1];      /* [1..26]: PlayStation */
+extern const char *const bind_button_names_xbox[BIND_BUTTONS_ALL + 1]; /* the same buttons on an Xbox pad */
 
 /* The button (1..14) an action has in one of the game's four layouts. */
 int bind_layout_button(int layout, int action);
@@ -41,6 +42,11 @@ void bind_set(int player, int action, int button);
 /* Drops a player's own buttons (when the layout changes); the keyboard keys
  * are the player's own, apart from the layouts. */
 void bind_reset(int player);
+/* All of a player's buttons and keys (and player 1's extra controls') back to the defaults, the layout to Standard; the
+ * page's other options stay. */
+void bind_reset_all(int player);
+/* Whether a key (SDL scancode) is bound to anything (runtime/input.c: the menus' keys in a battle) */
+int bind_key_used(int scancode);
 /* Whether a player has controller buttons of their own (the Controls page
  * shows the layout as Custom). */
 int bind_is_custom(int player);

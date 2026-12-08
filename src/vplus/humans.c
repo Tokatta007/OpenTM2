@@ -159,7 +159,7 @@ static const uint32_t button_bit[BIND_BUTTONS_ALL + 1] = { /* padButtonHeld's bu
                                                              * 15-16): PS1 bits; the right stick's 17-20: bits 16-19,
                                                              * the left stick's 21-24: bits 20-23 */
     0, 0x0001, 0x0008, 0x0400, 0x0100, 0x0010, 0x0040, 0x0080, 0x0020, 0x0800, 0x0200, 0x1000, 0x4000, 0x8000, 0x2000,
-    0x0002, 0x0004, 1u << 16, 1u << 17, 1u << 18, 1u << 19, 1u << 20, 1u << 21, 1u << 22, 1u << 23};
+    0x0002, 0x0004, 1u << 16, 1u << 17, 1u << 18, 1u << 19, 1u << 20, 1u << 21, 1u << 22, 1u << 23, 1u << 24, 1u << 25}; /* (the touchpad, PS: bits 24-25) */
 static uint8_t bare[128], own[4][128], alt_of[4][128]; /* (alt_of: each action's CONTROLLER ALT button, 0 none) */
 static uint32_t bare_used, own_used[4];
 static int bare_ok, own_ok[4];

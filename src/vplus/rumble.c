@@ -89,6 +89,10 @@ static void motors(int p, SDL_Gamepad *g)
     P[p].sent = now;
 }
 static uint32_t rgb(int r, int g, int b) { return (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)b; }
+void rumble_light_again(int player) /* (runtime/input.c: the light set as the controller was given out) sent anew */
+{
+    if (player >= 0 && player < PADS) P[player].led = 0xFF000000u;
+}
 static void light(int p, SDL_Gamepad *g, uint32_t c)
 {
     if (P[p].led == c) return;

@@ -330,7 +330,45 @@ void vp_LevelStart(CPU *c)
         if (mode == 2) mem_w8(c, SETTINGS_BLOCK + 21, (uint8_t)lives);
         if (M.trace) fprintf(stderr, "vplus: lives per level: %d\n", lives);
     }
+    /* the opponents drawn from the game's random numbers, whose seed started the same at each launch: the first tournament
+     * (or save) always met the same drivers in the same order (Shuriken8147's report). A new seed, offline only (online the
+     * match's, the same on every machine; tests: TM2PC_SEED seeds SDL's) */
+    uint32_t SDL_rand_bits(void); /* (SDL3) */
+    int netplay_in_match(void); /* net/game_tm2.c */
+    if (!netplay_in_match()) mem_w32(c, 0x80009010u, (uint32_t)SDL_rand_bits()); /* runtime/bios.c: BIOS_RAND_SEED */
     F_801334C0_orig(c);
+    fprintf(stderr, "tournament: level %d, the opponents:", mem_r8(c, SETTINGS_BLOCK + 24));
+    for (uint32_t i = 0; i < mem_r8(c, SETTINGS_BLOCK + 5) && i < 16; i++) {
+        uint32_t back = c->r[2];
+        fprintf(stderr, " %d", (int)guest_call(GA(0x8013783Cu), SETTINGS_BLOCK, i, 0, 0)); /* settingsGetOpponentCar */
+        c->r[2] = back;
+    }
+    fprintf(stderr, "%c", 10);
+}
+
+/* carUpdateContacts(car, human) (800EF5D0): a car on covered ground (a section of class 1) has its far camera (view 3 or 4)
+ * set to the near one, for the roof. In Holland a destroyed barn's ground still counts as covered, the camera put back
+ * for no roof (eeeeirk's report): not near a barn that is gone (worldSectionDisable: its section's height 32000). The
+ * record's view is 2 while the game looks, then as it was. */
+void F_800EF5D0_orig(CPU *c);
+void vp_CarUpdateContacts(CPU *c)
+{
+    uint32_t car = c->r[4];
+    if (!c->r[5] || mem_r8(c, SETTINGS_BLOCK + 24) != 7) { F_800EF5D0_orig(c); return; }
+    uint32_t view = mem_r32(c, car + 0x10C);
+    int gone = 0;
+    if (view == 3 || view == 4) {
+        const uint32_t sections = GA(0x801A9854u); /* worldSections: x, z, y of 12 bytes each */
+        for (uint32_t b = 0; b <= 2 && !gone; b += 2) { /* the barns' floors: sections 0 and 2 */
+            uint32_t s = sections + 12 * b;
+            if ((int32_t)mem_r32(c, s + 8) != 32000) continue;
+            int32_t dx = (int32_t)mem_r32(c, car + 0x6FC) - (int32_t)mem_r32(c, s), dy = (int32_t)mem_r32(c, car + 0x700) - (int32_t)mem_r32(c, s + 4);
+            gone = dx > -2000 && dx < 2000 && dy > -2000 && dy < 2000;
+        }
+    }
+    if (gone) mem_w32(c, car + 0x10C, 2);
+    F_800EF5D0_orig(c);
+    if (gone) mem_w32(c, car + 0x10C, view);
 }
 
 /* ---- VP_GLACIER_FIRE (decomp request 120, RETAIL_BUGS.md 45) ----
@@ -2525,6 +2563,12 @@ void vp_ScheduleEvent(CPU *c) /* rtScheduleEvent(value, delay) */
     if (value == 3 && boss_hold()) { mem_w32(c, GA(0x80180FB0u), 0); /* (ROUND_WON_FLAG) */ killcam_round_end(); return; } /* the enemies out: the boss */
     if (value == 1 && ui_survival() && vp_survival_player_down()) return; /* co-op: one player out, the other plays on */
     if (ui_survival() && (value == 1 || value == 3)) survival_clock_stop(); /* the run is over: its time */
+    /* a tournament's round already won (the last enemy out, the few seconds before its end): a death then costs nothing
+     * (Lt. Gonflette's Antarctica: into the ocean after the last kill took one of the tournament's lives) */
+    if (value == 1 && (mode == 1 || mode == 2) && mem_r32(c, GA(0x80180FB0u))) { /* ROUND_WON_FLAG */
+        fprintf(stderr, "lives: a player destroyed after the round was won: no life lost\n");
+        return;
+    }
     int death = lives_round && (((mode == 1 || mode == 2 || mode == 3) && value == 1) || (mode == 4 && (value == 3 || value == 4)));
     if (death) {
         int humans = (int)mem_r32(c, GA(0x80181014u));
@@ -2908,6 +2952,21 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
         guest_call(GA(0x8011566Cu), (uint32_t)warp_idx, HUMAN_REC(warp_h), 1, 0); /* worldWarpStart */
         fprintf(stderr, "test: human %d into teleporter %d (round frame %d)\n", warp_h + 1, warp_idx, vp_round_frames());
     }
+    static int barns = -1; /* tests: TM2PC_TEST_BARNS=1 (Holland): at round frame 100 the barns gone (2: standing), player 1's
+                            * view 4, its car moved over each barn's ground; the view logged */
+    if (barns < 0) barns = getenv("TM2PC_TEST_BARNS") ? atoi(getenv("TM2PC_TEST_BARNS")) : 0;
+    if (barns && mem_r8(&M.cpu, GA(0x8016475Cu) + 24) == 7 && vp_round_frames() >= 100) {
+        int f = vp_round_frames() - 100;
+        static const uint8_t sec[4] = {2, 4, 0, 5};
+        for (int i = 0; f == 0 && barns == 1 && i < 4; i++) guest_call(GA(0x800F20C8u), sec[i], 0, 0, 0); /* worldSectionDisable */
+        if (f == 0) guest_call(GA(0x800E7380u), HUMAN_REC(0), 4, 0, 0); /* carSetViewMode */
+        if (f % 5 == 0 && f < 400) {
+            int x = 3300 + (f / 5 % 20) * 70, y = f < 100 ? -4400 + f * 8 : f < 200 ? 3300 + (f - 100) * 12 : f < 300 ? -4000 : 4000;
+            mem_w32(&M.cpu, HUMAN_REC(0) + 0x6FC, (uint32_t)x), mem_w32(&M.cpu, HUMAN_REC(0) + 0x700, (uint32_t)y);
+        }
+        if (f % 5 == 4 && f < 400) fprintf(stderr, "test: barns frame %d at %d %d: section %d view %d%c", f, (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x6FC),
+                (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x700), (int16_t)mem_r16(&M.cpu, HUMAN_REC(0) + 0x2F4), (int)mem_r32(&M.cpu, HUMAN_REC(0) + 0x10C), 10);
+    }
     static int eiffel_at = -2; /* tests: TM2PC_TEST_EIFFEL=N, Paris's tower falls at the round's frame N (every machine the
                                 * same, a step run again too: online desync tests, Boxes's 2026-11-25) */
     if (eiffel_at == -2) eiffel_at = getenv("TM2PC_TEST_EIFFEL") ? atoi(getenv("TM2PC_TEST_EIFFEL")) : -1;
@@ -3086,8 +3145,8 @@ static void round_test_kills(void)
     if (!list || !test_round_gv) return;
     int n = 0;
     for (const char *p = list; *p && n < 32; n++) {
-        int ai = *p == 'c';
-        int who = atoi(ai ? p + 1 : p), by = 0;
+        int ai = *p == 'c', water = *p == 'w'; /* (wH: no health left at once, as the water's) */
+        int who = atoi(ai || water ? p + 1 : p), by = 0;
         const char *at = strchr(p, '@'), *end = strchr(p, ',');
         if (!at) break;
         double secs = strtod(at + 1, NULL);
@@ -3105,7 +3164,8 @@ static void round_test_kills(void)
         if (alive && !(test_round_fired & (1u << n)) && vp_gv() >= test_round_gv + (uint64_t)(secs * 60)) {
             test_round_fired |= 1u << n;
             fprintf(stderr, "test: round kill %s%d by %d at %llu\n", ai ? "computer car " : "player ", who, by, (unsigned long long)vp_gv());
-            if (ai) mem_w32(&M.cpu, AI_REC(who) + 0x5A0, 0); /* its health: aiCarDamageUpdate destroys it */
+            if (water) mem_w32(&M.cpu, HUMAN_REC(who - 1) + 0x1F0, 0);
+            else if (ai) mem_w32(&M.cpu, AI_REC(who) + 0x5A0, 0); /* its health: aiCarDamageUpdate destroys it */
             else {
                 int h = who - 1;
                 uint32_t victim = h < 7 ? (uint32_t)h + 1 : h == 7 ? 9u : (uint32_t)h + 3; /* (its object id, as vp_human_left) */
