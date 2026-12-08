@@ -6270,9 +6270,11 @@ static void build(PageId page)
         else
             add_choice("Draw distance", "How far away the arena and the cars are drawn. Original: as the PlayStation.",
                        get_draw_distance, set_draw_distance, 0, draw_distance_values, 3);
+#ifdef _WIN32 /* (macOS: Metal, Linux: Vulkan, always) */
         add_choice("Renderer", "Direct3D 12 (the default) suits most PCs. Try Vulkan if the game is slow or runs out of "
                    "memory. Linux uses Vulkan either way. Takes effect when you restart the game.",
                    get_renderer, set_renderer, 0, renderer_values, 2);
+#endif
         add_page("Customize HUD", PAGE_HUD, "Choose what the battle screen shows.");
         for (int i = 0; i < row_count; i++) rows[i].small = 1; /* the list size: the values fit */
         break;
@@ -7149,17 +7151,16 @@ static void draw_legend(const View *v, const char *const *parts, int n)
 static void lettering(void) { text_set_style(0.02f, 1.12f, 0.045f); }
 static void plain_text(void) { text_set_style(0, 1, 0); }
 
-static void draw_description(const View *v, const char *desc)
+/* A description's lines at a text size (at most max: whole words, a newline ends a line); what did not fit in *rest. */
+enum { DESC_LINES_MAX = 3 };
+static int desc_lines(const char *desc, int size, int max_w, char lines[][256], int max, const char **rest)
 {
-    if (!desc)
-        return;
-    plain_text();
-    int size = S(v, DESC_SIZE), max_w = S(v, DESC_W), line = 0;
-    char buf[256], lines[DESC_LINES][256];
+    int line = 0;
+    char buf[256];
     const char *p = desc;
-    while (*p && line < DESC_LINES) {
+    while (*p && line < max) {
         int n = 0, fit = 0;
-        while (p[n]) { /* the longest run of whole words that fits (a newline ends the line) */
+        while (p[n]) { /* the longest run of whole words that fits */
             int e = n;
             while (p[e] && p[e] != ' ' && p[e] != '\n') e++;
             if (e >= (int)sizeof buf) break;
@@ -7176,8 +7177,30 @@ static void draw_description(const View *v, const char *desc)
         p += n;
         line++;
     }
+    *rest = p;
+    return line;
+}
+
+/* The sizes a description is tried at, the first that shows all of it (a long one was cut: SG's report). */
+static const struct { int size, pitch, lines; } desc_fits[] = {
+    {DESC_SIZE, DESC_PITCH, DESC_LINES}, {15, DESC_PITCH, DESC_LINES}, {14, 16, DESC_LINES}, {13, 13, 3}, {12, 12, 3}, {11, 12, 3}, {10, 11, 3}};
+
+static void draw_description(const View *v, const char *desc)
+{
+    if (!desc)
+        return;
+    plain_text();
+    char lines[DESC_LINES_MAX][256];
+    const char *rest = desc;
+    int line = 0, size = 0, pitch = 0;
+    for (int f = 0; f < (int)(sizeof desc_fits / sizeof desc_fits[0]); f++) {
+        size = S(v, desc_fits[f].size);
+        pitch = desc_fits[f].pitch;
+        line = desc_lines(desc, size, S(v, DESC_W), lines, desc_fits[f].lines, &rest);
+        if (!*rest) break;
+    }
     for (int i = 0; i < line; i++) /* the last line just above the legend */
-        text_draw(v->c, lines[i], X(v, DESC_X), Y(v, LEGEND_Y - 4 - (line - i) * DESC_PITCH), size, PALE);
+        text_draw(v->c, lines[i], X(v, DESC_X), Y(v, LEGEND_Y - 4 - (line - i) * pitch), size, PALE);
     lettering();
 }
 
@@ -10234,7 +10257,7 @@ static PsyzSize menu_canvas_size(void)
     }
     return s;
 }
-/* tests: TM2PC_DESC_CHECK=1, every page's descriptions longer than the two lines shown, listed (at twice the size) */
+/* tests: TM2PC_DESC_CHECK=1, every page's descriptions that take a smaller size, and any still cut, listed */
 static void desc_check(void)
 {
     static int done;
@@ -10245,27 +10268,15 @@ static void desc_check(void)
         if (NET_PAGE(pg) || pg == PAGE_LOBBY || pg == PAGE_NET_MODS || pg == PAGE_FRIENDS) continue; /* (network state) */
         build((PageId)pg);
         for (int i = 0; i < row_count; i++) {
+            char got[DESC_LINES_MAX][256];
             const char *p = rows[i].desc;
-            int line = 0;
-            while (p && *p && line < DESC_LINES) { /* as draw_description */
-                int n = 0, fit = 0;
-                char buf[256];
-                while (p[n]) {
-                    int e = n;
-                    while (p[e] && p[e] != ' ' && p[e] != '\n') e++;
-                    if (e >= (int)sizeof buf) break;
-                    memcpy(buf, p, (size_t)e);
-                    buf[e] = 0;
-                    if (fit && text_width(buf, 2 * DESC_SIZE) > 2 * DESC_W) break;
-                    fit = e;
-                    n = p[e] ? e + 1 : e;
-                    if (p[e] == '\n') break;
-                }
-                if (!fit) break;
-                p += n;
-                line++;
+            int f = 0;
+            for (; p && f < (int)(sizeof desc_fits / sizeof desc_fits[0]); f++) { /* as draw_description */
+                desc_lines(rows[i].desc, 2 * desc_fits[f].size, 2 * DESC_W, got, desc_fits[f].lines, &p);
+                if (!*p) break;
             }
-            if (p && *p) fprintf(stderr, "desc check: %s / %s: cut at \"%s\"\n", page_titles[pg], rows[i].label, p);
+            if (p && f) fprintf(stderr, "desc check: %s / %s: %s %d\n", page_titles[pg], rows[i].label, *p ? "CUT at size" : "size",
+                                desc_fits[*p ? f - 1 : f].size);
         }
     }
     lettering();
