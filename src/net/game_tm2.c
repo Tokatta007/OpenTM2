@@ -195,6 +195,7 @@ static int end_due_predicted(void)
  * loop's: one step more this iteration. Not a step that ends the round (the loop's own top takes that). The gameplay
  * clock moves the unseen step's 3 VBlanks (FIXED_TICKS: 20 steps a second): the next step runs at the loop's top with
  * no pacing before it, as every machine runs it 3 VBlanks after the one before. */
+static int start_is_next(void); /* (below) */
 static int catch_up_step(void)
 {
     static uint32_t a_run = 1, a_due = 1;
@@ -1549,12 +1550,24 @@ static void frame_body(void)
             }
             break;
         }
+        if (lob && !lobby_is_host(lob) && (ng.battle_steps < 8 || ng.watch) && start_is_next()) { /* (not in yet, or
+                                  * watching, and the host has started the next match: out of this one; the lobby
+                                  * launches that one) */
+            fprintf(stderr, "network: the next match started before this machine was in: on to it\n");
+            if (noticed) ui_net_wait_notice(NULL, NULL);
+            ng.in_frame = 0;
+            ng.gave_up = 1;
+            guest_call(GA(0x800D181Cu), 2, 0, 0, 0); /* (the battle quits, as the pause menu's Quit) */
+            return;
+        }
         if (lob && ng.battle_steps < 8 && !lobby_is_host(lob)) { /* (still waiting for the host's state: the match over
                                                                   * meanwhile, no state to come: back to the lobby) */
             int on = lobby_view(lob)->match_on;
             if (on) ng.saw_match_on = 1;
             else if (ng.saw_match_on) {
                 fprintf(stderr, "network: the match ended before this machine was in: back to the lobby\n");
+                if (noticed) ui_net_wait_notice(NULL, NULL);
+                ng.in_frame = 0;
                 ng.gave_up = 1; /* (still a server's match: the menus take it back to its lobby) */
                 guest_call(GA(0x800D181Cu), 2, 0, 0, 0); /* (the battle quits, as the pause menu's Quit) */
                 return;
@@ -1866,9 +1879,16 @@ static void rejoin_check(void) /* (host, a match on) a machine in the lobby, not
 }
 /* (every machine, a match on) the host's start with more players in it: those dropping in, known (names, machines,
  * button tables, teams) before their slots begin */
+static int start_is_next(void) /* the lobby's start is another match's: the host is past the one on here (its seed) */
+{
+    uint32_t seed = lobby_view(lob)->start.seed;
+    return (uint16_t)(seed ^ (seed >> 16)) != ng.tag;
+}
 static void dropin_learn(void)
 {
     const LobbyView *v = lobby_view(lob);
+    if (start_is_next()) return; /* (the next match's start, this machine still in the last one: its players no drop-ins;
+                                  * taken for them, the start was never launched and the others waited for this machine) */
     if (v->start.humans <= ng.humans || v->start.humans > NG_PLAYERS) return;
     int from = ng.humans;
     for (int n = 0; n < SES_MAX_NODES; n++) {

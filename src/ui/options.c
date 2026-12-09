@@ -19599,7 +19599,7 @@ static void net_vote_overlay(void)
     uint64_t started = SDL_GetTicks(), decided = 0;
     int auto_car = getenv("TM2PC_NET_AUTOCAR") ? atoi(getenv("TM2PC_NET_AUTOCAR")) : -2; /* tests: each player's car, locked */
     int auto_spec = getenv("TM2PC_NET_VOTE_SPECTATE") != NULL;
-    uint32_t starts = lobby_view(l)->starts;
+    uint32_t starts = host ? lobby_view(l)->starts : net_starts_seen; /* (a joiner late to the vote: the next match on already) */
     uint16_t prev[4] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
     Image canvas = {0, 0, NULL};
     int auto_vote = getenv("TM2PC_NET_AUTOVOTE") ? atoi(getenv("TM2PC_NET_AUTOVOTE")) : -1; /* tests: every player's vote */
