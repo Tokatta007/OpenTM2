@@ -652,6 +652,9 @@ void feats_frame(void)
             for (int i = 0; i < 3; i++) mem_w32(&M.cpu, h2 + 0x6FC + 4u * (uint32_t)i, (uint32_t)t2[1 + i]);
             mem_w32(&M.cpu, h2 + 0x710, (uint32_t)t2[4]);
         }
+        static int fov_h = -2; /* tests: TM2PC_TEST_FOV_H=N, view mode 1's projection distance (H; 228 the game's) from frame 30 */
+        if (fov_h == -2) fov_h = getenv("TM2PC_TEST_FOV_H") ? atoi(getenv("TM2PC_TEST_FOV_H")) : -1;
+        if (fov_h > 0 && n >= 30) { mem_w32(&M.cpu, RB_viewModeTable + 0x68u, (uint32_t)fov_h); mem_w32(&M.cpu, RB_viewModeTable + 0x6Cu, (uint32_t)fov_h); }
         static int ta[6] = {-2}; /* tests: TM2PC_TEST_TELEPORT_AI=k:x,y,z,yaw@frame, computer car k placed (Roof Tops' pit) */
         if (ta[0] == -2) {
             ta[0] = -1;
