@@ -51,7 +51,11 @@ P = [
     # the pit (section 7, floor 7400 under the pyramid) and the D box's 7400 level (section 9): the way out
     # retail's tables point at (7 -> 9 -> B at speed 120): out through the opening in D's west wall
     # (DMD: x 5600, y 5950..6250, z 7400..7700) and over the street onto B
-    ('k7', 10800, 5200, 7400), ('k9', 8800, 5200, 7400), ('k9w', 6400, 5950, 7400),
+    # (the corridor: y 5950..6250 from the hall's west wall (x 9620) to the opening at x 5600, decomp HIDDEN_AREAS.md;
+    # k9 and k9w on its middle line and k7m at its mouth in the hall: k9 at y 5200 sat behind the hall's wall, and cars
+    # in the hall drove into it for good, KinggzZ's 2026-12-08)
+    ('k7', 10800, 5200, 7400), ('k9', 8800, 6100, 7400), ('k9w', 6400, 6100, 7400),
+    ('k7m', 10100, 6100, 7400),
 ]
 ID = {p[0]: i for i, p in enumerate(P)}
 assert len(ID) == len(P)
@@ -99,7 +103,7 @@ two('f_rt', 'f_w', 1); two('f_rt', 'f_c', 1); two('f_w', 'f_c', 1); two('f_c', '
 two('s0_F', 'd_rt3', 0, 'ramp'); one('g', 's0_F', 1)
 one('f_w', 'e_e', -2, 'drop')
 # the pit's way out (one-way)
-one('k7', 'k9', 0, 'pit'); one('k9', 'k9w', 0, 'pit'); one('k9w', 'b_s', 2, 'jump')
+one('k7', 'k7m', 0, 'pit'); one('k7m', 'k9', -1, 'pit'); one('k9', 'k9w', 0, 'pit'); one('k9w', 'b_s', 2, 'jump')
 
 # retail start points moved after the first in-game run (README section 10)
 MOVED_STARTS = {0: "retail (14592, 720): 720 from F's south edge, at the end of the 46->0 run; a car crept on past it off F/G's corner",

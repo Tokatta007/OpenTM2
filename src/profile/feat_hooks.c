@@ -652,6 +652,17 @@ void feats_frame(void)
             for (int i = 0; i < 3; i++) mem_w32(&M.cpu, h2 + 0x6FC + 4u * (uint32_t)i, (uint32_t)t2[1 + i]);
             mem_w32(&M.cpu, h2 + 0x710, (uint32_t)t2[4]);
         }
+        static int ta[6] = {-2}; /* tests: TM2PC_TEST_TELEPORT_AI=k:x,y,z,yaw@frame, computer car k placed (Roof Tops' pit) */
+        if (ta[0] == -2) {
+            ta[0] = -1;
+            if (getenv("TM2PC_TEST_TELEPORT_AI"))
+                sscanf(getenv("TM2PC_TEST_TELEPORT_AI"), "%d:%d,%d,%d,%d@%d", &ta[0], &ta[1], &ta[2], &ta[3], &ta[4], &ta[5]);
+        }
+        if (ta[0] >= 0 && n == ta[5]) {
+            uint32_t a = AI_REC(ta[0]);
+            for (int i = 0; i < 3; i++) mem_w32(&M.cpu, a + 0x73C + 4u * (uint32_t)i, (uint32_t)ta[1 + i]);
+            mem_w32(&M.cpu, a + 0x750, (uint32_t)ta[4]);
+        }
         static int scan[6] = {-1}; /* tests: TM2PC_TEST_SCAN=cx,cy,radius,step,z@frame: player 1 swept over a grid, 3 frames a spot */
         if (scan[0] == -1) {
             scan[0] = -2;
