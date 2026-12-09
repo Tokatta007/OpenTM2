@@ -140,6 +140,10 @@ void vp_AiMovementUpdate(CPU *c)
 void F_800F02D0_orig(CPU *c);
 void vp_AiNearSectionEdge(CPU *c)
 {
+    /* (the hall under the pyramid (section 7) and its corridor (9): walls all round, no edge to fall from; braking
+     * near their box edges held cars at the corridor's mouth, 430 from the hall's west edge: KinggzZ's 2026-12-08) */
+    int16_t sec = (int16_t)mem_r16(&M.cpu, c->r[4] + 0x46A);
+    if (mem_r32(&M.cpu, LEVEL) == 12 && (sec == 7 || sec == 9)) { c->r[2] = 0; return; }
     int ny = as_new_york();
     F_800F02D0_orig(c);
     if (ny) mem_w32(&M.cpu, LEVEL, 12);

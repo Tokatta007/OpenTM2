@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-EXE = REPO / 'build' / 'port-hooks' / 'tm2pc.exe'
+EXE = REPO / 'build' / 'port-hooks' / 'OpenTM2.exe'  # (the build's name from v1.0.25: a tm2pc.exe there is an old one)
 GAME = REPO / 'build' / 'update-test'
 SERVE = REPO / 'build' / 'update-test-srv'
 # (the releases offered: the game's own version, and one patch newer)

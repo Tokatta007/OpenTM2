@@ -81,6 +81,8 @@ typedef enum {
     VP_HEALTH_HEART,        /* the health pickup's box with a heart, not the cross (Gibbers's picture, vplus/hd_textures.c; off by default) */
     VP_FIRE_KILLS,          /* burning takes the last 5 HP too (profile/feat_hooks.c; KinggzZ's; off by default, never online) */
     VP_NO_WALL_DAMAGE,      /* a player's car hitting a wall takes no damage (profile/feat_hooks.c; KinggzZ's; as above) */
+    VP_TWISTER_GUNS,        /* Twister's machine guns textured with her underside's metal, as car select's (fixes.c twg_disc_sector; Gibbers's) */
+    VP_AXEL_JEANS,          /* Axel's card: Gibbers's painting of his jeans (ui/options.c, plates) */
     VP_COUNT
 } VpChangeId;
 

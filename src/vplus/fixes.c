@@ -1133,10 +1133,47 @@ static void paris_disc_sector(uint32_t lba, uint8_t *sec)
         if (lba == paris.lba + o / 2048) sec[o % 2048] = paris_sign[i].val;
     }
 }
+/* Twister's machine guns (Vanilla Plus "Twister's machine guns", Gibbers's report): in DMD\IR.DMD her two guns' faces
+ * take their texture from her body's image (the blue and pink paint), where car select's model (SHELLDB1\CARSEL.DMD)
+ * takes it from her underside's (gray metal). Each face's four texture words point at the underside's image (index 1,
+ * 4-bit) at car select's places (its underside image is IR.TMS's image 1 at +128, +64): the guns of her model and of
+ * her first damaged one (the second has none). Each is changed only where the file still has the original's words. */
+static const struct { uint16_t off; uint32_t was[4], val[4]; } tw_guns[] = {
+    {0x3150, {0x0000514B, 0x00805156, 0x0000574A, 0x00005757}, {0x0000320C, 0x0001240D, 0x00003113, 0x00002413}},
+    {0x317C, {0x0000484C, 0x00804856, 0x00006E4C, 0x00006D57}, {0x00001C1D, 0x00011C21, 0x00002E1D, 0x00002F21}},
+    {0x31A4, {0x0000574A, 0x00805757, 0x0000514B, 0x00005156}, {0x00003113, 0x00012413, 0x0000320C, 0x0000240D}},
+    {0x31D0, {0x00006E4C, 0x00806D57, 0x0000484C, 0x00004856}, {0x00002E1D, 0x00012F21, 0x00001C1D, 0x00001C21}},
+    {0x5F3C, {0x0000514B, 0x00805156, 0x0000574A, 0x00005757}, {0x0000320C, 0x0001240D, 0x00003113, 0x00002413}},
+    {0x5F68, {0x00006E4C, 0x00806D57, 0x0000484C, 0x00004856}, {0x00002E1D, 0x00012F21, 0x00001C1D, 0x00001C21}},
+    {0x5F90, {0x0000574A, 0x00805757, 0x0000514B, 0x00005156}, {0x00003113, 0x00012413, 0x0000320C, 0x0000240D}},
+};
+static struct { int ready; uint32_t lba; } twg;
+static void twg_disc_sector(uint32_t lba, uint8_t *sec)
+{
+    if (!vp_on(VP_TWISTER_GUNS)) return;
+    if (!twg.ready) {
+        twg.ready = -1;
+        uint32_t size;
+        if (cd_find_file("\\DMD\\IR.DMD;1", &twg.lba, &size) || cd_find_file("DMD/IR.DMD", &twg.lba, &size))
+            if (size == 35876) twg.ready = 1; /* (the retail file's size: another disc's, or none, left alone) */
+    }
+    if (twg.ready < 0 || lba < twg.lba || lba > twg.lba + 0x5FA0u / 2048) return;
+    for (size_t i = 0; i < sizeof tw_guns / sizeof tw_guns[0]; i++)
+        for (int k = 0; k < 4; k++) {
+            uint32_t o = tw_guns[i].off + 4u * (uint32_t)k;
+            if (lba != twg.lba + o / 2048) continue;
+            uint8_t *p = sec + o % 2048; /* (a word never crosses a sector: every offset is a multiple of 4) */
+            uint32_t w = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+            if (w != tw_guns[i].was[k]) continue;
+            w = tw_guns[i].val[k];
+            p[0] = (uint8_t)w, p[1] = (uint8_t)(w >> 8), p[2] = (uint8_t)(w >> 16), p[3] = (uint8_t)(w >> 24);
+        }
+}
 void vp_disc_sector(uint32_t lba, uint8_t *sec)
 {
     wh_disc_sector(lba, sec);
     paris_disc_sector(lba, sec);
+    twg_disc_sector(lba, sec);
     if (!vp_on(VP_AXEL_EYES)) return;
     if (!axel.ready) axel_find();
     if (axel.ready < 0) return;

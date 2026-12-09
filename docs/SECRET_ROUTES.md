@@ -74,6 +74,10 @@ The plaza's south-east entry link was removed: its chute throws cars into a wall
 - **Targets in the street, the pit or the level under D:** retail's -1 (chase the target straight) is replaced by a
   hold on the car's own roof. Before, one car falling or jumping over a street pulled every car targeting it off
   the edge after it.
+- **The hall under the pyramid (the pit, section 7):** a car that falls in drives out through the corridor in its
+  west wall (y 5,950..6,250, section 9) and jumps onto B. The corridor's points sit on its middle line (y 6,100),
+  with one at its mouth in the hall; New York's edge braking is off in sections 7 and 9 (walls all round). Before,
+  the way-out point sat behind the hall's wall and cars stayed in the hall (KinggzZ's 2026-12-08).
 - **Points kept off edges:**
   - every point is at least 700 from an edge;
   - no dead-end points near one;
@@ -109,7 +113,6 @@ same roof past its edge, as on New York.
 - **Roof Tops, things to watch:**
   - the P → C and D → A jumps at speed 80;
   - the narrow ramps;
-  - cars in the pit: retail's way out may be blocked by a wall panel, and if it is, a car there needs a respawn;
   - a car backing up off an edge. Data can't stop it; a rule could stop reversing near a lethal edge.
 - **Suicide Swamp:** more points only if cars get stuck at the bridge or the corridor.
 - Optional: cap the AI's level-based strength at Hong Kong's (8) on these arenas.

@@ -1840,6 +1840,17 @@ static const int respawn_steps[RESPAWN_STEPS] = {0, 1, 3, 5, 7, 10, 15};
 static const char *const respawn_values[RESPAWN_STEPS] = {"NONE", "1 SECOND", "3 SECONDS", "5 SECONDS", "7 SECONDS", "10 SECONDS",
                                                           "15 SECONDS"};
 static const char *const ai_targets_values[AI_TARGETS_COUNT] = {"CLASSIC", "ALL EQUAL", "HUMANS ONLY"};
+/* a match's game type in the log, its rules: a player's report names the mode and whom the computer cars fight */
+static void log_game_type(const char *who, const GameType *gt)
+{
+    char teams[32] = "off";
+    if (gt->teams) snprintf(teams, sizeof teams, "%d%s", gt->teams, gt->friendly_fire ? " (friendly fire)" : "");
+    fprintf(stderr, "%s: game type %s: %s, computer cars %s, teams %s", who, gt->name, battle_mode_names[gt->mode % MODE_COUNT],
+            ai_targets_values[gt->ai_targets % AI_TARGETS_COUNT], teams);
+    if (gt->mode == MODE_JUGGERNAUT)
+        fprintf(stderr, ", Juggernaut health %d%% weapons %d%% rams %d%%", gt->jugg_health, gt->jugg_weapon, gt->jugg_ram);
+    fputs("\n", stderr);
+}
 /* seconds for the timed rows (index 0: off) */
 static const int secs_steps[8] = {0, 5, 10, 15, 20, 30, 45, 60};
 static const char *const secs_values[9] = {"OFF", "5 SECONDS", "10 SECONDS", "15 SECONDS", "20 SECONDS", "30 SECONDS",
@@ -4174,6 +4185,7 @@ static int net_launch(void)
     stats_online(1);
     net_send_settings(); /* (host: "a match on", for the machines joining meanwhile) */
     fprintf(stderr, "network: the match starts (%d players, %s, arena %d)\n", s->humans, ns.type.name, ns.match.arena);
+    if (ns.game == NET_GAME_CHALLENGE) log_game_type("network", &ns.type);
     return NET_LAUNCH;
 }
 static void net_refresh(void) /* the servers found (LAN: those answering; tests: samples) */
@@ -6767,6 +6779,64 @@ static Image bg_options, bg_audio, bg_single, bg_glass, bg_title, hair, bar, por
 enum { EXTRA_CARS = 1 }; /* (the cars after the 14 with a portrait slot: Dark Tooth; mods will add) */
 static Image extra_portraits[EXTRA_CARS][2];
 static int art_loaded;
+/* Axel's card with Gibbers's painting of his jeans (Vanilla Plus "Axel's card"): the pixels his painting changes, each
+ * with the card's own color there (from the PS1 disc's AXPLATE.TIM, plates.bmp's 10th card); made only when every one of
+ * them is still the disc's, so another disc's card is left alone */
+static const struct { uint8_t x, y; uint32_t was, rgb; } axel_jeans[] = {
+    {54, 30, 0x944A42, 0x804840}, {55, 30, 0x944A42, 0x5E4054}, {56, 30, 0x6B2929, 0x755771}, {57, 30, 0x521818, 0x6D415C}, {58, 30, 0x521818, 0x62354C},
+    {59, 30, 0x521818, 0x5F314D}, {60, 30, 0x521818, 0x693D57}, {61, 30, 0x8C4A42, 0x796693}, {62, 30, 0x945A52, 0x89729E}, {63, 30, 0x6B4242, 0x795253},
+    {54, 31, 0x944A42, 0x804840}, {55, 31, 0x844A4A, 0x694D69}, {56, 31, 0x421818, 0x7B5E78}, {57, 31, 0x391010, 0x5F4263}, {58, 31, 0x421818, 0x53385B},
+    {59, 31, 0x421818, 0x4F3358}, {60, 31, 0x421818, 0x5A3D60}, {61, 31, 0x522929, 0x684C6D}, {62, 31, 0x6B4242, 0x765974}, {63, 31, 0x633931, 0x77514F},
+    {55, 32, 0x633931, 0x5C394A}, {56, 32, 0x291010, 0x584F72}, {57, 32, 0x391010, 0x604566}, {58, 32, 0x391010, 0x5F4261}, {59, 32, 0x421818, 0x634560},
+    {60, 32, 0x391010, 0x614465}, {61, 32, 0x421818, 0x644D70}, {62, 32, 0x633121, 0x695173}, {63, 32, 0x522929, 0x6F4B57}, {55, 33, 0x5A2121, 0x5F3F53},
+    {56, 33, 0x291010, 0x595075}, {57, 33, 0x290808, 0x4D3B5D}, {58, 33, 0x291010, 0x524668}, {59, 33, 0x291010, 0x524667}, {60, 33, 0x391010, 0x5E4264},
+    {61, 33, 0x733921, 0x694F75}, {62, 33, 0x7B3121, 0x6F547B}, {63, 33, 0x522929, 0x704D5B}, {54, 34, 0x843931, 0x804848}, {55, 34, 0x844221, 0x5F3F56},
+    {56, 34, 0x8C4229, 0x70547C}, {57, 34, 0x421818, 0x513959}, {58, 34, 0x5A2121, 0x523657}, {59, 34, 0x5A2121, 0x503556}, {60, 34, 0x844221, 0x4E3352},
+    {61, 34, 0xAD5A31, 0x70547B}, {62, 34, 0x8C4229, 0x70547C}, {63, 34, 0x522929, 0x6F4C5C}, {54, 35, 0x6B2929, 0x804848}, {55, 35, 0x8C4229, 0x5D3D55},
+    {56, 35, 0xAD5A31, 0x72567E}, {57, 35, 0x844221, 0x523857}, {58, 35, 0x944A42, 0x492F4B}, {59, 35, 0x944A39, 0x51354E}, {60, 35, 0x944A18, 0x482F4C},
+    {61, 35, 0xAD5A31, 0x71567D}, {62, 35, 0x8C4229, 0x72577F}, {63, 35, 0x5A3121, 0x5E3B50}, {54, 36, 0x5A2121, 0x875051}, {55, 36, 0x8C4A31, 0x684D6A},
+    {56, 36, 0xA55229, 0x73577F}, {57, 36, 0x7B3121, 0x4F3553}, {58, 36, 0x8C4A42, 0x4F314B}, {59, 36, 0x8C4A42, 0x563340}, {60, 36, 0x7B3121, 0x4D304C},
+    {61, 36, 0xA55229, 0x685074}, {62, 36, 0x733121, 0x6E537A}, {63, 36, 0x5A3121, 0x664965}, {54, 37, 0x5A2121, 0x885153}, {55, 37, 0x7B3121, 0x694E6D},
+    {56, 37, 0x844221, 0x6E537A}, {57, 37, 0x843931, 0x513655}, {58, 37, 0x9C5242, 0x503148}, {59, 37, 0x8C4A42, 0x975854}, {60, 37, 0x7B3929, 0x52354E},
+    {61, 37, 0x944A18, 0x654D70}, {62, 37, 0x733121, 0x685176}, {63, 37, 0x522929, 0x624764}, {54, 38, 0x521818, 0x885152}, {55, 38, 0x844221, 0x664C6A},
+    {56, 38, 0x7B3121, 0x685176}, {57, 38, 0x944A42, 0x503553}, {58, 38, 0xBD7B42, 0x4F2D3B}, {60, 38, 0x843931, 0x985760}, {61, 38, 0x844221, 0x5C4669},
+    {62, 38, 0x7B3121, 0x685074}, {63, 38, 0x312121, 0x53405C}, {55, 39, 0x733921, 0x593F5D}, {56, 39, 0x843129, 0x675074}, {57, 39, 0xB55A42, 0x4E334F},
+    {58, 39, 0xCE8C42, 0x884840}, {61, 39, 0x7B3121, 0x553E5F}, {62, 39, 0x6B2921, 0x674F75}, {63, 39, 0x522929, 0x654866}, {55, 40, 0x5A2121, 0x634665},
+    {56, 40, 0xA55A42, 0x61486B}, {57, 40, 0xDE9C4A, 0x4C314E}, {58, 40, 0xBD7B42, 0x884840}, {61, 40, 0x843931, 0x462E4B}, {62, 40, 0x7B3121, 0x533959},
+    {63, 40, 0x633931, 0x694F70}, {64, 40, 0x292929, 0x383A3F}, {54, 41, 0x523139, 0x583843}, {55, 41, 0x7B3929, 0x664A6A}, {56, 41, 0x9C5242, 0x543A5A},
+    {57, 41, 0xCE7B42, 0x884840}, {61, 41, 0x9C5242, 0x4A304B}, {62, 41, 0x9C5231, 0x4D324F}, {63, 41, 0x5A3121, 0x695074}, {64, 41, 0x392129, 0x5E3C4A},
+    {54, 42, 0x5A3131, 0x704C56}, {55, 42, 0x843931, 0x6B5175}, {56, 42, 0x8C4A42, 0x4E3351}, {57, 42, 0xA55242, 0x884840}, {61, 42, 0xA54A42, 0x503550},
+    {62, 42, 0x944229, 0x4B314E}, {63, 42, 0x6B2921, 0x644C70}, {64, 42, 0x522929, 0x725164}, {54, 43, 0x5A3131, 0x664453}, {55, 43, 0x8C4A31, 0x695074},
+    {56, 43, 0xA55A42, 0x4D3350}, {61, 43, 0xA54A39, 0x583D5E}, {62, 43, 0x944229, 0x503552}, {63, 43, 0x8C4229, 0x5C4265}, {64, 43, 0x522929, 0x7B596D},
+    {54, 44, 0x523139, 0x5E3E53}, {55, 44, 0x9C5231, 0x5E4567}, {56, 44, 0xC6844A, 0x543B5A}, {57, 44, 0xA54A42, 0xB45E5C}, {61, 44, 0xB55A39, 0x695674},
+    {62, 44, 0x944229, 0x4E385A}, {63, 44, 0x943921, 0x594467}, {64, 44, 0x5A3121, 0x7B5C71}, {54, 45, 0x633931, 0x5C3E52}, {55, 45, 0x843931, 0x5D486B},
+    {56, 45, 0xA54A42, 0x4F3A5B}, {61, 45, 0xBD7B42, 0x785B72}, {62, 45, 0xAD5A31, 0x5C3644}, {63, 45, 0x843129, 0x632F38}, {54, 46, 0x6B4242, 0x583342},
+    {55, 46, 0x944A39, 0x653F57}, {56, 46, 0x7B3129, 0x573243}, {61, 46, 0xBD7B42, 0x69352D}, {62, 46, 0xCE8C4A, 0x723121}, {63, 46, 0x843129, 0x6B291A},
+    {64, 46, 0x6B2929, 0x622A21}, {54, 47, 0x8C4A42, 0x552322}, {55, 47, 0x944A39, 0x69271C}, {56, 47, 0x5A2121, 0x702F1E}, {61, 47, 0x733929, 0x62342C},
+    {62, 47, 0x944A39, 0x672E22}, {63, 47, 0x7B3929, 0x6B2A1C}, {54, 48, 0x8C4A42, 0x6D3C2F}, {55, 48, 0x733929, 0x63271A}, {56, 48, 0x6B2921, 0x61261B},
+    {63, 48, 0x733129, 0x58271D}, {64, 48, 0x843931, 0x682C1E},
+};
+static Image plates_jeans; /* (plates with Axel's card painted; px NULL: not made) */
+static void plates_jeans_make(void)
+{
+    free(plates_jeans.px);
+    plates_jeans.px = NULL;
+    if (!plates.px || plates.w < 128 * 10 || plates.h < 64) return;
+    for (size_t i = 0; i < sizeof axel_jeans / sizeof axel_jeans[0]; i++) {
+        const uint8_t *p = plates.px + ((size_t)axel_jeans[i].y * (size_t)plates.w + 9 * 128 + axel_jeans[i].x) * 3;
+        if (((uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2]) != axel_jeans[i].was) return;
+    }
+    size_t n = (size_t)plates.w * (size_t)plates.h * 3;
+    if (!(plates_jeans.px = malloc(n))) return;
+    memcpy(plates_jeans.px, plates.px, n);
+    plates_jeans.w = plates.w, plates_jeans.h = plates.h;
+    for (size_t i = 0; i < sizeof axel_jeans / sizeof axel_jeans[0]; i++) {
+        uint8_t *p = plates_jeans.px + ((size_t)axel_jeans[i].y * (size_t)plates.w + 9 * 128 + axel_jeans[i].x) * 3;
+        p[0] = (uint8_t)(axel_jeans[i].rgb >> 16), p[1] = (uint8_t)(axel_jeans[i].rgb >> 8), p[2] = (uint8_t)axel_jeans[i].rgb;
+    }
+    if (getenv("TM2PC_TEST_PLATES_OUT")) image_save_bmp(&plates_jeans, getenv("TM2PC_TEST_PLATES_OUT")); /* (tests) */
+}
+static const Image *plates_pic(void) { return plates_jeans.px && vp_on(VP_AXEL_JEANS) ? &plates_jeans : &plates; }
 
 int photo_mode_run(void); /* photo.c: 1 photo mode rewind's moment asked for */
 static int pause_rewinding; /* the pause ended for a photo mode rewind (vplus/killcam.c) */
@@ -6812,6 +6882,7 @@ static void load_art(void)
     bg_duel = image_load_bmp(path);
     snprintf(path, sizeof path, "%sui/plates.bmp", folder);
     plates = image_load_bmp(path);
+    plates_jeans_make();
     snprintf(path, sizeof path, "%sui/icons.bmp", folder);
     icons = image_load_bmp(path);
     snprintf(path, sizeof path, "%sart/mode_icons.png", ui_res_folder()); /* (the port's own, beside the executable) */
@@ -8179,7 +8250,7 @@ static void draw_plate_car(const View *v, int car, int x, int y, int w, int h)
     if (own) {
         draw_image(v->c, own, 0, 0, (float)own->w, (float)own->h, x, y, w, h, 0);
     } else if (car >= 0 && car < 14 && plates.px) {
-        draw_image(v->c, &plates, car * 128.0f, 0, 128, 64, x, y, w, h, 0);
+        draw_image(v->c, plates_pic(), car * 128.0f, 0, 128, 64, x, y, w, h, 0);
     } else {
         draw_fill(v->c, x, y, w, h, dark, 255);
         int qs = h * 8 / 10;
@@ -8328,7 +8399,7 @@ static void draw_lineup_cards(const View *v, int x, int y, int w, int h, int are
             draw_rotated(v->c, NULL, 0, 0, 0, 0, edge, ccx, ccy, (float)(bw + 2 * tt), (float)(bh + 2 * tt), ang);
             if (own) draw_rotated(v->c, own, 0, 0, (float)own->w, (float)own->h, NULL, ccx, ccy, (float)bw, (float)bh, ang);
             else if (plate >= 0 && plate < PROFILE_CHARACTERS && plates.px) /* (a plate each for the 14; the others: plain) */
-                draw_rotated(v->c, &plates, plate * 128.0f, 0, 128, 64, NULL, ccx, ccy, (float)bw, (float)bh, ang);
+                draw_rotated(v->c, plates_pic(), plate * 128.0f, 0, 128, 64, NULL, ccx, ccy, (float)bw, (float)bh, ang);
             else
                 draw_rotated(v->c, NULL, 0, 0, 0, 0, dark, ccx, ccy, (float)bw, (float)bh, ang);
             if (f < DEAL_FRAMES - 1) continue; /* (its name when it has landed) */
@@ -8338,7 +8409,7 @@ static void draw_lineup_cards(const View *v, int x, int y, int w, int h, int are
         } else if (own) {
             draw_image(v->c, own, 0, 0, (float)own->w, (float)own->h, bx, by, bw, bh, 0);
         } else if (plate >= 0 && plate < PROFILE_CHARACTERS && plates.px) {
-            draw_image(v->c, &plates, plate * 128.0f, 0, 128, 64, bx, by, bw, bh, 0);
+            draw_image(v->c, plates_pic(), plate * 128.0f, 0, 128, 64, bx, by, bw, bh, 0);
         } else {
             draw_fill(v->c, bx, by, bw, bh, dark, 255);
             char tag[4];
@@ -9027,7 +9098,7 @@ static void draw_vote_cards(const View *v, int top, int counts[3], int voted, in
                           text_top_for_center(Y(v, py + ph / 2), ss), ss, WHITE);
             } else if (own) draw_image(v->c, own, 0, 0, (float)own->w, (float)own->h, X(v, px), Y(v, py), S(v, pw), S(v, ph), 0);
             else if (plate >= 0 && plate < PROFILE_CHARACTERS && plates.px)
-                draw_image(v->c, &plates, plate * 128.0f, 0, 128, 64, X(v, px), Y(v, py), S(v, pw), S(v, ph), 0);
+                draw_image(v->c, plates_pic(), plate * 128.0f, 0, 128, 64, X(v, px), Y(v, py), S(v, pw), S(v, ph), 0);
             else {
                 draw_fill(v->c, X(v, px), Y(v, py), S(v, pw), S(v, ph), dark, 255);
                 int qs = S(v, ph * 6 / 10);
@@ -12490,6 +12561,7 @@ static uint32_t battle_start(int survival)
             survival ? "Last Car Standing" : battle_match_type()->name,
             play_players, play_players > 1 ? "s" : "", level >= 0 && level < 13 ? tournament_arenas[level] : "?", mem_r8(&M.cpu, S + 5),
             difficulty_values[survival ? 2 : b->difficulty]);
+    if (!survival) log_game_type("local play", battle_match_type());
     return CAR_SELECT_SCREEN;
 }
 
@@ -18083,7 +18155,7 @@ static void draw_plate(const View *v, const MatchCar *m, int x, int y, int w, in
     const uint8_t *edge = m->human < 0 ? frame : team >= 0 ? TEAM_COLOR[team % BATTLE_TEAM_COLORS] /* teams: the player's team, not P1/P2 */
                        : slot >= 0 ? SB_PLAYER[slot & 1] : frame;
     draw_fill(v->c, x - t, y - t, w + 2 * t, h + 2 * t, edge, 255);
-    if (m->car >= 0 && m->car < 14 && plates.px) draw_image(v->c, &plates, m->car * 128.0f, 0, 128, 64, x, y, w, h, 0);
+    if (m->car >= 0 && m->car < 14 && plates.px) draw_image(v->c, plates_pic(), m->car * 128.0f, 0, 128, 64, x, y, w, h, 0);
     else { /* no card (Dark Tooth, a mod's car without one): its name on the dark card */
         draw_fill(v->c, x, y, w, h, dark, 255);
         char nm[32];
@@ -19599,7 +19671,7 @@ static void net_vote_overlay(void)
     uint64_t started = SDL_GetTicks(), decided = 0;
     int auto_car = getenv("TM2PC_NET_AUTOCAR") ? atoi(getenv("TM2PC_NET_AUTOCAR")) : -2; /* tests: each player's car, locked */
     int auto_spec = getenv("TM2PC_NET_VOTE_SPECTATE") != NULL;
-    uint32_t starts = lobby_view(l)->starts;
+    uint32_t starts = host ? lobby_view(l)->starts : net_starts_seen; /* (a joiner late to the vote: the next match on already) */
     uint16_t prev[4] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
     Image canvas = {0, 0, NULL};
     int auto_vote = getenv("TM2PC_NET_AUTOVOTE") ? atoi(getenv("TM2PC_NET_AUTOVOTE")) : -1; /* tests: every player's vote */

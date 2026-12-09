@@ -586,6 +586,7 @@ static void on_app(void *ctx, int from, const uint8_t *d, int len)
         r += 3 * SES_MAX_NODES;
         s.spec = len >= 1 + 4 + 2 + 3 * SES_MAX_NODES + 4 ? get32(&r) : 0;
         l->view.start = s;
+        l->rejoin = 0; /* (asked into the match before, not gone in yet: that one is over) */
         l->view.starts++;
     }
 }
