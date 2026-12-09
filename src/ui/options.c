@@ -1840,6 +1840,17 @@ static const int respawn_steps[RESPAWN_STEPS] = {0, 1, 3, 5, 7, 10, 15};
 static const char *const respawn_values[RESPAWN_STEPS] = {"NONE", "1 SECOND", "3 SECONDS", "5 SECONDS", "7 SECONDS", "10 SECONDS",
                                                           "15 SECONDS"};
 static const char *const ai_targets_values[AI_TARGETS_COUNT] = {"CLASSIC", "ALL EQUAL", "HUMANS ONLY"};
+/* a match's game type in the log, its rules: a player's report names the mode and whom the computer cars fight */
+static void log_game_type(const char *who, const GameType *gt)
+{
+    char teams[32] = "off";
+    if (gt->teams) snprintf(teams, sizeof teams, "%d%s", gt->teams, gt->friendly_fire ? " (friendly fire)" : "");
+    fprintf(stderr, "%s: game type %s: %s, computer cars %s, teams %s", who, gt->name, battle_mode_names[gt->mode % MODE_COUNT],
+            ai_targets_values[gt->ai_targets % AI_TARGETS_COUNT], teams);
+    if (gt->mode == MODE_JUGGERNAUT)
+        fprintf(stderr, ", Juggernaut health %d%% weapons %d%% rams %d%%", gt->jugg_health, gt->jugg_weapon, gt->jugg_ram);
+    fputs("\n", stderr);
+}
 /* seconds for the timed rows (index 0: off) */
 static const int secs_steps[8] = {0, 5, 10, 15, 20, 30, 45, 60};
 static const char *const secs_values[9] = {"OFF", "5 SECONDS", "10 SECONDS", "15 SECONDS", "20 SECONDS", "30 SECONDS",
@@ -4174,6 +4185,7 @@ static int net_launch(void)
     stats_online(1);
     net_send_settings(); /* (host: "a match on", for the machines joining meanwhile) */
     fprintf(stderr, "network: the match starts (%d players, %s, arena %d)\n", s->humans, ns.type.name, ns.match.arena);
+    if (ns.game == NET_GAME_CHALLENGE) log_game_type("network", &ns.type);
     return NET_LAUNCH;
 }
 static void net_refresh(void) /* the servers found (LAN: those answering; tests: samples) */
@@ -12549,16 +12561,7 @@ static uint32_t battle_start(int survival)
             survival ? "Last Car Standing" : battle_match_type()->name,
             play_players, play_players > 1 ? "s" : "", level >= 0 && level < 13 ? tournament_arenas[level] : "?", mem_r8(&M.cpu, S + 5),
             difficulty_values[survival ? 2 : b->difficulty]);
-    if (!survival) { /* (its rules: a player's report names the mode and whom the computer cars fight) */
-        const GameType *gt = battle_match_type();
-        char teams[32] = "off";
-        if (gt->teams) snprintf(teams, sizeof teams, "%d%s", gt->teams, gt->friendly_fire ? " (friendly fire)" : "");
-        fprintf(stderr, "local play: game type %s: %s, computer cars %s, teams %s", gt->name, battle_mode_names[gt->mode % MODE_COUNT],
-                ai_targets_values[gt->ai_targets % AI_TARGETS_COUNT], teams);
-        if (gt->mode == MODE_JUGGERNAUT)
-            fprintf(stderr, ", Juggernaut health %d%% weapons %d%% rams %d%%", gt->jugg_health, gt->jugg_weapon, gt->jugg_ram);
-        fputs("\n", stderr);
-    }
+    if (!survival) log_game_type("local play", battle_match_type());
     return CAR_SELECT_SCREEN;
 }
 
