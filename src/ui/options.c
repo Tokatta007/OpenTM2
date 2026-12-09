@@ -12549,6 +12549,16 @@ static uint32_t battle_start(int survival)
             survival ? "Last Car Standing" : battle_match_type()->name,
             play_players, play_players > 1 ? "s" : "", level >= 0 && level < 13 ? tournament_arenas[level] : "?", mem_r8(&M.cpu, S + 5),
             difficulty_values[survival ? 2 : b->difficulty]);
+    if (!survival) { /* (its rules: a player's report names the mode and whom the computer cars fight) */
+        const GameType *gt = battle_match_type();
+        char teams[32] = "off";
+        if (gt->teams) snprintf(teams, sizeof teams, "%d%s", gt->teams, gt->friendly_fire ? " (friendly fire)" : "");
+        fprintf(stderr, "local play: game type %s: %s, computer cars %s, teams %s", gt->name, battle_mode_names[gt->mode % MODE_COUNT],
+                ai_targets_values[gt->ai_targets % AI_TARGETS_COUNT], teams);
+        if (gt->mode == MODE_JUGGERNAUT)
+            fprintf(stderr, ", Juggernaut health %d%% weapons %d%% rams %d%%", gt->jugg_health, gt->jugg_weapon, gt->jugg_ram);
+        fputs("\n", stderr);
+    }
     return CAR_SELECT_SCREEN;
 }
 
