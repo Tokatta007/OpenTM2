@@ -288,7 +288,17 @@ const char *lobby_region(void)
             if (s[0] == iso[0] && s[1] == iso[1]) { memcpy(got, continents[c][0], 3); return got; }
     return got;
 }
-const char *lobby_platform(void) { return "PC"; }
+/* WIN, MAC, LNX (the user's 2026-12-09; before, every system "PC", which an older version still sends) */
+const char *lobby_platform(void)
+{
+#if defined(__APPLE__)
+    return "MAC";
+#elif defined(__linux__)
+    return "LNX";
+#else
+    return "WIN";
+#endif
+}
 static uint8_t *put_where(uint8_t *w) /* (2 bytes the continent, 3 the platform) */
 {
     const char *rg = lobby_region(), *pl = lobby_platform();

@@ -824,7 +824,7 @@ static const char *menu_key_name(int button)
     int input_menu_triangle_key(void);
     int k = input_menu_triangle_key();
     static char name[24];
-    const char *n = k > 0 ? SDL_GetScancodeName((SDL_Scancode)k) : "";
+    const char *n = k >= BIND_MOUSE ? bind_key_name(k) : k > 0 ? SDL_GetScancodeName((SDL_Scancode)k) : "";
     if (!n[0]) return "-";
     if (!strncmp(n, "Left ", 5)) snprintf(name, sizeof name, "L%s", n + 5);
     else if (!strncmp(n, "Right ", 6)) snprintf(name, sizeof name, "R%s", n + 6);
@@ -6276,7 +6276,7 @@ static void build(PageId page)
                    get_widescreen, set_widescreen, 0, onoff_values, 2);
         add_choice("Menu sides", "What fills the sides of menus on wide screens.",
                    get_sides, set_sides, 0, sides_values, 3);
-        add_choice("Split screen", "2 and 3 players. Select + Up in a battle switches it, and it stays that way.",
+        add_choice("Split screen", "2 and 3 players. In a battle, Select + Up changes each player's own camera.",
                    get_split, set_split, 0, split_values, 2);
         if (hdtex_available())
             add_choice("Textures", "Sharpest: the PC version's sharper arena textures where they match. "
@@ -7209,6 +7209,24 @@ static int legend_text(const View *v, const char *s, int x, int y, int size, int
     return w + text_width(s + 1, size);
 }
 
+/* the mouse: a hint's button (its first glyph or word) clickable where the hint is drawn, as MH_BUTTON + the bit */
+enum { MH_BUTTON = 1000, MH_CHAT = 900, MH_NAME = 3000, MH_SIGNIN = 4000 }; /* (MH_NAME + a cell's row * NAME_GRID_COLS + its column;
+                                                                         * MH_SIGNIN: player 1's sign-in, below) */
+static void mhit(int x0, int y0, int x1, int y1, int id);
+static void legend_hit(const char *part, int x0, int y0, int x1, int y1)
+{
+    static const struct { const char *at; uint16_t bit; } map[] = {
+        {CROSS, B_CROSS}, {CIRCLE, B_CIRCLE}, {SQUARE, B_SQUARE}, {TRIANGLE, B_TRIANGLE}, {"START", B_START},
+        {"SELECT", B_SELECT}, {"ENTER", B_CROSS}, {"ESC", B_CIRCLE},
+    };
+    for (unsigned i = 0; part && i < sizeof map / sizeof map[0]; i++)
+        if (!strncmp(part, map[i].at, strlen(map[i].at))) {
+            int b = 0;
+            while (b < 16 && !((map[i].bit >> b) & 1)) b++;
+            mhit(x0, y0, x1, y1, MH_BUTTON + b);
+            return;
+        }
+}
 static void draw_legend(const View *v, const char *const *parts, int n)
 {
     static const uint8_t black[3] = {0, 0, 0}, line[3] = {188, 188, 196};
@@ -7221,8 +7239,9 @@ static void draw_legend(const View *v, const char *const *parts, int n)
     draw_fill(v->c, x + w - t, y, t, h, line, 255);
     int size = S(v, LEGEND_SIZE), ty = text_top_for_center(y + h / 2, size);
     for (int i = 0; i < n; i++) {
-        int cx = x + w * (2 * i + 1) / (2 * n);
-        legend_text(v, parts[i], cx - legend_text(v, parts[i], 0, 0, size, 0) / 2, ty, size, 1);
+        int cx = x + w * (2 * i + 1) / (2 * n), pw = legend_text(v, parts[i], 0, 0, size, 0);
+        legend_text(v, parts[i], cx - pw / 2, ty, size, 1);
+        legend_hit(parts[i], cx - pw / 2 - S(v, 6), y, cx + pw / 2 + S(v, 6), y + h);
     }
 }
 
@@ -7809,6 +7828,8 @@ static void draw_naming_at(const View *v, int GRID_X, int NAME_Y, int GRID_Y, in
                 if (isalpha((unsigned char)ch[0]) && !naming.caps) ch[0] = (char)tolower((unsigned char)ch[0]);
                 if (ch[0] == ' ') snprintf(ch, sizeof ch, "SP");
                 int cx = X(v, GRID_X + c * CELL_W + CELL_W / 2), w = text_width(ch, size);
+                mhit(X(v, GRID_X + c * CELL_W), Y(v, GRID_Y + r * CELL_H), X(v, GRID_X + (c + 1) * CELL_W), Y(v, GRID_Y + (r + 1) * CELL_H),
+                     MH_NAME + r * NAME_GRID_COLS + c);
                 if (r == naming.row && c == naming.col)
                     draw_bar(v, cx - S(v, CELL_W / 2 - 3), cx + S(v, CELL_W / 2 - 3), cy, size);
                 text_draw(v->c, ch, cx - w / 2, text_top_for_center(cy, size), size, WHITE);
@@ -7819,6 +7840,8 @@ static void draw_naming_at(const View *v, int GRID_X, int NAME_Y, int GRID_Y, in
                 const char *l = name_keys[k];
                 int ks = S(v, item_size * 20 / ITEM_SIZE), w = text_width(l, ks);
                 int cx = X(v, GRID_X + (spans[k][0] + spans[k][1]) * CELL_W / 2);
+                mhit(X(v, GRID_X + spans[k][0] * CELL_W), Y(v, GRID_Y + r * CELL_H), X(v, GRID_X + spans[k][1] * CELL_W),
+                     Y(v, GRID_Y + (r + 1) * CELL_H), MH_NAME + r * NAME_GRID_COLS + spans[k][0]);
                 if (r == naming.row && name_key_at(naming.col) == k)
                     draw_bar(v, cx - w / 2 - S(v, 10), cx + w / 2 + S(v, 10), cy, ks);
                 text_draw(v->c, l, cx - w / 2, text_top_for_center(cy, ks), ks, k == 0 && naming.caps ? ORANGE : WHITE);
@@ -8748,6 +8771,8 @@ static void draw_server_browser(const View *v, int sel)
         if (j < first || j >= first + SB_ROWS) continue;
         const NetServer *sv = &net_list[rows[i].arg % NET_SERVERS_MAX];
         int cy = Y(v, SB_TY + 24 + (j - first) * SB_PITCH + SB_PITCH / 2), size = S(v, 12), ss = S(v, 11);
+        mhit(X(v, SB_TX + 6), Y(v, SB_TY + 24 + (j - first) * SB_PITCH), X(v, SB_TX + SB_TW - 6),
+             Y(v, SB_TY + 24 + (j - first + 1) * SB_PITCH), i); /* (the mouse: the server's line is its row) */
         if (i == sel) { draw_bar(v, X(v, SB_TX + 6), X(v, SB_TX + SB_TW - 6), cy, size); hl = sv; }
         int full = sv->players >= sv->max, pals = server_friends(sv);
         TextColor ink = WHITE;
@@ -8926,7 +8951,11 @@ static void draw_legend_in(const View *v, const char *const *parts, int n, int l
     total = 0;
     for (int i = 0; i < n; i++) total += legend_text(v, parts[i], 0, 0, size, 0);
     int gap = (w - total) / (n + 1), ty = text_top_for_center(y + h / 2, size), cx = x + gap;
-    for (int i = 0; i < n; i++) cx += legend_text(v, parts[i], cx, ty, size, 1) + gap;
+    for (int i = 0; i < n; i++) {
+        int pw = legend_text(v, parts[i], cx, ty, size, 1);
+        legend_hit(parts[i], cx - gap / 3, y, cx + pw + gap / 3, y + h);
+        cx += pw + gap;
+    }
 }
 /* The lobby (the network server's; local: no chat, the game's panel to the bottom): the game on the left (the arena's
  * card, a playlist or a single match, every setting), the chat under it, the players on the right in two columns of 8
@@ -9331,6 +9360,7 @@ static void draw_lobby_screen(const View *v, int sel, int online)
             text_draw(v->c, hint, X(v, gx + gw - 10) - text_width(hint, S(v, 8)), Y(v, cy + 9), S(v, 8), GRAY);
         }
         draw_fill(v->c, X(v, gx + 8), Y(v, LB_BOTTOM - 22), S(v, gw - 16), S(v, 16), line, net_on_chat ? 90 : 40);
+        mhit(X(v, gx + 8), Y(v, LB_BOTTOM - 22), X(v, gx + 8) + S(v, gw - 16), Y(v, LB_BOTTOM - 6), MH_CHAT); /* (the mouse: types) */
         if (net_on_chat) { /* highlighted: a white frame (X types) */
             draw_fill(v->c, X(v, gx + 8) - t, Y(v, LB_BOTTOM - 22) - t, S(v, gw - 16) + 2 * t, t, white, 255);
             draw_fill(v->c, X(v, gx + 8) - t, Y(v, LB_BOTTOM - 6), S(v, gw - 16) + 2 * t, t, white, 255);
@@ -9394,6 +9424,7 @@ static void draw_lobby_screen(const View *v, int sel, int online)
         if (!rows[i].lobby) continue;
         const LobbyCell *c = &lobby_cell[i];
         int col = k / 8, row = k % 8, x = px + 5 + gut + col * (cellw + gut + 2), y = top + row * (cellh + gap);
+        mhit(X(v, x), Y(v, y), X(v, x) + S(v, cellw), Y(v, y) + S(v, cellh), i); /* (the mouse: the card is its row) */
         int pc = -1;
         int own_split = 0;
         for (int j = 0, g = 0; split && c->kind <= LC_REMOTE && c->mach1 && j < pc_n; j++) { /* (pc: the other split PCs in order) */
@@ -9474,7 +9505,7 @@ static void draw_lobby_screen(const View *v, int sel, int online)
         static const uint8_t green[3] = {70, 220, 90};
         int fit_room = room - S(v, 3); /* (clear of the car's frame) */
         { /* the line under the name: another machine's player's ping to the host (white, orange past 100 ms, red past
-           * 150), a continent (2 letters) and a platform (3: PC, MAC, LNX), the user's 2026-11-24; out first: the
+           * 150), a continent (2 letters) and a platform (3: WIN, MAC, LNX; PC from an older version), the user's 2026-11-24; out first: the
            * platform, then the continent */
             static const char *test_info; /* tests: TM2PC_TEST_LOBBY_INFO=150,EU,LNX on every player's card */
             static int test_read;
@@ -9614,8 +9645,114 @@ static void draw_password(const View *v)
     draw_legend(v, legend, 3);
 }
 
+/* ---- the mouse in the menus (the players' wish, 2026-12-09) ----
+ * Each page, as it is drawn, marks where its items are (mhit: canvas pixels, an item's number: a row's index on the
+ * list pages). Each frame mouse_read gives where the pointer is over them: moving it marks that item, the left button
+ * is X there, the right one Circle, the wheel Up and Down. Only a pointer that moves takes the mark (one resting where
+ * a page opens does not). */
+enum { MHITS = 96 };
+static struct { int x0, y0, x1, y1, id; } mhits[MHITS];
+static int mhit_n;
+static void mhit_clear(void) { mhit_n = 0; }
+static void mhit(int x0, int y0, int x1, int y1, int id)
+{
+    if (mhit_n < MHITS && x1 > x0 && y1 > y0) {
+        mhits[mhit_n].x0 = x0, mhits[mhit_n].y0 = y0, mhits[mhit_n].x1 = x1, mhits[mhit_n].y1 = y1, mhits[mhit_n].id = id;
+        mhit_n++;
+    }
+}
+typedef struct {
+    int on;        /* the pointer is over the window */
+    int x, y;      /* on the canvas */
+    int moved;     /* since the last frame */
+    int hover;     /* the item under it (-1 none) */
+    int click;     /* the left button just pressed (1), the right one (2) */
+    int wheel;     /* the wheel's turns, up positive */
+    int down;      /* the left button held */
+} MouseNow;
+static const char *script; /* (below: tests' menu scripts) */
+static uint16_t naming_mouse_bits; /* the mouse's presses for the letter grid (naming_mouse) */
+static MouseNow mouse_read(int cw, int ch)
+{
+    MouseNow m = {0, -1, -1, 0, -1, 0, 0};
+    static float px = -1, py = -1;
+    static int held;
+    int input_wheel_take(void); /* runtime/input.c */
+    /* tests: TM2PC_TEST_MOUSE="ms:x:y:b,...", the pointer at x, y (thousandths of the canvas) that many ms after the first
+     * read, b 1 the left button pressed there, 2 the right, 0 only moved there */
+    static int tm_n = -1;
+    static struct { uint32_t at; int x, y, b; } tm[64];
+    static uint64_t tm_t0;
+    if (tm_n < 0) {
+        tm_n = 0;
+        for (const char *p = getenv("TM2PC_TEST_MOUSE"); p && *p && tm_n < 64;) {
+            unsigned at;
+            int x, y, b;
+            if (sscanf(p, "%u:%d:%d:%d", &at, &x, &y, &b) != 4) break;
+            tm[tm_n].at = at, tm[tm_n].x = x, tm[tm_n].y = y, tm[tm_n].b = b, tm_n++;
+            p = strchr(p, ',');
+            if (p) p++;
+        }
+        tm_t0 = SDL_GetTicks();
+    }
+    if (tm_n) {
+        static int done;
+        uint64_t t = SDL_GetTicks() - tm_t0;
+        if (done < tm_n && t >= tm[done].at) { /* (one a frame: a late page still sees each) */
+            m.on = 1, m.moved = 1, m.x = tm[done].x * cw / 1000, m.y = tm[done].y * ch / 1000, m.click = tm[done].b;
+            fprintf(stderr, "mouse: test at %d, %d%s (%d items)\n", m.x, m.y, m.click == 1 ? " (left)" : m.click == 2 ? " (right)" : "", mhit_n);
+            done++;
+        }
+    } else if (!script) {
+        SDL_Window *w = SDL_GetMouseFocus();
+        float fx, fy;
+        SDL_MouseButtonFlags b = SDL_GetMouseState(&fx, &fy);
+        int ww = 0, wh = 0;
+        if (w) SDL_GetWindowSize(w, &ww, &wh);
+        if (w && ww > 0 && wh > 0) {
+            m.on = 1;
+            m.x = (int)(fx * cw / ww), m.y = (int)(fy * ch / wh);
+            m.moved = px >= 0 && (fx != px || fy != py);
+            px = fx, py = fy;
+            int now = (b & SDL_BUTTON_LMASK) ? 1 : (b & SDL_BUTTON_RMASK) ? 2 : 0;
+            if (now && !held) m.click = now;
+            m.down = now == 1;
+            held = now;
+            m.wheel = input_wheel_take();
+        } else {
+            held = 0;
+            input_wheel_take();
+        }
+    }
+    if (m.on)
+        for (int i = mhit_n - 1; i >= 0; i--) /* (the last drawn on top) */
+            if (m.x >= mhits[i].x0 && m.x < mhits[i].x1 && m.y >= mhits[i].y0 && m.y < mhits[i].y1) { m.hover = mhits[i].id; break; }
+    return m;
+}
+/* the letter grid by the mouse: the cell under it marked, a click X there, the right button O, a hint's button pressed
+ * (naming_input takes them as player 1's buttons) */
+static int naming_mouse(Naming *nm, const MouseNow *m) /* 1: the mark moved */
+{
+    int moved = 0;
+    int cells = NAME_GRID_ROWS * NAME_GRID_COLS;
+    if (m->hover >= MH_NAME && m->hover < MH_NAME + cells && (m->moved || m->click == 1)) {
+        int r = (m->hover - MH_NAME) / NAME_GRID_COLS, c = (m->hover - MH_NAME) % NAME_GRID_COLS;
+        if (r != nm->row || c != nm->col) {
+            nm->row = r, nm->col = c;
+            moved = 1;
+            if (!m->click) menu_sound(0);
+            if (getenv("TM2PC_TEST_MOUSE")) fprintf(stderr, "mouse: letter grid %d, %d\n", r, c);
+        }
+        if (m->click == 1) naming_mouse_bits |= B_CROSS;
+    }
+    if (m->click == 1 && m->hover >= MH_BUTTON && m->hover < MH_BUTTON + 16) naming_mouse_bits |= (uint16_t)(1u << (m->hover - MH_BUTTON));
+    if (m->click == 2) naming_mouse_bits |= B_CIRCLE;
+    return moved;
+}
+
 static void compose(Image *c, PageId page, int sel, float *scroll)
 {
+    mhit_clear();
     View v = view_fit(c);
     int cw = (int)(640 * v.s + 0.5f);
     lettering();
@@ -9776,6 +9913,7 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                 char label[160], value[160] = "";
                 int slide = slide_dx(&v, i); /* the game's menus: items sliding in from the sides */
                 int gap = S(&v, 16), right = X(&v, list_right(page)), left = X(&v, LIST_X) + slide;
+                if (selectable(i)) mhit(X(&v, BAR_LEFT), Y(&v, y), right + S(&v, BAR_PAD), Y(&v, y + pitch), i);
                 if (plain) fit_text(value, sizeof value, plain, right - left - gap - S(&v, 80), size);
                 else if (r->text && *r->text) fit_text(value, sizeof value, r->text, (right - left) * 7 / 10, size);
                 int lock_w = r->lock ? S(&v, 20) : 0;
@@ -10004,8 +10142,7 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
  * (f1 x o start select up down left right square triangle l1 l2 r1 r2),
  * each for 3 VBlanks with 9
  * between, starting at VBlank 600 (or as the title menu's Options opens),
- * instead of reading the devices; "-" waits. */
-static const char *script;
+ * instead of reading the devices; "-" waits. (script: declared above, the mouse's) */
 static int script_running(void) { return script != NULL; }
 static int key_held(SDL_Scancode k) /* (the keyboard's, not in tests) */
 {
@@ -10195,6 +10332,8 @@ static int naming_input(uint16_t script_buttons)
 {
     ui_naming_seen_ns = SDL_GetTicksNS();
     uint16_t b = script ? script_buttons : naming_pad >= 0 ? input_player_pad_buttons(naming_pad) : input_pad_buttons();
+    if (naming_pad <= 0) b |= naming_mouse_bits; /* (the mouse: player 1's) */
+    naming_mouse_bits = 0;
     uint16_t pressed = (uint16_t)(b & ~naming.prev);
     static const uint16_t dirs[4] = {B_UP, B_DOWN, B_LEFT, B_RIGHT};
     for (int d = 0; d < 4; d++) {
@@ -10454,6 +10593,44 @@ static int run(PageId start)
             if (held_for[d] > 18 && (held_for[d] - 18) % 5 == 0) pressed |= dirs[d];
         }
         prev = b;
+        if (open && canvas.w > 0) { /* the mouse: its row marked, a click X there, the right button O, the wheel Up / Down */
+            MouseNow m = mouse_read(canvas.w, canvas.h);
+            int busy = capturing >= 0 || capture_release || delhold.active;
+            if (naming.active) { /* the letter grid's */
+                if (naming_mouse(&naming, &m)) dirty = 1;
+                busy = 1;
+            }
+            if (!busy && m.hover >= 0 && m.hover < row_count && selectable(m.hover) && (m.moved || m.click == 1)) {
+                if (m.hover != sel) {
+                    sel = m.hover;
+                    dirty = 1;
+                    if (!m.click) menu_sound(0);
+                    if (getenv("TM2PC_TEST_MOUSE")) fprintf(stderr, "mouse: row %d (%s) on %s\n", sel, rows[sel].label, page_titles[page]);
+                }
+                Row *mr = &rows[sel];
+                if (m.click == 1 && mr->kind == ROW_CHOICE && !mr->values && !mr->locked && !mr->info && !mr->keys && !mr->music &&
+                    mr->count > 1 && mr->get(mr->arg) == mr->count - 1) { /* a level at its top: a click goes round to the bottom */
+                    mr->set(mr->arg, 0);
+                    menu_sound(0);
+                    dirty = 1;
+                } else if (m.click == 1) pressed |= B_CROSS; /* (a choice: the next value, as X) */
+            }
+            if (!busy && page == PAGE_NET_SERVER && m.hover >= 0 && m.hover < row_count && rows[m.hover].lobby && m.moved && net_on_chat) {
+                net_on_chat = 0; /* (the lobby: a card under the pointer, off the chat) */
+                dirty = 1;
+            }
+            if (!busy && page == PAGE_NET_SERVER && m.click == 1 && m.hover == MH_CHAT) { /* the chat's box: typing */
+                net_on_chat = 1;
+                pressed |= B_SQUARE;
+                dirty = 1;
+            }
+            if (!busy && m.click == 1 && m.hover >= MH_BUTTON && m.hover < MH_BUTTON + 16) { /* a hint's button: pressed */
+                pressed |= (uint16_t)(1u << (m.hover - MH_BUTTON));
+                if (getenv("TM2PC_TEST_MOUSE")) fprintf(stderr, "mouse: hint button %d on %s\n", m.hover - MH_BUTTON, page_titles[page]);
+            }
+            if (!busy && m.click == 2) pressed |= B_CIRCLE;
+            if (!busy && m.wheel) pressed |= m.wheel > 0 ? B_UP : B_DOWN;
+        }
         if (page == PAGE_NET_VOTE) { /* the cards side by side: Left and Right choose */
             if (pressed & B_LEFT) pressed = (uint16_t)((pressed & ~B_LEFT) | B_UP);
             if (pressed & B_RIGHT) pressed = (uint16_t)((pressed & ~B_RIGHT) | B_DOWN);
@@ -11447,6 +11624,7 @@ static void carsel_overlay(int force);
 static int turntable_on(void);
 static void turntable_vblank(void);
 int ui_carsel_live(void); /* (below: the port's live car select is up) */
+static void cl_mouse(void);
 static const Image *skin_pic(int number, int which);
 static int skin_portrait(Image *c, int number, int n, int x, int y, int w, int h);
 static const char *car_label(int number);
@@ -11535,6 +11713,32 @@ void ui_vblank(void)
     if (carsel_active)
         carsel_overlay(0);
     if (carsel_active && turntable_on() && !ui_carsel_live()) turntable_vblank();
+    if (carsel_active && ui_carsel_live()) cl_mouse(); /* (2-4 players: player 1's mouse) */
+    if (carsel_active && !ui_carsel_live()) { /* the game's car select, the mouse (the user's 2026-12-09): its arrows Left and
+                                                 * Right, the car X, the right button O, the wheel Left / Right; as a press of
+                                                 * player 1's pad (runtime/input.c) */
+        extern uint16_t input_mouse_pad;
+        extern int input_mouse_left;
+        PsyzSize ws = menu_canvas_size();
+        if (ws.w > 0 && ws.h > 0) {
+            float s = ws.w / 640.0f < ws.h / 480.0f ? ws.w / 640.0f : ws.h / 480.0f;
+            float ox = (ws.w - 640 * s) / 2, oy = (ws.h - 480 * s) / 2;
+            mhit_clear();
+            if (!carsel_info) {
+                mhit((int)(ox + 40 * s), (int)(oy + 300 * s), (int)(ox + 170 * s), (int)(oy + 420 * s), B_LEFT);
+                mhit((int)(ox + 470 * s), (int)(oy + 300 * s), (int)(ox + 600 * s), (int)(oy + 420 * s), B_RIGHT);
+                mhit((int)(ox + 220 * s), (int)(oy + 250 * s), (int)(ox + 420 * s), (int)(oy + 410 * s), B_CROSS);
+            }
+            MouseNow m = mouse_read(ws.w, ws.h);
+            uint16_t press = m.click == 1 && m.hover > 0 ? (uint16_t)m.hover : m.click == 2 ? B_CIRCLE
+                           : m.wheel > 0 ? B_LEFT : m.wheel < 0 ? B_RIGHT : 0;
+            if (press && input_mouse_left <= 0) {
+                input_mouse_pad = press;
+                input_mouse_left = 4;
+                if (getenv("TM2PC_TEST_MOUSE")) fprintf(stderr, "mouse: car select button %04x\n", press);
+            }
+        }
+    }
     if (carsel_active && !ui_carsel_live() && !carsel_info) { /* the game's car select: Select, the car's next skin */
         static int select_held;
         int sel = M.ram && (!(M.pad_buttons[0] & 1) || !(M.pad_buttons[1] & 1)); /* (the pads as the game reads them) */
@@ -11731,6 +11935,13 @@ static void compose_title(Image *c, int sel, int hair_frame)
     }
     memcpy(c->px, base.px, (size_t)c->w * c->h * 3);
     draw_title_hair(c, hair_frame);
+    mhit_clear(); /* the mouse: the three items (as compose_title_base places them) */
+    View v = view_fit(c);
+    int size = S(&v, TITLE_ITEM_SIZE), cy = Y(&v, TITLE_MENU_Y);
+    for (int i = 0; i < 3; i++) {
+        int w = text_width(title_items[i], size), x = X(&v, title_x[i]) - w / 2;
+        mhit(x - S(&v, 12), cy - size, x + w + S(&v, 12), cy + size, i);
+    }
 }
 
 static void draw_title_hair(Image *c, int hair_frame)
@@ -11891,7 +12102,7 @@ static int signin_all_ready(void) /* two or more in (Network Play: one or more),
 }
 
 /* the letter grid inside a half (hx..hx+hw on the 640 screen) */
-static void draw_naming_half(const View *v, const Naming *nm, int hx, int hw)
+static void draw_naming_half(const View *v, const Naming *nm, int hx, int hw, int hits)
 {
     static const uint8_t black[3] = {0, 0, 0}, line[3] = {188, 188, 196};
     int cw = (hw - 20) / NAME_GRID_COLS, size = S(v, 15), gx = hx + 10;
@@ -11910,6 +12121,7 @@ static void draw_naming_half(const View *v, const Naming *nm, int hx, int hw)
                 if (isalpha((unsigned char)ch[0]) && !nm->caps) ch[0] = (char)tolower((unsigned char)ch[0]);
                 if (ch[0] == ' ') snprintf(ch, sizeof ch, "SP");
                 int cx = X(v, gx + c * cw + cw / 2), w = text_width(ch, size);
+                if (hits) mhit(X(v, gx + c * cw), Y(v, 109 + r * 30), X(v, gx + (c + 1) * cw), Y(v, 139 + r * 30), MH_NAME + r * NAME_GRID_COLS + c);
                 if (r == nm->row && c == nm->col)
                     draw_bar(v, cx - S(v, cw / 2 - 2), cx + S(v, cw / 2 - 2), cy, size);
                 text_draw(v->c, ch, cx - w / 2, text_top_for_center(cy, size), size, WHITE);
@@ -11919,6 +12131,9 @@ static void draw_naming_half(const View *v, const Naming *nm, int hx, int hw)
             for (int k = 0; k < 3; k++) {
                 int ks = S(v, 13), w = text_width(name_keys[k], ks);
                 int cx = X(v, gx + (spans[k][0] + spans[k][1]) * cw / 2);
+                if (hits)
+                    mhit(X(v, gx + spans[k][0] * cw), Y(v, 109 + r * 30), X(v, gx + spans[k][1] * cw), Y(v, 139 + r * 30),
+                         MH_NAME + r * NAME_GRID_COLS + spans[k][0]);
                 if (r == nm->row && name_key_at(nm->col) == k)
                     draw_bar(v, cx - w / 2 - S(v, 6), cx + w / 2 + S(v, 6), cy, ks);
                 text_draw(v->c, name_keys[k], cx - w / 2, text_top_for_center(cy, ks), ks,
@@ -11936,6 +12151,7 @@ static void compose_signin(Image *c)
 {
     static const uint8_t black[3] = {0, 0, 0}, line[3] = {188, 188, 196}, frame[3] = {188, 188, 196};
     View v = view_fit(c);
+    mhit_clear(); /* the mouse: player 1's list, options, and portraits (MH_SIGNIN + an item, + 100 an option, + 200 a portrait) */
     int cw = (int)(640 * v.s + 0.5f);
     lettering();
     /* the glass, its sides and seams: made once per size and sides (a move redrew it all, 48 ms at 2000x1124: the
@@ -12005,7 +12221,7 @@ static void compose_signin(Image *c)
             continue;
         }
         if (sp[p].nm.active) {
-            draw_naming_half(hpc, &sp[p].nm, hx + 10, 300);
+            draw_naming_half(hpc, &sp[p].nm, hx + 10, 300, p == 0);
             continue;
         }
         if (sp[p].mode == SP_GRID) { /* the portrait grid, in the half */
@@ -12016,6 +12232,7 @@ static void compose_signin(Image *c)
                     int i = (sp[p].gtop + r) * SP_COLS + k;
                     if (i >= sp_npics) break;
                     int x = X(hp, gx + k * pitch_x), y = Y(hp, 70 + r * pitch_y), w = S(hp, tw), h = S(hp, th);
+                    if (p == 0) mhit(x - S(hp, 2), y - S(hp, 2), x + w + S(hp, 3), y + h + S(hp, 3), MH_SIGNIN + 200 + i);
                     int t = i == sp[p].gsel ? S(hp, 3) : (S(hp, 1) > 1 ? S(hp, 1) : 1);
                     static const uint8_t copper[3] = {238, 164, 74}, gray[3] = {70, 70, 76};
                     draw_fill(c, x - t, y - t, w + 2 * t, h + 2 * t, i == sp[p].gsel ? copper : gray, 255);
@@ -12052,6 +12269,7 @@ static void compose_signin(Image *c)
             text_draw(c, nm, lx, text_top_for_center(Y(hp, 92), size), size, ORANGE);
             for (int i = 0; i < 4; i++) {
                 int cy = Y(hp, 134 + i * pitch);
+                if (p == 0) mhit(X(hp, hx + 12), cy - S(hp, pitch / 2), X(hpr, hx + 200), cy + S(hp, pitch / 2), MH_SIGNIN + 100 + i);
                 if (i == sp[p].msel) draw_bar(hp, X(hp, hx + 12), lx + text_width(sp_menu_items[i], size) + S(hp, 10), cy, size);
                 text_draw(c, sp_menu_items[i], lx, text_top_for_center(cy, size), size, WHITE);
             }
@@ -12080,6 +12298,7 @@ static void compose_signin(Image *c)
         if (first < 0) first = 0;
         for (int i = first; i < n && i < first + rows_shown; i++) {
             int it = signin_item(p, i), cy = Y(hp, 92 + (i - first) * pitch);
+            if (p == 0) mhit(X(hp, hx + 12), cy - S(hp, pitch / 2), X(hpr, hx + 200), cy + S(hp, pitch / 2), MH_SIGNIN + i);
             char label[64];
             snprintf(label, sizeof label, "%s", it >= 0 ? profile_list_name(it) : it == SIGNIN_NEW ? "NEW PROFILE" : "GUEST");
             for (char *q = label; *q; q++) *q = (char)toupper((unsigned char)*q);
@@ -12130,6 +12349,7 @@ static void compose_signin(Image *c)
 static const char *p2_script; /* tests: player 2's script from car select on (TM2PC_CARSEL_P2_SCRIPT) */
 static uint64_t p34_ticks[4] = {0, 0, 600 - 24, 600 - 24}; /* tests: players 3-4's script places (car select starts them again) */
 static int cl_on_script(int p);
+static uint16_t cl_mouse_bits; /* the mouse's presses in the live car select (cl_mouse): player 1's */
 static uint16_t signin_input(int p, uint64_t *p2_tick)
 {
     int key;
@@ -12145,8 +12365,12 @@ static uint16_t signin_input(int p, uint64_t *p2_tick)
         script_tick = saved_tick;
         return b;
     }
-    if (p == 0)
-        return script ? menu_input(&key) : input_player_menu_buttons(0);
+    if (p == 0) {
+        uint16_t b = script ? menu_input(&key) : input_player_menu_buttons(0);
+        if (cl_on_script(0)) b |= cl_mouse_bits; /* (the mouse, in the live car select) */
+        cl_mouse_bits = 0;
+        return b;
+    }
     if (p >= 2) { /* players 3 and 4: their controllers (tests: TM2PC_CARSEL_P3_SCRIPT, TM2PC_P3_SCRIPT ...) */
         char env[40];
         snprintf(env, sizeof env, "TM2PC_CARSEL_P%d_SCRIPT", p + 1);
@@ -12237,6 +12461,8 @@ static int signin_run(void)
     Psyz_VideoSetDisplayRGB24Fill(1);
     uint64_t next = SDL_GetTicksNS();
     while (result < 0) {
+        MouseNow mouse = {0, -1, -1, 0, -1, 0, 0, 0};
+        if (canvas.w > 0) mouse = mouse_read(canvas.w, canvas.h); /* (player 1's) */
         /* players 2-4 join: Start on a controller no one who joined has (the first free place) */
         for (int j = 1; j < sp_n && !script; j++) {
             if (sp[j].joined) continue;
@@ -12257,6 +12483,33 @@ static int signin_run(void)
         for (int p = 0; p < sp_n && result < 0; p++) {
             if (!sp[p].joined) continue;
             uint16_t b = signin_input(p, &p2_tick);
+            if (p == 0 && mouse.on) { /* the mouse: over an item marks it, a click is X there, the right button O */
+                const MouseNow *m = &mouse;
+                int over = (m->moved || m->click == 1) ? m->hover : -1, *at = NULL, base = 0, n = 0;
+                if (sp[0].nm.active) {
+                    if (naming_mouse(&sp[0].nm, m)) dirty = 1;
+                    over = -1;
+                } else if (sp[0].mode == SP_LIST && !sp[0].ready) at = &sp[0].sel, base = MH_SIGNIN, n = signin_items(0);
+                else if (sp[0].mode == SP_MENU) at = &sp[0].msel, base = MH_SIGNIN + 100, n = 4;
+                else if (sp[0].mode == SP_GRID) at = &sp[0].gsel, base = MH_SIGNIN + 200, n = sp_npics;
+                if (at && over >= base && over < base + n) {
+                    if (*at != over - base) {
+                        *at = over - base;
+                        if (!m->click) menu_sound(0);
+                        dirty = 1;
+                        if (getenv("TM2PC_TEST_MOUSE")) fprintf(stderr, "mouse: sign-in item %d (mode %d)\n", *at, sp[0].mode);
+                    }
+                    if (m->click == 1) b |= B_CROSS;
+                }
+                if (sp[0].mode == SP_DELETE && m->down) b |= B_CROSS; /* (held: the delete's hold) */
+                if (!sp[0].nm.active) {
+                    if (sp[0].mode == SP_LIST && sp[0].ready && m->click == 1 && m->hover >= MH_SIGNIN && m->hover < MH_SIGNIN + 100)
+                        b |= B_CROSS; /* (ready: a click as X, as the pad) */
+                    if (m->click == 1 && m->hover >= MH_BUTTON && m->hover < MH_BUTTON + 16) b |= (uint16_t)(1u << (m->hover - MH_BUTTON));
+                    if (m->click == 2) b |= B_CIRCLE;
+                    if (m->wheel) b |= m->wheel > 0 ? B_UP : B_DOWN;
+                }
+            }
             if (sp[p].nm.active) { /* naming on this half */
                 naming = sp[p].nm;
                 naming_pad = p;
@@ -12447,6 +12700,12 @@ static int signin_run(void)
             compose_signin(&canvas);
             Psyz_VideoSetDisplayRGB24(canvas.px, canvas.w, canvas.h);
             dirty = 0;
+            static int signin_shots; /* tests: TM2PC_SIGNIN_SHOT=dir, the picture after each of the mouse's moves (signin_N.bmp) */
+            if (getenv("TM2PC_SIGNIN_SHOT") && mouse.on && signin_shots < 100) {
+                char path[512];
+                snprintf(path, sizeof path, "%s/signin_%d.bmp", getenv("TM2PC_SIGNIN_SHOT"), signin_shots++);
+                image_save_bmp(&canvas, path);
+            }
         }
         ui_audio_frame();
         ui_vsync();
@@ -13872,6 +14131,15 @@ static int title_run(void)
         prev = b;
         idle = b ? 0 : idle + 1;
         if (b) pressed_this_play = 1;
+        if (canvas.w > 0) { /* the mouse: over an item marks it, a click is X there, the right button O */
+            MouseNow m = mouse_read(canvas.w, canvas.h);
+            if (m.hover >= 0 && m.hover < 3 && (m.moved || m.click == 1)) {
+                if (m.hover != sel) { sel = m.hover; menu_sound(0); dirty = 1; }
+                if (m.click == 1) pressed |= B_CROSS;
+            }
+            if (m.click == 2) pressed |= B_CIRCLE;
+            if (m.moved || m.click) idle = 0, pressed_this_play = 1;
+        }
         if (cd_audio_loop_count() != loops) { /* the song ended (and starts over) */
             loops = cd_audio_loop_count();
             if (!pressed_this_play) break;
@@ -15169,6 +15437,40 @@ int ui_mute_game_sounds(void) { return cl.on && cl.finishing; }
 static int carsel_live_split(void) { return cl.on && cl.split; }
 static int cl_shared_info(void) { return cl.on && cl.shared_info; }
 static int cl_shared_car(void) { return cs_look(0); } /* (CAR INFO: a skin's own) */
+/* the mouse in the live car select: player 1's (the keyboard's player): left of their car Left, right of it Right, the car X,
+ * the right button O, the wheel Left / Right; taken by signin_input as player 1's buttons */
+static void split_view(int p, int *x, int *y, int *w, int *h);
+static void cl_mouse(void)
+{
+    PsyzSize ws = menu_canvas_size();
+    if (!cl.on || ws.w <= 0 || ws.h <= 0) return;
+    float s = ws.w / 640.0f < ws.h / 480.0f ? ws.w / 640.0f : ws.h / 480.0f;
+    float ox = (ws.w - 640 * s) / 2, oy = (ws.h - 480 * s) / 2;
+    float x0, x1, y0, y1; /* player 1's place, on the canvas */
+    if (cl.split) { /* their view (its units from the picture's left) */
+        int x, y, w, h;
+        split_view(0, &x, &y, &w, &h);
+        x0 = x * s, x1 = (x + w) * s, y0 = oy + y * s, y1 = oy + (y + h) * s;
+    } else { /* the shared screen: their car's column */
+        int cx = 320 + 2 * shared_dx(0), half = cl.n <= 2 ? 120 : 320 / cl.n - 4;
+        x0 = ox + (cx - half) * s, x1 = ox + (cx + half) * s, y0 = oy + 230 * s, y1 = oy + (CS_NAME_Y + 20) * s;
+    }
+    float third = (x1 - x0) / 3;
+    mhit_clear();
+    if (!cl.shared_info && !cl.p[0].info) {
+        mhit((int)x0, (int)y0, (int)(x0 + third), (int)y1, B_LEFT);
+        mhit((int)(x0 + third), (int)y0, (int)(x1 - third), (int)y1, B_CROSS);
+        mhit((int)(x1 - third), (int)y0, (int)x1, (int)y1, B_RIGHT);
+    }
+    MouseNow m = mouse_read(ws.w, ws.h);
+    uint16_t press = m.click == 1 && m.hover > 0 ? (uint16_t)m.hover
+                   : m.click == 1 && (cl.shared_info || cl.p[0].info) ? B_CROSS /* (CAR INFO up: a click puts it away) */
+                   : m.click == 2 ? B_CIRCLE : m.wheel > 0 ? B_LEFT : m.wheel < 0 ? B_RIGHT : 0;
+    if (press) {
+        cl_mouse_bits |= press;
+        if (getenv("TM2PC_TEST_MOUSE")) fprintf(stderr, "mouse: live car select button %04x\n", press);
+    }
+}
 static int carsel_live_state(void) /* what the overlay shows: the cars and who is locked in */
 {
     if (!cl.on) return 0;
@@ -16506,6 +16808,12 @@ static void compose_pause(Image *c, int sel, const char *password, const char *b
     float s = c->h / 240.0f;
     if (c->w / 320.0f < s) s = c->w / 320.0f; /* narrower than 4:3: letterboxed */
     float ox = (c->w - 320 * s) / 2, oy = (c->h - 240 * s) / 2;
+    mhit_clear(); /* the mouse: each item's line (either lettering's) */
+    for (int i = 0; i < menu_count && !banner; i++) {
+        int fallback = !gfont_ready(0) || !gfont_ready(6);
+        float top = fallback ? (280 + i * 40 - 20) / 2.0f : (float)(menu_items_y + 20 * i - 3);
+        mhit((int)(ox + 60 * s), (int)(oy + top * s), (int)(ox + 260 * s), (int)(oy + (top + (fallback ? 20 : 20)) * s), i);
+    }
     if (pause_frame.px) { /* the frame at its own aspect, darkened by half as the game's */
         int h = c->h, w = (int)((float)pause_frame.w * h / pause_frame.h + 0.5f);
         if (w > c->w) { w = c->w; h = (int)((float)pause_frame.h * w / pause_frame.w + 0.5f); } /* narrower: letterboxed */
@@ -16559,8 +16867,18 @@ static int pause_run(const char *password)
             if (++held_for[d] > 18 && (held_for[d] - 18) % 6 == 0) pressed |= dirs[d];
         }
         prev = b;
-        if (pressed & (B_UP | B_DOWN)) {
-            sel = (sel + ((pressed & B_UP) ? menu_count - 1 : 1)) % menu_count;
+        int mouse_to = -1;
+        if (canvas.w > 0) { /* the mouse: over an item marks it, a click is X there, the right button O */
+            MouseNow m = mouse_read(canvas.w, canvas.h);
+            if (m.hover >= 0 && m.hover < menu_count && (m.moved || m.click == 1)) {
+                if (m.hover != sel) mouse_to = m.hover;
+                if (m.click == 1) { sel = m.hover; mouse_to = -1; pressed |= B_CROSS; }
+            }
+            if (m.click == 2) pressed |= B_CIRCLE;
+        }
+        if (mouse_to >= 0 || (pressed & (B_UP | B_DOWN))) {
+            sel = mouse_to >= 0 ? mouse_to : (sel + ((pressed & B_UP) ? menu_count - 1 : 1)) % menu_count;
+            if (mouse_to >= 0 && getenv("TM2PC_TEST_MOUSE")) fprintf(stderr, "mouse: pause item %d (%s)\n", sel, menu_items[sel]);
             spu_port_keyon = 1; /* the pause's own sounds: not thinned as a battle's stacked sounds */
             guest_call(GA(0x800D3334u), 28, 0, 0, 99); /* the game's cursor sound, as its pause */
             guest_call(GA(0x800D34C0u), 0, 0, 0, 0);
