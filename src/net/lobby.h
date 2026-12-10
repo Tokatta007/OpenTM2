@@ -20,7 +20,7 @@ enum {
     LOBBY_CHAT_LINES = 32,
 };
 enum { LOBBY_CONNECTING, LOBBY_IN, LOBBY_REFUSED_BUILD, LOBBY_REFUSED_FULL, LOBBY_REFUSED_BANNED, LOBBY_LOST, LOBBY_KICKED,
-       LOBBY_REFUSED_PASSWORD };
+       LOBBY_REFUSED_PASSWORD, LOBBY_REFUSED_OWNS /* (a pool's free dedicated server: this machine hosts another one) */ };
 
 typedef struct {
     char name[LOBBY_NAME];
@@ -216,6 +216,8 @@ void lobby_set_listing(Lobby *l, const LobbyListing *info); /* (host) what the L
  * that got in, so a new host (the old one left) asks the same. */
 enum { LOBBY_PASSWORD = 24 };
 void lobby_set_password(Lobby *l, const char *password);
+void lobby_set_claims(Lobby *l, int (*fn)(const char *addr)); /* (a pool's) a check: that address hosts another dedicated
+                                                                * server (refused when it would host this one too) */
 void lobby_set_pool(Lobby *l, int on); /* (a dedicated server) one of the shared pool (docs/DEDICATED.md): in its listing */
 void lobby_set_ranked(Lobby *l, int ranked); /* (host) the listing's ranked byte (LobbyListing.ranked) */
 typedef struct LanSearch LanSearch;

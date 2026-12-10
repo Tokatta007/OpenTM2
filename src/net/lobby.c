@@ -78,6 +78,7 @@ struct Lobby {
     void (*ext)(void *ctx, int from, const uint8_t *data, int len); /* (net/lobby_mods.c) */
     void *ext_ctx;
     int pool;                                   /* (host) a dedicated server of the shared pool (lobby_set_pool) */
+    int (*claims)(const char *addr);            /* (host, a pool's) that address already hosts another dedicated server */
     int dedicated;                              /* (host) a dedicated server: an owner chosen (lobby_set_dedicated) */
     uint32_t joined_ms[SES_MAX_NODES];          /* (host) when each machine came in (the owner: there longest) */
     int own_len;                                /* (host) the owner's last settings not taken yet; (the owner) the
@@ -432,6 +433,7 @@ void lobby_set_dedicated(Lobby *l, int on) /* (no player of its own in the lobby
     l->dirty = 1;
 }
 void lobby_set_pool(Lobby *l, int on) { if (l && l->host) l->pool = on != 0; }
+void lobby_set_claims(Lobby *l, int (*fn)(const char *addr)) { if (l && l->host) l->claims = fn; }
 int lobby_owner(const Lobby *l) { return l ? l->view.owner : -1; }
 int lobby_is_owner(const Lobby *l) { return l && !l->host && l->node >= 0 && l->view.owner == l->node; }
 static int owner_can_be(const Lobby *l, int n)
@@ -815,9 +817,15 @@ static void host_hello(Lobby *l, int from, const char *addr, uint16_t port, cons
     uint32_t machine = 0;
     if (len >= 14) { const uint8_t *rm = d + 10; machine = get32(&rm); }
     int is_banned = banned(l, addr, machine);
-    if (id != lobby_build_id() || is_banned || wrong_password) {
+    int owns_one = 0; /* (a pool's server nobody is on: this machine would host it, and it already hosts another one) */
+    if (node < 0 && l->pool && l->dedicated && l->claims && addr && addr[0]) {
+        int empty = 1;
+        for (int k = 0; k < SES_MAX_NODES; k++) empty &= k == l->node || (!l->view.m[k].present && !l->pending_ms[k]);
+        owns_one = empty && l->claims(addr);
+    }
+    if (id != lobby_build_id() || is_banned || wrong_password || owns_one) {
         reply[4] = REFUSED;
-        reply[5] = id != lobby_build_id() ? 1 : is_banned ? 3 : 4;
+        reply[5] = id != lobby_build_id() ? 1 : is_banned ? 3 : wrong_password ? 4 : 5;
     } else {
         int players = 0, asking = d[9] ? d[9] : 1;
         for (int k = 0; k < SES_MAX_NODES; k++) if (l->view.m[k].present && k != from) players += l->view.m[k].count;
@@ -856,7 +864,7 @@ static void client_hello(Lobby *l, const uint8_t *d, int len)
     if (len < 6 || memcmp(d, MAGIC, 4) || l->node >= 0 || l->status != LOBBY_CONNECTING) return;
     if (d[4] == REFUSED) {
         l->status = d[5] == 1 ? LOBBY_REFUSED_BUILD : d[5] == 3 ? LOBBY_REFUSED_BANNED : d[5] == 4 ? LOBBY_REFUSED_PASSWORD
-                  : LOBBY_REFUSED_FULL;
+                  : d[5] == 5 ? LOBBY_REFUSED_OWNS : LOBBY_REFUSED_FULL;
         return;
     }
     int hn = len >= 7 ? d[6] : 0;
