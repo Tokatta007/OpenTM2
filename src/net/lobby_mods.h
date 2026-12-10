@@ -22,6 +22,11 @@ const LobbyMod *lobby_mods_get(int i);
 int lobby_mods_missing(long *bytes);  /* the server's mods this machine lacks (count, their size) */
 void lobby_mods_download(long limit); /* the player agreed: get them (limit: bytes, 0 none) */
 int lobby_mods_state(long *done, long *total, const char **reason);
+/* a dedicated server's mods from the player hosting it (their mods that are on, sent up once they host it) */
+void lobby_mods_set_upload_limit(long bytes); /* (a dedicated server, at its start) bytes a host may send up (0 none);
+                                               * the ones a run before left are deleted */
+void lobby_mods_uploads_clear(void);          /* (a dedicated server, nobody left) the ones sent up deleted */
+const char *lobby_mods_note(void);            /* (a player) the server's word about them, once (NULL none) */
 int lobby_mods_skin_index(int number); /* a local car number's skin: its index in the server's list, -1 */
 int lobby_mods_skin_number(int index); /* that index's skin here: a local car number, -1 */
 #endif

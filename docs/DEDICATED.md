@@ -31,6 +31,11 @@ port = 27520
 - `lan`: 1 for the LAN list only, 0 for the internet's.
 - `pool`: 1 to offer it to players who host (the shared pool, below). 0: an ordinary server in the list.
 - `port`: its UDP port. Each server on one machine needs its own.
+- `mods_mb`: how many MB of mods its host may send up to it (below). 50 if not set; 0 turns it off.
+- `lobby_minutes` (pool servers): minutes in the lobby with no match before everyone goes back to the server list.
+  20 if not set; 0 turns it off.
+- `claims` (pool servers): a folder the servers on one machine share, so a player hosts only one of them. On Linux
+  `../claims` if not set (setup.sh's servers: `/var/lib/opentm2/claims`); none on Windows.
 
 These, with the `Server` profile's match settings (arena, lives, rules), are its defaults: what the first player in
 finds, and what it goes back to whenever nobody is left on it.
@@ -64,6 +69,10 @@ quarter of a modern CPU core; an empty server, about 100 MB and almost nothing.
   skipped.
 - **After the match:** the results stay up for 8 seconds (nobody presses a button on a server), then it is back in
   its lobby for the next match.
+- **Mods:** the host's mods that are on (skins, characters, arenas) go up to the server when they start hosting it,
+  up to `mods_mb` in all (the rest left out, and the host told). Once they are in, they are the server's mods: every
+  player is asked to download the ones they lack, as from a player's host. They stay while anyone is on the server
+  and are deleted when nobody is left (or at the server's next start, if it stopped before).
 - **Movies:** none.
 - **Texture banks:** the server keeps them in memory as the players' graphics cards do, so the game makes the same
   choices on every machine (any mix of cars, room for a boss) and the players can use its state.
@@ -76,6 +85,10 @@ host. A free one is not in the server list, only
 counted ("Dedicated servers available" in the game and in Discord); one in use is listed. When nobody is left on it, it is free again. If two players
 ask at once, the first one in has it and the other gets the next free one. With none free,
 "Dedicated (0 available)" and Create server are gray: the player changes the row to This PC to host it themselves.
+
+A player hosts one at a time: one whose address already hosts a pool server on that machine is told "You already host
+a dedicated server." A pool server left in its lobby for `lobby_minutes` with no match started warns everyone a minute
+before, then sends them back to the server list, free for others again.
 
 The server says so itself in its listing, so the master servers need nothing new.
 
