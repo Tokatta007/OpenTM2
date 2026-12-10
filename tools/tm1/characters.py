@@ -13,8 +13,8 @@ Made:
   picture (plate.bmp), driver (portrait_1/2.bmp) and story screen (carinfo.bmp). A skin has no sound of its own
   but the scream.
 - 4 characters (a new driver on a TM2 car): Yellow Jacket, Darkside, Crimson Fury and Pit Viper, with the same
-  pictures and TM1's special-weapon sound (special.wav). Their base car, special and stats are PLACEHOLDERS (marked
-  in each mod.ini): TM1's own specials are not in TM2.
+  pictures and TM1's special-weapon sound (special.wav), and TM1's own stats for them (read from the TM1 program by
+  tm1_exe.py). Their special is a PLACEHOLDER (marked in each mod.ini): TM1's own specials are not in TM2.
 
 What is converted stays on this computer: never share it (it is the TM1 disc's art and sound).
 """
@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import car_model  # noqa: E402
 import media  # noqa: E402
 import tm1_disc  # noqa: E402
+import tm1_exe  # noqa: E402
 
 TM2_CODE = {'Hammerhead': 'HH', 'Outlaw 2': 'OT', 'Warthog': 'WH', 'Mr. Grimm': 'MG', 'Thumper': 'TH',
             'Spectre': 'SP', 'Roadkill': 'RK', 'Sweet Tooth': 'ST', 'Minion': 'MN'}
@@ -85,6 +86,11 @@ class Source:
         if path not in self.cache:
             self.cache[path] = self.t1.find(path)
         return self.cache[path]
+
+    def stats(self):
+        if 'stats' not in self.cache:
+            self.cache['stats'] = tm1_exe.Tm1Exe(self.t1).car_stats()
+        return self.cache['stats']
 
     def portraits(self):
         """CARS.TMS's first 12 pictures: the drivers, 64 x 90"""
@@ -166,23 +172,42 @@ def make_character(src, mods, c):
     text = HEAD.format(id='tm1-' + ident, uid=uid(ident), name=name, kind='character', sound=' and sound')
     text += """
 [character]
-; PLACEHOLDER: the base car (its size, hit box and handling) was picked by the converter, not tuned.
+; the base car: its handling where TM1 has no number (turning, roll-over) and its AI.
 base = {base}
 ; PLACEHOLDER: TM1's special, {tm1}, is not in TM2; this one stands in for it (special.wav is TM1's own sound).
 special = {special}
 scream = {scream}
 """.format(base=base, tm1=tm1_special, special=special, scream=scream)
-    # the hit box: the base car's, scaled by the TM1 model's size against the base car's model
-    track, front, rear, roof = BASE_SIZE[base]
-    (w1, l1, h1), (w2, l2, h2) = notes['tm1_size'], notes['tm2_size']
+    # TM1's own numbers for this car (its program, tm1_exe.py). Most have the same scale in both games (the 9 cars
+    # in both have nearly the same top speed, acceleration, slide speed, steering, size and ride height); health,
+    # mass and brakes are scaled as TM2 changed them on those 9 cars.
+    st = src.stats()[kind]
     clamp = lambda v, lo, hi: max(lo, min(hi, int(round(v))))  # noqa: E731
-    text += """; PLACEHOLDER: the size (the hit box), the base car's scaled to the TM1 model; the rest is the base car's.
-track_width = {t}
-front_axle = {f}
-rear_axle = {r}
-roof_height = {h}
-""".format(t=clamp(track * w1 / w2, 40, 180), f=clamp(front * l1 / l2, 30, 230), r=clamp(rear * l1 / l2, 30, 280),
-           h=clamp(roof * h1 / h2, 24, 110))
+    _, _, h1, = notes['tm1_size']
+    roof = clamp(BASE_SIZE[base][3] * h1 / notes['tm2_size'][2], 24, 110)
+    text += """; TM1's own stats for this car (scaled to TM2 where the two games differ).
+top_speed = {ts}
+acceleration = {ac}
+slide_speed = {sl}
+steering = {sr}
+brakes = {br}
+armor = {hp}
+mass = {ms}
+track_width = {tw}
+front_axle = {fa}
+rear_axle = {ra}
+ride_height = {rh}
+; the roof: the base car's, scaled to the TM1 model
+roof_height = {rf}
+
+[ai]
+patience = {pt}
+""".format(ts=clamp(st['top_speed'], 80, 150), ac=clamp(st['acceleration'], 3, 12),
+           sl=clamp(st['slide_speed'], 20, 150), sr=clamp(st['steering'], 2, 9),
+           br=clamp(st['brakes'] * 0.78, 1, 5), hp=clamp(st['health'] * 0.9, 50, 300),
+           ms=clamp(st['mass'] * 0.64, 5, 90), tw=clamp(st['track_width'], 40, 180),
+           fa=clamp(st['front_axle'], 30, 230), ra=clamp(-st['rear_axle'], 30, 280),
+           rh=clamp(st['ride_height'], 8, 120), rf=roof, pt=clamp(st['patience'], 10, 200))
     ini(os.path.join(out, 'mod.ini'), text)
     return out, notes
 

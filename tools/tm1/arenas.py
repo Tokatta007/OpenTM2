@@ -32,6 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', 'mods'))
 import tm1_disc  # noqa: E402
+import tm1_exe  # noqa: E402
 import tm2_dmd  # noqa: E402
 import clone_arena  # noqa: E402
 
@@ -395,7 +396,8 @@ def merge_stacked(segs):
 
 
 def wall_boxes(polys, floor):
-    """thin boxes around the upright polygons taller than a step, merged along a wall where they line up"""
+    """thin boxes around the upright polygons taller than a step over the floor under them (a height, or
+    floor(x, y, z)), merged along a wall where they line up"""
     walls = {}
     for skip, vs in polys:
         pl = plane(vs)
@@ -405,7 +407,9 @@ def wall_boxes(polys, floor):
         if abs(n[2]) > 0.35:
             continue
         zs = [v[2] for v in vs]
-        if max(zs) - max(min(zs), floor) < STEP:
+        cx, cy = sum(v[0] for v in vs) / len(vs), sum(v[1] for v in vs) / len(vs)
+        fl = floor(cx, cy, min(zs)) if callable(floor) else floor
+        if max(zs) - max(min(zs), fl) < STEP:
             continue
         h = math.hypot(n[0], n[1])
         nx, ny = n[0] / h, n[1] / h
@@ -1083,6 +1087,200 @@ def near_box(x, y, pts, r):
     return False
 
 
+# ------------------------------------------------------------------ ground: TM1's own (tm1_exe.py)
+TM1_LEVEL = {'arena': 0, 'warehouse': 1, 'freeway': 2, 'park': 3, 'suburbs': 4, 'rooftops': 5}
+MAX_POINTS = 140
+
+
+class Tm1Ground:
+    """TM1's ground as TM2's: its groups (a rectangle with one floor each) are sections, highest first and the
+    catch-all last, as TM2's worldSectionAt takes the first containing section whose floor is under the wheel; its
+    bridges (ramps and decks, heights over their group's floor) are surfaces; its route points and its tables of
+    the way from group to group are the computer cars' routes."""
+
+    def __init__(self, data, polys):
+        g = data['groups']
+        big = max(range(len(g)), key=lambda i: g[i]['w'] * g[i]['l'])
+        order = sorted((i for i in range(len(g)) if i != big), key=lambda i: -g[i]['floor']) + [big]
+        self.new = {old: k for k, old in enumerate(order)}
+        self.sec = [dict(g[i]) for i in order]
+        last = self.sec[-1]
+        last.update(x=-32000, y=-32000, w=64000, l=64000)  # (TM1's catch-all covers the level; this, everything)
+        self.ground = [(vs, plane(vs)) for _, vs in polys if (plane(vs) or ((0, 0, 0), 0))[0][2] > FLAT]
+        self.surfs = [self._bridge(b) for b in data['bridges'] if b['w'] > 0 and b['l'] > 0]
+        self.raised = [i for i, s in enumerate(self.sec) if s['floor'] > last['floor']]
+        self._points(data)
+
+    # -- where things are
+    @staticmethod
+    def contains(s, x, y):
+        return s['x'] <= x <= s['x'] + s['w'] and s['y'] <= y <= s['y'] + s['l']
+
+    def section_at(self, x, y, z):
+        """worldSectionAt: the first containing section whose floor is under z + 80, else the last containing one"""
+        last = None
+        for i, s in enumerate(self.sec):
+            if self.contains(s, x, y):
+                if s['floor'] < z + 80:
+                    return i
+                last = i
+        return last if last is not None else len(self.sec) - 1
+
+    def model_heights(self, x, y):
+        out = []
+        for vs, (n, d) in self.ground:
+            if min(v[0] for v in vs) <= x <= max(v[0] for v in vs) and min(v[1] for v in vs) <= y <= max(v[1] for v in vs) \
+                    and point_in(x, y, vs):
+                out.append(z_at(n, d, x, y))
+        return out
+
+    def floor_at(self, x, y, z):
+        return self.sec[self.section_at(x, y, z)]['floor']
+
+    def height_at(self, x, y, sec):
+        """the ground at x, y for a car in section sec: a surface on that floor, else the floor"""
+        f = self.sec[sec]['floor']
+        best = None
+        for s in self.surfs:
+            if s['base'] == f and s['x'] <= x <= s['x'] + s['w'] and s['y'] <= y <= s['y'] + s['l']:
+                u, v = (x - s['x']) / s['w'], (y - s['y']) / s['l']
+                h = s['h']
+                z = (h[0] * (1 - u) + h[1] * u) * (1 - v) + (h[2] * (1 - u) + h[3] * u) * v
+                best = z if best is None else max(best, z)
+        return f if best is None else best
+
+    # -- bridges
+    def _bridge(self, b):
+        """a TM1 bridge: heights h0 at its low x (dir 2, 3) or low y (dir 0, 1) end to h1 at the other, over the
+        floor of the group a car on it is in; that floor: of the groups under it, the one that puts the bridge on the
+        level's drawn ground"""
+        cx, cy = b['x'] + b['w'] / 2, b['y'] + b['l'] / 2
+        floors = sorted(set(s['floor'] for s in self.sec if self.contains(s, cx, cy)))
+        mid = (b['h0'] + b['h1']) / 2
+        seen = self.model_heights(cx, cy)
+        if len(floors) > 1 and seen:
+            base = min(floors, key=lambda f: min(abs(z - (f + mid)) for z in seen))
+        else:
+            base = floors[0] if floors else 0
+        lo, hi = base + b['h0'], base + b['h1']
+        h = [lo, lo, hi, hi] if b['dir'] in (0, 1) else [lo, hi, lo, hi]
+        return {'type': 0, 'x': b['x'], 'y': b['y'], 'w': b['w'], 'l': b['l'], 'ang': 0.0, 'h': h, 'base': base,
+                'area': b['w'] * b['l']}
+
+    # -- routes
+    def _points(self, data):
+        pts = [dict(p, links=[k for k in p['links'][:max(0, p['count'])] if 0 <= k < len(data['points'])])
+               for p in data['points']]
+        g = data['groups']
+        exits = set(k for grp in g for k in grp['next_point'] if k >= 0)
+        starts = [s for s, _ in data['starts'] if 0 <= s < len(pts)]
+        keep = exits | set(starts)
+        alive = set(range(len(pts)))
+        # too many for TM2 (140): drop points in the middle of a straight two-way run, the straightest first
+        while len(alive) > MAX_POINTS:
+            best = None
+            for i in alive - keep:
+                p = pts[i]
+                nb = set(p['links']) - {i}
+                if len(nb) != 2:
+                    continue
+                u, v = nb
+                if i not in pts[u]['links'] or i not in pts[v]['links'] or not (p['type'] == pts[u]['type'] == pts[v]['type']):
+                    continue
+                cost = seg_dist((p['x'], p['y']), (pts[u]['x'], pts[u]['y']), (pts[v]['x'], pts[v]['y']))
+                if best is None or cost < best[0]:
+                    best = (cost, i, u, v)
+            if best is None:
+                break
+            _, i, u, v = best
+            for a, b in ((u, v), (v, u)):
+                ln = pts[a]['links']
+                ln[ln.index(i)] = b if b not in ln else None
+                pts[a]['links'] = [k for k in ln if k is not None]
+            alive.discard(i)
+        # TM2's next-node table is signed bytes: the exits first, so their ids stay under 128
+        order = sorted(alive, key=lambda i: (i not in exits, i))
+        idx = {old: k for k, old in enumerate(order)}
+        self.dropped = len(pts) - len(order)
+        self.nodes = []
+        for old in order:
+            p = pts[old]
+            sec = self.new.get(p['type'], len(self.sec) - 1)
+            links = [idx[k] for k in p['links'] if k in idx][:4]
+            self.nodes.append(dict(x=p['x'], y=p['y'], z=int(round(self.height_at(p['x'], p['y'], sec))),
+                                   sec=sec, links=links))
+        n = len(self.sec)
+        self.next_node = [[-1] * n for _ in range(n)]
+        self.next_sec = [[a for _ in range(n)] for a in range(n)]
+        self.speed = [[0] * n for _ in range(n)]
+        for a_old, grp in enumerate(g):
+            a = self.new[a_old]
+            for b_old in range(len(g)):
+                b = self.new[b_old]
+                k, s = grp['next_point'][b_old], grp['next_group'][b_old]
+                if a != b and k >= 0 and k in idx and 0 <= s < len(g):
+                    self.next_node[a][b] = idx[k]
+                    self.next_sec[a][b] = self.new[s]
+                self.speed[a][b] = min(255, max(0, grp['speed'][b_old])) if a != b else 0
+        # starts: TM1's, then the points farthest from those (off the ramps, so the computer cars start on a floor)
+        st = [idx[s] for s in starts if s in idx]
+        flat = [i for i, p in enumerate(self.nodes) if p['z'] == self.sec[p['sec']]['floor']]
+        while len(st) < 15 and len(st) < len(flat):
+            far = max((i for i in flat if i not in st), key=lambda i: min(
+                (math.dist((self.nodes[i]['x'], self.nodes[i]['y']), (self.nodes[j]['x'], self.nodes[j]['y']))
+                 for j in st), default=0))
+            st.append(far)
+        self.starts = st or [0]
+
+    # -- files
+    def pts(self):
+        b = bytearray()
+        for p in self.nodes:
+            ids = (p['links'] + [0, 0, 0, 0])[:4]
+            lanes = [2 if k < len(p['links']) else 0 for k in range(4)]
+            b += struct.pack('<iih4h4bBB', p['x'], p['y'], p['z'], *ids, *lanes, len(p['links']), p['sec'])
+        return bytes(b)
+
+    def grp(self):
+        b = bytearray(6036)
+        n = len(self.sec)
+        for i, s in enumerate(self.sec):
+            struct.pack_into('<iii', b, 0x0C + 12 * i, s['x'], s['y'], s['floor'])
+            struct.pack_into('<i', b, 0x1B0 + 4 * i, s['w'])
+            struct.pack_into('<i', b, 0x23C + 4 * i, s['l'])
+            struct.pack_into('<h', b, 0x30E + 2 * i, 4096)
+            b[0x11AF + i] = 87
+            b[0x11F5 + i] = 1                               # hasFloor
+            b[0x1218 + i] = 1 if i in self.raised else 0    # hasDrop: a car falls off its edges
+            if self.surfs:
+                b[0x174A + i], b[0x176D + i] = 0, len(self.surfs) - 1
+            else:
+                b[0x174A + i], b[0x176D + i] = 1, 0
+        for i in range(35 * 35):
+            b[0x354 + i] = 0xFF
+        for a in range(n):
+            for c in range(n):
+                b[0x354 + 35 * a + c] = self.next_node[a][c] & 0xFF
+                b[0x81D + 35 * a + c] = self.next_sec[a][c]
+                b[0x1281 + 35 * a + c] = self.speed[a][c]
+        b[0x1790] = n
+        return bytes(b)
+
+    def fall_limit(self):
+        """a car that drops from the raised floors to a catch-all far under them is lost (as on TM2's New York)"""
+        if not self.raised:
+            return None
+        low = min(self.sec[i]['floor'] for i in self.raised)
+        return low - 960 if low - self.sec[-1]['floor'] > 2000 else None
+
+
+def seg_dist(p, a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    ln = dx * dx + dy * dy
+    t = 0 if ln == 0 else max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / ln))
+    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+
+
 def pts_bytes(nodes, floor):
     b = bytearray()
     for x, y, nxt in nodes:
@@ -1130,7 +1328,7 @@ def starts(nodes, n=15):
 
 
 # ------------------------------------------------------------------ one level
-def convert(tm1, tm2, level, mods):
+def convert(tm1, tm2, level, mods, ground):
     stem, mid, name, sky = LEVELS[level]
     print(f'{name} ({stem}):')
     cv = Converter(tm1, tm2, stem)
@@ -1138,23 +1336,18 @@ def convert(tm1, tm2, level, mods):
     for k in (1, 3):  # (3: TM1's backdrop, drawn behind everything: the ground)
         if k in cv.lv.roots:
             polys += cv.lv.world_polys(cv.lv.roots[k])
-    # the floor: the height of most upward area
-    heights = {}
-    for skip, vs in polys:
-        pl = plane(vs)
-        if pl and abs(pl[0][2]) > 0.98:
-            z = round(sum(v[2] for v in vs) / len(vs) / 8) * 8
-            heights[z] = heights.get(z, 0) + poly_area_xy(vs)
-    floor = max(heights, key=heights.get) if heights else 0
     xs = [v[0] for _, vs in polys for v in vs]
     ys = [v[1] for _, vs in polys for v in vs]
     bbox = (min(xs), min(ys), max(xs), max(ys))
-    boxes = wall_boxes([p for p in polys if p[0] == 1], floor)
-    surfs = sorted(surfaces(polys, floor), key=lambda s: -s['area'])
-    if len(surfs) > 225:
-        print(f'  surfaces: {len(surfs)}, the 225 biggest kept')
-        surfs = surfs[:225]
-    print(f'  floor {floor}, {len(polys)} polygons, {len(boxes)} wall boxes, {len(surfs)} surfaces')
+    gd = Tm1Ground(ground, polys)
+    boxes = wall_boxes([p for p in polys if p[0] == 1], gd.floor_at)
+    floors = ', '.join(str(s['floor']) for s in gd.sec)
+    print(f'  {len(gd.sec)} sections (floors {floors}), {len(gd.surfs)} ramps and decks, {len(polys)} polygons, '
+          f'{len(boxes)} wall boxes')
+    for i, s in enumerate(gd.sec[:-1]):  # (a check: the drawn ground at each raised floor's middle)
+        seen = gd.model_heights(s['x'] + s['w'] / 2, s['y'] + s['l'] / 2)
+        if seen and min(abs(z - s['floor']) for z in seen) > 48:
+            print(f'  section {i} floor {s["floor"]}: the model there is at {sorted(set(int(z) for z in seen))}')
     tms, remap = cv.textures()
     groups = box_groups(boxes)
 
@@ -1170,26 +1363,26 @@ def convert(tm1, tm2, level, mods):
                                  b''.join(struct.pack('<I', a) for a in ba)))
         return addrs
     dmd = cv.model(remap, add_boxes)
-    nodes = routes(polys, boxes, floor, bbox)
-    st = starts(nodes)
-    print(f'  {len(dmd)} bytes model, {len(tms)} bytes textures, {len(nodes)} route points')
+    print(f'  {len(dmd)} bytes model, {len(tms)} bytes textures, {len(gd.nodes)} route points'
+          + (f" ({gd.dropped} of TM1's left out: TM2 takes {MAX_POINTS})" if gd.dropped else ''))
     if len(dmd) > MAX_FILE or len(tms) > MAX_FILE:
         print(f'  too big for a mod arena ({MAX_FILE} bytes at most)')
     d = os.path.join(mods, mid)
     os.makedirs(d, exist_ok=True)
-    grp = finish_grp(grp_bytes(bbox, floor), len(surfs))
-    for fn, data in (('arena.dmd', dmd), ('arena.tms', tms), ('arena.pts', pts_bytes(nodes, floor)),
-                     ('arena.grp', grp), ('arena.rmp', rmp_bytes(surfs))):
+    for fn, data in (('arena.dmd', dmd), ('arena.tms', tms), ('arena.pts', gd.pts()),
+                     ('arena.grp', gd.grp()), ('arena.rmp', rmp_bytes(gd.surfs))):
         with open(os.path.join(d, fn), 'wb') as f:
             f.write(data)
     with open(os.path.join(d, 'arena.ini'), 'w', newline='\n') as f:
         f.write('[arena]\n')
         f.write(f'name = {name}\n')
         f.write(f'sky = {sky[0]}, {sky[1]}, {sky[2]}\n')
-        f.write(f'points = {max(1, len(nodes))}\n')
-        f.write(f'starts = {", ".join(map(str, st))}\n')
-        f.write('sections = 1\n')
-        f.write(f'surfaces = {len(surfs)}\n')
+        f.write(f'points = {len(gd.nodes)}\n')
+        f.write(f'starts = {", ".join(map(str, gd.starts))}\n')
+        f.write(f'sections = {len(gd.sec)}\n')
+        f.write(f'surfaces = {len(gd.surfs)}\n')
+        if gd.fall_limit() is not None:
+            f.write(f'fall_limit = {gd.fall_limit()}\n')
     if not os.path.exists(os.path.join(d, 'card.bmp')):
         clone_arena.write_bmp(os.path.join(d, 'card.bmp'), 344, 260, sky)
     if not os.path.exists(os.path.join(d, 'lineup.bmp')):
@@ -1207,10 +1400,11 @@ def main():
     tm1 = tm1_disc.Disc(sys.argv[1])
     tm2 = clone_arena.Disc(sys.argv[2])
     levels = sys.argv[4:] or list(LEVELS)
+    grounds = tm1_exe.Tm1Exe(tm1).levels()
     for lv in levels:
         if lv not in LEVELS:
             raise SystemExit(f'{lv}: not a TM1 level ({", ".join(LEVELS)})')
-        convert(tm1, tm2, lv, sys.argv[3])
+        convert(tm1, tm2, lv, sys.argv[3], grounds[TM1_LEVEL[lv]])
 
 
 if __name__ == '__main__':
