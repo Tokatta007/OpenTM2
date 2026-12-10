@@ -60,6 +60,13 @@ int bind_key(int player, int action);
 void bind_set_key(int player, int action, int scancode);
 int bind_player_has_keys(int player);
 const char *bind_key_name(int scancode); /* for the Controls page */
+/* The mouse's buttons and wheel as keys (Joodeh's 2026-12-09): codes at the top of SDL's 512 scancodes, which no key
+ * has: left, right, middle, side 1 (back), side 2 (forward), wheel up, wheel down. runtime/input.c's keyboard has them
+ * held as the mouse is (a wheel turn: held a moment). */
+#define BIND_MOUSE 505
+#define BIND_MOUSE_COUNT 7
+const char *bind_key_ini(int scancode);      /* its name in the profile's file (SDL's, or "Mouse Left" ...) */
+int bind_key_from_ini(const char *name);     /* 0: none */
 
 /* Next and previous song (custom music, music.c): a controller button and a
  * key, for player 1. */

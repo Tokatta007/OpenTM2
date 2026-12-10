@@ -83,6 +83,8 @@ typedef enum {
     VP_NO_WALL_DAMAGE,      /* a player's car hitting a wall takes no damage (profile/feat_hooks.c; KinggzZ's; as above) */
     VP_TWISTER_GUNS,        /* Twister's machine guns textured with her underside's metal, as car select's (fixes.c twg_disc_sector; Gibbers's) */
     VP_AXEL_JEANS,          /* Axel's card: Gibbers's painting of his jeans (ui/options.c, plates) */
+    VP_BAL_AI_SPAM,         /* computer cars: at most 3 specials and 3 energy attacks in 8 seconds (fixes.c spam_at; SG's) */
+    VP_AUTO_FAR_CAM,        /* Twister's tornado and Grasshopper's leap: the far camera while it runs (four.c; Gibbers's) */
     VP_COUNT
 } VpChangeId;
 

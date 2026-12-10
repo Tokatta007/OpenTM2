@@ -7,6 +7,14 @@ The newest update is at the top.
 
 ---
 
+## v1.1.19 (December 9, 2026)
+
+### General (V1.1.19)
+
+- **Computer car attack limit:** computer cars can use their special at most 3 times in 8 seconds, and their freeze, mines, napalm, or volley at most 3 times in 8 seconds (no limit → 3 each). Before, they could fire them again and again, like Grasshopper's leap or Mr. Slam's freeze. Dark Tooth keeps his full attacks. Players aren't affected.
+
+---
+
 ## v1.1.12 (December 6, 2026)
 
 ### Characters (V1.1.12)

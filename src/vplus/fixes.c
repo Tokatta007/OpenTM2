@@ -1767,6 +1767,8 @@ void vp_WeaponTick(CPU *c) /* weaponTick(car, human) */
                 (unsigned long long)M.vblanks);
     if (lift) mem_w8(c, car + 0xA9, 1), fight_back_car = 0;
 }
+int vp_ai_spam_full(uint32_t car, int human, int which); /* (below: computer cars' attack limit) */
+void vp_ai_spam_used(uint32_t car, int human, int which);
 void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
 {
     const GameType *t = battle_rules();
@@ -1797,6 +1799,13 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
         }
     }
     uint32_t car = c->r[4];
+    /* a computer car's freeze, mines, napalm, or volley past 3 in 8 seconds: refused at no cost (VP_BAL_AI_SPAM; the
+     * shield, jump, and invisibility not: they hit no one) */
+    int spam_kind = (int8_t)mem_r8(c, car + 0x808 + 0x0C), spam_try = 0;
+    if (!(c->r[5] & 0xFF) && (spam_kind == 100 || spam_kind == 101 || spam_kind == 102 || spam_kind == 106) && mem_r8(c, car + 0x60)) {
+        if (vp_ai_spam_full(car, 0, 1)) { mem_w8(c, car + 0x60, 0); return; }
+        spam_try = 1;
+    }
     static int test_held = -1; /* (tests: TM2PC_TEST_HELD_SHIELD=1, a player held or caught asks for the shield each step) */
     if (test_held < 0) test_held = getenv("TM2PC_TEST_HELD_SHIELD") != NULL;
     if (test_held && (c->r[5] & 0xFF) && (mem_r8(c, car + 0xA9) || fight_back_car == car) && (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2)) &&
@@ -1826,6 +1835,7 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
     if (held) mem_w8(c, car + 0xA9, 0);
     if (no_jump) mem_w8(c, car + 0xA9, 1);
     F_801046FC_orig(c);
+    if (spam_try) vp_ai_spam_used(car, 0, 1);
     if (held) mem_w8(c, car + 0xA9, 1);
     if (no_jump) mem_w8(c, car + 0xA9, 0);
     if ((held || caught_shield) && test_held) /* (tests: a shield raised while held) */
@@ -6112,6 +6122,46 @@ int vp_gun_blocks_special(uint32_t car, int human)
     return !gun_special_type(gun_seq[lvl < 0 ? 0 : lvl >= gun_count ? gun_count - 1 : lvl]);
 }
 
+/* Computer cars' special and energy attacks: at most 3 of each in 8 seconds (VP_BAL_AI_SPAM, SG's 2026-12-09: Grasshopper's
+ * leap and Mr. Slam's freeze again and again; the game refills a computer car's specials and energy every tick). A use past
+ * the limit is refused at no cost, as the Twister lock; the car's own logic is the game's. Dark Tooth (0xF0) keeps his:
+ * the boss's attacks are the fight. The clock: pickup_step (once a game step, 20 a second, 0 at each round's start); the
+ * times kept with the network states (vp_keep_register). which: 0 the special, 1 an energy attack. */
+enum { SPAM_USES = 3, SPAM_STEPS = 160 };
+static uint32_t spam_at[CARS_MAX][2][SPAM_USES]; /* the steps of each computer car's last uses (+1; 0: none) */
+static int spam_ai(uint32_t car, int human)
+{
+    if (human || car < AI_REC(0) || (car - AI_REC(0)) % AI_REC_SIZE) return -1;
+    int k = (int)((car - AI_REC(0)) / AI_REC_SIZE);
+    if (k >= CARS_MAX || mem_r32(&M.cpu, car + 0x30) == 0xF0u) return -1;
+    return vp_online_rules() || vp_on(VP_BAL_AI_SPAM) ? k : -1;
+}
+int vp_ai_spam_full(uint32_t car, int human, int which)
+{
+    int k = spam_ai(car, human), n = 0;
+    if (k < 0) return 0;
+    for (int i = 0; i < SPAM_USES; i++) {
+        uint32_t at = spam_at[k][which][i];
+        if (at && at - 1 <= pickup_step && pickup_step - (at - 1) < SPAM_STEPS) n++;
+    }
+    static int dbg = -1; /* (tests: TM2PC_MOVE_DEBUG, each refusal) */
+    if (dbg < 0) dbg = getenv("TM2PC_MOVE_DEBUG") != NULL;
+    if (dbg && n >= SPAM_USES)
+        fprintf(stderr, "ai attacks: computer car %d's %s refused (3 in 8 seconds) at step %u\n", k, which ? "energy attack" : "special", pickup_step);
+    return n >= SPAM_USES;
+}
+void vp_ai_spam_used(uint32_t car, int human, int which)
+{
+    int k = spam_ai(car, human);
+    if (k < 0) return;
+    uint32_t *a = spam_at[k][which], *old = &a[0];
+    for (int i = 0; i < SPAM_USES; i++) { /* a free entry (none, or an earlier round's: past now), else the oldest */
+        if (!a[i] || a[i] - 1 > pickup_step) { old = &a[i]; break; }
+        if (a[i] < *old) old = &a[i];
+    }
+    *old = pickup_step + 1;
+}
+
 /* Gun Game with ammo: a weapon pickup refills the level's weapon (feat_Pickup) */
 void vp_gun_resupply(uint32_t rec, int human)
 {
@@ -8627,7 +8677,7 @@ void vp_keep_register(void)
     KEEP(pk_id); KEEP(pk_child);
     KEEP(spec_round_gv); KEEP(spec_done); KEEP(spec_parked);
     KEEP(back_req); KEEP(back_done); /* (the vote to go back to the lobby: back_frame) */ /* (a split screen's spectators: spectators_frame) */ /* (the slots' kinds and looks: vp_pickups_restore) */
-    KEEP(burn_wait); KEEP(jc_opp); /* (Deathmatch's computer cars wait the last death's burning: a machine in mid-match had 180, the
+    KEEP(burn_wait); KEEP(jc_opp); KEEP(spam_at); /* (Deathmatch's computer cars wait the last death's burning: a machine in mid-match had 180, the
                                     * host 420; the Juggernaut car's parked record) */
     KEEP(test_round_gv); KEEP(test_round_fired); KEEP(test_round_n); /* (tests, trailer: the round's kills, as the host's) */
     KEEP(human_gone); KEEP(gone_left); KEEP(handed); KEEP(ai_team_plus1); KEEP(back_wait); KEEP(dropped_bot); /* (online: who left, who may come back) */

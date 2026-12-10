@@ -43,8 +43,8 @@ def pad_x(start, end, step=100):
 
 
 TWO = dict(TM2PC_P2_SCRIPT='-,-,-,-,x', TM2PC_CARSEL_SCRIPT='-,-,-,-,x', TM2PC_CARSEL_P2_SCRIPT='-,-,-,-,-,-,x')
-FOUR = dict(TM2PC_P2_SCRIPT='-,-,-,-,-,-,x', TM2PC_P3_SCRIPT='-,-,-,-,down,down,down,down,down,x',
-            TM2PC_P4_SCRIPT='-,-,-,-,-,down,down,down,down,down,x', TM2PC_CARSEL_SCRIPT='%s,%s,x' % (W, W),
+FOUR = dict(TM2PC_P2_SCRIPT='-,-,-,-,-,-,x', TM2PC_P3_SCRIPT='-,-,-,-' + ',down,-' * 5 + ',x',  # (Tokatta)
+            TM2PC_P4_SCRIPT='-,-,-,-,-' + ',down,-' * 6 + ',x',  # (Guest; each Down let go, so no repeat: Tokatta was player 3's and 4's) TM2PC_CARSEL_SCRIPT='%s,%s,x' % (W, W),
             TM2PC_CARSEL_P2_SCRIPT='-,-,-,-,right,%s,%s,x' % (W, W),
             TM2PC_CARSEL_P3_SCRIPT='-,-,-,-,-,-,right,-,-,right,%s,%s,x' % (W, W),
             TM2PC_CARSEL_P4_SCRIPT='-,-,-,-,-,-,-,-,left,%s,%s,x' % (W, W))
@@ -62,7 +62,26 @@ GUN_SPECIALS = ['name = Gun Specials', 'mode = 3', 'respawn = 3', 'gun_levels = 
 # name: seconds, the shot's VBlank, env, profile additions {profile: {section: lines}}
 SCENARIOS = {
     'one': (80, 3600, dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 2100), **TWO), {}),
+    'farcam': (90, '1950v,2100v,2400v,3300v', dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 1500) + ',' + ','.join('%d:l2,%d:-' % (v, v + 8) for v in range(1900, 3400, 150)), TM2PC_TEST_P1_CAR='8', **TWO), {}),  # (Twister: her tornado's far camera)
+    'mousemenu': (45, '2400v', dict(TM2PC_TEST_MOUSE=os.environ.get('CB_MOUSE', ','.join('%d:500:%d:0' % (12000 + 400 * k, 250 + 50 * k) for k in range(12))),
+                                   TM2PC_PAGE_SHOT=str(REPO / 'build' / 'test-compare' / 'mouseshots')), {}),  # (the menus' mouse: the pointer down the profiles' rows)
+    'mousecarsel': (45, '1700v', dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_CARSEL_SCRIPT=W + ',' + W + ',' + W + ',' + W, TM2PC_TEST_MOUSE=os.environ.get('CB_MOUSE', '14000:836:750:1,15000:836:750:1,16000:164:750:1,18000:500:700:1'),
+                                     **{k: v for k, v in TWO.items() if k != 'TM2PC_CARSEL_SCRIPT'}), {}),  # (the mouse in the game's car select: its arrows, the car)
+    'mousepause': (60, '3000v', dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 2000) + ',2300:start,2306:-', TM2PC_TEST_MOUSE=os.environ.get('CB_MOUSE', ','.join('%d:500:%d:0' % (24000 + 600 * k, 450 + 40 * k) for k in range(10)) + ',31000:500:450:2'),
+                                    **TWO), {}),  # (the mouse in the pause menu)
+    'mousesignin': (40, '2000v', dict(TM2PC_UI_SCRIPT='-,-,-,x', TM2PC_SIGNIN_SHOT=str(REPO / 'build' / 'test-compare' / 'mouseshots'), TM2PC_TEST_MOUSE=os.environ.get('CB_MOUSE', ','.join('%d:131:%d:0' % (15000 + 500 * k, 98 + 35 * k) for k in range(7)))),
+                     {}),  # (the mouse in the players' sign-in: player 1's list, a new profile's letters)
+    'mouselive': (45, '1600v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_CARSEL_PLAYERS='1', TM2PC_P2_SCRIPT='-,-,-,-,x', TM2PC_CARSEL_SCRIPT=W + ',' + W + ',' + W + ',' + W,
+                                   TM2PC_CARSEL_P2_SCRIPT='-,-,-,-,-,-,x', TM2PC_TEST_MOUSE=os.environ.get('CB_MOUSE', '20000:400:700:1,21500:100:700:1,23000:250:700:1,25000:250:700:2')),
+                     {}),  # (the mouse in the 2-player car select: player 1's)
+    'mouselobby': (45, '2400v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE[:-len(',start')], TM2PC_TEST_MOUSE=os.environ.get('CB_MOUSE', '10000:620:200:0,11000:620:300:0,11500:620:300:1,13000:620:300:2,15000:710:935:1'),
+                                    TM2PC_PAGE_SHOT=str(REPO / 'build' / 'test-compare' / 'mouseshots')), {}),  # (the menus' mouse: the lobby's cards, its START hint)
+    'mousebind': (90, 3300, dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 1500), TM2PC_TEST_P1_CAR='8', TM2PC_TEST_KEYS=','.join('%d:505' % t for t in range(30000, 62000, 1000)), **TWO),
+                  {'CBTest': {'controls': ['fire_weapon_key = Mouse Left']}}),  # (Joodeh's: the mouse's left button fires Twister's special)
+    'farcam_gh': (90, '1950v,2100v,2400v,3300v', dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 1500) + ',' + ','.join('%d:l2,%d:-' % (v, v + 8) for v in range(1900, 3400, 150)), TM2PC_TEST_P1_CAR='4', **TWO), {}),  # (Grasshopper: her leap's far camera)
     'two': (80, 3600, dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, **TWO), {}),
+    'splitcam': (60, '1950v,2150v,2350v,2550v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_PAD1_SCRIPT='2000:select+up,2010:-,2400:select+up,2410:-',
+                                                     TM2PC_PAD2_SCRIPT='2200:select+up,2210:-', **TWO), {}),  # (split screen: each player's own camera)
     'one60': (80, 3600, dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 2100), **TWO), {'ini': ['frame_rate = 60']}),  # (at 60 fps: the pickups' blink, TM2PC_ANIM_DEBUG)
     'mirrors': (80, 3600, dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, **TWO),
                 {'CBTest': {'hud': ['hud_mirror = on', 'hud_style = black']},
@@ -260,6 +279,7 @@ SCENARIOS = {
     'jugg_end': (200, '9000v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_TEST_KILL='2@2500,1@3100', **TWO),
                  {'CBTest': {'battle': ['game_type = Forced Jugg', 'kills = 2'], 'game_type1': JUGG_MINION}}),
     'three': (200, 9000, dict(TM2PC_UI_SCRIPT=UI_THREE, **{k: v for k, v in FOUR.items() if 'P4' not in k}), {}),
+    'splitcam3': (200, '8000v,8150v,8350v', dict(TM2PC_UI_SCRIPT=UI_THREE, TM2PC_PAD1_SCRIPT='8050:select+up,8060:-,8250:select+up,8260:-', **{k: v for k, v in FOUR.items() if 'P4' not in k}), {}),  # (three views: player 1's own camera)
     'tournament': (780, 45000, dict(TM2PC_UI_SCRIPT=UI_TOURNEY, TM2PC_TMENU_SCRIPT='-,-,-,-,x', TM2PC_TEST_WIN_EVERY='600',
                                     TM2PC_PAD1_SCRIPT=pad_x(1000, 60000, 60), **TWO), {}),
 }
