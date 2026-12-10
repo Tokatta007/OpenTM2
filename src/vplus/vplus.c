@@ -147,8 +147,10 @@ const VpChange vp_changes[VP_COUNT] = {
         "pickups, so bombs can't get stuck behind one." },
     [VP_BAL_AI_LAVA] = { "bal_ai_lava", "Computer cars burn in lava", VP_CAT_BALANCING,
         "In Challenge Matches and Survival, computer cars burn in lava like players (unless hazards are off)." },
-    [VP_AUTO_FAR_CAM] = { "auto_far_cam", "Far camera for specials", VP_CAT_BATTLE,
-        "Twister's tornado and Grasshopper's leap switch to the far camera, then back to yours when it ends." },
+    /* off by default since v1.1.20 (the user's 2026-12-09); a new ini name, so v1.1.19's saved "auto_far_cam = on" is dropped */
+    [VP_AUTO_FAR_CAM] = { "far_cam_specials", "Far camera for specials", VP_CAT_BATTLE,
+        "Twister's tornado and Grasshopper's leap switch to the far camera, then back to yours when it ends.",
+        NULL, 0, 0, 1 },
     [VP_BAL_AI_SPAM] = { "bal_ai_spam", "Computer car attack limit", VP_CAT_BALANCING,
         "Computer cars use their special and their freeze, mines, napalm, or volley at most 3 times each in 8 seconds." },
     [VP_FIRE_KILLS] = { "fire_kills", "Deadly fire", VP_CAT_OPTIONAL,
