@@ -79,6 +79,8 @@ SCENARIOS = {
     'mousebind': (90, 3300, dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 1500), TM2PC_TEST_P1_CAR='8', TM2PC_TEST_KEYS=','.join('%d:505' % t for t in range(30000, 62000, 1000)), **TWO),
                   {'CBTest': {'controls': ['fire_weapon_key = Mouse Left']}}),  # (Joodeh's: the mouse's left button fires Twister's special)
     'farcam_gh': (90, '1950v,2100v,2400v,3300v', dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 1500) + ',' + ','.join('%d:l2,%d:-' % (v, v + 8) for v in range(1900, 3400, 150)), TM2PC_TEST_P1_CAR='4', **TWO), {}),  # (Grasshopper: her leap's far camera)
+    'farcam_press': (90, '1950v,2100v,2400v', dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 1500) + ',' + ','.join('%d:l2,%d:-' % (v, v + 8) for v in range(1900, 3400, 150)).replace('2050:l2', '2000:select+up,2008:-,2050:l2'),
+                                                     TM2PC_TEST_P1_CAR='8', **TWO), {}),  # (Oaf's: a press during the tornado keeps the player's view; CB_VPLUS="far_cam_specials = on")
     'two': (80, 3600, dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, **TWO), {}),
     'splitcam': (60, '1950v,2150v,2350v,2550v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_PAD1_SCRIPT='2000:select+up,2010:-,2400:select+up,2410:-',
                                                      TM2PC_PAD2_SCRIPT='2200:select+up,2210:-', **TWO), {}),  # (split screen: each player's own camera)

@@ -855,6 +855,8 @@ static void state_apply(void) /* the host's state kept: in place now (this machi
     if (ng.loaded) rb_resum_restart(ses_rollback(ng.ses)); /* (its step's start ran before it was here: hashed again) */
     void humans_tables_again(void); /* vplus/humans.c */
     if (ng.loaded) humans_tables_again(); /* (the button tables, as every machine has them: the state has the host's) */
+    void wide_rows_again(void); /* vplus/wide.c: this machine's widescreen view rows (the host's state has the host's) */
+    if (ng.loaded && feats_in_battle()) wide_rows_again();
     void four_views_again(void); /* vplus/four.c: a split screen's own views (the host's state has the host's) */
     if (ng.loaded && feats_in_battle() && !ng.watch) four_views_again();
     void four_one_view_again(void); /* vplus/four.c */

@@ -150,6 +150,7 @@
   "80128DB4": "wrap:ma_RoundStartMusic",
   "8011ECC4": "wrap:ma_WorldFallDeathZ",
   "8011C530": "wrap:vp_CarViewHotkeys",
+  "8010EF44": "wrap:vp_HomingLeapInit",
   "80141A30": "wrap:vp_DrawOTag",
   "800FB0B0": "wrap:vp_HudInitPanels",
   "800FAA0C": "wrap:vp_HudInitIcons",
