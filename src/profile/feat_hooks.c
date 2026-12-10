@@ -122,13 +122,27 @@ void feat_Launch(CPU *c) /* sub_801052BC(car, weapon, ...): missiles, napalm, fr
 
 void F_80105A7C_orig(CPU *c);
 int vp_gun_blocks_special(uint32_t car, int human); /* vplus/fixes.c */
+int vp_ai_spam_full(uint32_t car, int human, int which); /* vplus/fixes.c: a computer car's special / energy attack limit */
+void vp_ai_spam_used(uint32_t car, int human, int which);
+void four_special_fired(uint32_t car); /* vplus/four.c */
 void feat_Special(CPU *c) /* sub_80105A7C(car, human): the car's special */
 {
     if (vp_gun_blocks_special(c->r[4], (int)(c->r[5] & 0xFF))) return; /* Gun Game: a computer car's level is not its special */
+    uint32_t car = c->r[4];
+    int human = (int)(c->r[5] & 0xFF);
+    /* a computer car's 4th special in 8 seconds: refused at no cost (the caller takes one: given back first) */
+    const uint32_t ammo0 = car + 0x808 + 0x0E;
+    if (vp_ai_spam_full(car, human, 0)) { mem_w16(&M.cpu, ammo0, (uint16_t)(mem_r16(&M.cpu, ammo0) + 1)); return; }
+    const uint32_t ammo_own = car + (human ? 0x7C8u : 0x808u) + 0x0E;
+    uint16_t before = mem_r16(&M.cpu, ammo_own);
     int rear = rear_flag(c->r[4]);
     tag_before();
     F_80105A7C_orig(c);
     tag_after(rear, 1);
+    if (mem_r16(&M.cpu, ammo_own) == before) { /* (a refund, as Twister's while her tornado runs: not a use) */
+        if (!human) vp_ai_spam_used(car, human, 0);
+        else four_special_fired(car); /* (the far camera: Grasshopper's hop) */
+    }
 }
 
 /* ---- hits: the attack in progress ---- */
