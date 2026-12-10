@@ -575,7 +575,24 @@ def bbox(nodes, t=(0, 0, 0)):
     return lo, hi
 
 
-def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, log=print):
+def scale(n, sc, seen):
+    """stretch a converted model by sc (x, y, z): its vertices, offsets and bounding spheres"""
+    if n is None or id(n) in seen:
+        return
+    seen.add(id(n))
+    if n.op == 0:
+        n.mesh.verts = [tuple(round(v[a] * sc[a]) for a in range(3)) for v in n.mesh.verts]
+    elif n.op in (1, 4, 5):
+        off = {1: 4, 4: 4, 5: 0x18}[n.op]
+        t = struct.unpack_from('<3i', n.hdr, off)
+        struct.pack_into('<3i', n.hdr, off, *(round(t[a] * sc[a]) for a in range(3)))
+        if n.op == 1:
+            struct.pack_into('<i', n.hdr, 0x10, round(s32(n.hdr, 0x10) * max(sc)))
+    for k in n.kids:
+        scale(k, sc, seen)
+
+
+def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, log=print, fit=False):
     """(car.dmd bytes, car.tms bytes, notes) for TM2 car type tm2_type (0..14) with TM1 car tm1_kind's look"""
     r2 = Tm2Reader(tm2_dmd)
     r2.resolve_chains()
@@ -608,14 +625,28 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
     lo2, hi2 = bbox([sw2.kids[0]])
     tm1_stage0 = conv.convert(stages1[0])
     lo1, hi1 = bbox([tm1_stage0])
+    notes = dict(tm1_size=[h - l for l, h in zip(lo1, hi1)], tm2_size=[h - l for l, h in zip(lo2, hi2)])
+    dx = dy = 0
+    if fit:  # a skin: the TM1 model stretched to the TM2 car's size (its hit box), axis by axis, and centered on it
+        sc = [(h2 - l2) / max(1, h1 - l1) for l1, h1, l2, h2 in zip(lo1, hi1, lo2, hi2)]
+        seen = set()
+        for st in stages1:
+            scale(conv.convert(st), sc, seen)
+        shadow_scale = sc
+        lo1, hi1 = bbox([tm1_stage0])
+        dx = round((lo2[0] + hi2[0] - lo1[0] - hi1[0]) / 2)
+        dy = round((lo2[1] + hi2[1] - lo1[1] - hi1[1]) / 2)
+        notes['scale'] = [round(v, 2) for v in sc]
+    else:
+        shadow_scale = (1, 1, 1)
     dz = lo2[2] - lo1[2]
-    notes = dict(tm1_size=[h - l for l, h in zip(lo1, hi1)], tm2_size=[h - l for l, h in zip(lo2, hi2)], dz=dz)
+    notes['dz'] = dz
 
     new_stages = []
     for k in range(3):
         old = sw2.kids[k] if k < len(sw2.kids) else sw2.kids[0]
         src = conv.convert(stages1[min(k, len(stages1) - 1)])
-        content = [offset([src], (0, 0, dz)) if dz else src]
+        content = [offset([src], (dx, dy, dz)) if (dx, dy, dz) != (0, 0, 0) else src]
         ids = {}
         old.walk(lambda n: ids.setdefault(n.id, n) if n.id else None)
         # TM2's spinning parts kept (empty) when the TM1 car has none of its own
@@ -663,7 +694,7 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
             z = round(sum(v[2] for v in old_meshes[0].mesh.verts) / max(1, len(old_meshes[0].mesh.verts)))
             v, nm, prims = r1.mesh_raw(m1[0])
             prims = [p for p in prims if pack.retexture_tm1(p)]
-            v = [(x, y, z) for x, y, _ in v]
+            v = [(round(x * shadow_scale[0]) + dx, round(y * shadow_scale[1]) + dy, z) for x, y, _ in v]
             for om in old_meshes:
                 om.mesh = Mesh(v, nm, prims if om is old_meshes[0] else [])
                 struct.pack_into('<I', om.hdr, 0x10, len(om.mesh.prims))

@@ -878,10 +878,12 @@ class Converter:
                 a = out.add(tm1_box(s16x(m1.d, o + 8, 9), s16x(m1.d, o + 0x28, 3), s16x(m1.d, o + 0x30, 3)))
                 conv[o] = a
                 return a
+            if op == 8 and m1.s8(o + 5) == -2:  # TM1's open space (code -2: the streets, where a car hits nothing):
+                conv[o] = 0                         # left out (as a TM2 volume it is solid and walls the streets off)
+                return 0
             if op == 8:  # TM1 volume: the same test as TM2's box
                 b = bytearray(0x50)
-                struct.pack_into('<BBHBbBB', b, 0, 8, 0xFF, 0, m1.u8(o + 4), m1.s8(o + 5) if m1.s8(o + 5) != -2 else -1,
-                                 0, 0)
+                struct.pack_into('<BBHBbBB', b, 0, 8, 0xFF, 0, m1.u8(o + 4), m1.s8(o + 5), 0, 0)
                 struct.pack_into('<9hH3i', b, 0x10, *s16x(m1.d, o + 8, 9), 0, *s16x(m1.d, o + 0x48, 3))
                 struct.pack_into('<9hH3i', b, 0x30, *s16x(m1.d, o + 0x28, 9), 0, *s16x(m1.d, o + 0x50, 3))
                 a = out.add(bytes(b))
@@ -891,7 +893,11 @@ class Converter:
             if op == 1:
                 kids = [node(c) for c in m1.children(o)]
                 kids = [k for k in kids if k]
-                b = struct.pack('<BBH3iiBBH', 1, 0, kid, *struct.unpack_from('<3i', m1.d, o + 4), m1.s32(o + 0x10) + 64,
+                # TM1's flag 4: no bounds test (its children are always tested, e.g. the streets' open-space volumes,
+                # code -2, that end the test with no hit); TM2 always tests the sphere, but takes any radius over
+                # 0xB504 as holding every point
+                r = 0xB505 if m1.u8(o + 0x15) & 4 else m1.s32(o + 0x10) + 64
+                b = struct.pack('<BBH3iiBBH', 1, 0, kid, *struct.unpack_from('<3i', m1.d, o + 4), r,
                                 len(kids), m1.u8(o + 0x15), m1.u16(o + 0x16))
                 if kind == 1:
                     b = b[:0x14] + struct.pack('<BBH', len(kids) + len(boxes), m1.u8(o + 0x15) | 4, 0)
@@ -1108,6 +1114,13 @@ class Tm1Ground:
         last.update(x=-32000, y=-32000, w=64000, l=64000)  # (TM1's catch-all covers the level; this, everything)
         self.ground = [(vs, plane(vs)) for _, vs in polys if (plane(vs) or ((0, 0, 0), 0))[0][2] > FLAT]
         self.surfs = [self._bridge(b) for b in data['bridges'] if b['w'] > 0 and b['l'] > 0]
+        # curbs: raised rectangles (sidewalk blocks) over the floor under them
+        for c in data.get('curbs', []):
+            if c['w'] > 0 and c['l'] > 0:
+                base = self.floor_at(c['x'] + c['w'] / 2, c['y'] + c['l'] / 2, 0)
+                self.surfs.append({'type': 0, 'x': c['x'], 'y': c['y'], 'w': c['w'], 'l': c['l'], 'ang': 0.0,
+                                   'h': [base + c['h']] * 4, 'base': base, 'area': c['w'] * c['l']})
+        self.curbs = len(data.get('curbs', []))
         self.raised = [i for i, s in enumerate(self.sec) if s['floor'] > last['floor']]
         self._points(data)
 
@@ -1136,6 +1149,15 @@ class Tm1Ground:
 
     def floor_at(self, x, y, z):
         return self.sec[self.section_at(x, y, z)]['floor']
+
+    def wall_floor(self, x, y, z):
+        """the ground a wall stands on: the floor, or the top of a ramp or deck at (or just by) x, y: a ramp's sides
+        and a deck's edges are not walls in TM1 (a car there rides up onto it)"""
+        f = self.floor_at(x, y, z)
+        for s in self.surfs:
+            if s['x'] - 32 <= x <= s['x'] + s['w'] + 32 and s['y'] - 32 <= y <= s['y'] + s['l'] + 32:
+                f = max(f, max(s['h']))
+        return f
 
     def height_at(self, x, y, sec):
         """the ground at x, y for a car in section sec: a surface on that floor, else the floor"""
@@ -1340,9 +1362,9 @@ def convert(tm1, tm2, level, mods, ground):
     ys = [v[1] for _, vs in polys for v in vs]
     bbox = (min(xs), min(ys), max(xs), max(ys))
     gd = Tm1Ground(ground, polys)
-    boxes = wall_boxes([p for p in polys if p[0] == 1], gd.floor_at)
+    boxes = wall_boxes([p for p in polys if p[0] == 1], gd.wall_floor)
     floors = ', '.join(str(s['floor']) for s in gd.sec)
-    print(f'  {len(gd.sec)} sections (floors {floors}), {len(gd.surfs)} ramps and decks, {len(polys)} polygons, '
+    print(f'  {len(gd.sec)} sections (floors {floors}), {len(gd.surfs) - gd.curbs} ramps and decks, {gd.curbs} curbs, {len(polys)} polygons, '
           f'{len(boxes)} wall boxes')
     for i, s in enumerate(gd.sec[:-1]):  # (a check: the drawn ground at each raised floor's middle)
         seen = gd.model_heights(s['x'] + s['w'] / 2, s['y'] + s['l'] / 2)

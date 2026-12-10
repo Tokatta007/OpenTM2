@@ -731,6 +731,22 @@ void feats_frame(void)
                     r32s(h + 0x704), r32s(h + 0x710));
             fflush(trace);
         }
+        /* tests: TM2PC_CARS_TRACE=path, every 30 frames the player's and each computer car's x, y, z (arena routes and
+         * ground checks) */
+        static const char *cars_trace = (const char *)1;
+        static FILE *ct;
+        static int every = 30; /* (TM2PC_CARS_TRACE_EVERY=N: every N frames instead) */
+        if (cars_trace == (const char *)1) {
+            cars_trace = getenv("TM2PC_CARS_TRACE"), ct = cars_trace ? fopen(cars_trace, "w") : NULL;
+            if (getenv("TM2PC_CARS_TRACE_EVERY") && atoi(getenv("TM2PC_CARS_TRACE_EVERY")) > 0) every = atoi(getenv("TM2PC_CARS_TRACE_EVERY"));
+        }
+        if (ct && n % every == 0) {
+            fprintf(ct, "%d  %d %d %d", n, r32s(h + 0x6FC), r32s(h + 0x700), r32s(h + 0x704));
+            for (int i = 0; i < cars_ai_count(); i++)
+                fprintf(ct, "  %d %d %d", r32s(AI_REC(i) + 0x73C), r32s(AI_REC(i) + 0x740), r32s(AI_REC(i) + 0x744));
+            fputc('\n', ct);
+            fflush(ct);
+        }
         n++;
     }
     if (getenv("TM2PC_LA_DEBUG")) { /* tools: the LA quake records and where the player is */

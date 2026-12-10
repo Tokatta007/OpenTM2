@@ -88,19 +88,46 @@ class Tm1Exe:
 
     # ---------------------------------------------------------------- ground
     def levels(self):
-        """[level 0..5] = dict(groups, bridges, points, starts)"""
+        """[level 0..5] = dict(groups, bridges, curbs, points, starts)"""
         sixes = self._sixes()
         # bridges: the counter pair (numBridges, numCheckBridges) written first and second
         br = [k for k, fs in sixes.items() if all(self.functions()[f][1][:2] == (k[0] + 2, 2) for f in fs)]
         tp = [k for k in sixes if k not in br]
         if len(br) != 1 or len(tp) != 1:
             raise ValueError('TM1 program: the bridge and route setups not found (%d, %d)' % (len(br), len(tp)))
+        # curbs: each level's setup calls its route, bridge, curb and pothole setups in that order: the curb setup is
+        # the call after the bridge setup's
+        curbs = []
+        for f in sixes[br[0]]:
+            calls = [a for a, w in self.exe.words() if w >> 26 == 3 and
+                     ((a + 4) & 0xF0000000) | ((w & 0x3FFFFFF) << 2) == f]
+            nxt = mips.disasm_jals(self.exe, calls[0] + 4, calls[0] + 40) if calls else []
+            curbs.append(self._run(nxt[0][1]) if nxt else None)
+        firsts = collections.Counter(c.stores[0][0] for c in curbs if c and c.stores)
+        counter = firsts.most_common(1)[0][0] if firsts else None
         out = []
         for lv in range(6):
             level = {}
             level.update(self._routes(sixes[tp[0]][lv], tp[0][0]))
             level['bridges'] = self._bridges(sixes[br[0]][lv], br[0][0])
+            level['curbs'] = self._curbs(curbs[lv], counter)
             out.append(level)
+        return out
+
+    def _curbs(self, c, counter):
+        """a curb (0x10): s16 w, h, t (its height), pad, s32 x, z: a raised rectangle"""
+        if c is None or counter is None:
+            return []
+        n = sval(c.rd(counter, 2), 2)
+        st = [a for a, _, _ in c.stores if a < STACK and a != counter]
+        if n <= 0 or not st:
+            return []
+        base = min(st)
+        out = []
+        for i in range(n):
+            w, h, t = struct.unpack_from('<3h', c.mem, (base & 0x1FFFFF) + 0x10 * i)
+            x, y = struct.unpack_from('<2i', c.mem, (base & 0x1FFFFF) + 0x10 * i + 8)
+            out.append(dict(x=x, y=y, w=w, l=h, h=t))
         return out
 
     def _run(self, f):
@@ -213,6 +240,8 @@ def main():
             print('   group x %6d y %6d w %6d l %6d floor %5d' % (g['x'], g['y'], g['w'], g['l'], g['floor']))
         for b in d['bridges']:
             print('   bridge', b)
+        for b in d['curbs']:
+            print('   curb', b)
 
 
 if __name__ == '__main__':

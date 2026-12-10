@@ -31,7 +31,7 @@ import tm1_disc  # noqa: E402
 import tm1_exe  # noqa: E402
 
 TM2_CODE = {'Hammerhead': 'HH', 'Outlaw 2': 'OT', 'Warthog': 'WH', 'Mr. Grimm': 'MG', 'Thumper': 'TH',
-            'Spectre': 'SP', 'Roadkill': 'RK', 'Sweet Tooth': 'ST', 'Minion': 'MN'}
+            'Spectre': 'SP', 'Roadkill': 'RK', 'Sweet Tooth': 'ST', 'Minion': 'MN', 'Grasshopper': 'PV'}
 
 # TM1 car kinds (UADMD level files) and pictures: UATIM\<card> (128 x 64, the car), UABIOS\SCNDB<nn> (the story
 # screen), UADMD\CARS.TMS picture <portrait> (the driver), UACORE.VAB program <sound> (its special's launch)
@@ -49,18 +49,23 @@ SKINS = [
 ]
 CHARACTERS = [
     # id, name, base (PLACEHOLDER), TM1 kind, level, card, bio, portrait, sound, scream, special (PLACEHOLDER), TM1's
-    ('yellow-jacket', 'Yellow Jacket', 'Outlaw 2', 20, 'WH1', 'CAB_CARD', 2, 1, 43, 'male', 'napalm',
+    ('yellow-jacket', 'Yellow Jacket', 'Roadkill', 20, 'WH1', 'CAB_CARD', 2, 1, 43, 'male', 'napalm',
      'Molotov Cocktails'),
-    ('darkside', 'Darkside', 'Thumper', 30, 'WH1', 'SEMI_CAR', 3, 10, 40, 'male', 'own', 'Death Blast (a fire beam)'),
+    ('darkside', 'Darkside', 'Sweet Tooth', 30, 'WH1', 'SEMI_CAR', 3, 10, 40, 'male', 'own', 'Death Blast (a fire beam)'),
     ('crimson-fury', 'Crimson Fury', 'Spectre', 60, 'WH1', 'LAMBO_CA', 6, 6, 42, 'male', 'power_missile',
      'Crimson Blade (a laser)'),
-    ('pit-viper', 'Pit Viper', 'Roadkill', 90, 'WH1', 'DUNEB_CA', 7, 3, 46, 'female', 'mega_napalm',
+    ('pit-viper', 'Pit Viper', 'Grasshopper', 90, 'WH1', 'DUNEB_CA', 7, 3, 46, 'female', 'mega_napalm',
      'Sizzle (green acid)'),
 ]
 
 # the base cars' track width, front and rear axle, and roof height (the decomp's docs/CAR_STATS.md)
 BASE_SIZE = {'Outlaw 2': (52, 58, 62, 32), 'Thumper': (52, 59, 75, 32), 'Spectre': (52, 48, 62, 32),
-             'Roadkill': (52, 52, 64, 32)}
+             'Roadkill': (52, 52, 64, 32), 'Grasshopper': (73, 41, 54, 32), 'Sweet Tooth': (66, 56, 33, 44)}
+# the base cars, the TM2 car nearest each in TM1's stats (it gives the turning and roll-over TM1 has no number for):
+# Yellow Jacket ~ Roadkill, Darkside ~ Sweet Tooth (Hammerhead's base would let him drive over cars), Crimson Fury ~
+# Spectre, Pit Viper ~ Grasshopper
+# health set by hand: Crimson Fury between Twister (75) and Spectre (90)
+HEALTH = {'crimson-fury': 83}
 
 
 def uid(ident):
@@ -112,12 +117,13 @@ def pictures(src, out, card, bio, portrait):
     write(out, 'carinfo.bmp', media.bmp(media.scale(story, 640, 480)))
 
 
-def model(src, out, car, kind, level, key_base):
+def model(src, out, car, kind, level, key_base, fit=False):
     code = TM2_CODE[car]
     tm2_dmd, tm2_tms = src.t2.find('DMD/%s.DMD' % code), src.t2.find('TMS/%s.TMS' % code)
     r = car_model.Tm2Reader(tm2_dmd)
     dmd, tms, notes = car_model.build_car(tm2_dmd, tm2_tms, src.tm1('UADMD/%s.DMD' % level),
-                                          src.tm1('UADMD/%s.TMS' % level), kind, r.roots[0].id // 16, key_base)
+                                          src.tm1('UADMD/%s.TMS' % level), kind, r.roots[0].id // 16, key_base,
+                                          fit=fit)
     write(out, 'car.dmd', dmd)
     write(out, 'car.tms', tms)
     return notes
@@ -151,7 +157,7 @@ def make_skin(src, mods, s):
     ident, name, car, kind, level, card, bio, portrait = s
     out = os.path.join(mods, 'skins', 'tm1-' + ident)
     os.makedirs(out, exist_ok=True)
-    notes = model(src, out, car, kind, level, 0x54000000 | (kind << 16))
+    notes = model(src, out, car, kind, level, 0x54000000 | (kind << 16), fit=True)
     if card:
         pictures(src, out, card, bio, portrait)
     text = HEAD.format(id='tm1-' + ident, uid=uid(ident), name=name, kind='skin', sound='')
@@ -204,7 +210,7 @@ roof_height = {rf}
 patience = {pt}
 """.format(ts=clamp(st['top_speed'], 80, 150), ac=clamp(st['acceleration'], 3, 12),
            sl=clamp(st['slide_speed'], 20, 150), sr=clamp(st['steering'], 2, 9),
-           br=clamp(st['brakes'] * 0.78, 1, 5), hp=clamp(st['health'] * 0.9, 50, 300),
+           br=clamp(st['brakes'] * 0.78, 1, 5), hp=HEALTH.get(ident, clamp(st['health'] * 0.9, 50, 300)),
            ms=clamp(st['mass'] * 0.64, 5, 90), tw=clamp(st['track_width'], 40, 180),
            fa=clamp(st['front_axle'], 30, 230), ra=clamp(-st['rear_axle'], 30, 280),
            rh=clamp(st['ride_height'], 8, 120), rf=roof, pt=clamp(st['patience'], 10, 200))
