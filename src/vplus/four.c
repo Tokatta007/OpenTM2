@@ -681,7 +681,7 @@ void mirrors_toggle(int p); /* mirrors.c */
  * own use of it there, the split's layout, only in Options > Video now. Each player's own, kept in their profile. */
 static int cam_steps[4];
 static uint32_t hop_car[4]; /* (below: Grasshopper's hop; each player's) */
-static int far_on[4], far_block[4]; /* the special's far camera (VP_AUTO_FAR_CAM): set; not again until the special ends */
+static int far_on[4], far_block[4], far_view[4]; /* the special's far camera (VP_AUTO_FAR_CAM): set; not again until the special ends */
 static unsigned long long far_start[4];
 void four_cam_round(void) /* (fixes.c hud_round: a round starts) */
 {
@@ -710,9 +710,14 @@ void vp_HomingLeapInit(CPU *c)
     int n = (int)guest_call(GA(0x8011CEDCu), 0, 0, 0, 0); /* humanCarCount */
     uint32_t objs[16], models[16];
     int k = 0;
+    /* also the cars out of play from the start (Oaf 2026-12-10: "the invisible ones that stick around from the
+     * beginning of the match"): a record left vacant (a spectator, a player who left: portHumanLeave) or out (+0x9C) */
+    static uint32_t vacant = 1;
+    if (vacant == 1) vacant = port_sym("portHumanVacant");
+    uint32_t vmask = vacant ? mem_r32(c, vacant) : 0; /* .mask: bit h, human record h vacant */
     for (int i = 0; i < n && k < 16; i++) {
         uint32_t rec = guest_call(GA(0x8011CEE8u), (uint32_t)i, 0, 0, 0); /* humanCarGet */
-        if ((int32_t)mem_r32(c, rec + 0x1F0) > 0) continue; /* stats.hp */
+        if ((int32_t)mem_r32(c, rec + 0x1F0) > 0 && !mem_r8(c, rec + 0x9C) && !(i < 32 && (vmask >> i) & 1)) continue; /* stats.hp */
         objs[k] = guest_call(GA(0x8011CB50u), (uint32_t)i, 0, 0, 0); /* humanCarObject */
         models[k] = mem_r32(c, objs[k] + 0x118); /* .model */
         k++;
@@ -722,7 +727,7 @@ void vp_HomingLeapInit(CPU *c)
                          : guest_call(GA(0x8011CB70u), (uint32_t)(int16_t)mem_r16(c, a0 + 4), 0, 0, 0); /* aiCarObject */
         uint32_t own = mem_r32(c, so + 0x118);
         for (int j = 0; j < k; j++) mem_w32(c, objs[j] + 0x118, own);
-        fprintf(stderr, "leap: %d dead human car%s left out of the target pick\n", k, k == 1 ? "" : "s");
+        fprintf(stderr, "leap: %d human car%s out of play left out of the target pick\n", k, k == 1 ? "" : "s");
     }
     c->r[4] = a0, c->r[5] = a1;
     F_8010EF44_orig(c);
@@ -815,7 +820,7 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
                 cam_kept = now;
             }
         }
-        /* Twister's tornado and Grasshopper's leap: the far camera (view 4) while it runs (Gibbers's idea). A press
+        /* Twister's tornado and Grasshopper's leap: the far camera (view 3, or 4 for Farthest) while it runs (Gibbers's idea). A press
          * meanwhile is the player's: kept, and no far camera again until that special is over (it came back the next
          * step: the key "stopped working", Oaf 2026-12-10). At most 15 s, should the special's state stay set. This
          * machine's view only. */
@@ -828,7 +833,8 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
         if (far_on[who] && (pressed || M.vblanks - far_start[who] > 900)) far_on[who] = 0, far_block[who] = 1;
         if (runs && !far_on[who] && !far_block[who] && now >= 2 && now <= 4) {
             far_on[who] = 1, far_start[who] = M.vblanks;
-            if (now != 4) guest_call(GA(0x800E7380u), car, 4, 0, 0); /* carSetViewMode */
+            far_view[who] = vp_value(VP_AUTO_FAR_CAM) == 1 && now < 4 ? 3 : 4; /* Far (view 3) or Farthest (4), Gibbers's; never nearer than theirs */
+            if (now != (uint32_t)far_view[who]) guest_call(GA(0x800E7380u), car, (uint32_t)far_view[who], 0, 0); /* carSetViewMode */
             fprintf(stderr, "camera: player %d far for the special (view %u before) at VBlank %llu\n", who + 1, now, (unsigned long long)M.vblanks);
         } else if (!runs && far_on[who]) {
             far_on[who] = 0;
@@ -843,7 +849,7 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
          * yet stuck far). So the view wanted is set again in every live step it differs: 4 while the special's far
          * camera is on, else the player's own. */
         now = mem_r32(c, car + 0x10C);
-        uint32_t want = far_on[who] ? 4u : cam_kept;
+        uint32_t want = far_on[who] ? (uint32_t)far_view[who] : cam_kept;
         if (now >= 2 && now <= 4 && now != want && !mem_r8(c, car + 0xA7) && !mem_r8(c, car + 0x9C)) {
             cam_kept = want;
             int kind = (int16_t)mem_r16(c, car + 0x5CC); /* wheels (+0x5A4) .wheel[0] (+0x18) .kind (+0x10) */

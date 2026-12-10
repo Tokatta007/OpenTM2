@@ -6779,6 +6779,10 @@ static void build(PageId page)
                     static const char *const shots_shown[4] = {"OFF", "1 SHOT", "2 SHOTS", "3 SHOTS"};
                     add_choice(vp_changes[i].name, vp_changes[i].description, get_change, set_change, i, shots_shown, 4)->small = 1;
                 }
+                else if (vp_changes[i].category == cat && i == VP_AUTO_FAR_CAM) { /* Gibbers's: far or farthest */
+                    static const char *const far_shown[3] = {"OFF", "FAR", "FARTHEST"};
+                    add_choice(vp_changes[i].name, vp_changes[i].description, get_change, set_change, i, far_shown, 3)->small = 1;
+                }
                 else if (vp_changes[i].category == cat && i == VP_DUPLICATE_CARS && !cars_duplicates()) { /* off until each car has its own model */
                     Row *r = add_choice(vp_changes[i].name, "Coming soon: players may pick the same vehicle.", get_planned,
                                         set_planned, 0, soon_values, 1);
