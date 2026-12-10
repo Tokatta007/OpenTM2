@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <SDL3/SDL.h>
 #include <psyz/video.h>
 #include <psyz/spu.h>
@@ -2754,6 +2755,7 @@ static char net_chat[NET_CHAT_LINES][64];
 static int net_chat_scroll;         /* lines up from the newest (the right stick) */
 static int net_target = -1;         /* the lobby's cell a player's page is about (its row) */
 static unsigned net_muted, net_kicked; /* the sample players muted, kicked (bits) */
+static int net_lobby_time_warned;   /* a pool's dedicated server warned its lobby time is nearly up (its removal: told why) */
 static unsigned net_mute_node;          /* the machines this PC muted (bits: the lobby's and the Players menu's; their voice and chat dropped) */
 enum { NET_REMOTE_MAX = 15 };
 static struct { char name[32]; int team, car, host; } net_remote[NET_REMOTE_MAX]; /* the others on the server (a sample's) */
@@ -3526,6 +3528,10 @@ static void net_send_settings(void) /* (host) the game as it is now; (a dedicate
 }
 static int ded_max_players(void); /* (below, with dedicated.ini) */
 static void ded_name_back(Lobby *l); /* (below: its dedicated.ini name again) */
+static int ded_pool(void);           /* (below: one of the shared pool) */
+static int ded_lobby_minutes(void);  /* (below: the pool's lobby time, 0 none) */
+static void ded_claim_write(Lobby *l); /* (below: its host's address, for the other servers on this machine) */
+static int ded_claims(const char *addr); /* (below: that address hosts another one) */
 static void net_owner_send(void) { net_owner_sending = 1; net_send_settings(); net_owner_sending = 0; }
 static void net_take_settings(const NetSettings *s) /* the game of these settings this machine's (the overrides: its own copy) */
 {
@@ -3609,9 +3615,33 @@ static void ded_update_frame(Lobby *l)
         if (now - last >= 15 * 60000) last = now, update_check_again();
     }
 }
+/* (a pool's dedicated server, each lobby frame) the lobby time (the user's 2026-12-09): 15 minutes in the lobby with no
+ * match started, everyone back to the server list, so nobody keeps one by sitting in it. A match started (or its
+ * countdown) starts the time again; a minute before, the lobby is told. */
+static void ded_lobby_time_frame(Lobby *l)
+{
+    static Uint64 since;
+    static int warned;
+    Uint64 now = SDL_GetTicks();
+    int minutes = ded_lobby_minutes(), someone = 0;
+    for (int k = 0; k < SES_MAX_NODES; k++) someone |= k != lobby_node(l) && lobby_view(l)->m[k].present;
+    if (!minutes || !someone || netplay_in_match() || net_pl_in_run || net_countdown > 0) { since = now, warned = 0; return; }
+    Uint64 limit = (Uint64)minutes * 60000u;
+    if (!warned && now - since >= limit - 60000u) {
+        warned = 1;
+        lobby_chat(l, "No match started in a while: this server goes back to the list in 1 minute. Start a match to keep it.");
+        fprintf(stderr, "dedicated: the lobby time: 1 minute left\n");
+    }
+    if (now - since < limit) return;
+    fprintf(stderr, "dedicated: the lobby time is up (%d minutes, no match): everyone back to the list\n", minutes);
+    for (int k = 0; k < SES_MAX_NODES; k++)
+        if (k != lobby_node(l) && lobby_view(l)->m[k].present) lobby_kick(l, k);
+    since = now, warned = 0;
+}
 static void ded_owner_frame(Lobby *l)
 {
     ded_update_frame(l);
+    if (ded_pool()) { ded_lobby_time_frame(l); ded_claim_write(l); }
     NetSettings *const owned = &ded_owned;
     static uint8_t buf[LOBBY_OWN_MAX];
     static int told = -1;
@@ -3806,6 +3836,7 @@ static int net_sync(void)
     if (!l || !net_in_server) return -1;
     int out = -1;
     int st = lobby_status(l);
+    if (netplay_in_match()) net_lobby_time_warned = 0; /* (a match started after the warning: the time starts again) */
     if (pool_claiming) { /* (a dedicated server being taken) */
         int to = pool_frame(l, st);
         if (to != -1) return to;
@@ -3814,13 +3845,17 @@ static int net_sync(void)
         static const char *const why[] = {NULL, NULL, "Another version of the game: both need the same build.",
                                           "The server is full.", "You are banned from this server for now (up to 3 hours).",
                                           "The server cannot be reached.", "You were removed from the server.",
-                                          "Wrong password. This server is private: type its password."};
+                                          "Wrong password. This server is private: type its password.",
+                                          "You already host a dedicated server. One per player."};
         if (st >= LOBBY_REFUSED_BUILD && why[st]) {
             const char *say = st == LOBBY_REFUSED_BUILD && update_state() == UPDATE_READY /* (updated, not restarted) */
                                   ? "The new version is in place: restart the game to play online." : why[st];
             if (st == LOBBY_REFUSED_PASSWORD && !net_pw_asked && net_last_join[0]) /* (joined by address, a friend's server:
                                                                                      * never asked) */
                 say = "This server is private: type its password.";
+            if (st == LOBBY_KICKED && net_lobby_time_warned) /* (a pool's dedicated server: its lobby time) */
+                say = "No match started in a while: the dedicated server is free for others again.";
+            net_lobby_time_warned = 0;
             net_chat_add("SERVER", say);
             fprintf(stderr, "network: %s\n", say);
             netplay_leave();
@@ -4020,7 +4055,9 @@ static int net_sync(void)
     for (int sp, k = net_chat_seen; ; k++) { /* the chat's new lines */
         const char *t;
         if (!lobby_chat_lines(l, k, &sp, &t)) break;
-        const char *who = sp == lobby_node(l) ? player_name(0) : sp >= 0 && sp < SES_MAX_NODES && v->m[sp].count ? v->m[sp].p[0].name : "?";
+        const char *who = sp == lobby_node(l) ? player_name(0) : sp >= 0 && sp < SES_MAX_NODES && v->m[sp].count ? v->m[sp].p[0].name
+                        : sp == lobby_host_node(l) && lobby_owner(l) >= 0 ? "SERVER" : "?"; /* (a dedicated server's own: no player) */
+        if (!strcmp(who, "SERVER") && !strncmp(t, "No match started in a while", 27)) net_lobby_time_warned = 1;
         net_chat_add(who, t);
         net_chat_seen = k + 1;
         out = NET_REBUILD;
@@ -4508,11 +4545,12 @@ static int pool_frame(Lobby *l, int st) /* (getting one, each lobby frame) this 
     fprintf(stderr, "network: the pool: not that one (status %d, its host machine %d)\n", st, lobby_owner(l));
     netplay_leave();
     net_in_server = 0;
-    if (pool_join_next()) return NET_REBUILD;
+    if (st != LOBBY_REFUSED_OWNS && pool_join_next()) return NET_REBUILD; /* (one per player: the others would say the same) */
     pool_claiming = 0;
     pool.asked = 0;
     pool_server_back();
-    net_chat_add("SERVER", "No dedicated server is free now.");
+    net_chat_add("SERVER", st == LOBBY_REFUSED_OWNS ? "You already host a dedicated server. One per player."
+                                                    : "No dedicated server is free now.");
     return PAGE_NET_MODE;
 }
 static void net_host_rows(void)
@@ -14233,7 +14271,14 @@ static int net_next_match(void)
  * own: a countdown once 2 players or more are in and all of them ready. Its settings: dedicated.ini beside the game
  * (name = , max_players = , lan = 0 / 1, pool = 0 / 1, port = ), else the defaults. ---- */
 extern int main_dedicated; /* main.c */
-static struct { char name[40]; int max_players, lan, pool, port, loaded; } ded = {"OpenTM2 dedicated server", 16, 0, 0, 0, 0};
+static struct { char name[40]; int max_players, lan, pool, port, loaded, lobby_minutes; char claims[512]; } ded = {
+    "OpenTM2 dedicated server", 16, 0, 0, 0, 0, 15,
+#ifdef _WIN32
+    ""
+#else
+    "../claims" /* (setup.sh: /var/lib/opentm2/N, so /var/lib/opentm2/claims, shared by the servers there) */
+#endif
+};
 static void ded_load(void)
 {
     if (ded.loaded) return;
@@ -14252,6 +14297,8 @@ static void ded_load(void)
         else if (!strcmp(key, "lan")) ded.lan = atoi(val) != 0;
         else if (!strcmp(key, "pool")) ded.pool = atoi(val) != 0;
         else if (!strcmp(key, "port")) ded.port = SDL_clamp(atoi(val), 0, 65535);
+        else if (!strcmp(key, "lobby_minutes")) ded.lobby_minutes = SDL_clamp(atoi(val), 0, 24 * 60);
+        else if (!strcmp(key, "claims")) snprintf(ded.claims, sizeof ded.claims, "%s", val);
     }
     fclose(f);
     fprintf(stderr, "dedicated: %s read (\"%s\", %d players, %s)\n", path, ded.name, ded.max_players, ded.lan ? "LAN" : "online");
@@ -14277,6 +14324,7 @@ static void ded_host(void) /* (Network Play's start) its server, hosted at once;
     if (!l) { fprintf(stderr, "dedicated: the server did not start\n"); exit(1); } /* (its port taken; systemd tries again) */
     lobby_set_spectate(l, 1);
     lobby_set_pool(l, ded.pool && !ded.lan); /* (Host Server's "Dedicated") */
+    if (ded.pool && !ded.lan) lobby_set_claims(l, ded_claims); /* (one per player) */
     lobby_set_dedicated(l, 1); /* (a player in charge: its owner, net/lobby.h) */
     net_server.max_players = ded.max_players;
     ded_defaults_keep(); /* (nobody in: these again) */
@@ -14285,6 +14333,58 @@ static void ded_host(void) /* (Network Play's start) its server, hosted at once;
     fprintf(stderr, "dedicated: hosting \"%s\"\n", ded.name);
 }
 static int ded_max_players(void) { return ded.max_players; }
+static int ded_pool(void) { return main_dedicated && ded.pool && !ded.lan; }
+static int ded_lobby_minutes(void) { return ded.lobby_minutes; }
+/* One dedicated server per player (the user's 2026-12-09): each pool server on this machine keeps its host's address in
+ * a file of the claims folder (dedicated.ini's claims =; setup.sh's servers share /var/lib/opentm2/claims), rewritten
+ * every 30 s (an older one is a server that stopped: not counted). A machine whose address hosts one is refused when it
+ * would host another (lobby_set_claims). A host reached through a master's relay has the master's address: not kept. */
+enum { DED_CLAIM_WRITE_MS = 30000, DED_CLAIM_STALE_S = 120 };
+static void ded_claim_path(char *out, size_t n, int port) { snprintf(out, n, "%s/%d.txt", ded.claims, port); }
+static void ded_claim_write(Lobby *l)
+{
+    static char kept[16];
+    static Uint64 at;
+    if (!ded.claims[0]) return;
+    int o = lobby_owner(l);
+    const char *addr = o >= 0 && o < SES_MAX_NODES && lobby_view(l)->m[o].present && !lobby_node_relayed(l, o)
+                           ? lobby_view(l)->m[o].addr : "";
+    Uint64 now = SDL_GetTicks();
+    if (!strcmp(addr, kept) && (!addr[0] || now - at < DED_CLAIM_WRITE_MS)) return;
+    char path[600];
+    ded_claim_path(path, sizeof path, ded.port);
+    if (!addr[0]) {
+        remove(path);
+        fprintf(stderr, "dedicated: no host: its claim cleared\n");
+    } else {
+        SDL_CreateDirectory(ded.claims);
+        FILE *f = fopen(path, "w");
+        if (f) { fprintf(f, "%s %lld\n", addr, (long long)time(NULL)); fclose(f); }
+        if (strcmp(addr, kept)) fprintf(stderr, "dedicated: its host's claim kept (%s)\n", f ? "written" : "not written");
+    }
+    snprintf(kept, sizeof kept, "%s", addr);
+    at = now;
+}
+static int ded_claims(const char *addr) /* (lobby.c, a joining machine that would host this server) */
+{
+    if (!ded.claims[0] || !addr || !addr[0]) return 0;
+    int n = 0, found = 0;
+    char **names = SDL_GlobDirectory(ded.claims, "*.txt", 0, &n);
+    for (int i = 0; names && i < n && !found; i++) {
+        if (atoi(names[i]) == ded.port) continue; /* (its own) */
+        char path[600], ip[64] = "";
+        long long when = 0;
+        snprintf(path, sizeof path, "%s/%s", ded.claims, names[i]);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        if (fscanf(f, "%63s %lld", ip, &when) == 2 && !strcmp(ip, addr) && (long long)time(NULL) - when < DED_CLAIM_STALE_S)
+            found = 1;
+        fclose(f);
+    }
+    SDL_free(names);
+    if (found) fprintf(stderr, "dedicated: refused: that address hosts another dedicated server\n");
+    return found;
+}
 static void ded_name_back(Lobby *l)
 {
     snprintf(net_server.name, sizeof net_server.name, "%s", ded.name);
