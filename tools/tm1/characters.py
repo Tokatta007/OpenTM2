@@ -1,0 +1,223 @@
+"""Twisted Metal 1's cars as OpenTM2 mods, made from the player's own discs.
+
+    python -I tools/tm1/characters.py <TM1 disc> <mods folder> [--tm2 <TM2 disc>] [--only ID,ID...]
+
+<TM1 disc>: .zip, .bin or .cue. <mods folder>: the game's mods folder (it gets skins\\tm1-* and characters\\tm1-*).
+--tm2: the TM2 disc image (.cue or .bin); by default the disc named in the game's OpenTM2.ini next to the mods folder.
+The TM2 disc is needed because each TM1 model goes into the TM2 car's own file (its turbo flames, special weapon
+models, hit box and freeze model kept: car_model.py).
+
+Made:
+- 9 skins (a new look for a TM2 car): Sweet Tooth, Outlaw 2, Thumper, Warthog, Mr. Grimm, Spectre, Hammerhead,
+  Roadkill and Minion, with TM1's model and textures and, but for Minion (TM1 has no picture of him), its car
+  picture (plate.bmp), driver (portrait_1/2.bmp) and story screen (carinfo.bmp). A skin has no sound of its own
+  but the scream.
+- 4 characters (a new driver on a TM2 car): Yellow Jacket, Darkside, Crimson Fury and Pit Viper, with the same
+  pictures and TM1's special-weapon sound (special.wav). Their base car, special and stats are PLACEHOLDERS (marked
+  in each mod.ini): TM1's own specials are not in TM2.
+
+What is converted stays on this computer: never share it (it is the TM1 disc's art and sound).
+"""
+import argparse
+import hashlib
+import os
+import struct
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import car_model  # noqa: E402
+import media  # noqa: E402
+import tm1_disc  # noqa: E402
+
+TM2_CODE = {'Hammerhead': 'HH', 'Outlaw 2': 'OT', 'Warthog': 'WH', 'Mr. Grimm': 'MG', 'Thumper': 'TH',
+            'Spectre': 'SP', 'Roadkill': 'RK', 'Sweet Tooth': 'ST', 'Minion': 'MN'}
+
+# TM1 car kinds (UADMD level files) and pictures: UATIM\<card> (128 x 64, the car), UABIOS\SCNDB<nn> (the story
+# screen), UADMD\CARS.TMS picture <portrait> (the driver), UACORE.VAB program <sound> (its special's launch)
+SKINS = [
+    # id, name, TM2 car, TM1 kind, level, card, bio, portrait
+    ('sweet-tooth', 'Sweet Tooth TM1', 'Sweet Tooth', 10, 'WH1', 'ICE_CARD', 1, 0),
+    ('outlaw', 'Outlaw TM1', 'Outlaw 2', 50, 'WH1', 'COP_CARD', 4, 2),
+    ('thumper', 'Thumper TM1', 'Thumper', 100, 'WH1', 'LOWRIDER', 5, 7),
+    ('warthog', 'Warthog TM1', 'Warthog', 70, 'WH1', 'HUMVEE_C', 8, 5),
+    ('mr-grimm', 'Mr. Grimm TM1', 'Mr. Grimm', 80, 'WH1', 'HARLEY_C', 9, 4),
+    ('spectre', 'Spectre TM1', 'Spectre', 110, 'WH1', 'VETTE_CA', 10, 11),
+    ('hammerhead', 'Hammerhead TM1', 'Hammerhead', 40, 'WH1', 'MONSTERT', 11, 9),
+    ('roadkill', 'Roadkill TM1', 'Roadkill', 120, 'WH1', 'MADMAX_C', 12, 8),
+    ('minion', 'Minion TM1', 'Minion', 130, 'ROOF1', None, None, None),
+]
+CHARACTERS = [
+    # id, name, base (PLACEHOLDER), TM1 kind, level, card, bio, portrait, sound, scream, special (PLACEHOLDER), TM1's
+    ('yellow-jacket', 'Yellow Jacket', 'Outlaw 2', 20, 'WH1', 'CAB_CARD', 2, 1, 43, 'male', 'napalm',
+     'Molotov Cocktails'),
+    ('darkside', 'Darkside', 'Thumper', 30, 'WH1', 'SEMI_CAR', 3, 10, 40, 'male', 'own', 'Death Blast (a fire beam)'),
+    ('crimson-fury', 'Crimson Fury', 'Spectre', 60, 'WH1', 'LAMBO_CA', 6, 6, 42, 'male', 'power_missile',
+     'Crimson Blade (a laser)'),
+    ('pit-viper', 'Pit Viper', 'Roadkill', 90, 'WH1', 'DUNEB_CA', 7, 3, 46, 'female', 'mega_napalm',
+     'Sizzle (green acid)'),
+]
+
+# the base cars' track width, front and rear axle, and roof height (the decomp's docs/CAR_STATS.md)
+BASE_SIZE = {'Outlaw 2': (52, 58, 62, 32), 'Thumper': (52, 59, 75, 32), 'Spectre': (52, 48, 62, 32),
+             'Roadkill': (52, 52, 64, 32)}
+
+
+def uid(ident):
+    """the same uid every time this mod is made (a remade mod is the same mod for profiles and online)"""
+    return hashlib.md5(('opentm2-tm1-' + ident).encode()).hexdigest()
+
+
+def tm2_disc_of(mods):
+    ini = os.path.join(os.path.dirname(os.path.abspath(mods)), 'OpenTM2.ini')
+    if os.path.exists(ini):
+        for line in open(ini, encoding='utf-8', errors='replace'):
+            if line.split('=')[0].strip() == 'disc':
+                return line.split('=', 1)[1].strip()
+    return None
+
+
+class Source:
+    def __init__(self, tm1, tm2):
+        self.t1, self.t2 = tm1_disc.Disc(tm1), tm1_disc.Disc(tm2)
+        self.cache = {}
+
+    def tm1(self, path):
+        if path not in self.cache:
+            self.cache[path] = self.t1.find(path)
+        return self.cache[path]
+
+    def portraits(self):
+        """CARS.TMS's first 12 pictures: the drivers, 64 x 90"""
+        if 'portraits' not in self.cache:
+            d = self.tm1('UADMD/CARS.TMS')
+            pics = [media.tim_picture(d[off:]) for off, _ in media.tim.scan(d)][:12]
+            self.cache['portraits'] = pics
+        return self.cache['portraits']
+
+
+def pictures(src, out, card, bio, portrait):
+    plate = media.tim_picture(src.tm1('UATIM/%s.TIM' % card))
+    write(out, 'plate.bmp', media.bmp(media.scale(media.cover(plate, 128, 64), 256, 128)))
+    face = media.cover(src.portraits()[portrait], 64, 128, inset=2)  # (the edges hold stray pixels)
+    face = media.bmp(media.scale(face, 128, 256))
+    write(out, 'portrait_1.bmp', face)
+    write(out, 'portrait_2.bmp', face)
+    story = media.tim_picture(src.tm1('UABIOS/SCNDB%02d.TIM' % bio))
+    write(out, 'carinfo.bmp', media.bmp(media.scale(story, 640, 480)))
+
+
+def model(src, out, car, kind, level, key_base):
+    code = TM2_CODE[car]
+    tm2_dmd, tm2_tms = src.t2.find('DMD/%s.DMD' % code), src.t2.find('TMS/%s.TMS' % code)
+    r = car_model.Tm2Reader(tm2_dmd)
+    dmd, tms, notes = car_model.build_car(tm2_dmd, tm2_tms, src.tm1('UADMD/%s.DMD' % level),
+                                          src.tm1('UADMD/%s.TMS' % level), kind, r.roots[0].id // 16, key_base)
+    write(out, 'car.dmd', dmd)
+    write(out, 'car.tms', tms)
+    return notes
+
+
+def write(folder, name, data):
+    with open(os.path.join(folder, name), 'wb') as f:
+        f.write(data)
+
+
+def ini(path, text):
+    with open(path, 'w', encoding='utf-8', newline='') as f:
+        f.write(text)
+
+
+HEAD = """; Made by tools/tm1/characters.py from your own Twisted Metal 1 disc. Keep it on this computer: it is TM1's
+; art{sound}, not yours or OpenTM2's to share.
+[mod]
+id = {id}
+uid = {uid}
+name = {name}
+kind = {kind}
+version = 1.0
+author = SingleTrac (Twisted Metal 1), converted
+game_version = 1
+requires =
+"""
+
+
+def make_skin(src, mods, s):
+    ident, name, car, kind, level, card, bio, portrait = s
+    out = os.path.join(mods, 'skins', 'tm1-' + ident)
+    os.makedirs(out, exist_ok=True)
+    notes = model(src, out, car, kind, level, 0x54000000 | (kind << 16))
+    if card:
+        pictures(src, out, card, bio, portrait)
+    text = HEAD.format(id='tm1-' + ident, uid=uid(ident), name=name, kind='skin', sound='')
+    text += '\n[skin]\ncar = %s\n' % car
+    if ident != 'minion':
+        text += 'scream = male\n'
+    ini(os.path.join(out, 'mod.ini'), text)
+    return out, notes
+
+
+def make_character(src, mods, c):
+    ident, name, base, kind, level, card, bio, portrait, sound, scream, special, tm1_special = c
+    out = os.path.join(mods, 'characters', 'tm1-' + ident)
+    os.makedirs(out, exist_ok=True)
+    notes = model(src, out, base, kind, level, 0x54000000 | (kind << 16))
+    pictures(src, out, card, bio, portrait)
+    write(out, 'special.wav', media.vab_program(src.tm1('SND/UACORE.VAB'), sound))
+    text = HEAD.format(id='tm1-' + ident, uid=uid(ident), name=name, kind='character', sound=' and sound')
+    text += """
+[character]
+; PLACEHOLDER: the base car (its size, hit box and handling) was picked by the converter, not tuned.
+base = {base}
+; PLACEHOLDER: TM1's special, {tm1}, is not in TM2; this one stands in for it (special.wav is TM1's own sound).
+special = {special}
+scream = {scream}
+""".format(base=base, tm1=tm1_special, special=special, scream=scream)
+    # the hit box: the base car's, scaled by the TM1 model's size against the base car's model
+    track, front, rear, roof = BASE_SIZE[base]
+    (w1, l1, h1), (w2, l2, h2) = notes['tm1_size'], notes['tm2_size']
+    clamp = lambda v, lo, hi: max(lo, min(hi, int(round(v))))  # noqa: E731
+    text += """; PLACEHOLDER: the size (the hit box), the base car's scaled to the TM1 model; the rest is the base car's.
+track_width = {t}
+front_axle = {f}
+rear_axle = {r}
+roof_height = {h}
+""".format(t=clamp(track * w1 / w2, 40, 180), f=clamp(front * l1 / l2, 30, 230), r=clamp(rear * l1 / l2, 30, 280),
+           h=clamp(roof * h1 / h2, 24, 110))
+    ini(os.path.join(out, 'mod.ini'), text)
+    return out, notes
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('tm1', help='the Twisted Metal 1 disc (.zip, .bin or .cue)')
+    ap.add_argument('mods', help="the game's mods folder")
+    ap.add_argument('--tm2', help='the Twisted Metal 2 disc (default: the one in OpenTM2.ini next to the mods folder)')
+    ap.add_argument('--only', help='only these ids, comma-separated (e.g. sweet-tooth,darkside)')
+    a = ap.parse_args()
+    tm2 = a.tm2 or tm2_disc_of(a.mods)
+    if not tm2:
+        sys.exit('No TM2 disc: give --tm2 (no OpenTM2.ini with a disc line next to the mods folder)')
+    only = set(a.only.split(',')) if a.only else None
+    src = Source(a.tm1, tm2)
+    failed = 0
+    for s in SKINS:
+        if only is None or s[0] in only:
+            try:
+                out, notes = make_skin(src, a.mods, s)
+                print('skin %-16s %s' % (s[0], notes))
+            except (ValueError, KeyError, struct.error) as e:
+                failed += 1
+                print('skin %-16s FAILED: %s' % (s[0], e))
+    for c in CHARACTERS:
+        if only is None or c[0] in only:
+            try:
+                out, notes = make_character(src, a.mods, c)
+                print('character %-11s %s' % (c[0], notes))
+            except (ValueError, KeyError, struct.error) as e:
+                failed += 1
+                print('character %-11s FAILED: %s' % (c[0], e))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == '__main__':
+    main()

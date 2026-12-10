@@ -1,0 +1,716 @@
+"""Twisted Metal 1 cars as Twisted Metal 2 car models: a TM2 car's DMD / TMS pair whose look is a TM1 car's.
+
+TM1's level files (UADMD\\WH1.DMD and the other levels) hold each car in the same tree as TM2's car files: a damage
+switch (kind + 1) with three stages, each with the tires (switch kind + 2, or wheel transforms), the body LODs, the
+shadow (kind + 3) and the headlights (kind + 4), in the same units as TM2's models (TM2's Sweet Tooth is TM1's,
+vertex for vertex). So a converted car is the TM2 car's own file with its three damage stages and its shadow
+replaced by TM1's, keeping every node the game finds by id: the root, the turbo flames (+6), the freeze model (+7),
+the hit box, the special weapon's models (ids 2000 and up), the spinning parts (+2 transforms) and the wreck (+5).
+
+TM1's texture words hold VRAM positions (its level TMS places every image); TM2's car files index the images of
+their own TMS (the decomp's docs/FILE_FORMATS.md 2.7). The converter finds each polygon's image by its texture page,
+CLUT and UVs, and writes a TMS of those images (with their CLUTs) plus the TM2 car's own images that the kept nodes
+use. Layouts: FILE_FORMATS.md sections 2 and 3; TM1's node layouts from the TM1 decompilation's SCENE.H (read as
+documentation, no code taken). Every file read here comes from the player's own discs.
+"""
+import struct
+import zlib
+
+BASE = 0x80019C40  # TM2: the address a car DMD's pointers are built for (relocated at load)
+TM1_SIZE = {0: 0x5C, 1: 0x18, 2: 0x14, 3: 0x10, 4: 0x14, 5: 0x28, 9: 0x08}
+TM2_SIZE = {0: 0x2C, 1: 0x18, 2: 0x14, 3: 0x20, 4: 0x14, 5: 0x28, 8: 0x50, 9: 0x10, 11: 0x10, 12: 0x08}
+
+
+def u8(d, o): return d[o]
+def u16(d, o): return struct.unpack_from('<H', d, o)[0]
+def s16(d, o): return struct.unpack_from('<h', d, o)[0]
+def u32(d, o): return struct.unpack_from('<I', d, o)[0]
+def s32(d, o): return struct.unpack_from('<i', d, o)[0]
+
+
+class Node:
+    """A TM2 model node: op, its fixed header (pointer fields rewritten when written), children and data."""
+    def __init__(self, op, hdr):
+        self.op = op
+        self.hdr = bytearray(hdr)
+        self.kids = []      # child nodes (LOD: the record children)
+        self.recs = []      # LOD: (max, min) per child
+        self.chain = None   # animation +0x1C, hit box +0x0C: a node or None
+        self.mesh = None    # Mesh for op 0
+
+    @property
+    def id(self): return u16(self.hdr, 2)
+
+    @id.setter
+    def id(self, v): struct.pack_into('<H', self.hdr, 2, v)
+
+    def walk(self, fn, seen=None):
+        seen = set() if seen is None else seen
+        if id(self) in seen:
+            return seen
+        seen.add(id(self))
+        fn(self)
+        for k in self.kids:
+            k.walk(fn, seen)
+        return seen
+
+
+def group(kids, ident=0, flags=0, sub=0, sphere=(0, 0, 0, 0)):
+    n = Node(1, struct.pack('<BBH3iiBBH', 1, 0, ident, *sphere, len(kids), flags, sub))
+    n.kids = list(kids)
+    return n
+
+
+def offset(kids, t):
+    n = Node(4, struct.pack('<BBH3iHBB', 4, 0, 0, *t, 0, len(kids), 0))
+    n.kids = list(kids)
+    return n
+
+
+class Mesh:
+    """Vertices, normals and primitive records (each a bytearray in the TM2 layout, CLUT 0, tpage = image index)."""
+    def __init__(self, verts, norms, prims):
+        self.verts, self.norms, self.prims = verts, norms, prims
+
+
+def prim_fields(p):
+    """(vertex indices, normal index offset in bytes, normal count, texture word count, colour count, window flag)"""
+    T, C = p[0] & 0x7F, p[1]
+    ctl = u32(p, 12)
+    kind, light, nofs = (ctl >> 16) & 7, (ctl >> 19) & 7, (ctl >> 24) & 0xF
+    vi = struct.unpack_from('<4h', p, 4)
+    vs = list(vi[:kind]) if kind in (3, 4) else [vi[0]]
+    nn = {0: 0, 1: 1, 3: 3, 4: 4}.get(light, 0)
+    return vs, 16 + 4 * nofs, nn, T, C, p[0] >> 7
+
+
+# ---- reading TM2 car files ----
+
+class Tm2Reader:
+    def __init__(self, data):
+        if data[:4] != b'DXSP':
+            raise ValueError('not a DMD')
+        self.d = data
+        self.base = u32(data, 0x0C)
+        self.memo = {}
+        self.roots = [self.node(self.p(0x1C + 4 * i)) for i in range(u32(data, 0x18))]
+
+    def p(self, o):
+        v = u32(self.d, o)
+        return None if v == 0 else v - self.base
+
+    def node(self, o):
+        if o is None:
+            return None
+        if o in self.memo:
+            return self.memo[o]
+        d = self.d
+        op = d[o]
+        n = Node(op, d[o:o + TM2_SIZE.get(op, 4)])
+        self.memo[o] = n
+        if op == 0:
+            n.mesh = self.mesh(o)
+        elif op == 1:
+            n.kids = [self.node(self.p(o + 0x18 + 4 * i)) for i in range(d[o + 0x14])]
+        elif op == 2:
+            for i in range(s32(d, o + 0x10)):
+                r = self.p(o + 0x14 + 4 * i)
+                n.recs.append((u32(d, r), u32(d, r + 4)))
+                n.kids.append(self.node(self.p(r + 8)))
+        elif op == 3:
+            n.kids = [self.node(self.p(o + 0x20 + 4 * i)) for i in range(d[o + 0x0B])]
+            n.chain_off = self.p(o + 0x1C)
+        elif op == 4:
+            n.kids = [self.node(self.p(o + 0x14 + 4 * i)) for i in range(d[o + 0x12])]
+        elif op == 5:
+            n.kids = [self.node(self.p(o + 0x28 + 4 * i)) for i in range(d[o + 0x26])]
+        elif op == 8:
+            n.chain_off = self.p(o + 0x0C)
+        elif op == 9:
+            n.kids = [self.node(self.p(o + 0x10 + 4 * i)) for i in range(d[o + 0x06])]
+        elif op == 12:
+            n.kids = [self.node(self.p(o + 0x08 + 4 * i)) for i in range(u16(d, o + 0x06))]
+        else:
+            raise ValueError(f'TM2 node type {op} at {o:X}: not in car files')
+        return n
+
+    def resolve_chains(self):
+        for o, n in self.memo.items():
+            c = getattr(n, 'chain_off', None)
+            n.chain = self.memo.get(c) if c is not None else None
+
+    def mesh(self, o):
+        d = self.d
+        vp, np_, pp, count = self.p(o + 4), self.p(o + 8), self.p(o + 12), u32(d, o + 16)
+        prims, maxv, maxn, q = [], -1, -1, pp
+        for _ in range(count):
+            p = bytearray(d[q:q + d[q + 2] * 4])
+            vs, no, nn, *_ = prim_fields(p)
+            maxv = max([maxv] + vs)
+            if nn:
+                maxn = max([maxn] + list(struct.unpack_from('<%dh' % nn, p, no)))
+            prims.append(p)
+            q += len(p)
+        verts = [struct.unpack_from('<3h', d, vp + 8 * i) for i in range(maxv + 1)]
+        norms = [struct.unpack_from('<3h', d, np_ + 8 * i) for i in range(maxn + 1)] if np_ is not None else []
+        return Mesh(verts, norms, prims)
+
+
+# ---- reading TM1 level car models ----
+
+class Tm1Reader:
+    """TM1 level DMD (header +0x0C base, +0x14 root count, +0x18 roots); nodes per SCENE.H."""
+    def __init__(self, data):
+        if data[:4] != b'DXSP':
+            raise ValueError('not a DMD')
+        self.d = data
+        self.base = u32(data, 0x0C)
+        self.roots = [self.p(0x18 + 4 * i) for i in range(u32(data, 0x14))]
+
+    def p(self, o):
+        v = u32(self.d, o)
+        return None if v == 0 else v - self.base
+
+    def children(self, o):
+        d, op = self.d, self.d[o]
+        if op == 1:
+            return [self.p(o + 0x18 + 4 * i) for i in range(d[o + 0x14])]
+        if op == 2:
+            return [self.p(self.p(o + 0x14 + 4 * i) + 8) for i in range(s32(d, o + 0x10))]
+        if op == 3:
+            return [self.p(o + 0x10 + 4 * i) for i in range(d[o + 0x0B])]
+        if op == 4:
+            return [self.p(o + 0x14 + 4 * i) for i in range(d[o + 0x12])]
+        if op == 5:
+            return [self.p(o + 0x28 + 4 * i) for i in range(d[o + 0x26])]
+        if op == 9:
+            return [self.p(o + 0x08 + 4 * i) for i in range(d[o + 0x06])]
+        return []
+
+    def root(self, kind):
+        return next((r for r in self.roots if r is not None and u16(self.d, r + 2) == kind), None)
+
+    def find(self, o, fn, seen=None):
+        """every node under o (each once) for which fn(offset) is true"""
+        seen = set() if seen is None else seen
+        out = []
+        if o is None or o in seen:
+            return out
+        seen.add(o)
+        if fn(o):
+            out.append(o)
+        for c in self.children(o):
+            out += self.find(c, fn, seen)
+        return out
+
+    def mesh_raw(self, o):
+        """(vertices, normals, prims) of a mesh with its own compact arrays (TM1 meshes share level pools)"""
+        d = self.d
+        vp, np_, pp, count = self.p(o + 4), self.p(o + 8), self.p(o + 12), s32(d, o + 16)
+        prims, q = [], pp
+        vmap, nmap, verts, norms = {}, {}, [], []
+        for _ in range(count):
+            p = bytearray(d[q:q + d[q + 2] * 4])
+            q += len(p)
+            vs, no, nn, *_ = prim_fields(p)
+            ctl = u32(p, 12)
+            kind = (ctl >> 16) & 7
+            for k, v in enumerate(vs):
+                if v not in vmap:
+                    vmap[v] = len(verts)
+                    verts.append(struct.unpack_from('<3h', d, vp + 8 * v))
+                struct.pack_into('<h', p, 4 + 2 * k, vmap[v])
+            for k in range(nn):
+                v = s16(p, no + 2 * k)
+                if v not in nmap:
+                    nmap[v] = len(norms)
+                    norms.append(struct.unpack_from('<3h', d, np_ + 8 * v))
+                struct.pack_into('<h', p, no + 2 * k, nmap[v])
+            # control word: keep the kind, lighting, stride, offsets and the double-sided bit; bits 0..15 are
+            # TM1's own (TM2's are 0 but for its z bias, and the quadrant bits rewritten at load)
+            struct.pack_into('<I', p, 12, ctl & 0xFFFF0000)
+            if kind not in (3, 4) and kind != 1:
+                pass  # point sprites: +6 / +8 are sizes in model units, the same units in both games
+            prims.append(p)
+        return verts, norms, prims
+
+
+# ---- TM1 textures: a level TMS's images at their VRAM places ----
+
+class Tm1Tms:
+    """TM1 TMS: 'TXSP', 0x43, stamp, count, then count x {u32 size, TIM} (no key table, unlike TM2's)."""
+    def __init__(self, data):
+        self.images = []   # dicts: mode, x, y, w, h (VRAM units), pix, clut (cx, cy, cw, ch, colors)
+        n, o = u32(data, 12), 0x10
+        for _ in range(n):
+            size, t = u32(data, o), o + 4
+            flags, p = u32(data, t + 4), t + 8
+            clut = None
+            if flags & 8:
+                cl, cx, cy, cw, ch = struct.unpack_from('<IHHHH', data, p)
+                clut = (cx, cy, cw, ch, list(struct.unpack_from('<%dH' % (cw * ch), data, p + 12)))
+                p += cl
+            bl, bx, by, bw, bh = struct.unpack_from('<IHHHH', data, p)
+            self.images.append(dict(mode=flags & 3, x=bx, y=by, w=bw, h=bh, pix=data[p + 12:p + 12 + bw * bh * 2],
+                                    clut=clut))
+            o += 4 + size
+
+    def image_at(self, mode, x0, y0, x1, y1):
+        for i, im in enumerate(self.images):
+            if im['mode'] == mode and im['x'] <= x0 and x1 < im['x'] + im['w'] and im['y'] <= y0 and y1 < im['y'] + im['h']:
+                return i
+        return None
+
+    def clut_at(self, cx, cy, count):
+        for im in self.images:
+            c = im['clut']
+            if c and c[0] <= cx and cx + count <= c[0] + c[2] and c[1] <= cy < c[1] + c[3]:
+                row = (cy - c[1]) * c[2] + (cx - c[0])
+                return c[4][row:row + count]
+        return None
+
+
+def tim(mode, w, h, pix, colors):
+    """a PS1 TIM: 4-bit (16 colours) or 8-bit (256) with its CLUT, or 15-bit; VRAM x / y 0 (a car's are placed)"""
+    out = struct.pack('<II', 0x10, mode | (8 if mode < 2 else 0))
+    if mode < 2:
+        out += struct.pack('<IHHHH', 12 + 2 * len(colors), 0, 0, len(colors), 1) + struct.pack('<%dH' % len(colors), *colors)
+    return out + struct.pack('<IHHHH', 12 + len(pix), 0, 0, w, h) + pix
+
+
+class TexturePack:
+    """The new car TMS: each entry a TIM and its key. TM1 entries are (image, CLUT) pairs."""
+    def __init__(self, tm1, key_base, source):
+        self.tm1 = tm1
+        self.source = source
+        self.key_base = key_base
+        self.entries = []   # (key, tim bytes, mode, w, h)
+        self.index = {}
+        self.uses = {}
+        self.missing = 0
+
+    def tm1_entry(self, img, cx, cy):
+        k = ('tm1', img, cx, cy)
+        if k not in self.index:
+            im = self.tm1.images[img]
+            count = 16 if im['mode'] == 0 else 256
+            colors = self.tm1.clut_at(cx, cy, count) or (im['clut'][4][:count] if im['clut'] else [0] * count)
+            # a key per TM1 image and palette: the same picture gets the same key in every converted car (so two
+            # of them in one match share it), and no TM2 file uses these (TM2's keys are below 0x00100000)
+            key = self.key_base | zlib.crc32(repr((self.source, img, cx, cy)).encode()) & 0x00FFFFFF
+            self.index[k] = len(self.entries)
+            self.entries.append((key, tim(im['mode'], im['w'], im['h'], im['pix'], colors), im['mode'], im['w'], im['h']))
+        self.uses[self.index[k]] = self.uses.get(self.index[k], 0) + 1
+        return self.index[k]
+
+    def tm2_entry(self, key, timbytes):
+        k = ('tm2', key)
+        if k not in self.index:
+            flags = u32(timbytes, 4)
+            self.index[k] = len(self.entries)
+            self.entries.append((key, timbytes, flags & 3, 0, 0))
+        return self.index[k]
+
+    def retexture_tm1(self, p):
+        """rewrite a TM1 primitive's texture words for the new pack; False if its image is not found"""
+        vs, no, nn, T, C, W = prim_fields(p)
+        if T == 0:
+            return True
+        t0 = 16 + 4 * C
+        words = list(struct.unpack_from('<%dI' % T, p, t0))
+        clut, tpage = words[0] >> 16, words[1] >> 16
+        px, py, abr, depth = (tpage & 0xF) * 64, ((tpage >> 4) & 1) * 256, (tpage >> 5) & 3, (tpage >> 7) & 3
+        per = {0: 4, 1: 2, 2: 1}.get(depth, 1)  # texels per VRAM unit
+        uvs = [(w & 0xFF, (w >> 8) & 0xFF) for w in words]
+        if W:
+            win = u32(p, t0 + 4 * T)
+            ox, oy = ((win >> 10) & 0x1F) * 8, ((win >> 15) & 0x1F) * 8
+            mx, my = (win & 0x1F) * 8, ((win >> 5) & 0x1F) * 8
+            u0, v0, u1, v1 = ox, oy, ox + (256 - mx if mx else 256) - 1, oy + (256 - my if my else 256) - 1
+            u1, v1 = min(u1, 255), min(v1, 255)
+        else:
+            u0, u1 = min(u for u, v in uvs), max(u for u, v in uvs)
+            v0, v1 = min(v for u, v in uvs), max(v for u, v in uvs)
+        img = self.tm1.image_at(depth, px + u0 // per, py + v0, px + u1 // per, py + v1)
+        if img is None and W:  # a window wider than its image: the image at the window's origin
+            img = self.tm1.image_at(depth, px + u0 // per, py + v0, px + u0 // per, py + v0)
+        if img is None:
+            self.missing += 1
+            return False
+        im = self.tm1.images[img]
+        n = self.tm1_entry(img, (clut & 0x3F) * 16, clut >> 6)
+        du, dv = (im['x'] - px) * per, im['y'] - py
+        for k in range(T):
+            u, v = uvs[k]
+            if not W:
+                u, v = u - du, v - dv
+            w = u | v << 8
+            if k == 1:
+                w |= (n | abr << 5 | depth << 7) << 16
+            words[k] = w
+        struct.pack_into('<%dI' % T, p, t0, *words)
+        if W:  # the game sets the window's offset to the image's place; the window's own offset must be the image's
+            if (u0, v0) != (du, dv):
+                self.window_offsets = getattr(self, 'window_offsets', 0) + 1
+        return True
+
+    def tms(self, stamp):
+        out = struct.pack('<4I', 0x50535854, 0x43, stamp, len(self.entries))
+        out += b''.join(struct.pack('<I', e[0]) for e in self.entries)
+        for e in self.entries:
+            out += struct.pack('<I', len(e[1])) + e[1]
+        return out
+
+
+def tm2_tms_images(data):
+    """a TM2 TMS's (key, TIM bytes) list"""
+    n = u32(data, 12)
+    keys = [u32(data, 0x10 + 4 * i) for i in range(n)]
+    o, out = 0x10 + 4 * n, []
+    for i in range(n):
+        size = u32(data, o)
+        out.append((keys[i], data[o + 4:o + 4 + size]))
+        o += 4 + size
+    return out
+
+
+# ---- converting TM1 nodes ----
+
+class Converter:
+    def __init__(self, tm1dmd, tm1kind, pack, tm2_type, tm2_part_op, tm2_parts):
+        self.r = tm1dmd
+        self.kind = tm1kind
+        self.pack = pack
+        self.type16 = tm2_type * 16
+        self.part_op = tm2_part_op    # the op of the TM2 car's +2 nodes (9 tire switch, 5 spinning parts, None)
+        self.parts = tm2_parts        # the TM2 car's +2 transform nodes: [(t, secondary id)]
+        self.memo = {}
+        self.dropped = 0
+
+    def convert(self, o):
+        """a TM2 node for the TM1 node at o (None to leave it out)"""
+        if o is None:
+            return None
+        if o in self.memo:
+            return self.memo[o]
+        d, op = self.r.d, self.r.d[o]
+        kind = u16(d, o + 2)
+        rel = kind - self.kind if self.kind <= kind < self.kind + 10 else None
+        if rel in (3, 4):          # the shadow (TM2's is its own +3 object) and the headlights
+            self.memo[o] = None
+            return None
+        ident = 0
+        if rel == 2 and op == self.part_op:
+            ident = self.type16 + 2
+        if op == 0:
+            n = Node(0, d[o:o + 0x2C])
+            v, nm, prims = self.r.mesh_raw(o)
+            kept = [p for p in prims if self.pack.retexture_tm1(p)]
+            self.dropped += len(prims) - len(kept)
+            n.mesh = Mesh(v, nm, kept)
+            struct.pack_into('<I', n.hdr, 0x10, len(kept))
+            struct.pack_into('<I', n.hdr, 0x14, 0x00010000)
+            # TM1's flag word: bit 13 (no sphere test) and +0x1A bits 1..2 (dither, near pass) mean the same in TM2;
+            # its other bits (31 in every TM1 mesh) are not TM2's
+            struct.pack_into('<HH', n.hdr, 0x18, u16(d, o + 0x18) & 0x2000, u16(d, o + 0x1A) & 0x0006)
+        elif op == 3:
+            hdr = bytearray(0x20)
+            hdr[0:0x10] = d[o:o + 0x10]
+            hdr[0x04] = 0          # TM1 +4 u16 sub; TM2 +4 u8 hit tag, +5 trigger frame
+            hdr[0x05] = 0
+            hdr[0x0E:0x10] = b'\0\0'
+            n = Node(3, hdr)
+        elif op == 9:
+            hdr = bytearray(0x10)
+            hdr[0:0x08] = d[o:o + 0x08]
+            n = Node(9, hdr)
+        elif op in (1, 2, 4, 5):
+            n = Node(op, d[o:o + TM1_SIZE[op]])
+        else:
+            self.memo[o] = None
+            return None
+        n.id = ident
+        if op == 5 and ident and self.parts:  # a spinning part: the TM2 car's part number of the nearest place
+            t = struct.unpack_from('<3i', d, o + 0x18)
+            best = min(self.parts, key=lambda q: sum((a - b) ** 2 for a, b in zip(q[0], t)))
+            struct.pack_into('<H', n.hdr, 0x24, best[1])
+        self.memo[o] = n
+        kids = self.r.children(o)
+        if op == 2:
+            recs = [(u32(d, self.r.p(o + 0x14 + 4 * i)), u32(d, self.r.p(o + 0x14 + 4 * i) + 4)) for i in range(len(kids))]
+            for rec, c in zip(recs, kids):
+                cn = self.convert(c)
+                n.recs.append(rec)
+                n.kids.append(cn if cn is not None else group([]))
+        else:
+            n.kids = [k for k in (self.convert(c) for c in kids) if k is not None]
+        return n
+
+
+# ---- writing ----
+
+def write_dmd(roots, stamp):
+    order, pos = [], {}
+
+    def visit(n):  # children before their parents, the root last, as the game's own files
+        if id(n) in pos:
+            return
+        pos[id(n)] = None
+        for k in n.kids:
+            visit(k)
+        if n.chain is not None:
+            visit(n.chain)
+        order.append(n)
+
+    for r in roots:
+        visit(r)
+    off = 0x1C + 4 * len(roots)
+    data = {}
+    for n in order:  # the vertex and normal arrays first, then the nodes
+        if n.op == 0:
+            m = n.mesh
+            data[id(n)] = off
+            off += 8 * len(m.verts) + 8 * max(1, len(m.norms))
+    for n in order:
+        pos[id(n)] = off
+        size = TM2_SIZE[n.op] + 4 * len(n.kids)
+        if n.op == 2:
+            size += 12 * len(n.kids)
+        if n.op == 0:  # a mesh's primitives right after its node: the game expects them there (every retail file)
+            size += sum(len(p) for p in n.mesh.prims)
+        off += size
+    out = bytearray(off)
+    struct.pack_into('<7I', out, 0, 0x50535844, 0x43, stamp, BASE, 3, BASE + 0x18, len(roots))
+    for i, r in enumerate(roots):
+        struct.pack_into('<I', out, 0x1C + 4 * i, BASE + pos[id(r)])
+    P = lambda n: BASE + pos[id(n)]  # noqa: E731
+    for n in order:
+        o = pos[id(n)]
+        h = bytearray(n.hdr[:TM2_SIZE[n.op]])
+        h[0] = n.op
+        if h[1] == 0xB1:
+            h[1] = 0xFF if n.op == 0 else 0x05
+        out[o:o + len(h)] = h
+        k = n.kids
+        if n.op == 0:
+            m, a = n.mesh, data[id(n)]
+            vo, no = a, a + 8 * len(m.verts)
+            po = o + TM2_SIZE[0]
+            struct.pack_into('<4I', out, o + 4, BASE + vo, BASE + no, BASE + po, len(m.prims))
+            for i, v in enumerate(m.verts):
+                struct.pack_into('<3hh', out, vo + 8 * i, *v, 0)
+            for i, v in enumerate(m.norms):
+                struct.pack_into('<3hh', out, no + 8 * i, *v, 0)
+            for p in m.prims:
+                out[po:po + len(p)] = p
+                po += len(p)
+        elif n.op == 1:
+            out[o + 0x14] = len(k)
+            for i, c in enumerate(k):
+                struct.pack_into('<I', out, o + 0x18 + 4 * i, P(c))
+        elif n.op == 2:
+            struct.pack_into('<i', out, o + 0x10, len(k))
+            ro = o + 0x14 + 4 * len(k)
+            for i, (c, rec) in enumerate(zip(k, n.recs)):
+                struct.pack_into('<I', out, o + 0x14 + 4 * i, BASE + ro + 12 * i)
+                struct.pack_into('<3I', out, ro + 12 * i, rec[0], rec[1], P(c))
+        elif n.op == 3:
+            out[o + 0x0B] = len(k)
+            struct.pack_into('<I', out, o + 0x1C, P(n.chain) if n.chain is not None else 0)
+            for i, c in enumerate(k):
+                struct.pack_into('<I', out, o + 0x20 + 4 * i, P(c))
+        elif n.op == 4:
+            out[o + 0x12] = len(k)
+            for i, c in enumerate(k):
+                struct.pack_into('<I', out, o + 0x14 + 4 * i, P(c))
+        elif n.op == 5:
+            out[o + 0x26] = len(k)
+            for i, c in enumerate(k):
+                struct.pack_into('<I', out, o + 0x28 + 4 * i, P(c))
+        elif n.op == 8:
+            struct.pack_into('<I', out, o + 0x0C, P(n.chain) if n.chain is not None else 0)
+        elif n.op == 9:
+            out[o + 0x06] = len(k)
+            if out[o + 0x07] >= max(1, len(k)):
+                out[o + 0x07] = 0
+            struct.pack_into('<I', out, o + 0x0C, 0)
+            for i, c in enumerate(k):
+                struct.pack_into('<I', out, o + 0x10 + 4 * i, P(c))
+        elif n.op == 12:
+            struct.pack_into('<H', out, o + 0x06, len(k))
+            for i, c in enumerate(k):
+                struct.pack_into('<I', out, o + 0x08 + 4 * i, P(c))
+    return bytes(out)
+
+
+# ---- the whole car ----
+
+def meshes_under(n):
+    out = []
+    n.walk(lambda x: out.append(x) if x.op == 0 else None)
+    return out
+
+
+def bbox(nodes, t=(0, 0, 0)):
+    """the box of every vertex under the nodes, following offsets (rotations are left out: wheels, small)"""
+    lo, hi = [1 << 30] * 3, [-(1 << 30)] * 3
+
+    def go(n, t, seen):
+        if id(n) in seen:
+            return
+        seen.add(id(n))
+        if n.op == 0:
+            for v in n.mesh.verts:
+                for a in range(3):
+                    lo[a], hi[a] = min(lo[a], v[a] + t[a]), max(hi[a], v[a] + t[a])
+        if n.op in (4, 5):
+            off = 4 if n.op == 4 else 0x18
+            d = struct.unpack_from('<3i', n.hdr, off)
+            t = tuple(a + b for a, b in zip(t, d))
+        for k in n.kids:
+            go(k, t, seen)
+    seen = set()
+    for n in nodes:
+        go(n, t, seen)
+    return lo, hi
+
+
+def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, log=print):
+    """(car.dmd bytes, car.tms bytes, notes) for TM2 car type tm2_type (0..14) with TM1 car tm1_kind's look"""
+    r2 = Tm2Reader(tm2_dmd)
+    r2.resolve_chains()
+    root = r2.roots[0]
+    t16 = tm2_type * 16
+    if root.id != t16:
+        raise ValueError(f'TM2 car root id {root.id}, expected {t16}')
+    r1 = Tm1Reader(tm1_dmd)
+    o1 = r1.root(tm1_kind)
+    if o1 is None:
+        raise ValueError(f'TM1 car {tm1_kind} not in this level file')
+    sw1 = r1.find(o1, lambda o: r1.d[o] == 9 and u16(r1.d, o + 2) == tm1_kind + 1)
+    if not sw1:  # (Crimson Fury's damage switch has id 0: the first switch of 3 stages)
+        sw1 = r1.find(o1, lambda o: r1.d[o] == 9 and r1.d[o + 6] == 3)
+    if not sw1:
+        raise ValueError(f'TM1 car {tm1_kind}: no damage switch')
+    stages1 = r1.children(sw1[0])
+    pack = TexturePack(Tm1Tms(tm1_tms), key_base, tm1_kind)
+    tm2_images = tm2_tms_images(tm2_tms)
+
+    sw2 = next(k for k in root.kids if k.op == 9 and k.id == t16 + 1)
+    # the TM2 car's +2 nodes: a tire switch (op 9) or spinning parts (op 5)
+    plus2 = []
+    root.walk(lambda n: plus2.append(n) if n.id == t16 + 2 else None)
+    part_op = plus2[0].op if plus2 else None
+    parts = [(struct.unpack_from('<3i', n.hdr, 0x18), u16(n.hdr, 0x24)) for n in plus2 if n.op == 5]
+    conv = Converter(r1, tm1_kind, pack, tm2_type, part_op, parts)
+
+    # where the ground is: the lowest point of stage 0 in each game
+    lo2, hi2 = bbox([sw2.kids[0]])
+    tm1_stage0 = conv.convert(stages1[0])
+    lo1, hi1 = bbox([tm1_stage0])
+    dz = lo2[2] - lo1[2]
+    notes = dict(tm1_size=[h - l for l, h in zip(lo1, hi1)], tm2_size=[h - l for l, h in zip(lo2, hi2)], dz=dz)
+
+    new_stages = []
+    for k in range(3):
+        old = sw2.kids[k] if k < len(sw2.kids) else sw2.kids[0]
+        src = conv.convert(stages1[min(k, len(stages1) - 1)])
+        content = [offset([src], (0, 0, dz)) if dz else src]
+        ids = {}
+        old.walk(lambda n: ids.setdefault(n.id, n) if n.id else None)
+        # TM2's spinning parts kept (empty) when the TM1 car has none of its own
+        if part_op == 5:
+            mine = []
+            src.walk(lambda n: mine.append(n) if n.id == t16 + 2 else None)
+            if not mine:
+                theirs = []
+                old.walk(lambda n: theirs.append(n) if n.op == 5 and n.id == t16 + 2 else None)
+                for p in theirs:
+                    p.kids = [group([], flags=1)]
+                if theirs:
+                    content.append(group(theirs))
+        # the +8 palette animation on the most detailed body mesh, as on TM2's
+        if t16 + 8 in ids and ids[t16 + 8].op == 0:
+            best = max(meshes_under(src), key=lambda m: len(m.mesh.prims), default=None)
+            if best is not None:
+                best.id = t16 + 8
+                best.hdr[0x14:0x18] = ids[t16 + 8].hdr[0x14:0x18]
+                tex = [p for p in best.mesh.prims if p[0] & 0x7F]
+                if tex:  # its first primitive must be textured with the body's picture
+                    body = max(pack.uses, key=pack.uses.get)
+                    first = next((p for p in tex if (u32(p, 16 + 4 * p[1] + 4) >> 16) & 0x1F == body), tex[0])
+                    best.mesh.prims.remove(first)
+                    best.mesh.prims.insert(0, first)
+        # groups the game finds by id: the wreck (+5: its offset children fly off as pieces at death; here one
+        # piece, the whole TM1 car) and a second root id (Minion's last stage)
+        for ident, n in ids.items():
+            if n.op == 1 and ident == t16 + 5:
+                content = [group([offset([group(content)], (0, 0, 0))], ident=ident, sub=u16(n.hdr, 0x16))]
+            elif n.op == 1 and ident == t16:
+                content = [group(content, ident=ident, sub=u16(n.hdr, 0x16))]
+        top = Node(1, old.hdr)
+        top.kids = content
+        new_stages.append(top)
+    sw2.kids[:3] = new_stages
+
+    # the shadow: TM1's shadow quad, on the ground as TM2's (z of TM2's shadow mesh)
+    rot3 = next((k for k in sw2.kids if k.op == 5 and k.id == t16 + 3), None)
+    shadow_groups = r1.find(stages1[0], lambda o: u16(r1.d, o + 2) == tm1_kind + 3)
+    if rot3 is not None and shadow_groups:
+        m1 = r1.find(shadow_groups[0], lambda o: r1.d[o] == 0)
+        old_meshes = meshes_under(rot3)
+        if m1 and old_meshes:
+            z = round(sum(v[2] for v in old_meshes[0].mesh.verts) / max(1, len(old_meshes[0].mesh.verts)))
+            v, nm, prims = r1.mesh_raw(m1[0])
+            prims = [p for p in prims if pack.retexture_tm1(p)]
+            v = [(x, y, z) for x, y, _ in v]
+            for om in old_meshes:
+                om.mesh = Mesh(v, nm, prims if om is old_meshes[0] else [])
+                struct.pack_into('<I', om.hdr, 0x10, len(om.mesh.prims))
+
+    # everything kept from the TM2 car (turbo flames, weapon models, ...) keeps its pictures
+    remap = {}
+    converted = set()
+    for s in new_stages:
+        s.walk(lambda n: converted.add(id(n)))
+    if rot3 is not None:
+        rot3.walk(lambda n: converted.add(id(n)))
+    def fix(n):
+        if n.op != 0 or id(n) in converted:
+            return
+        for p in n.mesh.prims:
+            T, C = p[0] & 0x7F, p[1]
+            if not T:
+                continue
+            o = 16 + 4 * C + 4
+            w = u32(p, o)
+            idx = (w >> 16) & 0x1F
+            if idx not in remap:
+                key, timb = tm2_images[idx]
+                remap[idx] = pack.tm2_entry(key, timb)
+            struct.pack_into('<I', p, o, (w & ~(0x1F << 16)) | remap[idx] << 16)
+    root.walk(fix)
+
+    # the body's picture first (team colours and the hit fade use the first picture)
+    if pack.uses:
+        body = max(pack.uses, key=pack.uses.get)
+        if body != 0:
+            order = [body] + [i for i in range(len(pack.entries)) if i != body]
+            inv = {old: new for new, old in enumerate(order)}
+            pack.entries = [pack.entries[i] for i in order]
+
+            def reindex(n):
+                if n.op != 0:
+                    return
+                for p in n.mesh.prims:
+                    if p[0] & 0x7F:
+                        o = 16 + 4 * p[1] + 4
+                        w = u32(p, o)
+                        struct.pack_into('<I', p, o, (w & ~(0x1F << 16)) | inv[(w >> 16) & 0x1F] << 16)
+            root.walk(reindex)
+    if len(pack.entries) > 32:
+        raise ValueError(f'{len(pack.entries)} pictures: at most 32')
+    notes.update(images=len(pack.entries), missing=pack.missing, dropped=conv.dropped,
+                 windows=getattr(pack, 'window_offsets', 0))
+    stamp = 0x544D3100 | tm2_type
+    return write_dmd([root], stamp), pack.tms(stamp), notes
