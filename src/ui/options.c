@@ -3615,7 +3615,7 @@ static void ded_update_frame(Lobby *l)
         if (now - last >= 15 * 60000) last = now, update_check_again();
     }
 }
-/* (a pool's dedicated server, each lobby frame) the lobby time (the user's 2026-12-09): 15 minutes in the lobby with no
+/* (a pool's dedicated server, each lobby frame) the lobby time (the user's 2026-12-09; 20 from 2026-12-10): 20 minutes in the lobby with no
  * match started, everyone back to the server list, so nobody keeps one by sitting in it. A match started (or its
  * countdown) starts the time again; a minute before, the lobby is told. */
 static void ded_lobby_time_frame(Lobby *l)
@@ -14272,7 +14272,7 @@ static int net_next_match(void)
  * (name = , max_players = , lan = 0 / 1, pool = 0 / 1, port = ), else the defaults. ---- */
 extern int main_dedicated; /* main.c */
 static struct { char name[40]; int max_players, lan, pool, port, loaded, lobby_minutes; char claims[512]; } ded = {
-    "OpenTM2 dedicated server", 16, 0, 0, 0, 0, 15,
+    "OpenTM2 dedicated server", 16, 0, 0, 0, 0, 20, /* (the lobby time: 20 minutes, the user's 2026-12-10) */
 #ifdef _WIN32
     ""
 #else
