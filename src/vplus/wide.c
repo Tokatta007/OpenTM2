@@ -91,12 +91,33 @@ void wide_round(int on) /* a round runs: its frame shown stretched by k (0: as t
 /* The window resized (or Widescreen switched) during a round: the rows again for the new k, and each view's side planes (its
  * camera object's m40 columns 0 and 1, which viewLoadMode copied from its row when the view was made);
  * the axis is read from the row every frame and the HUD lays itself out by wide_k() */
+static void views_planes(void);
 void wide_vblank(void)
 {
     if (!in_round || M.vblanks % 15) return; /* (also Widescreen switched in the pause menu: wide_factor 1 when off) */
     float k = wide_factor();
     if (fabsf(k - cur_k) < 0.005f) return;
     rows_apply(k);
+    views_planes();
+    wide_round(1);
+}
+
+/* Online, the host's state in place (net/game_tm2.c): the view-mode table is guest memory, so the host's rows came with it,
+ * widened for the host's screen or not at all (a dedicated server has none): this machine's frame drawn 4:3 and shown
+ * stretched, "a 4:3 image stretched to fill a widescreen display" (Darkside, 2026-12-10, on the dedicated servers). This
+ * machine's rows and views' side planes again. */
+void wide_rows_again(void)
+{
+    if (!saved_on) return;
+    float k = cur_k;
+    if (k <= 1) return; /* (4:3 here: the rows are the game's) */
+    rows_apply(k);
+    views_planes();
+    fprintf(stderr, "widescreen: this machine's views again (%.2f times as wide; the host's state in place)\n", k);
+}
+
+static void views_planes(void)
+{
     for (uint32_t i = 0; i < 4; i++) {
         uint32_t obj = mem_r32(&M.cpu, RB_viewCameraObjects + 4 * i);
         uint32_t mode = mem_r32(&M.cpu, RB_viewModes + 4 * i);
@@ -107,7 +128,6 @@ void wide_vblank(void)
         mem_w16(&M.cpu, obj + 0x42, mem_r16(&M.cpu, row + 0x38)); /* a[1] (m[0][1], m[1][1]) */
         mem_w16(&M.cpu, obj + 0x48, mem_r16(&M.cpu, row + 0x3A));
     }
-    wide_round(1);
 }
 
 float wide_k(void) { return cur_k; } /* the rows' k (the HUD's squeeze, hud_layout.c) */
