@@ -111,8 +111,10 @@ int ui_quit_frame(void);           /* (each VBlank: 1 when YES) */
 static int escape_pending;
 int bind_extra_key(int i);            /* controls/bindings.c: the Quit game control's key (BIND_QUIT 4; Escape by default) */
 int input_quit_button_pressed(void);  /* runtime/input.c: its controller button (none by default) */
+void input_event(const SDL_Event *e); /* runtime/input.c: the mouse */
 static void SDLCALL escape_seen(const SDL_Event *e)
 {
+    input_event(e);
     int key = bind_extra_key(4);
     if (e->type == SDL_EVENT_KEY_DOWN && key > 0 && (int)e->key.scancode == key && !e->key.repeat &&
         SDL_GetTicksNS() - ui_naming_seen_ns > 250000000ull)

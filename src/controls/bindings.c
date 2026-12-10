@@ -150,12 +150,15 @@ int bind_energy_button(int player, int i)
 {
     if (player < 0 || player > 3 || i < 0 || i >= BIND_ENERGY) return 0;
     if (!energy_button[player][i] && i < 4 && easy_energy[player]) return 5 + i;
-    return energy_button[player][i];
+    return energy_button[player][i] == BIND_NONE ? 0 : energy_button[player][i];
 }
+/* button 0 clears it: for the first four, BIND_NONE (no button, not even the D-pad's: that direction steers again;
+ * Darkside's 2026-12-09, a cleared one came back as its D-pad direction) */
 void bind_set_energy_button(int player, int i, int button)
 {
     if (player >= 0 && player <= 3 && i >= 0 && i < BIND_ENERGY && button >= 0 && button <= BIND_BUTTONS_ALL)
-        energy_button[player][i] = i < 4 && button == 5 + i ? 0 : button; /* (its D-pad direction: the default) */
+        energy_button[player][i] = i < 4 && button == 5 + i ? 0 /* (its D-pad direction: the default) */
+                                 : i < 4 && !button ? BIND_NONE : button;
 }
 int bind_energy_key(int player, int i)
 {
@@ -289,9 +292,25 @@ int bind_player_has_keys(int player)
     return 0;
 }
 
+static const char *const mouse_names[BIND_MOUSE_COUNT] = {"Mouse Left", "Mouse Right", "Mouse Middle", "Mouse 4",
+                                                           "Mouse 5", "Wheel Up", "Wheel Down"};
+const char *bind_key_ini(int scancode)
+{
+    if (scancode >= BIND_MOUSE && scancode < BIND_MOUSE + BIND_MOUSE_COUNT) return mouse_names[scancode - BIND_MOUSE];
+    const char *n = scancode > 0 ? SDL_GetScancodeName((SDL_Scancode)scancode) : "";
+    return n && *n ? n : "none";
+}
+int bind_key_from_ini(const char *name)
+{
+    if (!name || !strcmp(name, "none")) return 0;
+    for (int i = 0; i < BIND_MOUSE_COUNT; i++)
+        if (!SDL_strcasecmp(name, mouse_names[i])) return BIND_MOUSE + i;
+    return (int)SDL_GetScancodeFromName(name);
+}
 const char *bind_key_name(int scancode)
 {
     if (!scancode) return "-";
+    if (scancode >= BIND_MOUSE && scancode < BIND_MOUSE + BIND_MOUSE_COUNT) return mouse_names[scancode - BIND_MOUSE];
     switch (scancode) { /* told apart from the D-pad's UP, DOWN ... */
     case SDL_SCANCODE_UP: return "Up arrow";
     case SDL_SCANCODE_DOWN: return "Down arrow";
@@ -439,7 +458,7 @@ int bind_ini_key(const char *key, const char *val)
                 return 1;
             }
             if (!strcmp(rest, "_key")) {
-                if (p == 0) pad_key[w] = strcmp(val, "none") ? (int)SDL_GetScancodeFromName(val) : 0;
+                if (p == 0) pad_key[w] = bind_key_from_ini(val);
                 return 1;
             }
         }
@@ -471,7 +490,7 @@ int bind_ini_key(const char *key, const char *val)
             return 1;
         }
         if (!strcmp(key + n, "_key")) {
-            extra_key[i] = strcmp(val, "none") ? (int)SDL_GetScancodeFromName(val) : 0;
+            extra_key[i] = bind_key_from_ini(val);
             return 1;
         }
     }
@@ -483,10 +502,11 @@ int bind_ini_key(const char *key, const char *val)
         if (!key[3 + n]) {
             for (int b = 0; b <= BIND_BUTTONS_ALL; b++)
                 if (!strcmp(val, b ? button_keys[b] : "none")) energy_button[p][i] = b;
+            if (i < 4 && !strcmp(val, "off")) energy_button[p][i] = BIND_NONE; /* (no button, not even the D-pad's) */
             return 1;
         }
         if (!strcmp(key + 3 + n, "_key")) {
-            if (p < 2) energy_key[p][i] = strcmp(val, "none") ? (int)SDL_GetScancodeFromName(val) : 0;
+            if (p < 2) energy_key[p][i] = bind_key_from_ini(val);
             return 1;
         }
     }
@@ -504,7 +524,7 @@ int bind_ini_key(const char *key, const char *val)
             return 1;
         }
         if (!strcmp(key + 3 + n, "_key")) {
-            if (p < 2) keys[p][a] = strcmp(val, "none") ? (int)SDL_GetScancodeFromName(val) : 0; /* players 3-4: no keys */
+            if (p < 2) keys[p][a] = bind_key_from_ini(val); /* players 3-4: no keys */
             return 1;
         }
     }
@@ -514,11 +534,13 @@ int bind_ini_key(const char *key, const char *val)
 static void write_energy(FILE *f, int p, const char *prefix, int with_keys)
 {
     fprintf(f, "; the energy attacks' own buttons (with energy_dpad = yes): none, l3, r3 ...%s\n", with_keys ? "; and keys" : "");
+    fprintf(f, "; (freeze, rear fire, mines, shield: none is their D-pad direction; off is no button at all)\n");
     for (int i = 0; i < BIND_ENERGY; i++) {
-        fprintf(f, "%s%s = %s\n", prefix, energy_keys[i], energy_button[p][i] ? button_keys[energy_button[p][i]] : "none");
+        int b = energy_button[p][i];
+        fprintf(f, "%s%s = %s\n", prefix, energy_keys[i], b == BIND_NONE ? "off" : b ? button_keys[b] : "none");
         if (with_keys)
             fprintf(f, "%s%s_key = %s\n", prefix, energy_keys[i],
-                    energy_key[p][i] ? SDL_GetScancodeName((SDL_Scancode)energy_key[p][i]) : "none");
+                    bind_key_ini(energy_key[p][i]));
     }
 }
 
@@ -528,13 +550,13 @@ static void write_actions(FILE *f, int p, const char *prefix)
         fprintf(f, "%s%s = %s\n", prefix, actions[a].key, chosen_key(chosen[p][a]));
         if (alt_chosen[p][a]) fprintf(f, "%s%s_alt = %s\n", prefix, actions[a].key, chosen_key(alt_chosen[p][a]));
         fprintf(f, "%s%s_key = %s\n", prefix, actions[a].key,
-                keys[p][a] ? SDL_GetScancodeName((SDL_Scancode)keys[p][a]) : "none");
+                bind_key_ini(keys[p][a]));
     }
     write_energy(f, p, prefix, 1);
     for (int w = 0; w < BIND_PADS; w++) { /* Start, Select (their keys: player 1's, the keyboard's) */
         if (pad_chosen[p][w][0]) fprintf(f, "%s%s = %s\n", prefix, pad_keys[w], chosen_key(pad_chosen[p][w][0]));
         if (pad_chosen[p][w][1]) fprintf(f, "%s%s_alt = %s\n", prefix, pad_keys[w], chosen_key(pad_chosen[p][w][1]));
-        if (p == 0) fprintf(f, "%s%s_key = %s\n", prefix, pad_keys[w], pad_key[w] ? SDL_GetScancodeName((SDL_Scancode)pad_key[w]) : "none");
+        if (p == 0) fprintf(f, "%s%s_key = %s\n", prefix, pad_keys[w], bind_key_ini(pad_key[w]));
     }
 }
 
@@ -713,7 +735,7 @@ void bind_profile_write(FILE *f)
     for (int i = 0; i < BIND_EXTRAS; i++) {
         const char *name = extra_keys[i];
         fprintf(f, "%s = %s\n", name, extra_button[i] ? button_keys[extra_button[i]] : "none");
-        fprintf(f, "%s_key = %s\n", name, extra_key[i] ? SDL_GetScancodeName((SDL_Scancode)extra_key[i]) : "none");
+        fprintf(f, "%s_key = %s\n", name, bind_key_ini(extra_key[i]));
     }
     fprintf(f, "; each action's button: default (the layout's) or select, start, l1, l2, up, down,\n"
                "; left, right, r1, r2, triangle, cross, square, circle; and its keyboard key\n");

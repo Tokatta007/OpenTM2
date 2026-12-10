@@ -325,6 +325,9 @@ static uint16_t one_direction(int p, uint16_t b)
 
 /* The keyboard as the game and the menus see it: no key while Escape's "Quit?" is up (ui/options.c, its own keys) */
 int input_keys_off;
+static uint64_t wheel_until[2]; /* (input_event: the wheel's up and down keys held until then, SDL ticks) */
+static int wheel_turns;         /* (and its turns, for the menus) */
+_Static_assert(BIND_MOUSE + BIND_MOUSE_COUNT <= SDL_SCANCODE_COUNT && BIND_MOUSE > SDL_SCANCODE_ENDCALL, "the mouse's codes");
 static const bool *input_keys(int *n)
 {
     static bool none[SDL_SCANCODE_COUNT];
@@ -347,16 +350,45 @@ static const bool *input_keys(int *n)
         }
         tk_t0 = SDL_GetTicks();
     }
+    if (!k) return k;
+    if (input_keys_off) return none;
+    /* the keyboard, and the mouse's buttons and wheel as keys (BIND_MOUSE: Joodeh's 2026-12-09, no key has their codes) */
+    memcpy(with, k, sizeof with);
+    uint64_t now = SDL_GetTicks();
+    if (SDL_GetMouseFocus()) {
+        SDL_MouseButtonFlags b = SDL_GetMouseState(NULL, NULL);
+        with[BIND_MOUSE + 0] = (b & SDL_BUTTON_LMASK) != 0;
+        with[BIND_MOUSE + 1] = (b & SDL_BUTTON_RMASK) != 0;
+        with[BIND_MOUSE + 2] = (b & SDL_BUTTON_MMASK) != 0;
+        with[BIND_MOUSE + 3] = (b & SDL_BUTTON_X1MASK) != 0;
+        with[BIND_MOUSE + 4] = (b & SDL_BUTTON_X2MASK) != 0;
+    }
+    with[BIND_MOUSE + 5] = now < wheel_until[0];
+    with[BIND_MOUSE + 6] = now < wheel_until[1];
     if (tk_n) {
-        uint64_t t = SDL_GetTicks() - tk_t0;
-        if (k && !input_keys_off) memcpy(with, k, sizeof with);
-        else memset(with, 0, sizeof with);
+        uint64_t t = now - tk_t0;
         for (int i = 0; i < tk_n; i++)
             if (t >= tk[i].at && t < tk[i].at + 150u && tk[i].key > 0 && tk[i].key < SDL_SCANCODE_COUNT) with[tk[i].key] = 1;
-        if (n) *n = SDL_SCANCODE_COUNT;
-        return with;
     }
-    return k && input_keys_off ? none : k;
+    if (n) *n = SDL_SCANCODE_COUNT;
+    return with;
+}
+/* The window's events (runtime/gpu_psyz.c, PSY-Z's overlay callback): a wheel turn held as its key a moment, long
+ * enough for a game step (20 a second) to see it */
+void input_event(const SDL_Event *e)
+{
+    if (e->type == SDL_EVENT_MOUSE_WHEEL) {
+        float y = e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e->wheel.y : e->wheel.y;
+        if (y > 0) wheel_until[0] = SDL_GetTicks() + 120;
+        else if (y < 0) wheel_until[1] = SDL_GetTicks() + 120;
+        wheel_turns += y > 0 ? 1 : y < 0 ? -1 : 0;
+    }
+}
+int input_wheel_take(void) /* (the menus: the wheel's turns since the last call, up positive) */
+{
+    int t = wheel_turns;
+    wheel_turns = 0;
+    return t;
 }
 int input_key_down(int key) /* (the keyboard's, as the menus read it) */
 {
@@ -364,6 +396,9 @@ int input_key_down(int key) /* (the keyboard's, as the menus read it) */
     return k && key > 0 && key < SDL_SCANCODE_COUNT && k[key];
 }
 
+/* a press of player 1's pad for a few VBlanks from the mouse (ui/options.c: the game's car select, its arrows) */
+uint16_t input_mouse_pad;
+int input_mouse_left;
 /* Once per VBlank: fill M.pad_buttons (active-low) from the devices. */
 static uint16_t player_pad_bits(int p);
 static uint16_t start_select_bits(int p, uint16_t bits, int with_keys);
@@ -394,6 +429,7 @@ void input_poll(void)
     uint16_t p1 = player_pad_bits(0) | action_key_bits(keys, 0);
     uint16_t p2 = player_pad_bits(1) | action_key_bits(keys, 1);
     p1 |= menu_key_bits(keys);
+    if (input_mouse_left > 0) { p1 |= input_mouse_pad; input_mouse_left--; } /* (the game's car select: a click, ui/options.c) */
     p1 = start_select_bits(0, p1, 1); /* (in a match: Start and Select as Controls has them) */
     p2 = start_select_bits(1, p2, 0);
     M.pad_connected[1] = pads[1] != 0 || bind_player_has_keys(1); /* keys can change on the Controls page */
