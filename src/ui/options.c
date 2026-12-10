@@ -3648,6 +3648,7 @@ static void ded_owner_frame(Lobby *l)
     int kind, n;
     if (lobby_owner(l) != told) { /* (another host: the server's game to them; nobody in: its own settings again) */
         told = lobby_owner(l);
+        if (told < 0 && !netplay_in_match()) lobby_mods_uploads_clear(); /* (nobody in: its host's mods gone) */
         if (told >= 0) ded_reply(l);
         else if (ded_owned_set && !netplay_in_match()) ded_defaults_back(l);
         else if (ded_owned_set) told = -2; /* (a match on: after it) */
@@ -3887,6 +3888,8 @@ static int net_sync(void)
         out = NET_REBUILD;
     }
     if (!lobby_is_host(l)) { /* the server's mods: missing ones asked about, downloaded, or the server left */
+        const char *said = lobby_mods_note(); /* (a dedicated server it hosts: its mods sent up) */
+        if (said) { net_chat_add("SERVER", said); out = NET_REBUILD; }
         const char *why = "";
         long done = 0, total = 0;
         int ms = lobby_mods_state(&done, &total, &why);
@@ -14271,8 +14274,9 @@ static int net_next_match(void)
  * own: a countdown once 2 players or more are in and all of them ready. Its settings: dedicated.ini beside the game
  * (name = , max_players = , lan = 0 / 1, pool = 0 / 1, port = ), else the defaults. ---- */
 extern int main_dedicated; /* main.c */
-static struct { char name[40]; int max_players, lan, pool, port, loaded, lobby_minutes; char claims[512]; } ded = {
+static struct { char name[40]; int max_players, lan, pool, port, loaded, lobby_minutes, mods_mb; char claims[512]; } ded = {
     "OpenTM2 dedicated server", 16, 0, 0, 0, 0, 20, /* (the lobby time: 20 minutes, the user's 2026-12-10) */
+    50, /* (its host's mods sent up: 50 MB at most, the user's 2026-12-10) */
 #ifdef _WIN32
     ""
 #else
@@ -14298,6 +14302,7 @@ static void ded_load(void)
         else if (!strcmp(key, "pool")) ded.pool = atoi(val) != 0;
         else if (!strcmp(key, "port")) ded.port = SDL_clamp(atoi(val), 0, 65535);
         else if (!strcmp(key, "lobby_minutes")) ded.lobby_minutes = SDL_clamp(atoi(val), 0, 24 * 60);
+        else if (!strcmp(key, "mods_mb")) ded.mods_mb = SDL_clamp(atoi(val), 0, 2000);
         else if (!strcmp(key, "claims")) snprintf(ded.claims, sizeof ded.claims, "%s", val);
     }
     fclose(f);
@@ -14325,6 +14330,7 @@ static void ded_host(void) /* (Network Play's start) its server, hosted at once;
     lobby_set_spectate(l, 1);
     lobby_set_pool(l, ded.pool && !ded.lan); /* (Host Server's "Dedicated") */
     if (ded.pool && !ded.lan) lobby_set_claims(l, ded_claims); /* (one per player) */
+    lobby_mods_set_upload_limit((long)ded.mods_mb * 1048576L); /* (its host's mods sent up) */
     lobby_set_dedicated(l, 1); /* (a player in charge: its owner, net/lobby.h) */
     net_server.max_players = ded.max_players;
     ded_defaults_keep(); /* (nobody in: these again) */

@@ -11,12 +11,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <SDL3/SDL.h>
 #include "lobby.h"
 #include "lobby_mods.h"
 #include "../mods/mods.h"
 #include "../mods/mod_files.h"
 
-enum { LM_LIST = LOBBY_EXT_FIRST, LM_ASK, LM_FILES, LM_PART, LM_FAIL };
+/* A dedicated server's mods (the user's 2026-12-10): the player hosting it sends theirs up (LM_OFFER: the list, as LM_LIST;
+ * the server asks for the ones it lacks with LM_ASK and they come as LM_FILES / LM_PART, the other way round), up to the
+ * server's limit (dedicated.ini mods_mb, 50 MB); once in, they are the server's list for everyone. LM_NOTE: the server's
+ * word to its host (chat). The mods that came up are deleted when nobody is left (lobby_mods_uploads_clear). */
+enum { LM_LIST = LOBBY_EXT_FIRST, LM_ASK, LM_FILES, LM_PART, LM_FAIL, LM_OFFER, LM_NOTE };
 enum { PART_BYTES = 8192 };
 
 /* a bit for each of the server's mods (LOBBY_MODS_MAX of them; 32 until v1.1.3, Joodeh's: a server listed only 32) */
@@ -97,13 +102,12 @@ static void fail(const char *text)
     snprintf(why, sizeof why, "%s", text);
     fprintf(stderr, "mods: download failed: %s\n", why);
 }
-static void got_list(const uint8_t *d, int len)
+static int read_list(const uint8_t *d, int len, LobbyMod *out) /* an LM_LIST / LM_OFFER: its mods; how many */
 {
     const uint8_t *r = d + 2, *end = d + len;
-    int n = len >= 2 ? d[1] : 0;
-    list_n = 0;
+    int n = len >= 2 ? d[1] : 0, got = 0;
     for (int i = 0; i < n && i < LOBBY_MODS_MAX; i++) {
-        LobbyMod *m = &list[list_n];
+        LobbyMod *m = &out[got];
         if (end - r < 1 + 32 + 8 + 4) break;
         m->kind = *r++;
         memcpy(m->uid, r, 32);
@@ -114,8 +118,13 @@ static void got_list(const uint8_t *d, int len)
         m->bytes = get32(r);
         r += 4;
         if (!(r = get_str(r, end, m->id, sizeof m->id)) || !(r = get_str(r, end, m->name, sizeof m->name))) break;
-        list_n++;
+        got++;
     }
+    return got;
+}
+static void got_list(const uint8_t *d, int len)
+{
+    list_n = read_list(d, len, list);
     list_known = 1;
     mods_rescan(); /* (what is in mods/ now: a download left part way, the player gone from the server, kept the mods
                     * that had come in, unscanned, and the next join asked for all of them again; Sage's, 2026-11-29) */
@@ -173,33 +182,264 @@ static void got_part(const uint8_t *d, int len)
 }
 
 /* ---- the host ---- */
-static void got_ask(int from, const uint8_t *d, int len)
+static void got_ask(int from, const uint8_t *d, int len, int count) /* (count: the list asked from: the server's, or the offer) */
 {
     if (len < 1 + 4 * MASK_WORDS || from < 0 || from >= SES_MAX_NODES) return;
     for (int k = 0; k < MASK_WORDS; k++) {
         uint32_t want = get32(d + 1 + 4 * k);
         for (int b = 0; b < 32; b++)
-            if (want >> b & 1 && 32 * k + b < list_n) mask_set(&serve[from].want, 32 * k + b);
+            if (want >> b & 1 && 32 * k + b < count) mask_set(&serve[from].want, 32 * k + b);
     }
 }
-static void send_list(int to)
+static void send_list_of(int to, int kind, const LobbyMod *L, int n)
 {
     static uint8_t m[SES_APP_MAX];
     uint8_t *w = m;
-    *w++ = LM_LIST;
-    *w++ = (uint8_t)list_n;
-    for (int i = 0; i < list_n; i++) {
-        *w++ = list[i].kind;
-        memcpy(w, list[i].uid, 32);
+    *w++ = (uint8_t)kind;
+    *w++ = (uint8_t)n;
+    for (int i = 0; i < n; i++) {
+        *w++ = L[i].kind;
+        memcpy(w, L[i].uid, 32);
         w += 32;
-        w = put64(w, list[i].fingerprint);
-        w = put32(w, list[i].bytes);
-        w = put_str(w, list[i].id, 47);
-        w = put_str(w, list[i].name, 63);
+        w = put64(w, L[i].fingerprint);
+        w = put32(w, L[i].bytes);
+        w = put_str(w, L[i].id, 47);
+        w = put_str(w, L[i].name, 63);
     }
     lobby_ext_send(bound, to, m, (int)(w - m));
 }
-static void serve_one(int n) /* (host) the next piece for machine n */
+static void send_list(int to) { send_list_of(to, LM_LIST, list, list_n); }
+
+/* ---- a dedicated server's mods from its host ---- */
+static LobbyMod offer[LOBBY_MODS_MAX]; /* (a player) its mods that are on, as it joined: sent up if it hosts a dedicated server */
+static int offer_n, offered;
+static long up_limit;                  /* (a dedicated server) the bytes its host may send up (0: none) */
+static LobbyMod up[LOBBY_MODS_MAX];    /* (a dedicated server) its host's offer */
+static int up_n, up_from = -1, up_mod = -1, up_pending;
+static long up_got;                    /* the bytes that came up so far */
+static Mask up_want;
+static ModReceive up_rx;
+static char up_dirs[LOBBY_MODS_MAX][700]; /* the mods that came up (deleted when nobody is left) */
+static int up_dirs_n;
+static char note[200];                 /* (a player) the server's last word to it, for the chat */
+static void up_record(void);           /* (below) */
+static void send_note(int to, const char *text)
+{
+    uint8_t m[2 + 200];
+    int n = (int)strlen(text);
+    if (n > 199) n = 199;
+    m[0] = LM_NOTE;
+    memcpy(m + 1, text, (size_t)n);
+    m[1 + n] = 0;
+    lobby_ext_send(bound, to, m, 2 + n);
+}
+static void up_done(void) /* (a dedicated server) one of its host's mods in */
+{
+    mask_clr(&up_want, up_mod);
+    up_mod = -1;
+}
+static void up_next(void) /* (a dedicated server) all of its host's mods asked for in: they are the list now, for everyone
+                           * (sent out between matches) */
+{
+    if (mask_any(&up_want)) return; /* (the host sends them in order: the next comes by itself) */
+    up_pending = 1;
+}
+static void up_fail(const char *why_text)
+{
+    if (up_rx.open) mod_receive_cancel(&up_rx);
+    memset(&up_want, 0, sizeof up_want);
+    up_mod = -1;
+    up_pending = 1; /* (the ones in so far) */
+    char t[200];
+    snprintf(t, sizeof t, "Your mods could not all reach the server: %s.", why_text);
+    if (up_from >= 0) send_note(up_from, t);
+    fprintf(stderr, "mods: the upload stopped: %s\n", why_text);
+}
+static void got_offer(int from, const uint8_t *d, int len) /* (a dedicated server) its host's mods */
+{
+    if (!up_limit || from != lobby_owner(bound) || up_n) return; /* (once a session: the first host's stay until it empties) */
+    up_n = read_list(d, len, up);
+    up_from = from;
+    memset(&up_want, 0, sizeof up_want);
+    long total = 0;
+    int asked_n = 0, left_out = 0;
+    for (int i = 0; i < up_n; i++) {
+        if (mods_find(up[i].uid, up[i].fingerprint) >= 0) continue; /* (it has it: no need) */
+        if (total + (long)up[i].bytes > up_limit) { left_out++; continue; }
+        total += (long)up[i].bytes;
+        mask_set(&up_want, i);
+        asked_n++;
+    }
+    fprintf(stderr, "mods: its host offers %d mod%s: %d to send up (%ld bytes), %d over the limit\n", up_n, up_n == 1 ? "" : "s",
+            asked_n, total, left_out);
+    char t[200];
+    if (left_out) {
+        snprintf(t, sizeof t, "%d of your mods %s over this server's %ld MB limit: left out.", left_out,
+                 left_out == 1 ? "is" : "are", up_limit / 1048576);
+        send_note(from, t);
+    }
+    if (!asked_n) { up_pending = 1; return; }
+    snprintf(t, sizeof t, "Sending your mods to the server (%.1f MB)...", total / 1048576.0);
+    send_note(from, t);
+    uint8_t m[1 + 4 * MASK_WORDS];
+    m[0] = LM_ASK;
+    for (int k = 0; k < MASK_WORDS; k++) put32(m + 1 + 4 * k, up_want.w[k]);
+    lobby_ext_send(bound, from, m, (int)sizeof m);
+}
+static void up_files(int from, const uint8_t *d, int len)
+{
+    if (from != up_from || len < 3 || d[1] >= up_n || !mask_get(&up_want, d[1])) return;
+    int i = d[1], n = d[2];
+    const uint8_t *r = d + 3, *end = d + len;
+    ModFile files[MOD_FILES_MAX];
+    if (n > MOD_FILES_MAX) { up_fail("too many files"); return; }
+    for (int k = 0; k < n; k++) {
+        if (!(r = get_str(r, end, files[k].name, sizeof files[k].name)) || end - r < 12) { up_fail("a damaged file list"); return; }
+        files[k].size = (long)get32(r);
+        files[k].hash = get64(r + 4);
+        r += 12;
+    }
+    long left = up_limit - up_got; /* (the files' real sizes against what is left of the limit: not the offer's word) */
+    if (left <= 0) { up_fail("over the server's limit"); return; }
+    const LobbyMod *m = &up[i];
+    if (!mod_receive_begin(&up_rx, mods_game_folder(), m->kind, m->id, m->uid, m->fingerprint, files, n, left)) {
+        char t[160];
+        snprintf(t, sizeof t, "%s: %s", m->name, up_rx.why);
+        up_fail(t);
+        return;
+    }
+    up_mod = i;
+}
+static void up_part(int from, const uint8_t *d, int len)
+{
+    if (from != up_from || len < 9 || d[1] != up_mod || !up_rx.open) return;
+    int file = d[2], n = d[7] | d[8] << 8;
+    long off = (long)get32(d + 3);
+    char t[160];
+    if (len < 9 + n || !mod_receive_chunk(&up_rx, file, off, d + 9, n)) {
+        snprintf(t, sizeof t, "%s: %s", up[up_mod].name, up_rx.why);
+        up_fail(t);
+        return;
+    }
+    if (up_rx.done < up_rx.total) return;
+    char where[700];
+    if (!mod_receive_finish(&up_rx, where, sizeof where)) {
+        snprintf(t, sizeof t, "%s: %s", up[up_mod].name, up_rx.why);
+        up_fail(t);
+        return;
+    }
+    fprintf(stderr, "mods: %s came up from its host (%s)\n", up[up_mod].name, where);
+    if (up_dirs_n < LOBBY_MODS_MAX) snprintf(up_dirs[up_dirs_n++], sizeof up_dirs[0], "%s", where);
+    up_record();
+    up_got += up_rx.total;
+    up_done();
+    up_next();
+}
+static void up_list_now(void) /* (a dedicated server, between matches) its host's mods it has: its list, sent to everyone */
+{
+    up_pending = 0;
+    mods_rescan();
+    list_n = 0;
+    int missing = 0;
+    for (int i = 0; i < up_n && list_n < LOBBY_MODS_MAX; i++) {
+        if (mods_find(up[i].uid, up[i].fingerprint) < 0) { missing++; continue; }
+        list[list_n++] = up[i];
+    }
+    set_online();
+    for (int n = 0; n < SES_MAX_NODES; n++) { serve[n].listed = 0; memset(&serve[n].want, 0, sizeof serve[n].want); serve[n].mod = -1; }
+    fprintf(stderr, "mods: this server uses its host's %d mod%s now\n", list_n, list_n == 1 ? "" : "s");
+    if (up_from >= 0 && list_n) {
+        char t[120];
+        snprintf(t, sizeof t, "Your mods are on the server (%d).", list_n);
+        send_note(up_from, t);
+    }
+}
+static int remove_tree_one(void *u, const char *dir, const char *name)
+{
+    (void)u;
+    char p[900];
+    snprintf(p, sizeof p, "%s%s", dir, name);
+    SDL_PathInfo info;
+    if (SDL_GetPathInfo(p, &info) && info.type == SDL_PATHTYPE_DIRECTORY) {
+        char sub[905];
+        snprintf(sub, sizeof sub, "%s/", p);
+        SDL_EnumerateDirectory(sub, (SDL_EnumerateDirectoryCallback)remove_tree_one, NULL);
+    }
+    SDL_RemovePath(p);
+    return SDL_ENUM_CONTINUE;
+}
+static void remove_mod_dir(const char *dir)
+{
+    char d[705];
+    snprintf(d, sizeof d, "%s", dir);
+    size_t L = strlen(d);
+    if (L && d[L - 1] != '/' && d[L - 1] != '\\') snprintf(d + L, sizeof d - L, "/");
+    SDL_EnumerateDirectory(d, (SDL_EnumerateDirectoryCallback)remove_tree_one, NULL);
+    SDL_RemovePath(dir);
+}
+/* the folders that came up, in a file beside mods/ (a server stopped or restarted with some in: deleted at its next
+ * start, never its own mods afterwards) */
+static void up_record(void)
+{
+    char p[700];
+    snprintf(p, sizeof p, "%smods_uploaded.txt", mods_game_folder());
+    if (!up_dirs_n) { remove(p); return; }
+    FILE *f = fopen(p, "w");
+    if (!f) return;
+    for (int k = 0; k < up_dirs_n; k++) fprintf(f, "%s\n", up_dirs[k]);
+    fclose(f);
+}
+void lobby_mods_set_upload_limit(long bytes)
+{
+    up_limit = bytes > 0 ? bytes : 0;
+    char p[700], line[720];
+    snprintf(p, sizeof p, "%smods_uploaded.txt", mods_game_folder());
+    FILE *f = fopen(p, "r");
+    if (!f) return;
+    int n = 0;
+    size_t base = strlen(mods_game_folder());
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!line[0] || strncmp(line, mods_game_folder(), base) || strstr(line, "..")) continue; /* (only in its own mods/) */
+        remove_mod_dir(line);
+        n++;
+    }
+    fclose(f);
+    remove(p);
+    if (n) { mods_rescan(); fprintf(stderr, "mods: %d mod%s a host sent up before deleted\n", n, n == 1 ? "" : "s"); }
+}
+void lobby_mods_uploads_clear(void) /* (a dedicated server, nobody left) the mods its host sent: gone; no list */
+{
+    if (up_rx.open) mod_receive_cancel(&up_rx);
+    for (int k = 0; k < up_dirs_n; k++) {
+        remove_mod_dir(up_dirs[k]);
+        fprintf(stderr, "mods: %s deleted (its host gone)\n", up_dirs[k]);
+    }
+    int had = up_dirs_n || up_n;
+    up_dirs_n = up_n = 0;
+    up_record();
+    up_got = 0;
+    up_from = up_mod = -1;
+    up_pending = 0;
+    memset(&up_want, 0, sizeof up_want);
+    if (had && bound && lobby_is_host(bound)) {
+        mods_rescan();
+        list_n = 0;
+        set_online();
+        for (int n = 0; n < SES_MAX_NODES; n++) serve[n].listed = 0;
+    }
+}
+const char *lobby_mods_note(void) /* (a player) the server's last word, once (NULL none) */
+{
+    static char out[200];
+    if (!note[0]) return NULL;
+    snprintf(out, sizeof out, "%s", note);
+    note[0] = 0;
+    return out;
+}
+
+static void serve_one_of(int n, const LobbyMod *list, int list_n) /* the next piece for machine n (the server's mods; its
+                                                                      * host's offer, sent up) */
 {
     if (serve[n].mod < 0) {
         int i = 0;
@@ -258,12 +498,30 @@ static void serve_one(int n) /* (host) the next piece for machine n */
     serve[n].off += len;
     if (serve[n].off >= serve[n].files[k].size) { serve[n].file++; serve[n].off = 0; }
 }
+static void serve_one(int n) { serve_one_of(n, list, list_n); } /* (host) the next piece for machine n */
 
 static void on_ext(void *ctx, int from, const uint8_t *d, int len)
 {
     (void)ctx;
     if (!bound || len < 1) return;
     int host = lobby_is_host(bound), host_node = lobby_host_node(bound);
+    if (host && up_limit) { /* (a dedicated server: its host's mods coming up) */
+        if (d[0] == LM_OFFER) { got_offer(from, d, len); return; }
+        if (d[0] == LM_FILES) { up_files(from, d, len); return; }
+        if (d[0] == LM_PART) { up_part(from, d, len); return; }
+        if (d[0] == LM_FAIL && from == up_from && len >= 2 && d[1] < up_n) {
+            char t[120];
+            snprintf(t, sizeof t, "%s could not be sent", up[d[1]].name);
+            up_fail(t);
+            return;
+        }
+    }
+    if (!host && from == host_node && d[0] == LM_ASK && lobby_is_owner(bound)) { got_ask(from, d, len, offer_n); return; } /* (its
+                                                                      * dedicated server asks for its mods) */
+    if (!host && from == host_node && d[0] == LM_NOTE && len >= 2) {
+        snprintf(note, sizeof note, "%.*s", len - 1 < (int)sizeof note - 1 ? len - 1 : (int)sizeof note - 1, (const char *)d + 1);
+        return;
+    }
     if (!host && from == host_node && d[0] == LM_LIST) got_list(d, len);
     else if (!host && from == host_node && d[0] == LM_FILES) got_files(d, len);
     else if (!host && from == host_node && d[0] == LM_PART) got_part(d, len);
@@ -271,24 +529,19 @@ static void on_ext(void *ctx, int from, const uint8_t *d, int len)
         char t[160];
         snprintf(t, sizeof t, "the server could not send %s", list[d[1]].name);
         fail(t);
-    } else if (host && d[0] == LM_ASK) got_ask(from, d, len);
+    } else if (host && d[0] == LM_ASK) got_ask(from, d, len, list_n);
 }
 
 /* ---- the UI's ---- */
-void lobby_mods_attach(Lobby *l)
+static int mods_on_list(LobbyMod *out) /* this PC's skins, characters and arenas that are on (arenas: their names offered
+                                         * online and their files downloaded, as the cars'; Sage's Zion Park could not be
+                                         * hosted, 2026-11-28) */
 {
-    lobby_mods_detach();
-    bound = l;
-    lobby_on_ext(l, on_ext, NULL);
-    for (int n = 0; n < SES_MAX_NODES; n++) serve[n].mod = -1;
-    if (!lobby_is_host(l)) { state = LOBBY_MODS_WAITING; return; }
-    for (int i = 0; i < mods_count() && list_n < LOBBY_MODS_MAX; i++) { /* the host's skins, characters and arenas that
-                                                                           * are on (arenas: their names offered online and
-                                                                           * their files downloaded, as the cars'; Sage's
-                                                                           * Zion Park could not be hosted, 2026-11-28) */
+    int n = 0;
+    for (int i = 0; i < mods_count() && n < LOBBY_MODS_MAX; i++) {
         const Mod *m = mods_get(i);
         if ((m->kind != MOD_SKIN && m->kind != MOD_CHARACTER && m->kind != MOD_ARENA) || !mod_on(m)) continue;
-        LobbyMod *e = &list[list_n++];
+        LobbyMod *e = &out[n++];
         e->kind = (uint8_t)m->kind;
         snprintf(e->id, sizeof e->id, "%s", m->id);
         snprintf(e->uid, sizeof e->uid, "%s", m->uid);
@@ -296,6 +549,22 @@ void lobby_mods_attach(Lobby *l)
         e->fingerprint = m->fingerprint;
         e->bytes = (uint32_t)m->bytes;
     }
+    return n;
+}
+void lobby_mods_attach(Lobby *l)
+{
+    lobby_mods_detach();
+    bound = l;
+    lobby_on_ext(l, on_ext, NULL);
+    for (int n = 0; n < SES_MAX_NODES; n++) serve[n].mod = -1;
+    if (!lobby_is_host(l)) { /* (its own mods that are on, before the server's list turns them off: if it comes to host a
+                              * dedicated server, they go up to it) */
+        offer_n = mods_on_list(offer);
+        offered = 0;
+        state = LOBBY_MODS_WAITING;
+        return;
+    }
+    list_n = mods_on_list(list);
     list_known = 1;
     set_online();
     state = LOBBY_MODS_READY;
@@ -314,6 +583,8 @@ void lobby_mods_detach(void)
     bound = NULL;
     list_n = list_known = 0;
     rx_mod = -1;
+    offer_n = offered = 0;
+    note[0] = 0;
     memset(&asked, 0, sizeof asked);
     done_bytes = total_bytes = 0;
     why[0] = 0;
@@ -321,9 +592,21 @@ void lobby_mods_detach(void)
     memset(serve, 0, sizeof serve);
     if (mods_online()) mods_online_set(NULL, NULL, 0);
 }
+int netplay_in_match(void); /* net/game_tm2.c */
 void lobby_mods_frame(void)
 {
-    if (!bound || !lobby_is_host(bound)) return;
+    if (!bound) return;
+    if (!lobby_is_host(bound)) { /* (hosting a dedicated server: its mods sent up, asked for) */
+        int hn = lobby_host_node(bound);
+        if (lobby_is_owner(bound) && !offered && offer_n && list_known) {
+            offered = 1;
+            send_list_of(hn, LM_OFFER, offer, offer_n);
+            fprintf(stderr, "mods: %d of this PC's mods offered to the dedicated server\n", offer_n);
+        }
+        if (hn >= 0 && hn < SES_MAX_NODES && mask_any(&serve[hn].want)) serve_one_of(hn, offer, offer_n);
+        return;
+    }
+    if (up_pending && !netplay_in_match()) up_list_now();
     const LobbyView *v = lobby_view(bound);
     int me = lobby_node(bound);
     for (int n = 0; n < SES_MAX_NODES; n++) {
