@@ -108,6 +108,31 @@ void mod_specials_reset(void) /* a battle starts or ends */
 }
 void mod_specials_keep_register(void) { killcam_keep(sp, sizeof sp); killcam_keep(&round_seen, sizeof round_seen); }
 
+/* the overdrive's sound: its base car's special sound, tagged as the car's special (request 87: portSoundTag), so a
+ * character's special.wav plays in its place (vplus/mod_sounds.c), as the game plays a special: the local player's
+ * own at full volume, another car's placed in the world */
+static void overdrive_sound(uint32_t car, int human, int s)
+{
+    int vp_special_sound_code(int car); /* vplus/fixes.c */
+    int i = mod_of_slot(s);
+    const Mod *m = i >= 0 ? mods_get(i) : NULL;
+    int code = m ? vp_special_sound_code(m->base) : 0;
+    static uint32_t tag = 1, feedback;
+    if (tag == 1) tag = port_sym("portSoundTag"), feedback = port_sym("portHumanFeedback");
+    if (!code || !tag) return;
+    uint32_t was = mem_r32(&M.cpu, tag);
+    mem_w32(&M.cpu, tag, 2u << 8 | (uint32_t)((s + 1) & 0xFF));
+    if (human && feedback && guest_call(feedback, (uint32_t)r16(car), 0, 0, 0))
+        guest_call(GA(0x800D3334u), (uint32_t)code, 0, 0, 99); /* soundPlay */
+    else {
+        uint32_t pos = car + (human ? 0x6FCu : 0x73Cu);
+        if (mem_r32(&M.cpu, GA(0x801809E4u)) == 0) guest_call(GA(0x800D3550u), pos, 0, 0, 0); /* soundLocateForView0 */
+        else guest_call(GA(0x800D3570u), pos, (uint32_t)-1, 0, 0);                            /* soundLocateForView */
+        guest_call(GA(0x800D3334u), (uint32_t)code, 0, guest_call(GA(0x800D35A0u), 0, 0, 0, 0), 99);
+    }
+    mem_w32(&M.cpu, tag, was);
+}
+
 /* weaponFireSpecial (profile/feat_hooks.c feat_Special): 1 when the car's special is the port's and was used here (the
  * game's special left unfired; the caller still takes the charge) */
 int mod_specials_fire(uint32_t car, int human)
@@ -121,6 +146,7 @@ int mod_specials_fire(uint32_t car, int human)
         w16(car + O_MASS(human), heavy > 90 ? (mass > 90 ? mass : 90) : heavy);
     }
     sp[s].boost = st->boost_time;
+    overdrive_sound(car, human, s);
     if (log_on) fprintf(stderr, "specials: frame %d slot %d overdrive (mass %d)\n", vp_round_frames(), s, r16(car + O_MASS(human)));
     return 1;
 }

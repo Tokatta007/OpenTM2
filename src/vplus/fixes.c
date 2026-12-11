@@ -1298,6 +1298,12 @@ int vp_carousel_start(int number)
  * play in car select too. The last one is stopped first. */
 static const uint8_t special_sounds[16] = {0, 0x3D, 0x25, 0x27, 0x29, 0x2B, 0x2D, 0x2F,
                                            0x31, 0x33, 0x35, 0x37, 0x39, 0x3B, 13, 0};
+int vp_special_sound_code(int car) /* a disc car's special sound (soundPlay's code), 0 none (vplus/mod_specials.c too) */
+{
+    if (car < 0 || car >= 0x20) return 0;
+    int type = (int)guest_call(GA(0x8012B044u), GA(0x8016475Cu), (uint32_t)car, 0, 0);
+    return type >= 0 && type < 256 ? special_sounds[type >> 4] : 0;
+}
 int ui_carsel_live(void); /* ui/options.c: the port's live car select (2-4 players) */
 /* The sound goes to the sound chip at once (soundUpdate, then soundFlush: the car select
  * commits nothing until its next move, so each driver's sound came one step late). The game's
