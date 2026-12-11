@@ -19,7 +19,6 @@ Made:
 What is converted stays on this computer: never share it (it is the TM1 disc's art and sound).
 """
 import argparse
-import hashlib
 import os
 import struct
 import sys
@@ -64,13 +63,18 @@ BASE_SIZE = {'Outlaw 2': (52, 58, 62, 32), 'Thumper': (52, 59, 75, 32), 'Spectre
 # the base cars, the TM2 car nearest each in TM1's stats (it gives the turning and roll-over TM1 has no number for):
 # Yellow Jacket ~ Roadkill, Darkside ~ Sweet Tooth (Hammerhead's base would let him drive over cars), Crimson Fury ~
 # Spectre, Pit Viper ~ Grasshopper
-# health set by hand: Crimson Fury between Twister (75) and Spectre (90)
-HEALTH = {'crimson-fury': 83}
+# stats set by hand after a side-by-side with the base cars (the rest are TM1's own): Crimson Fury's health between
+# Twister (75) and Spectre (90); Pit Viper with Grasshopper's mass and steering; Yellow Jacket closer to Roadkill;
+# Darkside lighter and less nimble than TM1 makes him
+SET = {'crimson-fury': {'hp': 85},
+       'pit-viper': {'ms': 15, 'sr': 5},
+       'yellow-jacket': {'hp': 100, 'ac': 6, 'ms': 28, 'sl': 75},
+       'darkside': {'hp': 125, 'ms': 40, 'br': 3, 'sr': 4}}
 
 
 def uid(ident):
-    """the same uid every time this mod is made (a remade mod is the same mod for profiles and online)"""
-    return hashlib.md5(('opentm2-tm1-' + ident).encode()).hexdigest()
+    """the same uid every time and on every PC (a remade mod is the same mod for profiles and online): its number"""
+    return tm1_disc.mod_uid('tm1-' + ident)
 
 
 def tm2_disc_of(mods):
@@ -85,6 +89,7 @@ def tm2_disc_of(mods):
 class Source:
     def __init__(self, tm1, tm2):
         self.t1, self.t2 = tm1_disc.Disc(tm1), tm1_disc.Disc(tm2)
+        self.t1.require_usa()
         self.cache = {}
 
     def tm1(self, path):
@@ -208,12 +213,13 @@ roof_height = {rf}
 
 [ai]
 patience = {pt}
-""".format(ts=clamp(st['top_speed'], 80, 150), ac=clamp(st['acceleration'], 3, 12),
-           sl=clamp(st['slide_speed'], 20, 150), sr=clamp(st['steering'], 2, 9),
-           br=clamp(st['brakes'] * 0.78, 1, 5), hp=HEALTH.get(ident, clamp(st['health'] * 0.9, 50, 300)),
-           ms=clamp(st['mass'] * 0.64, 5, 90), tw=clamp(st['track_width'], 40, 180),
-           fa=clamp(st['front_axle'], 30, 230), ra=clamp(-st['rear_axle'], 30, 280),
-           rh=clamp(st['ride_height'], 8, 120), rf=roof, pt=clamp(st['patience'], 10, 200))
+""".format(**dict(dict(
+        ts=clamp(st['top_speed'], 80, 150), ac=clamp(st['acceleration'], 3, 12),
+        sl=clamp(st['slide_speed'], 20, 150), sr=clamp(st['steering'], 2, 9),
+        br=clamp(st['brakes'] * 0.78, 1, 5), hp=clamp(st['health'] * 0.9, 50, 300),
+        ms=clamp(st['mass'] * 0.64, 5, 90), tw=clamp(st['track_width'], 40, 180),
+        fa=clamp(st['front_axle'], 30, 230), ra=clamp(-st['rear_axle'], 30, 280),
+        rh=clamp(st['ride_height'], 8, 120), rf=roof, pt=clamp(st['patience'], 10, 200)), **SET.get(ident, {})))
     ini(os.path.join(out, 'mod.ini'), text)
     return out, notes
 

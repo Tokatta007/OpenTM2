@@ -9,6 +9,7 @@ MIT; its include/tm1/SCENE.H): read as documentation of the data, no code taken 
     python tools/tm1/tm1_disc.py <disc> [path on the disc, or a folder ending in /]
 """
 import collections
+import hashlib
 import struct
 import sys
 import zipfile
@@ -81,6 +82,43 @@ class Disc:
     def listdir(self, path=''):
         lba, size = self.locate(path)
         return list(self.entries(lba, size))
+
+    def fingerprint(self):
+        """SHA-256 of every file in the data track (paths and contents, in path order): the same for any good rip of
+        one release, whatever the image's format or its padding"""
+        h = hashlib.sha256()
+
+        def walk(path):
+            for name, lba, size, is_dir in sorted(self.listdir(path)):
+                full = path + '/' + name
+                if is_dir:
+                    walk(full)
+                elif (lba + (size + 2047) // 2048) * SECTOR <= len(self.b):  # (the music, TMTRK*.44D, lies in the
+                    # audio tracks, not in this image)
+                    h.update(full.upper().encode() + b'\0' + struct.pack('<I', size) + self.read(lba, size))
+        walk('')
+        return h.hexdigest()
+
+    def require_usa(self):
+        """stop unless this is the USA release the converters are made for (every player's mods the same files)"""
+        if self.fingerprint() != USA:
+            raise SystemExit('This is not the USA release of Twisted Metal (SCUS-94304), or the disc image is damaged. '
+                             'The TM1 mods are made only from the USA disc, so that every player has the same files.')
+
+
+# every file on Twisted Metal (USA), SCUS-94304 (Disc.fingerprint)
+USA = '8623a1f7abd0a1e80075a5ea71f6d5ab5eb7ccf2b53b169c31573b9d87445272'
+
+# the TM1 mods' uids: fixed numbers, the same on every PC (arenas 1-6, skins 7-15, characters 16-19)
+MOD_NUMBERS = ['tm1-arena', 'tm1-warehouse', 'tm1-freeway', 'tm1-park', 'tm1-suburbs', 'tm1-rooftops',
+               'tm1-sweet-tooth', 'tm1-outlaw', 'tm1-thumper', 'tm1-warthog', 'tm1-mr-grimm', 'tm1-spectre',
+               'tm1-hammerhead', 'tm1-roadkill', 'tm1-minion',
+               'tm1-yellow-jacket', 'tm1-darkside', 'tm1-crimson-fury', 'tm1-pit-viper']
+
+
+def mod_uid(mod_id):
+    """a TM1 mod's uid: its number (1-19) as 32 digits, e.g. tm1-arena 00000000000000000000000000000001"""
+    return '%032d' % (MOD_NUMBERS.index(mod_id) + 1)
 
 
 # ---- DMD (TM1's "DXSP" version 0x43 models) ----

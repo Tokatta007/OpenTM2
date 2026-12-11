@@ -667,11 +667,20 @@ static void execute(void)
         int x = cmd[1] & 0x3F0, y = (cmd[1] >> 16) & 0x1FF;
         int w = ((cmd[2] & 0x3FF) + 15) & ~15, h = (cmd[2] >> 16) & 0x1FF;
         if (w && h) {
+            static int log = -1; /* (tests: TM2PC_VRAM_LOG=all) */
+            if (log < 0) log = getenv("TM2PC_VRAM_LOG") && !strcmp(getenv("TM2PC_VRAM_LOG"), "all");
+            if (log && y + h > 256)
+                fprintf(stderr, "vram: vblank %llu fill %d,%d %dx%d\n", (unsigned long long)M.vblanks, x, y, w, h);
             gpu_backend->fill(x, y, w, h, cmd[0] & 0xFFFFFF);
             hdtex_vram_written(x, y, w, h);
         }
     } else if (op >= 0x80 && op < 0xA0) { /* VRAM to VRAM */
         int w = ((cmd[3] - 1) & 1023) + 1, h = (((cmd[3] >> 16) - 1) & 511) + 1;
+        static int log = -1; /* (tests: TM2PC_VRAM_LOG=all) */
+        if (log < 0) log = getenv("TM2PC_VRAM_LOG") && !strcmp(getenv("TM2PC_VRAM_LOG"), "all");
+        if (log)
+            fprintf(stderr, "vram: vblank %llu copy %d,%d -> %d,%d %dx%d\n", (unsigned long long)M.vblanks, cmd[1] & 1023,
+                    (cmd[1] >> 16) & 511, cmd[2] & 1023, (cmd[2] >> 16) & 511, w, h);
         gpu_backend->copy(cmd[1] & 1023, (cmd[1] >> 16) & 511, cmd[2] & 1023, (cmd[2] >> 16) & 511, w, h);
         hdtex_vram_written(cmd[2] & 1023, (cmd[2] >> 16) & 511, w, h);
     } else if (op >= 0xA0 && op < 0xE0) {
@@ -702,9 +711,10 @@ void gpu_write_gp0(uint32_t w)
             if (upload.bank) {
                 gpu_backend->upload_bank(upload.bank, upload.x, upload.y, upload.w, upload.h, upload.pix);
             } else {
-                static int log = -1; /* tests (TM2PC_VRAM_LOG): each upload into the cars' palettes and textures (x 768 on) */
-                if (log < 0) log = getenv("TM2PC_VRAM_LOG") != NULL;
-                if (log && upload.x + upload.w > 768 && upload.y < 200)
+                static int log = -1; /* tests (TM2PC_VRAM_LOG): each upload into the cars' palettes and textures (x 768 on);
+                                      * TM2PC_VRAM_LOG=all: every upload, copy and fill */
+                if (log < 0) log = getenv("TM2PC_VRAM_LOG") ? 1 + !strcmp(getenv("TM2PC_VRAM_LOG"), "all") : 0;
+                if (log == 2 || (log && upload.x + upload.w > 768 && upload.y < 200))
                     fprintf(stderr, "vram: vblank %llu upload %d,%d %dx%d\n", (unsigned long long)M.vblanks, upload.x, upload.y,
                             upload.w, upload.h);
                 vp_vram_upload(upload.x, upload.y, upload.w, upload.h, upload.pix);

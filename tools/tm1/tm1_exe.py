@@ -192,6 +192,38 @@ class Tm1Exe:
             starts = [(rd(st_base + 0x12 + 2 * i, 2), rd(st_base + 2 + i, 1)) for i in range(max(0, sn))]
         return dict(groups=groups, points=points, starts=starts)
 
+    def sky_colors(self):
+        """[level 0..5] = (r, g, b): the color behind everything (each level's setup, in program order, ends with
+        three words to one place: the background color)"""
+        e = self.exe
+        targets = sorted(set(((a + 4) & 0xF0000000) | ((w & 0x3FFFFFF) << 2)
+                             for a, w in e.words() if w >> 26 == 3))
+        by_addr = collections.defaultdict(list)
+        for f in targets:
+            if not e.taddr <= f < e.taddr + e.tsize:
+                continue
+            c = Stubbed(e)
+            try:
+                c.call(f, (0, 0, 0, 0), limit=30000)
+            except Exception:
+                continue
+            st = [s for s in c.stores if 0x80010000 <= s[0] < STACK and s[1] == 4]
+            for i in range(len(st) - 2):  # (three words in a row, alone)
+                a = st[i][0]
+                if st[i + 1][0] == a + 4 and st[i + 2][0] == a + 8 and (i == 0 or st[i - 1][0] != a - 4) and \
+                        (i + 3 == len(st) or st[i + 3][0] != a + 12):
+                    by_addr[a].append((f, tuple(mips.s32(s[2]) for s in st[i:i + 3])))
+        best = None
+        for a, fs in by_addr.items():  # six setups next to each other in the program
+            for i in range(len(fs) - 5):
+                run = fs[i:i + 6]
+                span = run[-1][0] - run[0][0]
+                if all(0 <= v <= 255 for _, rgb in run for v in rgb) and span < 0x1000 and (best is None or span < best[0]):
+                    best = (span, [rgb for _, rgb in run])
+        if best is None:
+            raise ValueError('TM1 program: the levels\' background colors not found')
+        return best[1]
+
     # ---------------------------------------------------------------- cars
     def car_stats(self):
         """{TM1 kind: {field: value}} from the per-car stats function"""

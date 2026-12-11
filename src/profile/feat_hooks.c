@@ -675,10 +675,16 @@ void feats_frame(void)
             if (getenv("TM2PC_TEST_TELEPORT_AI"))
                 sscanf(getenv("TM2PC_TEST_TELEPORT_AI"), "%d:%d,%d,%d,%d@%d", &ta[0], &ta[1], &ta[2], &ta[3], &ta[4], &ta[5]);
         }
-        if (ta[0] >= 0 && n == ta[5]) {
-            uint32_t a = AI_REC(ta[0]);
-            for (int i = 0; i < 3; i++) mem_w32(&M.cpu, a + 0x73C + 4u * (uint32_t)i, (uint32_t)ta[1 + i]);
-            mem_w32(&M.cpu, a + 0x750, (uint32_t)ta[4]);
+        if (ta[0] != -1 && ta[0] != -2 && n >= ta[5]) { /* (k -3: every computer car, each 600 further along x, held there
+                                                          * from that frame on: a picture with none in sight) */
+            int all = ta[0] == -3;
+            for (int k = all ? 0 : ta[0]; k <= (all ? cars_ai_count() - 1 : ta[0]); k++) {
+                if (!all && n != ta[5]) break;
+                uint32_t a = AI_REC(k);
+                mem_w32(&M.cpu, a + 0x73C, (uint32_t)(ta[1] + (all ? 600 * k : 0)));
+                for (int i = 1; i < 3; i++) mem_w32(&M.cpu, a + 0x73C + 4u * (uint32_t)i, (uint32_t)ta[1 + i]);
+                mem_w32(&M.cpu, a + 0x750, (uint32_t)ta[4]);
+            }
         }
         static int scan[6] = {-1}; /* tests: TM2PC_TEST_SCAN=cx,cy,radius,step,z@frame: player 1 swept over a grid, 3 frames a spot */
         if (scan[0] == -1) {

@@ -3,7 +3,8 @@
     python tools/tm1/arenas.py <TM1 disc> <TM2 disc track 1 .bin> <mods/arenas folder> [level ...]
 
 Levels: arena, warehouse, freeway, park, suburbs, rooftops (all six when none is named). Each becomes
-mods/arenas/tm1-<level> with arena.dmd/.tms/.pts/.grp/.rmp, arena.ini, mod.ini, card.bmp and lineup.bmp.
+mods/arenas/tm1-<level> with arena.dmd/.tms/.pts/.grp/.rmp, arena.ini, mod.ini, card.bmp and lineup.bmp (the
+pictures: in-game shots of the converted arenas, in tools/tm1/pictures, copied as they are).
 
 Nothing from either disc goes into the repository: run this on your own discs; the mods it writes stay on your PC.
 
@@ -24,6 +25,7 @@ How a TM1 level becomes a TM2 arena:
 """
 import math
 import os
+import shutil
 import bisect
 import struct
 import sys
@@ -39,7 +41,7 @@ import clone_arena  # noqa: E402
 BASE = tm2_dmd.LEVEL_BASE
 MAX_FILE = 737300
 
-# level: (TM1 file stem, mod id, name, sky color)
+# level: (TM1 file stem, mod id, name, placeholder picture color (the sky color itself is TM1's, from its program))
 LEVELS = {
     'arena': ('XARENA1', 'tm1-arena', 'TM1 Arena', (40, 40, 40)),
     'warehouse': ('WH1', 'tm1-warehouse', 'TM1 Warehouse', (24, 24, 40)),
@@ -192,9 +194,17 @@ class Tm2Copier:
 
 # ------------------------------------------------------------------ VRAM
 class Vram:
-    """a 1024 x 512 picture of 16-bit VRAM words, filled from a TMS's TIMs"""
-    def __init__(self):
-        self.w = [0] * (1024 * 512)
+    """a 1024 x 512 picture of 16-bit VRAM words, filled from a TMS's TIMs (or, with a size, a smaller picture)"""
+    def __init__(self, width=1024, height=512):
+        self.stride = width
+        self.w = [0] * (width * height)
+
+    def texel(self, x, y, depth):
+        """the texel (a palette index, or a 16-bit color) at texel column x, row y"""
+        if depth == 2:
+            return self.w[y * self.stride + x]
+        per, bits = (4, 4) if depth == 0 else (2, 8)
+        return (self.w[y * self.stride + x // per] >> (bits * (x % per))) & ((1 << bits) - 1)
 
     def load_tms(self, data, keys):
         n = u32(data, 12)
@@ -220,13 +230,40 @@ class Vram:
     def blit(self, x, y, w, h, px):
         for j in range(h):
             row = struct.unpack_from('<%dH' % w, px, 2 * w * j)
-            self.w[(y + j) * 1024 + x:(y + j) * 1024 + x + w] = row
+            self.w[(y + j) * self.stride + x:(y + j) * self.stride + x + w] = row
 
     def rect(self, x, y, w, h):
-        return b''.join(struct.pack('<%dH' % w, *self.w[(y + j) * 1024 + x:(y + j) * 1024 + x + w]) for j in range(h))
+        s = self.stride
+        return b''.join(struct.pack('<%dH' % w, *self.w[(y + j) * s + x:(y + j) * s + x + w]) for j in range(h))
+
+
+def unwindow(cs, mask, off):
+    """one axis of a texture window: the coordinates where the texels are, when the polygon's span stays within one
+    repeat (one texel over at either end allowed: the far edge, which is not drawn); None when it repeats"""
+    m, o = mask * 8, off * 8
+    if not m:
+        return list(cs)
+    size = m & -m
+    lo, hi = min(cs), max(cs)
+    base = max(lo, hi - 1) & ~(size - 1) if hi - lo > 1 else lo & ~(size - 1)
+    if lo < base - 1 or hi > base + size:
+        return None
+    start = (base & ~m) | (o & m)
+    return [max(start, min(start + size - 1, start + c - base)) for c in cs]
+
+
+def tile_of(cs, mask, off):
+    """one axis of a repeating texture window: (the tile's size, its first texel in the page); (None, the lowest
+    coordinate) for an axis with no mask"""
+    m, o = mask * 8, off * 8
+    if not m:
+        return None, min(cs)
+    size = m & -m
+    return size, ((cs[0] & ~m) | (o & m)) & ~(size - 1)
 
 
 def tim_bytes(mode, x, y, w, h, px):
+    assert len(px) % 4 == 0, 'a TIM block of an odd number of words (TM2 reads the next one 2 bytes off)'
     return struct.pack('<IIIHHHH', 0x10, mode, 12 + len(px), x, y, w, h) + px
 
 
@@ -246,14 +283,15 @@ class Space:
         z = bytes(w)
         return all(self.used[j * 1024 + x:j * 1024 + x + w] == z for j in range(y, y + h))
 
-    def find(self, w, h, xstep=1, page=True):
-        """the first free place (rows first), inside one 64-wide texture page column and one 256 row half"""
-        for y in range(0, 512 - h + 1, 1 if h < 8 else 4):
+    def find(self, w, h, xstep=1, page=True, ystep=None, reach=64):
+        """the first free place (rows first), inside one 64-wide texture page column and one 256 row half (reach: how
+        far from its page's left edge an image may go: 8-bit and 16-bit images read on into the next pages)"""
+        for y in range(0, 512 - h + 1, ystep or (1 if h < 8 else 4)):
             if page and (y % 256) + h > 256:
                 continue
             x = 0
             while x + w <= 1024:
-                if page and (x % 64) + w > 64:
+                if page and (x % 64) + w > reach:
                     x = (x // 64 + 1) * 64
                     continue
                 if self.used[y * 1024 + x] == 0 and self.free(x, y, w, h):
@@ -625,6 +663,7 @@ class Converter:
                 i = parent[i]
             return i
         tex = []
+        clusters = {}
         for p, ln in polys:
             T, C = m1.u8(p) & 0x7F, m1.u8(p + 1)
             if T == 0:
@@ -636,7 +675,27 @@ class Converter:
                 continue
             div = (4, 2, 1)[depth]
             px, py = (tp & 15) * 64, ((tp >> 4) & 1) * 256
+            win = m1.u32(p + 16 + 4 * (C + T)) & 0xFFFFF if m1.u8(p) & 0x80 else 0
+            if win & 0x3FF:  # a texture window (DB_POLY_DRAW_MODE, in both games: in each 8-texel step of u and v the
+                # mask's bits replaced by the offset's), which names the image's place in the page: moved with it
+                us, vs = [w & 0xFF for w in ws], [(w >> 8) & 0xFF for w in ws]
+                mu, mv = unwindow(us, win & 31, (win >> 10) & 31), unwindow(vs, (win >> 5) & 31, (win >> 15) & 31)
+                if mu and mv:  # within one repeat: the same texels at their own place, no window
+                    ws = [(w & 0xFFFF0000) | u | v << 8 for w, u, v in zip(ws, mu, mv)]
+                    win = 0
+            tile = None
+            if win & 0x3FF:  # repeated: the tile (its size the mask's lowest bit) stays in its image, and the image
+                # is placed where the tile's place keeps its alignment (a window can name it); the window made anew
+                us, vs = [w & 0xFF for w in ws], [(w >> 8) & 0xFF for w in ws]
+                su, tu = tile_of(us, win & 31, (win >> 10) & 31)  # (an axis with no mask: as without a window)
+                sv, tv = tile_of(vs, (win >> 5) & 31, (win >> 15) & 31)
+                tile = (su, px * div + tu, sv, py + tv)
+                if (su or 0) > 64 * div:  # (wider than its page: a 16-bit image's, the polygon left as it is)
+                    tile = None
             pix = [(px * div + (w & 0xFF), py + ((w >> 8) & 0xFF)) for w in ws]
+            if tile:  # (the tile's corners, on its repeating axes, in place of the polygon's texels)
+                su, x0, sv, y0 = tile
+                pix = [(x0 if su else x, y0 if sv else y) for x, y in pix] +                       [(x0 + su - 1 if su else x, y0 + sv - 1 if sv else y) for x, y in pix]
             hit = []
             for (x, y) in pix:  # the image holding the texel, inside this page (one texel past an edge: the
                 for slack in (0, 1):  # polygon's far edge)
@@ -657,19 +716,22 @@ class Converter:
                 parent.setdefault(i, i)
             for i in hit[1:]:
                 parent[root(i)] = root(hit[0])
-            tex.append((p, T, C, ws, depth, div, pix, hit[0], (px, py)))
-        clusters = {}
-        for p, T, C, ws, depth, div, pix, i, page in tex:  # (an image wider than a page: a cluster per page)
-            c = clusters.setdefault((root(i), page, depth), {'depth': depth, 'box': None, 'polys': []})
+            tex.append((p, T, C, ws, depth, div, pix, hit[0], (px, py), tile))
+        for p, T, C, ws, depth, div, pix, i, page, tile in tex:  # (an image wider than a page: a cluster per page)
+            c = clusters.setdefault((root(i), page, depth), {'depth': depth, 'box': None, 'polys': [], 'align': [1, 1]})
             for x, y in pix:
                 b = c['box']
                 c['box'] = [x, y, x, y] if b is None else [min(b[0], x), min(b[1], y), max(b[2], x), max(b[3], y)]
-            c['polys'].append((p, T, C, ws, pix))
+            if tile:
+                c['align'] = [max(c['align'][0], tile[0] or 1), max(c['align'][1], tile[2] or 1)]
+            c['polys'].append((p, T, C, ws, pix[:T], tile))
         # crop to the texels used, in VRAM units; biggest first
         cl = list(clusters.values())
         for c in cl:
             div = (4, 2, 1)[c['depth']]
             x0, y0, x1, y1 = c['box']
+            ax, ay = c['align']  # (texels: the crop starts on it, the place keeps it)
+            x0, y0 = x0 // ax * ax, y0 // ay * ay
             c['vx'] = x0 // div
             c['vy'] = y0
             c['vw'] = (x1 // div) - c['vx'] + 1
@@ -683,17 +745,23 @@ class Converter:
             ok = True
             for c in cl:
                 w, h = -(-c['vw'] // c['scale']), -(-c['vh'] // c['scale'])
-                spot = trial.find(w, h)
+                w += w * h & 1  # (an even number of words: TM2's loader reads each TIM's pixels in 4-byte steps)
+                ax, ay = c['align']
+                reach = 64 if w <= 64 else 256 // (4, 2, 1)[c['depth']]  # (u 0..255 from its page's edge)
+                spot = trial.find(w, h, xstep=max(1, ax // (4, 2, 1)[c['depth']]), ystep=ay if ay > 1 else None,
+                                  reach=reach)
                 if spot is None:
                     ok = False
+                    failed = c if w > reach or h > 256 else None  # (one that can never fit at this size)
                     break
                 c['nx'], c['ny'] = spot
             if ok:
                 space = trial
                 break
-            # shrink the biggest cluster at the least shrink (half, then a quarter)
-            for c in sorted(cl, key=lambda c: (c['scale'], -c['vw'] * c['vh'])):
-                if c['scale'] < 4:
+            # shrink the one that can never fit as it is, else the biggest cluster at the least shrink (half, then a
+            # quarter)
+            for c in ([failed] if failed else []) + sorted(cl, key=lambda c: (c['scale'], -c['vw'] * c['vh'])):
+                if c['scale'] < 4 and c['align'] == [1, 1]:  # (an image with a tile keeps its size: its window's)
                     c['scale'] *= 2
                     shrunk[c['scale']] = shrunk.get(c['scale'], 0) + 1
                     break
@@ -704,7 +772,7 @@ class Converter:
         # palettes: each 16 or 256 entries a polygon names, moved too
         cluts = {}
         for c in cl:
-            for p, T, C, ws, pix in c['polys']:
+            for p, T, C, ws, pix, tile in c['polys']:
                 cw = ws[0] >> 16
                 if (cw, c['depth']) not in cluts:
                     n = 16 if c['depth'] == 0 else 256
@@ -717,18 +785,34 @@ class Converter:
             out_tims.append((None, tim_bytes(2, x, y, len(px) // 2, 1, px)))
         # the moved images (pixels resampled where shrunk), and the polygons' new texture words
         remap = {}
+        self.shrunk_polys = set()  # (tests: the polygons whose image was shrunk)
         for c in cl:
             div = (4, 2, 1)[c['depth']]
             s = c['scale']
             w, h = -(-c['vw'] // s), -(-c['vh'] // s)
+            w += w * h & 1
             if s == 1:
                 px = v1.rect(c['vx'], c['vy'], w, h)
             else:
-                px = shrink(v1, c['vx'], c['vy'], c['vw'], c['vh'], c['depth'], s)
+                px = shrink(v1, c['vx'], c['vy'], c['vw'], c['vh'], c['depth'], s, w)
             out_tims.append((None, tim_bytes(2, c['nx'], c['ny'], w, h, px)))
             pagex, pagey = c['nx'] // 64 * 64, c['ny'] // 256 * 256
-            for p, T, C, ws, pix in c['polys']:
+            for p, T, C, ws, pix, tile in c['polys']:
                 (cx, cy), _ = cluts[(ws[0] >> 16, c['depth'])]
+                tpage = (ws[1] >> 16 & 0xFFE0) | (pagex // 64) | ((pagey // 256) << 4)
+                if tile:  # on a repeating axis the UVs as they were (the window sets the bits above the tile) and the
+                    su, x0, sv, y0 = tile  # window's offset the tile's new place; on the other, moved
+                    ox, oy = c['nx'] * div + (x0 - c['vx'] * div) - pagex * div, c['ny'] + (y0 - c['vy']) - pagey
+                    new = []
+                    for k, (x, y) in enumerate(pix):
+                        u = ws[k] & 0xFF if su else c['nx'] * div + (x - c['vx'] * div) - pagex * div
+                        v = ws[k] >> 8 & 0xFF if sv else c['ny'] + (y - c['vy']) - pagey
+                        hi = (cx // 16) | (cy << 6) if k == 0 else tpage if k == 1 else ws[k] >> 16
+                        new.append(max(0, min(255, u)) | max(0, min(255, v)) << 8 | hi << 16)
+                    new.append(0xE2000000 | (((256 - su) >> 3) if su else 0) | (((256 - sv) >> 3) << 5 if sv else 0)
+                               | ((ox >> 3) << 10 if su else 0) | ((oy >> 3) << 15 if sv else 0))
+                    remap[p] = new
+                    continue
                 new = []
                 for k, (x, y) in enumerate(pix):
                     u = (c['nx'] * div + (x - c['vx'] * div) // s) - pagex * div
@@ -737,9 +821,11 @@ class Converter:
                     if k == 0:
                         hi = (cx // 16) | (cy << 6)
                     elif k == 1:
-                        hi = (ws[1] >> 16 & 0xFFE0) | (pagex // 64) | ((pagey // 256) << 4)
+                        hi = tpage
                     new.append((max(0, min(255, u)) | max(0, min(255, v)) << 8) | hi << 16)
                 remap[p] = new
+                if s > 1:
+                    self.shrunk_polys.add(p)
         keys = []
         body = b''
         nk = 0
@@ -853,6 +939,8 @@ class Converter:
                 data = bytearray()
                 for p, ln in m1.polys(o):
                     rec = bytearray(m1.d[p:p + ln])
+                    if p in remap and rec[0] & 0x80 and len(remap[p]) == rec[0] & 0x7F:  # (a window no longer
+                        rec[0] &= 0x7F                                                   # needed: off, its word unread)
                     if p in remap:
                         C = m1.u8(p + 1)
                         for k, w in enumerate(remap[p]):
@@ -980,12 +1068,12 @@ def tm1_box(mat, lo, hi):
     return bytes(b)
 
 
-def shrink(v, x, y, w, h, depth, s=2):
-    """1/s size copy of a VRAM rectangle (nearest texel), in the same pixel depth"""
+def shrink(v, x, y, w, h, depth, s=2, ow=None):
+    """1/s size copy of a VRAM rectangle (nearest texel), in the same pixel depth (ow: the copy's width, padded)"""
     w2, h2 = -(-w // s), -(-h // s)
     rows = []
     for j in range(h2):
-        src = v.w[(y + s * j) * 1024 + x:(y + s * j) * 1024 + x + w]
+        src = v.w[(y + s * j) * v.stride + x:(y + s * j) * v.stride + x + w]
         if depth == 2:
             row = src[0::s]
         else:  # pixels packed 4 (4-bit) or 2 (8-bit) to a word: take every other pixel
@@ -994,8 +1082,8 @@ def shrink(v, x, y, w, h, depth, s=2):
             pix = pix[0::s]
             pix += [0] * (-len(pix) % per)
             row = [sum(pix[i + k] << (bits * k) for k in range(per)) for i in range(0, len(pix), per)]
-        row = (row + [0] * w2)[:w2]
-        rows.append(struct.pack('<%dH' % w2, *row))
+        row = (row + [0] * (ow or w2))[:ow or w2]
+        rows.append(struct.pack('<%dH' % (ow or w2), *row))
     return b''.join(rows)
 
 
@@ -1350,8 +1438,8 @@ def starts(nodes, n=15):
 
 
 # ------------------------------------------------------------------ one level
-def convert(tm1, tm2, level, mods, ground):
-    stem, mid, name, sky = LEVELS[level]
+def convert(tm1, tm2, level, mods, ground, sky):
+    stem, mid, name, _ = LEVELS[level]
     print(f'{name} ({stem}):')
     cv = Converter(tm1, tm2, stem)
     polys = []
@@ -1405,14 +1493,18 @@ def convert(tm1, tm2, level, mods, ground):
         f.write(f'surfaces = {len(gd.surfs)}\n')
         if gd.fall_limit() is not None:
             f.write(f'fall_limit = {gd.fall_limit()}\n')
-    if not os.path.exists(os.path.join(d, 'card.bmp')):
-        clone_arena.write_bmp(os.path.join(d, 'card.bmp'), 344, 260, sky)
-    if not os.path.exists(os.path.join(d, 'lineup.bmp')):
-        clone_arena.write_bmp(os.path.join(d, 'lineup.bmp'), 320, 240, sky)
-    ini = os.path.join(d, 'mod.ini')
-    if not os.path.exists(ini):
-        with open(ini, 'w', newline='\n') as f:
-            f.write(f'[mod]\nid = {mid}\nname = {name}\nkind = arena\nuid = {os.urandom(16).hex()}\ngame_version = 1\n')
+    # the pictures: in-game shots of the converted arena (tools/tm1/pictures), copied as they are, so every player's
+    # mod is the same files (online compares a mod's files, pictures included)
+    for pic, pw, ph in (('card.bmp', 344, 260), ('lineup.bmp', 320, 240)):
+        src = os.path.join(HERE, 'pictures', 'tm1-' + level, pic)
+        if os.path.exists(src):
+            shutil.copyfile(src, os.path.join(d, pic))
+        elif not os.path.exists(os.path.join(d, pic)):
+            clone_arena.write_bmp(os.path.join(d, pic), pw, ph, sky)
+    # the same uid every time and on every PC (a remade mod is the same mod for profiles and online): its number
+    uid = tm1_disc.mod_uid(mid)
+    with open(os.path.join(d, 'mod.ini'), 'w', newline='\n') as f:
+        f.write(f'[mod]\nid = {mid}\nname = {name}\nkind = arena\nuid = {uid}\ngame_version = 1\n')
     print(f'  {d}: done')
 
 
@@ -1420,13 +1512,15 @@ def main():
     if len(sys.argv) < 4:
         raise SystemExit(__doc__)
     tm1 = tm1_disc.Disc(sys.argv[1])
+    tm1.require_usa()
     tm2 = clone_arena.Disc(sys.argv[2])
     levels = sys.argv[4:] or list(LEVELS)
-    grounds = tm1_exe.Tm1Exe(tm1).levels()
+    exe = tm1_exe.Tm1Exe(tm1)
+    grounds, skies = exe.levels(), exe.sky_colors()
     for lv in levels:
         if lv not in LEVELS:
             raise SystemExit(f'{lv}: not a TM1 level ({", ".join(LEVELS)})')
-        convert(tm1, tm2, lv, sys.argv[3], grounds[TM1_LEVEL[lv]])
+        convert(tm1, tm2, lv, sys.argv[3], grounds[TM1_LEVEL[lv]], skies[TM1_LEVEL[lv]])
 
 
 if __name__ == '__main__':
