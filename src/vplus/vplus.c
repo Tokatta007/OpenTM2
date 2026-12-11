@@ -128,7 +128,7 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_BAL_THUMPER] = { "bal_thumper", "Thumper balancing", VP_CAT_CHARACTERS,
         "Special recharges in 75 seconds instead of 80. No second special while his flame still burns (it cost energy for nothing)." },
     [VP_BAL_SHADOW] = { "bal_shadow", "Shadow balancing", VP_CAT_CHARACTERS,
-        "Fixes Shadow's special doing extra damage on slopes: 25 at most, the original amount, the same everywhere." },
+        "Special recharges in 30 seconds instead of 20. Fixes his special doing extra damage on slopes (25 at most, as originally)." },
     [VP_TASER_LOW] = { "taser_low", "Taser Visual Fix", VP_CAT_BUG_FIX,
         "Outlaw 2's taser starts lower, from her light bar, so it connects with her car." },
     [VP_CAMERA_WALLS] = { "camera_walls", "Camera inside the arena", VP_CAT_BUG_FIX,
