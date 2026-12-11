@@ -1200,7 +1200,7 @@ class Tm1Ground:
         self.sec = [dict(g[i]) for i in order]
         last = self.sec[-1]
         last.update(x=-32000, y=-32000, w=64000, l=64000)  # (TM1's catch-all covers the level; this, everything)
-        self.ground = [(vs, plane(vs)) for _, vs in polys if (plane(vs) or ((0, 0, 0), 0))[0][2] > FLAT]
+        self.ground = [(vs, plane(vs)) for _, vs in polys if abs((plane(vs) or ((0, 0, 0), 0))[0][2]) > FLAT]
         self.surfs = [self._bridge(b) for b in data['bridges'] if b['w'] > 0 and b['l'] > 0]
         # curbs: raised rectangles (sidewalk blocks) over the floor under them
         for c in data.get('curbs', []):
@@ -1486,6 +1486,8 @@ def convert(tm1, tm2, level, mods, ground, sky):
     with open(os.path.join(d, 'arena.ini'), 'w', newline='\n') as f:
         f.write('[arena]\n')
         f.write(f'name = {name}\n')
+        if tuple(sky) == (60, 45, 20):  # (Freeway's: Amazonia's too, which the game knows by that color and draws in its
+            sky = (60, 45, 21)          # lava's red, vplus/fixes.c vp_ViewSetBgColor; one step bluer looks the same)
         f.write(f'sky = {sky[0]}, {sky[1]}, {sky[2]}\n')
         f.write(f'points = {len(gd.nodes)}\n')
         f.write(f'starts = {", ".join(map(str, gd.starts))}\n')

@@ -669,8 +669,9 @@ static void execute(void)
         if (w && h) {
             static int log = -1; /* (tests: TM2PC_VRAM_LOG=all) */
             if (log < 0) log = getenv("TM2PC_VRAM_LOG") && !strcmp(getenv("TM2PC_VRAM_LOG"), "all");
-            if (log && y + h > 256)
-                fprintf(stderr, "vram: vblank %llu fill %d,%d %dx%d\n", (unsigned long long)M.vblanks, x, y, w, h);
+            if (log && (y + h > 256 || getenv("TM2PC_VRAM_LOG_FILLS")))
+                fprintf(stderr, "vram: vblank %llu fill %d,%d %dx%d color %06x\n", (unsigned long long)M.vblanks, x, y, w, h,
+                        cmd[0] & 0xFFFFFF);
             gpu_backend->fill(x, y, w, h, cmd[0] & 0xFFFFFF);
             hdtex_vram_written(x, y, w, h);
         }

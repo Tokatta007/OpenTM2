@@ -51,11 +51,18 @@ CHARACTERS = [
     ('yellow-jacket', 'Yellow Jacket', 'Roadkill', 20, 'WH1', 'CAB_CARD', 2, 1, 43, 'male', 'napalm',
      'Molotov Cocktails'),
     ('darkside', 'Darkside', 'Sweet Tooth', 30, 'WH1', 'SEMI_CAR', 3, 10, 40, 'male', 'own', 'Death Blast (a fire beam)'),
-    ('crimson-fury', 'Crimson Fury', 'Spectre', 60, 'WH1', 'LAMBO_CA', 6, 6, 42, 'male', 'power_missile',
+    ('crimson-fury', 'Crimson Fury', 'Spectre', 60, 'WH1', 'LAMBO_CA', 6, 6, 42, 'male', 'mr_grimm',
      'Crimson Blade (a laser)'),
-    ('pit-viper', 'Pit Viper', 'Grasshopper', 90, 'WH1', 'DUNEB_CA', 7, 3, 46, 'female', 'mega_napalm',
+    ('pit-viper', 'Pit Viper', 'Grasshopper', 90, 'WH1', 'DUNEB_CA', 7, 3, 46, 'female', 'freeze_missile',
      'Sizzle (green acid)'),
 ]
+# first drafts of the specials with today's templates, the nearest each comes to the planned one (new behavior needs
+# game code: docs in the user's plan): Crimson Fury's laser as Mr. Grimm's straight shot (fastest, longer reach, a
+# little under his 40 damage); Yellow Jacket's molotov as napalm burning twice as long; Pit Viper's venom as a short
+# freeze (the planned 60% slow for 5 s costs about as much as 2 s stopped)
+SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 34, 'special_speed': 150, 'special_life': 80},
+                   'yellow-jacket': {'special_damage': 12, 'special_burn_time': 200},
+                   'pit-viper': {'special_freeze_time': 120, 'special_freeze_damage': 7}}
 
 # the base cars' track width, front and rear axle, and roof height (the decomp's docs/CAR_STATS.md)
 BASE_SIZE = {'Outlaw 2': (52, 58, 62, 32), 'Thumper': (52, 59, 75, 32), 'Spectre': (52, 48, 62, 32),
@@ -189,6 +196,7 @@ base = {base}
 special = {special}
 scream = {scream}
 """.format(base=base, tm1=tm1_special, special=special, scream=scream)
+    text += ''.join('%s = %d\n' % kv for kv in SPECIAL_NUMBERS.get(ident, {}).items())
     # TM1's own numbers for this car (its program, tm1_exe.py). Most have the same scale in both games (the 9 cars
     # in both have nearly the same top speed, acceleration, slide speed, steering, size and ride height); health,
     # mass and brakes are scaled as TM2 changed them on those 9 cars.
