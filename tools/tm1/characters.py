@@ -50,8 +50,8 @@ CHARACTERS = [
     # id, name, base (PLACEHOLDER), TM1 kind, level, card, bio, portrait, sound, scream, special (PLACEHOLDER), TM1's
     ('yellow-jacket', 'Yellow Jacket', 'Roadkill', 20, 'WH1', 'CAB_CARD', 2, 1, 43, 'male', 'napalm',
      'Molotov Cocktails'),
-    ('darkside', 'Darkside', 'Sweet Tooth', 30, 'WH1', 'SEMI_CAR', 3, 10, 40, 'male', 'own', 'Death Blast (a fire beam)'),
-    ('crimson-fury', 'Crimson Fury', 'Spectre', 60, 'WH1', 'LAMBO_CA', 6, 6, 42, 'male', 'mr_grimm',
+    ('darkside', 'Darkside', 'Hammerhead', 30, 'WH1', 'SEMI_CAR', 3, 10, 40, 'male', 'own', 'Death Blast (a fire beam)'),
+    ('crimson-fury', 'Crimson Fury', 'Spectre', 60, 'WH1', 'LAMBO_CA', 6, 6, 42, 'male', 'fire_missile',
      'Crimson Blade (a laser)'),
     ('pit-viper', 'Pit Viper', 'Grasshopper', 90, 'WH1', 'DUNEB_CA', 7, 3, 46, 'female', 'freeze_missile',
      'Sizzle (green acid)'),
@@ -60,12 +60,12 @@ CHARACTERS = [
 # game code: docs in the user's plan): Crimson Fury's laser as Mr. Grimm's straight shot (fastest, longer reach, a
 # little under his 40 damage); Yellow Jacket's molotov as napalm burning twice as long; Pit Viper's venom as a short
 # freeze (the planned 60% slow for 5 s costs about as much as 2 s stopped)
-SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 34, 'special_speed': 150, 'special_life': 80},
+SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 'special_life': 80, 'special_turn': 1},
                    'yellow-jacket': {'special_damage': 12, 'special_burn_time': 200},
-                   'pit-viper': {'special_freeze_time': 120, 'special_freeze_damage': 7}}
+                   'pit-viper': {'special_freeze_time': 120, 'special_damage': 15}}
 
 # the base cars' track width, front and rear axle, and roof height (the decomp's docs/CAR_STATS.md)
-BASE_SIZE = {'Outlaw 2': (52, 58, 62, 32), 'Thumper': (52, 59, 75, 32), 'Spectre': (52, 48, 62, 32),
+BASE_SIZE = {'Hammerhead': (86, 64, 76, 33), 'Outlaw 2': (52, 58, 62, 32), 'Thumper': (52, 59, 75, 32), 'Spectre': (52, 48, 62, 32),
              'Roadkill': (52, 52, 64, 32), 'Grasshopper': (73, 41, 54, 32), 'Sweet Tooth': (66, 56, 33, 44)}
 # the base cars, the TM2 car nearest each in TM1's stats (it gives the turning and roll-over TM1 has no number for):
 # Yellow Jacket ~ Roadkill, Darkside ~ Sweet Tooth (Hammerhead's base would let him drive over cars), Crimson Fury ~
