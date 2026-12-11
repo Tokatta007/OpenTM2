@@ -151,6 +151,16 @@ int mod_specials_fire(uint32_t car, int human)
     return 1;
 }
 
+/* weaponFireSpecial's new projectile idx (profile/feat_hooks.c feat_Special): a venom shot's trail green (the freeze
+ * missile's is blue: missileSetTrailColor, as the game colors each missile's) */
+void mod_specials_shot(uint32_t car, int human, int idx)
+{
+    int s = slot_of(car, human);
+    const ModStats *st = s >= 0 ? stats_of(s) : NULL;
+    if (!st || st->port_special != MOD_PS_VENOM || r16(GA(0x801A5B08u) + 980u * (uint32_t)idx + 2) != 14) return;
+    guest_call(GA(0x800D8A7Cu), (uint32_t)idx, 40, 230, 40);
+}
+
 /* a projectile's hit (feat_WeaponHit): a venom car's special on another car */
 void mod_specials_hit(int shooter_slot, int victim_id, int victim_slot, int type, int special)
 {

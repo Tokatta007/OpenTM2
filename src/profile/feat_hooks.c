@@ -149,6 +149,11 @@ void feat_Special(CPU *c) /* sub_80105A7C(car, human): the car's special */
     tag_before();
     F_80105A7C_orig(c);
     tag_after(rear, 1);
+    void mod_specials_shot(uint32_t car, int human, int idx); /* vplus/mod_specials.c: a venom shot's look */
+    for (int i = 0; i < PROJ_N; i++) {
+        uint16_t life = mem_r16(&M.cpu, PROJECTILES + (uint32_t)i * PROJECTILE_SIZE + 4);
+        if (life && life != lives_before[i]) mod_specials_shot(car, human, i);
+    }
     if (mem_r16(&M.cpu, ammo_own) == before) { /* (a refund, as Twister's while her tornado runs: not a use) */
         if (!human) vp_ai_spam_used(car, human, 0);
         else four_special_fired(car); /* (the far camera: Grasshopper's hop) */
