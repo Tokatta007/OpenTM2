@@ -59,7 +59,7 @@ typedef struct {
 void hw_timer_counts(uint32_t *get, const uint32_t *set); /* runtime/hw.c */
 /* The port's own game state kept with the machine: its gameplay blocks (killcam_keep, vplus/fixes.c), its
  * gameplay clock (VBlanks the replays leave out: vp_gv) and its random numbers (vp_rand: in guest RAM) */
-#define KEEP_MAX 128
+#define KEEP_MAX 256
 static struct { void *p; size_t n; } keep[KEEP_MAX];
 static int keep_n;
 static size_t keep_bytes;
