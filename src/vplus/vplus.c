@@ -40,6 +40,7 @@ const VpChangeId vp_menu_order[VP_COUNT] = {
 
 static const char *const carsel_multi_values[3] = {"original", "split", "shared"};
 static const char *const kill_cam_values[4] = {"off", "1", "2", "3"}; /* (the final kill cam's shots; an older "on": 3) */
+static const char *const far_cam_values[3] = {"off", "far", "farthest"}; /* (the specials' camera; an older "on": farthest) */
 
 const VpChange vp_changes[VP_COUNT] = {
     [VP_PAUSE_QUIT_BOOM] = { "pause_quit_boom", "Pause menu boom", VP_CAT_BUG_FIX,
@@ -127,7 +128,7 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_BAL_THUMPER] = { "bal_thumper", "Thumper balancing", VP_CAT_CHARACTERS,
         "Special recharges in 75 seconds instead of 80. No second special while his flame still burns (it cost energy for nothing)." },
     [VP_BAL_SHADOW] = { "bal_shadow", "Shadow balancing", VP_CAT_CHARACTERS,
-        "Fixes Shadow's special doing extra damage on slopes: 25 at most, the original amount, the same everywhere." },
+        "Special recharges in 30 seconds instead of 20. Fixes his special doing extra damage on slopes (25 at most, as originally)." },
     [VP_TASER_LOW] = { "taser_low", "Taser Visual Fix", VP_CAT_BUG_FIX,
         "Outlaw 2's taser starts lower, from her light bar, so it connects with her car." },
     [VP_CAMERA_WALLS] = { "camera_walls", "Camera inside the arena", VP_CAT_BUG_FIX,
@@ -147,8 +148,10 @@ const VpChange vp_changes[VP_COUNT] = {
         "pickups, so bombs can't get stuck behind one." },
     [VP_BAL_AI_LAVA] = { "bal_ai_lava", "Computer cars burn in lava", VP_CAT_BALANCING,
         "In Challenge Matches and Survival, computer cars burn in lava like players (unless hazards are off)." },
-    [VP_AUTO_FAR_CAM] = { "auto_far_cam", "Far camera for specials", VP_CAT_BATTLE,
-        "Twister's tornado and Grasshopper's leap switch to the far camera, then back to yours when it ends." },
+    /* off by default since v1.1.20 (the user's 2026-12-09); a new ini name, so v1.1.19's saved "auto_far_cam = on" is dropped */
+    [VP_AUTO_FAR_CAM] = { "far_cam_specials", "Far camera for specials", VP_CAT_BATTLE,
+        "Twister's tornado and Grasshopper's leap switch to the far or farthest camera, then back to yours when it ends.",
+        far_cam_values, 3, 0 },
     [VP_BAL_AI_SPAM] = { "bal_ai_spam", "Computer car attack limit", VP_CAT_BALANCING,
         "Computer cars use their special and their freeze, mines, napalm, or volley at most 3 times each in 8 seconds." },
     [VP_FIRE_KILLS] = { "fire_kills", "Deadly fire", VP_CAT_OPTIONAL,
@@ -267,7 +270,7 @@ void vp_ini_key(const char *key, const char *val)
             int found = 0;
             for (int v = 0; v < vp_changes[i].value_count; v++)
                 if (!strcmp(val, vp_changes[i].values[v])) { overrides[i] = v; found = 1; }
-            if (!found && parse_bool(val, &b)) overrides[i] = b ? vp_changes[i].plus_value : 0; /* from an older on/off */
+            if (!found && parse_bool(val, &b)) overrides[i] = b ? (i == VP_AUTO_FAR_CAM ? 2 : vp_changes[i].plus_value) : 0; /* from an older on/off */
         } else if (parse_bool(val, &b)) {
             overrides[i] = b;
         }

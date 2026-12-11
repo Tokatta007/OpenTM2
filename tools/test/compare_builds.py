@@ -79,6 +79,8 @@ SCENARIOS = {
     'mousebind': (90, 3300, dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 1500), TM2PC_TEST_P1_CAR='8', TM2PC_TEST_KEYS=','.join('%d:505' % t for t in range(30000, 62000, 1000)), **TWO),
                   {'CBTest': {'controls': ['fire_weapon_key = Mouse Left']}}),  # (Joodeh's: the mouse's left button fires Twister's special)
     'farcam_gh': (90, '1950v,2100v,2400v,3300v', dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 1500) + ',' + ','.join('%d:l2,%d:-' % (v, v + 8) for v in range(1900, 3400, 150)), TM2PC_TEST_P1_CAR='4', **TWO), {}),  # (Grasshopper: her leap's far camera)
+    'farcam_press': (90, '1950v,2100v,2400v', dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 1500) + ',' + ','.join('%d:l2,%d:-' % (v, v + 8) for v in range(1900, 3400, 150)).replace('2050:l2', '2000:select+up,2008:-,2050:l2'),
+                                                     TM2PC_TEST_P1_CAR='8', **TWO), {}),  # (Oaf's: a press during the tornado keeps the player's view; CB_VPLUS="far_cam_specials = on")
     'two': (80, 3600, dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, **TWO), {}),
     'splitcam': (60, '1950v,2150v,2350v,2550v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_PAD1_SCRIPT='2000:select+up,2010:-,2400:select+up,2410:-',
                                                      TM2PC_PAD2_SCRIPT='2200:select+up,2210:-', **TWO), {}),  # (split screen: each player's own camera)
@@ -250,6 +252,7 @@ SCENARIOS = {
                 {'CBTest': {'custom_tournament': ['stage1 = 1, 3, 1, 14, 13']}}),  # (Dark Tooth as stage 1's boss, Los Angeles)
     'net_join': (90, 1500, dict(TM2PC_UI_SCRIPT='-,right,-,x,-,-,-,x,-,start', TM2PC_NET_SCRIPT='-,-,-,x,-,-,-,-,x,-,-,-,-,square,-,-,-,-,down,-,up,-,x,-,-,-,-,square,-,-,-,-,x,-,x,-,x,-,start,-,-,-,-,down,-,x,-,-,-,-,right,-,down,-,x,-,-,-,-,o,-,-,-,-,o,-,-,-,-,o', TM2PC_TEST_SERVERS='1', TM2PC_NET_LOCAL='1'), {}),  # (Network Play: Online, Join, a server, a chat line, a player muted and a vote to kick, a car)
     'net_host': (120, 1500, dict(TM2PC_UI_SCRIPT='-,right,-,x,-,-,-,x,-,start', TM2PC_NET_SCRIPT='-,-,-,down,-,x,-,-,-,-,down,-,x,-,-,-,-,up,-,x,-,-,-,-,triangle,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,select,-,-,-,-,o,-,-,-,-,start,-,-,-,-,x,-,-,-,-,o,-,-,-,-,o,-,-,-,-,o,-,-,-,-,o', TM2PC_PAD1_SCRIPT='1560:right,1568:-,1600:cross,1608:-', TM2PC_NET_LOCAL='1'), {}),  # (Network Play: LAN, Host, Challenge Match, Create server: a car, Edit game, Start, your page, Leave)
+    'net_pool': (40, 99999, dict(TM2PC_UI_SCRIPT='-,right,-,x,-,-,-,x,-,start', TM2PC_NET_SCRIPT='-,-,-,x,-,-,-,-,down,-,x'), {}),  # (the internet's Host Server page: the dedicated servers' pool as the masters list it)
     'multi': (90, '2610v,2740v,2870v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_TEST_KILL='2@2600', TM2PC_TEST_FEED='1,2,3,4,5,6,7',
                                      TM2PC_TEST_FEED_P1='1', **TWO), {}),  # (three kills by player 1 at once: TRIPLE KILL)
     'hunted4': (140, '3600v,4200v', dict(TM2PC_UI_SCRIPT=UI_FOUR_CHALLENGE, TM2PC_TEST_RANDOM_CAR='1', **FOUR),

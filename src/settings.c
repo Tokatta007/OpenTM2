@@ -240,7 +240,7 @@ static void video_write(FILE *f)
     fprintf(f, "draw_distance = %s\n", far[settings_video.draw_distance % 3]);
     static const char *const split[] = {"arena", "top_bottom", "side_by_side"};
     fprintf(f, "; split: the split screen: side_by_side (the default) or top_bottom (3 players: player 1's half\n"
-               "; at the left or on top). Select in a battle switches it.\n");
+               "; at the left or on top). Options > Video changes it, in a battle too.\n");
     fprintf(f, "split = %s\n", split[settings_video.split % 3]);
     fprintf(f, "; the battle HUD of players without a profile (Customize HUD; a profile keeps its own in [hud]):\n"
                "; hud_radar on/off, hud_weapons selected/full, hud_target (the targeted car's name and health)\n"

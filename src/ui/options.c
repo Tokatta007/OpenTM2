@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <SDL3/SDL.h>
 #include <psyz/video.h>
 #include <psyz/spu.h>
@@ -1137,7 +1138,14 @@ static void set_hud(int a, int v)
 static void set_sides(int a, int v) { (void)a; settings_video.menu_sides = v; changed |= SAVE_VIDEO; }
 static const char *const split_values[] = {"TOP AND BOTTOM", "SIDE BY SIDE"}; /* (1, 2: "by arena", 0, is gone) */
 static int get_split(int a) { (void)a; return settings_video.split == 1 ? 0 : 1; }
-static void set_split(int a, int v) { (void)a; settings_video.split = v ? 2 : 1; changed |= SAVE_VIDEO; }
+static void set_split(int a, int v)
+{
+    (void)a;
+    settings_video.split = v ? 2 : 1;
+    changed |= SAVE_VIDEO;
+    void four_split_now(void); /* vplus/four.c: in a 2-player battle, now */
+    four_split_now();
+}
 static int hud_preview_players = 1;
 static int hud_layout_classic_only(void) { return settings_video.hud_layout != 0; } /* classic: the one-view HUD only */
 static const char *const preview_values[] = {"1 PLAYER", "2 PLAYERS", "3 PLAYERS", "4 PLAYERS"};
@@ -2643,6 +2651,7 @@ static void add_tour_rows(void)
  * a playlist). Created or joined: the server's page (the players and their cars, the chat, voice chat, the host's Edit
  * game / Playlist / Start, Leave). No servers are found until the network is made; TM2PC_TEST_SERVERS fills the
  * browser (and a joined server) with sample ones for the pages' tests. */
+enum { CHAT_TYPE_MAX = 100 }; /* a chat line's letters (40 until v1.1.19; Joodeh's request; SES_CHAT_MAX is the wire's) */
 enum { NET_LAUNCH = -5, NET_CARSEL = -4, NET_BACK = -3, NET_REBUILD = -2, NET_PLAYLIST_MAX = 16, NET_CHAT_LINES = 40, NET_SERVERS_MAX = 64 };
 static const char *const net_game_values[NET_GAMES] = {"CHALLENGE MATCH", "CO-OP TOURNAMENT", "SURVIVAL", "VERSUS TOURNAMENT"};
 /* the games of many players: Challenge Match, Versus Tournament (the co-op ones: 4 players; the computer cars and teams
@@ -2750,10 +2759,11 @@ int netplay_lan_results(LobbyListing *out, int max);      /* the servers that an
 static NetServer net_list[NET_SERVERS_MAX];
 static int net_totals[3];           /* servers and players online (the browser's top), the dedicated servers free */
 static int net_list_n;
-static char net_chat[NET_CHAT_LINES][64];
+static char net_chat[NET_CHAT_LINES][72];
 static int net_chat_scroll;         /* lines up from the newest (the right stick) */
 static int net_target = -1;         /* the lobby's cell a player's page is about (its row) */
 static unsigned net_muted, net_kicked; /* the sample players muted, kicked (bits) */
+static int net_lobby_time_warned;   /* a pool's dedicated server warned its lobby time is nearly up (its removal: told why) */
 static unsigned net_mute_node;          /* the machines this PC muted (bits: the lobby's and the Players menu's; their voice and chat dropped) */
 enum { NET_REMOTE_MAX = 15 };
 static struct { char name[32]; int team, car, host; } net_remote[NET_REMOTE_MAX]; /* the others on the server (a sample's) */
@@ -3045,8 +3055,23 @@ static void net_countdown_show(int n) /* every machine: a new second (or the sto
 }
 static void net_chat_add(const char *who, const char *text)
 {
-    if (net_chat_n == NET_CHAT_LINES) { memmove(net_chat[0], net_chat[1], sizeof net_chat[0] * (NET_CHAT_LINES - 1)); net_chat_n--; }
-    snprintf(net_chat[net_chat_n++], sizeof net_chat[0], "%s: %s", who, text);
+    /* a long line (chat lines up to CHAT_TYPE_MAX, Joodeh's request): wrapped at a space into more rows, the next ones
+     * indented */
+    char all[SES_CHAT_MAX + LOBBY_NAME + 8];
+    snprintf(all, sizeof all, "%s: %s", who, text);
+    enum { WRAP = 60 };
+    for (const char *p = all, *start = all; *p; start = p) {
+        size_t n = strlen(p), cut = n;
+        int more = start != all;
+        if (n + (more ? 3 : 0) > WRAP) {
+            cut = WRAP - (more ? 3 : 0);
+            while (cut > 20 && p[cut] != ' ') cut--;
+            if (p[cut] != ' ') cut = WRAP - (more ? 3 : 0);
+        }
+        if (net_chat_n == NET_CHAT_LINES) { memmove(net_chat[0], net_chat[1], sizeof net_chat[0] * (NET_CHAT_LINES - 1)); net_chat_n--; }
+        snprintf(net_chat[net_chat_n++], sizeof net_chat[0], "%s%.*s", more ? "   " : "", (int)cut, p);
+        for (p += cut; *p == ' '; p++) {}
+    }
     if (!strcmp(who, "SERVER") || !strcmp(who, NET_CHAT_COUNTDOWN)) fprintf(stderr, "network: (chat) %s\n", text); /* (the
                                                                           * server's own lines, the countdown: the log too) */
 }
@@ -3526,6 +3551,10 @@ static void net_send_settings(void) /* (host) the game as it is now; (a dedicate
 }
 static int ded_max_players(void); /* (below, with dedicated.ini) */
 static void ded_name_back(Lobby *l); /* (below: its dedicated.ini name again) */
+static int ded_pool(void);           /* (below: one of the shared pool) */
+static int ded_lobby_minutes(void);  /* (below: the pool's lobby time, 0 none) */
+static void ded_claim_write(Lobby *l); /* (below: its host's address, for the other servers on this machine) */
+static int ded_claims(const char *addr); /* (below: that address hosts another one) */
 static void net_owner_send(void) { net_owner_sending = 1; net_send_settings(); net_owner_sending = 0; }
 static void net_take_settings(const NetSettings *s) /* the game of these settings this machine's (the overrides: its own copy) */
 {
@@ -3609,15 +3638,40 @@ static void ded_update_frame(Lobby *l)
         if (now - last >= 15 * 60000) last = now, update_check_again();
     }
 }
+/* (a pool's dedicated server, each lobby frame) the lobby time (the user's 2026-12-09; 20 from 2026-12-10): 20 minutes in the lobby with no
+ * match started, everyone back to the server list, so nobody keeps one by sitting in it. A match started (or its
+ * countdown) starts the time again; a minute before, the lobby is told. */
+static void ded_lobby_time_frame(Lobby *l)
+{
+    static Uint64 since;
+    static int warned;
+    Uint64 now = SDL_GetTicks();
+    int minutes = ded_lobby_minutes(), someone = 0;
+    for (int k = 0; k < SES_MAX_NODES; k++) someone |= k != lobby_node(l) && lobby_view(l)->m[k].present;
+    if (!minutes || !someone || netplay_in_match() || net_pl_in_run || net_countdown > 0) { since = now, warned = 0; return; }
+    Uint64 limit = (Uint64)minutes * 60000u;
+    if (!warned && now - since >= limit - 60000u) {
+        warned = 1;
+        lobby_chat(l, "No match started in a while: this server goes back to the list in 1 minute. Start a match to keep it.");
+        fprintf(stderr, "dedicated: the lobby time: 1 minute left\n");
+    }
+    if (now - since < limit) return;
+    fprintf(stderr, "dedicated: the lobby time is up (%d minutes, no match): everyone back to the list\n", minutes);
+    for (int k = 0; k < SES_MAX_NODES; k++)
+        if (k != lobby_node(l) && lobby_view(l)->m[k].present) lobby_kick(l, k);
+    since = now, warned = 0;
+}
 static void ded_owner_frame(Lobby *l)
 {
     ded_update_frame(l);
+    if (ded_pool()) { ded_lobby_time_frame(l); ded_claim_write(l); }
     NetSettings *const owned = &ded_owned;
     static uint8_t buf[LOBBY_OWN_MAX];
     static int told = -1;
     int kind, n;
     if (lobby_owner(l) != told) { /* (another host: the server's game to them; nobody in: its own settings again) */
         told = lobby_owner(l);
+        if (told < 0 && !netplay_in_match()) lobby_mods_uploads_clear(); /* (nobody in: its host's mods gone) */
         if (told >= 0) ded_reply(l);
         else if (ded_owned_set && !netplay_in_match()) ded_defaults_back(l);
         else if (ded_owned_set) told = -2; /* (a match on: after it) */
@@ -3806,6 +3860,7 @@ static int net_sync(void)
     if (!l || !net_in_server) return -1;
     int out = -1;
     int st = lobby_status(l);
+    if (netplay_in_match()) net_lobby_time_warned = 0; /* (a match started after the warning: the time starts again) */
     if (pool_claiming) { /* (a dedicated server being taken) */
         int to = pool_frame(l, st);
         if (to != -1) return to;
@@ -3814,13 +3869,17 @@ static int net_sync(void)
         static const char *const why[] = {NULL, NULL, "Another version of the game: both need the same build.",
                                           "The server is full.", "You are banned from this server for now (up to 3 hours).",
                                           "The server cannot be reached.", "You were removed from the server.",
-                                          "Wrong password. This server is private: type its password."};
+                                          "Wrong password. This server is private: type its password.",
+                                          "You already host a dedicated server. One per player."};
         if (st >= LOBBY_REFUSED_BUILD && why[st]) {
             const char *say = st == LOBBY_REFUSED_BUILD && update_state() == UPDATE_READY /* (updated, not restarted) */
                                   ? "The new version is in place: restart the game to play online." : why[st];
             if (st == LOBBY_REFUSED_PASSWORD && !net_pw_asked && net_last_join[0]) /* (joined by address, a friend's server:
                                                                                      * never asked) */
                 say = "This server is private: type its password.";
+            if (st == LOBBY_KICKED && net_lobby_time_warned) /* (a pool's dedicated server: its lobby time) */
+                say = "No match started in a while: the dedicated server is free for others again.";
+            net_lobby_time_warned = 0;
             net_chat_add("SERVER", say);
             fprintf(stderr, "network: %s\n", say);
             netplay_leave();
@@ -3852,6 +3911,8 @@ static int net_sync(void)
         out = NET_REBUILD;
     }
     if (!lobby_is_host(l)) { /* the server's mods: missing ones asked about, downloaded, or the server left */
+        const char *said = lobby_mods_note(); /* (a dedicated server it hosts: its mods sent up) */
+        if (said) { net_chat_add("SERVER", said); out = NET_REBUILD; }
         const char *why = "";
         long done = 0, total = 0;
         int ms = lobby_mods_state(&done, &total, &why);
@@ -4020,7 +4081,9 @@ static int net_sync(void)
     for (int sp, k = net_chat_seen; ; k++) { /* the chat's new lines */
         const char *t;
         if (!lobby_chat_lines(l, k, &sp, &t)) break;
-        const char *who = sp == lobby_node(l) ? player_name(0) : sp >= 0 && sp < SES_MAX_NODES && v->m[sp].count ? v->m[sp].p[0].name : "?";
+        const char *who = sp == lobby_node(l) ? player_name(0) : sp >= 0 && sp < SES_MAX_NODES && v->m[sp].count ? v->m[sp].p[0].name
+                        : sp == lobby_host_node(l) && lobby_owner(l) >= 0 ? "SERVER" : "?"; /* (a dedicated server's own: no player) */
+        if (!strcmp(who, "SERVER") && !strncmp(t, "No match started in a while", 27)) net_lobby_time_warned = 1;
         net_chat_add(who, t);
         net_chat_seen = k + 1;
         out = NET_REBUILD;
@@ -4508,11 +4571,12 @@ static int pool_frame(Lobby *l, int st) /* (getting one, each lobby frame) this 
     fprintf(stderr, "network: the pool: not that one (status %d, its host machine %d)\n", st, lobby_owner(l));
     netplay_leave();
     net_in_server = 0;
-    if (pool_join_next()) return NET_REBUILD;
+    if (st != LOBBY_REFUSED_OWNS && pool_join_next()) return NET_REBUILD; /* (one per player: the others would say the same) */
     pool_claiming = 0;
     pool.asked = 0;
     pool_server_back();
-    net_chat_add("SERVER", "No dedicated server is free now.");
+    net_chat_add("SERVER", st == LOBBY_REFUSED_OWNS ? "You already host a dedicated server. One per player."
+                                                    : "No dedicated server is free now.");
     return PAGE_NET_MODE;
 }
 static void net_host_rows(void)
@@ -5356,7 +5420,7 @@ static int net_action(int act, int arg)
     case ACT_NET_SAY:
         name_start(0);
         naming.game_type = 4;
-        naming.max = 40;
+        naming.max = CHAT_TYPE_MAX;
         return -1;
     case ACT_NET_GAME:
         net_hosting = 1;
@@ -6512,7 +6576,7 @@ static void build(PageId page)
         add_choice("Videos", "The sound of the intro, the endings, and the other videos.", get_volume, set_volume, 2, NULL, 11);
         add_choice("Menu sounds", "Menu cursor and select sounds.",
                    get_menu_sounds, set_menu_sounds, 0, onoff_values, 2);
-        add_choice("Even out song volumes", "Your music files play at about the loudness of the game's own music.",
+        add_choice("Even out volumes", "Your music files play at about the loudness of the game's own music.",
                    get_level_songs, set_level_songs, 0, onoff_values, 2);
         if (from_title) add_page("Custom music", PAGE_MUSIC, "Choose the music for each arena and the menus.");
         load_mics();
@@ -6737,6 +6801,10 @@ static void build(PageId page)
                 else if (vp_changes[i].category == cat && i == VP_FINAL_KILL_CAM) {
                     static const char *const shots_shown[4] = {"OFF", "1 SHOT", "2 SHOTS", "3 SHOTS"};
                     add_choice(vp_changes[i].name, vp_changes[i].description, get_change, set_change, i, shots_shown, 4)->small = 1;
+                }
+                else if (vp_changes[i].category == cat && i == VP_AUTO_FAR_CAM) { /* Gibbers's: far or farthest */
+                    static const char *const far_shown[3] = {"OFF", "FAR", "FARTHEST"};
+                    add_choice(vp_changes[i].name, vp_changes[i].description, get_change, set_change, i, far_shown, 3)->small = 1;
                 }
                 else if (vp_changes[i].category == cat && i == VP_DUPLICATE_CARS && !cars_duplicates()) { /* off until each car has its own model */
                     Row *r = add_choice(vp_changes[i].name, "Coming soon: players may pick the same vehicle.", get_planned,
@@ -7819,7 +7887,11 @@ static void draw_naming_at(const View *v, int GRID_X, int NAME_Y, int GRID_Y, in
              strlen(naming.text) < (size_t)(naming.max ? naming.max : PROFILE_NAME_MAX) ? "_" : "");
     int ns = size;
     while (ns > S(v, 12) && text_width(shown, ns) > bw - S(v, 24)) ns--; /* a long description: smaller */
-    text_draw(v->c, shown, bx + S(v, 12), text_top_for_center(by + bh / 2, ns), ns, WHITE);
+    const char *from = shown; /* still too long (a long chat line): its end, where the typing is, behind "..." */
+    char tail[sizeof shown + 4];
+    while (from[0] && from[1] && text_width(from, ns) > bw - S(v, 24) - text_width("...", ns)) from++;
+    if (from != shown) snprintf(tail, sizeof tail, "...%s", from), from = tail;
+    text_draw(v->c, from, bx + S(v, 12), text_top_for_center(by + bh / 2, ns), ns, WHITE);
     for (int r = 0; r < NAME_GRID_ROWS; r++) {
         int cy = Y(v, GRID_Y + r * CELL_H + CELL_H / 2);
         if (r < NAME_GRID_ROWS - 1) {
@@ -9348,7 +9420,7 @@ static void draw_lobby_screen(const View *v, int sel, int online)
         int first = net_chat_n - shown - (int)net_chat_pos;
         if (first < 0) first = 0;
         for (int k = 0; k < shown && first + k < net_chat_n; k++) {
-            char up[64], fit[64];
+            char up[sizeof net_chat[0]], fit[sizeof net_chat[0]];
             snprintf(up, sizeof up, "%s", net_chat[first + k]); /* (as typed: small letters, punctuation; the user's) */
             fit_text(fit, sizeof fit, up, S(v, gw - 20), S(v, 9));
             int server = !strncmp(up, "SERVER:", 7), count = up[0] == NET_CHAT_COUNTDOWN[0];
@@ -9991,13 +10063,17 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                 } else if (r->music) {
                     int t = music_playback(r->arg);
                     const char *type = playback_values[t];
-                    text_draw(c, type, X(&v, MUSIC_PLAY_X) - text_width(type, size) / 2, ty, size, ORANGE);
-                    if (t == PLAY_SONG || t == PLAY_FOLDER_RANDOM || t == PLAY_FOLDER_ORDER ||
-                        !SDL_strncasecmp(music_page_setting(r->arg), "random:", 7)) { /* (the song, or the folder) */
+                    /* centered in its column, but never over the track's name (FOLDER IN ORDER: SG's 2026-12-11) */
+                    int pw = text_width(type, size), px = X(&v, MUSIC_PLAY_X) - pw / 2, name_end = left + text_width(label, size) + S(&v, 10);
+                    if (px < name_end) px = name_end;
+                    text_draw(c, type, px, ty, size, ORANGE);
+                    /* the song, or a Random's folder (a Folder mode's is the arena's own, its name already the row's) */
+                    if (t == PLAY_SONG || (t == PLAY_RANDOM && !SDL_strncasecmp(music_page_setting(r->arg), "random:", 7))) {
                         char song[160], up[256];
                         const char *set = music_page_setting(r->arg);
                         shorten(up, sizeof up, t == PLAY_SONG ? set : strchr(set, ':') + 1, t == PLAY_SONG);
                         int sx = X(&v, MUSIC_SONG_X);
+                        if (sx < px + pw + S(&v, 10)) sx = px + pw + S(&v, 10);
                         fit_text(song, sizeof song, up, c->w - S(&v, MUSIC_SONG_MARGIN) - sx, size);
                         text_draw(c, song, sx, ty, size, ORANGE);
                     }
@@ -14233,7 +14309,15 @@ static int net_next_match(void)
  * own: a countdown once 2 players or more are in and all of them ready. Its settings: dedicated.ini beside the game
  * (name = , max_players = , lan = 0 / 1, pool = 0 / 1, port = ), else the defaults. ---- */
 extern int main_dedicated; /* main.c */
-static struct { char name[40]; int max_players, lan, pool, port, loaded; } ded = {"OpenTM2 dedicated server", 16, 0, 0, 0, 0};
+static struct { char name[40]; int max_players, lan, pool, port, loaded, lobby_minutes, mods_mb; char claims[512]; } ded = {
+    "OpenTM2 dedicated server", 16, 0, 0, 0, 0, 20, /* (the lobby time: 20 minutes, the user's 2026-12-10) */
+    50, /* (its host's mods sent up: 50 MB at most, the user's 2026-12-10) */
+#ifdef _WIN32
+    ""
+#else
+    "../claims" /* (setup.sh: /var/lib/opentm2/N, so /var/lib/opentm2/claims, shared by the servers there) */
+#endif
+};
 static void ded_load(void)
 {
     if (ded.loaded) return;
@@ -14252,6 +14336,9 @@ static void ded_load(void)
         else if (!strcmp(key, "lan")) ded.lan = atoi(val) != 0;
         else if (!strcmp(key, "pool")) ded.pool = atoi(val) != 0;
         else if (!strcmp(key, "port")) ded.port = SDL_clamp(atoi(val), 0, 65535);
+        else if (!strcmp(key, "lobby_minutes")) ded.lobby_minutes = SDL_clamp(atoi(val), 0, 24 * 60);
+        else if (!strcmp(key, "mods_mb")) ded.mods_mb = SDL_clamp(atoi(val), 0, 2000);
+        else if (!strcmp(key, "claims")) snprintf(ded.claims, sizeof ded.claims, "%s", val);
     }
     fclose(f);
     fprintf(stderr, "dedicated: %s read (\"%s\", %d players, %s)\n", path, ded.name, ded.max_players, ded.lan ? "LAN" : "online");
@@ -14277,6 +14364,8 @@ static void ded_host(void) /* (Network Play's start) its server, hosted at once;
     if (!l) { fprintf(stderr, "dedicated: the server did not start\n"); exit(1); } /* (its port taken; systemd tries again) */
     lobby_set_spectate(l, 1);
     lobby_set_pool(l, ded.pool && !ded.lan); /* (Host Server's "Dedicated") */
+    if (ded.pool && !ded.lan) lobby_set_claims(l, ded_claims); /* (one per player) */
+    lobby_mods_set_upload_limit((long)ded.mods_mb * 1048576L); /* (its host's mods sent up) */
     lobby_set_dedicated(l, 1); /* (a player in charge: its owner, net/lobby.h) */
     net_server.max_players = ded.max_players;
     ded_defaults_keep(); /* (nobody in: these again) */
@@ -14285,6 +14374,58 @@ static void ded_host(void) /* (Network Play's start) its server, hosted at once;
     fprintf(stderr, "dedicated: hosting \"%s\"\n", ded.name);
 }
 static int ded_max_players(void) { return ded.max_players; }
+static int ded_pool(void) { return main_dedicated && ded.pool && !ded.lan; }
+static int ded_lobby_minutes(void) { return ded.lobby_minutes; }
+/* One dedicated server per player (the user's 2026-12-09): each pool server on this machine keeps its host's address in
+ * a file of the claims folder (dedicated.ini's claims =; setup.sh's servers share /var/lib/opentm2/claims), rewritten
+ * every 30 s (an older one is a server that stopped: not counted). A machine whose address hosts one is refused when it
+ * would host another (lobby_set_claims). A host reached through a master's relay has the master's address: not kept. */
+enum { DED_CLAIM_WRITE_MS = 30000, DED_CLAIM_STALE_S = 120 };
+static void ded_claim_path(char *out, size_t n, int port) { snprintf(out, n, "%s/%d.txt", ded.claims, port); }
+static void ded_claim_write(Lobby *l)
+{
+    static char kept[16];
+    static Uint64 at;
+    if (!ded.claims[0]) return;
+    int o = lobby_owner(l);
+    const char *addr = o >= 0 && o < SES_MAX_NODES && lobby_view(l)->m[o].present && !lobby_node_relayed(l, o)
+                           ? lobby_view(l)->m[o].addr : "";
+    Uint64 now = SDL_GetTicks();
+    if (!strcmp(addr, kept) && (!addr[0] || now - at < DED_CLAIM_WRITE_MS)) return;
+    char path[600];
+    ded_claim_path(path, sizeof path, ded.port);
+    if (!addr[0]) {
+        remove(path);
+        fprintf(stderr, "dedicated: no host: its claim cleared\n");
+    } else {
+        SDL_CreateDirectory(ded.claims);
+        FILE *f = fopen(path, "w");
+        if (f) { fprintf(f, "%s %lld\n", addr, (long long)time(NULL)); fclose(f); }
+        if (strcmp(addr, kept)) fprintf(stderr, "dedicated: its host's claim kept (%s)\n", f ? "written" : "not written");
+    }
+    snprintf(kept, sizeof kept, "%s", addr);
+    at = now;
+}
+static int ded_claims(const char *addr) /* (lobby.c, a joining machine that would host this server) */
+{
+    if (!ded.claims[0] || !addr || !addr[0]) return 0;
+    int n = 0, found = 0;
+    char **names = SDL_GlobDirectory(ded.claims, "*.txt", 0, &n);
+    for (int i = 0; names && i < n && !found; i++) {
+        if (atoi(names[i]) == ded.port) continue; /* (its own) */
+        char path[600], ip[64] = "";
+        long long when = 0;
+        snprintf(path, sizeof path, "%s/%s", ded.claims, names[i]);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        if (fscanf(f, "%63s %lld", ip, &when) == 2 && !strcmp(ip, addr) && (long long)time(NULL) - when < DED_CLAIM_STALE_S)
+            found = 1;
+        fclose(f);
+    }
+    SDL_free(names);
+    if (found) fprintf(stderr, "dedicated: refused: that address hosts another dedicated server\n");
+    return found;
+}
 static void ded_name_back(Lobby *l)
 {
     snprintf(net_server.name, sizeof net_server.name, "%s", ded.name);
@@ -18858,7 +18999,7 @@ static const char *const np_items[5] = {"RESUME", "OPTIONS", "PLAYERS", "TEXT CH
 static int tc_on;                     /* this PC's player typing (pm_open's) */
 int ui_chat_typing(void) { return tc_on; }
 enum { TC_SHOWN = 3, TC_MS = 8000 };
-static struct { char name[24], text[48]; uint8_t col[3]; uint32_t at; } tc_line[TC_SHOWN]; /* (the newest last) */
+static struct { char name[24], text[SES_CHAT_MAX + 1]; uint8_t col[3]; uint32_t at; } tc_line[TC_SHOWN]; /* (the newest last) */
 static int tc_next = -1;              /* the next lobby chat line to show (-1: from the match's start on) */
 static const char *pm_node_name(int node); /* (below) */
 static void tc_poll(void) /* the chat's new lines: under the kill feed a while */
@@ -18962,7 +19103,7 @@ static void pm_input(void)
         if (held && !tc_was && pm_open < 0 && !pv_on && l) {
             name_start(0);
             naming.game_type = 4; /* (a chat line: v1.0.19's fix) */
-            naming.max = 40;
+            naming.max = CHAT_TYPE_MAX;
             naming.text[0] = 0;
             tc_on = 1, pm_open = 0, np_on = 0;
             pm_prev[0] = 0xFFFF; /* (its press not seen as the keyboard's) */
@@ -19056,9 +19197,9 @@ static void pm_input(void)
                 } else if (np_sel == 2) { np_on = 0; pm_sel = 0; pm_sub = -1; }
                 else if (np_sel == 3) { /* the chat's keyboard */
                     name_start(0);
-                    naming.game_type = 4; /* a chat line (its own characters, 40), not a new profile's name: its done
+                    naming.game_type = 4; /* a chat line (its own characters), not a new profile's name: its done
                                            * made a profile of every line and refused one over 16 (Tegu's, 2026-11-26) */
-                    naming.max = 40;
+                    naming.max = CHAT_TYPE_MAX;
                     tc_on = 1;
                     np_on = 0;
                     fprintf(stderr, "text chat: open\n");
@@ -19172,7 +19313,7 @@ static int pm_frame(Image *sb, int *shown)
         if (typing && M.vblanks >= strtoull(typing, NULL, 10) && strchr(typing, ':') && pm_open < 0) {
             name_start(0);
             naming.game_type = 4;
-            naming.max = 40;
+            naming.max = CHAT_TYPE_MAX;
             snprintf(naming.text, sizeof naming.text, "%s", strchr(typing, ':') + 1);
             tc_on = 1, pm_open = 0, np_on = 0;
             typing = NULL;
@@ -19213,7 +19354,7 @@ static int pm_frame(Image *sb, int *shown)
     memset(sb->px, 0, (size_t)sb->w * sb->h * 3);
     View v = view_fit(sb);
     static const uint8_t panel[3] = {10, 10, 14}, line[3] = {188, 188, 196};
-    int rect[4 * 8], nr = 0; /* (the overlay's pieces: the notes, the chat's lines, the talkers, a box or the menu) */
+    int rect[4 * 16], nr = 0; /* (the overlay's pieces: the notes, the chat's lines, the talkers, a box or the menu) */
     int np_blend[4] = {0}, np_blended = 0; /* (the online menu's words: a blended piece) */
     char text[96];
     static const uint8_t mic_on[3] = {120, 220, 120};
@@ -19269,18 +19410,37 @@ static int pm_frame(Image *sb, int *shown)
         for (int i = 0; i < TC_SHOWN; i++) {
             if (!tc_line[i].at || (uint32_t)SDL_GetTicks() - tc_line[i].at >= TC_MS) continue;
             int ls = S(&v, 10);
-            char nm[32];
+            char nm[32], row[2][sizeof tc_line[0].text];
             snprintf(nm, sizeof nm, "%s: ", tc_line[i].name);
-            while (ls > S(&v, 7) && text_width(nm, ls) + text_width(tc_line[i].text, ls) > S(&v, 300)) ls--;
-            int w = text_width(nm, ls) + text_width(tc_line[i].text, ls), x = X(&v, right) - w, cy = Y(&v, by + 9 + 18 * k);
-            draw_fill(sb, x - S(&v, 6), Y(&v, by + 18 * k), w + S(&v, 12), S(&v, 17), panel, 255);
-            TextColor nc = WHITE;
-            memcpy(nc.top, tc_line[i].col, 3), memcpy(nc.bottom, tc_line[i].col, 3);
-            text_draw(sb, nm, x, text_top_for_center(cy, ls), ls, nc);
-            text_draw(sb, tc_line[i].text, x + text_width(nm, ls), text_top_for_center(cy, ls), ls, WHITE);
-            rect[4 * nr] = x - S(&v, 6), rect[4 * nr + 1] = Y(&v, by + 18 * k), rect[4 * nr + 2] = w + S(&v, 12), rect[4 * nr + 3] = S(&v, 17);
-            nr++; /* (each line its own piece: its strip only, the game round it) */
-            k++;
+            while (ls > S(&v, 8) && text_width(nm, ls) + text_width(tc_line[i].text, ls) > S(&v, 300)) ls--;
+            /* still too wide (a long line): two rows, cut at a space */
+            int rows = 1;
+            snprintf(row[0], sizeof row[0], "%s", tc_line[i].text);
+            row[1][0] = 0;
+            if (text_width(nm, ls) + text_width(row[0], ls) > S(&v, 300)) {
+                size_t cut = strlen(row[0]);
+                while (cut > 1 && text_width(nm, ls) + text_width(row[0], ls) > S(&v, 300)) row[0][--cut] = 0;
+                size_t sp = cut;
+                while (sp > cut / 2 && tc_line[i].text[sp] != ' ') sp--;
+                if (tc_line[i].text[sp] == ' ') cut = sp, row[0][cut] = 0;
+                const char *rest = tc_line[i].text + cut;
+                while (*rest == ' ') rest++;
+                snprintf(row[1], sizeof row[1], "%s", rest);
+                rows = 2;
+                while (ls > S(&v, 7) && text_width(row[1], ls) > S(&v, 300)) ls--;
+            }
+            for (int r = 0; r < rows; r++) {
+                const char *head = r == 0 ? nm : "";
+                int w = text_width(head, ls) + text_width(row[r], ls), x = X(&v, right) - w, cy = Y(&v, by + 9 + 18 * k);
+                draw_fill(sb, x - S(&v, 6), Y(&v, by + 18 * k), w + S(&v, 12), S(&v, 17), panel, 255);
+                TextColor nc = WHITE;
+                memcpy(nc.top, tc_line[i].col, 3), memcpy(nc.bottom, tc_line[i].col, 3);
+                if (r == 0) text_draw(sb, nm, x, text_top_for_center(cy, ls), ls, nc);
+                text_draw(sb, row[r], x + text_width(head, ls), text_top_for_center(cy, ls), ls, WHITE);
+                rect[4 * nr] = x - S(&v, 6), rect[4 * nr + 1] = Y(&v, by + 18 * k), rect[4 * nr + 2] = w + S(&v, 12), rect[4 * nr + 3] = S(&v, 17);
+                nr++; /* (each line its own piece: its strip only, the game round it) */
+                k++;
+            }
         }
     }
     /* split screen (the user's 2026-11-26): the menu, the chat's keyboard, and the vote's box in their player's own view

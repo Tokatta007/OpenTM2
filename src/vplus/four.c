@@ -43,6 +43,7 @@ void four_setup(int humans, int car3, int car4)
     four_setup_cars(humans, cars);
 }
 int four_humans(void) { return four_n; }
+void four_split_now(void);
 /* the views on this machine: offline every player's (3-4: four_n); online this machine's players' only (more than 2: the
  * quarters; 1-2: the game's own one or two views, none of these) */
 int humans_local_count(void); /* vplus/humans.c */
@@ -681,10 +682,11 @@ void mirrors_toggle(int p); /* mirrors.c */
  * own use of it there, the split's layout, only in Options > Video now. Each player's own, kept in their profile. */
 static int cam_steps[4];
 static uint32_t hop_car[4]; /* (below: Grasshopper's hop; each player's) */
-static int far_on[4], far_saved[4]; /* the special's far camera (VP_AUTO_FAR_CAM): set, and the view before it */
+static int far_on[4], far_block[4], far_view[4]; /* the special's far camera (VP_AUTO_FAR_CAM): set; not again until the special ends */
+static unsigned long long far_start[4];
 void four_cam_round(void) /* (fixes.c hud_round: a round starts) */
 {
-    for (int k = 0; k < 4; k++) cam_steps[k] = 60, far_on[k] = 0, hop_car[k] = 0;
+    for (int k = 0; k < 4; k++) cam_steps[k] = 60, far_on[k] = 0, far_block[k] = 0, hop_car[k] = 0;
 }
 
 /* 1 while player h's own Twister tornado or Grasshopper leap runs: her key's special state (decomp request 33-2a: a
@@ -696,6 +698,41 @@ void four_special_fired(uint32_t car)
 {
     int who = humans_slot((int)((car - RB_humanCars) / HUMAN_REC_SIZE));
     if (who >= 0 && who < 4 && (mem_r32(&M.cpu, car + 0x90) & 0xFF) == 0x60u && mem_r8(&M.cpu, car + 0xA7)) hop_car[who] = car;
+}
+
+/* weaponHomingLeapInit (8010EF44, Grasshopper's leap): its target pick skips dead computer cars (hp <= 0) but not dead
+ * humans, so online with many players her leap went for wrecks waiting to respawn (Darkside, Oaf 2026-12-10). For the
+ * pick, a dead human's object gets the leaper's own model id, the pick's "not myself" test then skips it; put back
+ * at once. Game state, the same on every machine. */
+void F_8010EF44_orig(CPU *c);
+void vp_HomingLeapInit(CPU *c)
+{
+    uint32_t a0 = c->r[4], a1 = c->r[5];
+    int n = (int)guest_call(GA(0x8011CEDCu), 0, 0, 0, 0); /* humanCarCount */
+    uint32_t objs[16], models[16];
+    int k = 0;
+    /* also the cars out of play from the start (Oaf 2026-12-10: "the invisible ones that stick around from the
+     * beginning of the match"): a record left vacant (a spectator, a player who left: portHumanLeave) or out (+0x9C) */
+    static uint32_t vacant = 1;
+    if (vacant == 1) vacant = port_sym("portHumanVacant");
+    uint32_t vmask = vacant ? mem_r32(c, vacant) : 0; /* .mask: bit h, human record h vacant */
+    for (int i = 0; i < n && k < 16; i++) {
+        uint32_t rec = guest_call(GA(0x8011CEE8u), (uint32_t)i, 0, 0, 0); /* humanCarGet */
+        if ((int32_t)mem_r32(c, rec + 0x1F0) > 0 && !mem_r8(c, rec + 0x9C) && !(i < 32 && (vmask >> i) & 1)) continue; /* stats.hp */
+        objs[k] = guest_call(GA(0x8011CB50u), (uint32_t)i, 0, 0, 0); /* humanCarObject */
+        models[k] = mem_r32(c, objs[k] + 0x118); /* .model */
+        k++;
+    }
+    if (k) { /* the leaper's own object (human: .player +0; computer: .index +4) and its model id */
+        uint32_t so = a1 ? guest_call(GA(0x8011CB50u), (uint32_t)(int16_t)mem_r16(c, a0), 0, 0, 0)
+                         : guest_call(GA(0x8011CB70u), (uint32_t)(int16_t)mem_r16(c, a0 + 4), 0, 0, 0); /* aiCarObject */
+        uint32_t own = mem_r32(c, so + 0x118);
+        for (int j = 0; j < k; j++) mem_w32(c, objs[j] + 0x118, own);
+        fprintf(stderr, "leap: %d human car%s out of play left out of the target pick\n", k, k == 1 ? "" : "s");
+    }
+    c->r[4] = a0, c->r[5] = a1;
+    F_8010EF44_orig(c);
+    for (int j = 0; j < k; j++) mem_w32(c, objs[j] + 0x118, models[j]);
 }
 
 static int special_runs(CPU *c, uint32_t car, int h, int who)
@@ -775,36 +812,77 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
         if (before != 0) view_held[who] = (uint8_t)view_key;
         uint32_t now = mem_r32(c, car + 0x10C);
         uint32_t cam_kept = 2u + (uint32_t)hud_of(who)->camera;
-        if (now != cam && now >= 2 && now <= 4) { /* (the player's press) */
+        int pressed = now != cam && now >= 2 && now <= 4;
+        if (pressed) { /* (the player's press) */
             cam_steps[who] = 0;
             if (now != cam_kept) {
                 hud_players[who].camera = (int)now - 2;
                 if (profile_hud_owner(who)[0]) profile_hud_save(who);
+                cam_kept = now;
             }
         }
-        else if (cam_steps[who] > 0 && cam_steps[who]-- && now == 2 && cam_kept != 2 && !mem_r8(c, car + 0xA7) && !mem_r8(c, car + 0x9C)) {
-            guest_call(GA(0x800E7380u), car, cam_kept, 0, 0); /* carSetViewMode */
-            fprintf(stderr, "camera: player %d's view %u again\n", who + 1, cam_kept);
-        }
-        /* Twister's tornado and Grasshopper's leap: the far camera (view 4) while it runs, then the view before it (Gibbers's
-         * idea). A press meanwhile is the player's: kept (saved above), nothing put back. This machine's view only. */
-        if (now != cam && far_on[who]) far_on[who] = 0;
-        else if (vp_on(VP_AUTO_FAR_CAM) || far_on[who]) {
+        /* Twister's tornado and Grasshopper's leap: the far camera (view 3, or 4 for Farthest) while it runs (Gibbers's idea). A press
+         * meanwhile is the player's: kept, and no far camera again until that special is over (it came back the next
+         * step: the key "stopped working", Oaf 2026-12-10). At most 15 s, should the special's state stay set. This
+         * machine's view only. */
+        int runs = 0;
+        if (vp_on(VP_AUTO_FAR_CAM) || far_on[who]) {
             int h = (int)((car - RB_humanCars) / HUMAN_REC_SIZE);
-            int runs = vp_on(VP_AUTO_FAR_CAM) && !mem_r8(c, car + 0x9C) && special_runs(c, car, h, who);
-            now = mem_r32(c, car + 0x10C);
-            if (runs && !far_on[who] && now >= 2 && now <= 4) {
-                far_on[who] = 1, far_saved[who] = (int)now;
-                if (now != 4) guest_call(GA(0x800E7380u), car, 4, 0, 0); /* carSetViewMode */
-                fprintf(stderr, "camera: player %d far for the special (view %u before) at VBlank %llu\n", who + 1, now, (unsigned long long)M.vblanks);
-            } else if (!runs && far_on[who]) {
-                far_on[who] = 0;
-                if (now == 4 && far_saved[who] != 4) guest_call(GA(0x800E7380u), car, (uint32_t)far_saved[who], 0, 0);
-                fprintf(stderr, "camera: player %d's special over, view %d at VBlank %llu\n", who + 1, now == 4 ? far_saved[who] : (int)now, (unsigned long long)M.vblanks);
+            runs = vp_on(VP_AUTO_FAR_CAM) && !mem_r8(c, car + 0x9C) && special_runs(c, car, h, who);
+        }
+        if (!runs) far_block[who] = 0;
+        if (far_on[who] && (pressed || M.vblanks - far_start[who] > 900)) far_on[who] = 0, far_block[who] = 1;
+        if (runs && !far_on[who] && !far_block[who] && now >= 2 && now <= 4) {
+            far_on[who] = 1, far_start[who] = M.vblanks;
+            far_view[who] = vp_value(VP_AUTO_FAR_CAM) == 1 && now < 4 ? 3 : 4; /* Far (view 3) or Farthest (4), Gibbers's; never nearer than theirs */
+            if (now != (uint32_t)far_view[who]) guest_call(GA(0x800E7380u), car, (uint32_t)far_view[who], 0, 0); /* carSetViewMode */
+            fprintf(stderr, "camera: player %d far for the special (view %u before) at VBlank %llu\n", who + 1, now, (unsigned long long)M.vblanks);
+        } else if (!runs && far_on[who]) {
+            far_on[who] = 0;
+            fprintf(stderr, "camera: player %d's special over at VBlank %llu\n", who + 1, (unsigned long long)M.vblanks);
+        }
+        /* The player's own view, whatever the game set (Oaf 2026-12-10): a round's restart puts back the last view set
+         * (the far camera's 4, had the special run over the round's end: stuck far); a start, a drop-in and the game's
+         * own rule for covered ground (carUpdateContacts: views 3 and 4 become 2 under a roof, and stayed 2 after it)
+         * set 2. Under a roof (the front-left wheel's ground class 1) the game's 2 stays, as in retail. Online a rollback
+         * puts the record back, its view too, and replays the steps without this (`again`): the far camera's 4 came back
+         * after the special was over, and stayed (Darkside's and Oaf's logs, 2026-12-10: every special "over, view 2",
+         * yet stuck far). So the view wanted is set again in every live step it differs: 4 while the special's far
+         * camera is on, else the player's own. */
+        now = mem_r32(c, car + 0x10C);
+        uint32_t want = far_on[who] ? (uint32_t)far_view[who] : cam_kept;
+        if (now >= 2 && now <= 4 && now != want && !mem_r8(c, car + 0xA7) && !mem_r8(c, car + 0x9C)) {
+            cam_kept = want;
+            int kind = (int16_t)mem_r16(c, car + 0x5CC); /* wheels (+0x5A4) .wheel[0] (+0x18) .kind (+0x10) */
+            int covered = kind >= 0 && kind < 256 && mem_r8(c, GA(0x801AAAA6u) + (uint32_t)kind) == 1; /* worldSectionGroundClass */
+            static int covered_was[4];
+            if (covered != covered_was[who]) {
+                covered_was[who] = covered;
+                fprintf(stderr, "camera: player %d %s a roof (view %u, theirs %u) at VBlank %llu\n", who + 1, covered ? "under" : "out from under", now, cam_kept, (unsigned long long)M.vblanks);
+            }
+            if (!covered || cam_kept == 2) {
+                guest_call(GA(0x800E7380u), car, cam_kept, 0, 0); /* carSetViewMode */
+                fprintf(stderr, "camera: player %d's view %u again (was %u)\n", who + 1, cam_kept, now);
+                /* the mirror back (one view): the game's view 4 turns it off, and its 2 and 3 never on again (Joodeh's
+                 * and Darkside's: Farthest's view 4 for Twister's and Grasshopper's specials took the mirror away) */
+                if (who == 0 && !again && mem_r32(c, VIEW_SPLIT) == 0 && cam_kept != 4) {
+                    int mirror_mode(int p);
+                    int on = mem_r32(c, GA(0x801809DCu)) != 0, wants = mirror_mode(0) != 0; /* rtRearViewActive */
+                    if (on != wants) guest_call(GA(0x800D1BB8u), 0, 0, 0, 0); /* rtToggleRearView */
+                }
             }
         }
     }
     if (view_key) mem_w8(c, car + 0xD7, (uint8_t)view_key);
+    { /* tests: TM2PC_TEST_SPLIT_FLIP=V, the split setting flipped at VBlank V as Options does (four_split_now) */
+        static long long flip_at = -2;
+        if (flip_at == -2) flip_at = getenv("TM2PC_TEST_SPLIT_FLIP") ? atoll(getenv("TM2PC_TEST_SPLIT_FLIP")) : -1;
+        if (flip_at >= 0 && M.vblanks >= (uint64_t)flip_at) {
+            flip_at = -1;
+            settings_video.split = settings_video.split == 1 ? 2 : 1;
+            four_split_now();
+        }
+    }
     if (rear_key) mem_w8(c, car + 0xD9, (uint8_t)rear_key);
     if (getenv("TM2PC_HOTKEY_DEBUG") && (mem_r32(c, GA(0x80180A6Cu)) != radar || mem_r32(c, GA(0x80180A70u)) != list))
         fprintf(stderr, "hotkeys %llu: radar %08x -> %08x, list %08x -> %08x\n", (unsigned long long)M.vblanks, radar, mem_r32(c, GA(0x80180A6Cu)), list, mem_r32(c, GA(0x80180A70u)));
@@ -871,6 +949,24 @@ static void view_objects(void)
             mem_w32(&M.cpu, of[a] + 4u * k, to);
         }
 }
+/* Options > Video > Split screen changed in a 2-player battle (the pause menu): the new split now, not from the next
+ * match (KinggZZ's v1.1.19 report: set to side by side, still top and bottom). Offline, two views only: the game's own
+ * views made again in the new shape, as four_views_again does online */
+void four_split_now(void)
+{
+    int ui_battle_live(void);
+    if (!ui_battle_live() || humans_local_count() >= 0 || four_vn() || !mem_r32(&M.cpu, VIEW_SPLIT)) return;
+    uint32_t mode = settings_video.split == 1 ? 2u : 1u;
+    if (mem_r32(&M.cpu, VIEW_SPLIT) == mode) return;
+    fprintf(stderr, "views: split mode %u, the setting's now\n", mode);
+    guest_call(GA(0x800D1C24u), mode, 0, 0, 0); /* viewSetSplitMode (its hook: the setting) */
+    static const uint32_t modes[3][2] = {{1, 4}, {5, 6}, {2, 3}};
+    guest_call(GA(0x80119CA0u), VIEW0_FRAMES, modes[mode][0], 0, 0); /* viewCreateWithCamera */
+    guest_call(GA(0x80119CA0u), VIEW1_FRAMES, modes[mode][1], 1, 0);
+    guest_call(GA(0x800FB0B0u), 0, 0, 0, 0); /* hudInitPanels */
+    fprintf(stderr, "views: split now %s (the setting changed in the battle)\n", mode == 1 ? "side by side" : "top and bottom");
+}
+
 void four_views_again(void)
 {
     int local = humans_local_count();

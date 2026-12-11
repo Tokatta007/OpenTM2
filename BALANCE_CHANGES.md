@@ -7,6 +7,16 @@ The newest update is at the top.
 
 ---
 
+## v1.1.20 (December 11, 2026)
+
+### Characters (V1.1.20)
+
+#### Shadow
+
+- **Special recharge:** 20 s → 30 s.
+
+---
+
 ## v1.1.19 (December 9, 2026)
 
 ### General (V1.1.19)
