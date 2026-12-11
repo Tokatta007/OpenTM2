@@ -27,6 +27,8 @@ typedef struct {
                                              * place of the template's or through it */
     short boost_time, boost_mass, boost_speed; /* overdrive: frames of free turbo, the car's mass meanwhile (percent), its top
                                                * speed meanwhile (percent of its turbo's) */
+    short boost_accel;
+    unsigned char shot_steps;               /* special_steps: its shots move this many times a frame (1..4; past the game's speed cap) */                      /* overdrive: its acceleration past the turbo's top speed (percent of the turbo's) */
     short slow, slow_time, poison;          /* venom: the hit car's top speed taken (percent), for how long (frames),
                                              * its damage over that time (per second) */
     unsigned char trail[3], has_trail;      /* special_trail: its missile's trail color (venom's green unless set) */

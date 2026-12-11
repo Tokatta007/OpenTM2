@@ -208,13 +208,16 @@ A mod picks a **special template** and sets its numbers; it cannot add new behav
 - Its numbers (`special_damage`, `_life`, `_speed`, `_turn`, `_range`, `_height`, `_duration`, `_freeze_damage`,
   `_freeze_time`, `_burn_time`, `_blast_damage`, `_blast_radius`, `_turn_back`) within the decomp's limits, and the
   computer drivers' chance to fire it (`ai_special_ahead`, `ai_special_behind`), and its missile's trail color
-  (`special_trail = r, g, b`). The full list: the template's GUIDE.txt.
+  (`special_trail = r, g, b`), and `special_steps` (1..4, default 1): its shots move that many times a frame, each
+  move with its hit tests (the game caps every shot's speed at 150 a frame; Crimson Fury's laser moves 3 times, so
+  its `special_life` counts 3 a frame). The full list: the template's GUIDE.txt.
 - No machine-gun burst (the game has none). More templates later, as mods ask for them.
 - The port's own specials (`vplus/mod_specials.c`, 2026-12-11, for the TM1 characters), new behavior run around the
   game's code, every number kept with the machine (rollback, replays):
   - `special = overdrive`: no shot. For `special_boost_time` frames (10..200, default 50 = 2.5 s) the car drives on
     the game's turbo (4x acceleration; its flame and sound) without using turbo fuel, up to `special_boost_speed`
-    percent of its turbo's top speed (100..150, default 125; the turbo's is 4/3 of its top speed, 140 to 180 mph), and
+    percent of its turbo's top speed (100..250, default 125; the turbo's is 4/3 of its top speed, 140 to 180 mph), past
+    the turbo's top speed at `special_boost_accel` percent of the turbo's acceleration (100..400, default 100), and
     weighs `special_boost_mass` percent of its mass (100..250, default 200, at most 90: 100 would double its specials'
     damage), so its rams throw cars and hit harder. The base's own special is never fired; its computer driver fires it
     by the base's habits.

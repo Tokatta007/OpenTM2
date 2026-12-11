@@ -593,7 +593,81 @@ def scale(n, sc, seen):
         scale(k, sc, seen)
 
 
-def flames_to_back(root, t16, lo1, hi1, lo2, hi2, at=None):
+def clone(n, memo=None):
+    """a copy of a node tree (its own headers, meshes and primitive records; shared nodes stay shared)"""
+    memo = {} if memo is None else memo
+    if n is None:
+        return None
+    if id(n) in memo:
+        return memo[id(n)]
+    c = Node(n.op, n.hdr)
+    memo[id(n)] = c
+    c.recs = list(n.recs)
+    if n.mesh is not None:
+        c.mesh = Mesh(list(n.mesh.verts), list(n.mesh.norms), [bytearray(p) for p in n.mesh.prims])
+    c.kids = [clone(k, memo) for k in n.kids]
+    c.chain = clone(n.chain, memo) if n.chain is not None else None
+    return c
+
+
+def flames_up(root, t16):
+    """the turbo flames pointing up (Darkside's, out of his stacks: the user's 2026-12-11): each flame mesh's back
+    (-y) turned to up (+z)"""
+    def turn(n):
+        if n.op == 0:
+            n.mesh.verts = [(x, z, -y) for x, y, z in n.mesh.verts]
+            n.mesh.norms = [(x, z, -y) for x, y, z in n.mesh.norms]
+    root.walk(lambda n: n.walk(turn) if n.op == 9 and n.id == t16 + 6 else None)
+
+
+def red_tim(tim):
+    """a TIM's CLUT colors as red (each color's brightness in red, a little in green), drawn solid (the flame's blending
+    adds its colors to what is behind it, so red over a bright sky showed yellow); its faint colors see-through"""
+    t = bytearray(tim)
+    if not u32(t, 4) & 8:
+        return bytes(t)
+    for i in range((u32(t, 8) - 12) // 2):
+        o = 20 + 2 * i
+        c = u16(t, o)
+        if c & 0x7FFF == 0:
+            continue
+        r, g, b = c & 31, (c >> 5) & 31, (c >> 10) & 31
+        hi = max(r, g, b)
+        struct.pack_into('<H', t, o, 0 if hi < 10 else hi | (min(g, hi // 3)) << 5 | (b // 6) << 10)
+    return bytes(t)
+
+
+def add_red_flames(root, t16, tm2_tms, pack, converted):
+    """a red copy of the turbo flame (the +6 switch's step 1) as its third step, for the overdrive (OpenTM2's
+    vplus/mod_specials.c shows it while the special runs). Its pictures: the TM2 car's, red."""
+    sw = []
+    root.walk(lambda n: sw.append(n) if n.op == 9 and n.id == t16 + 6 else None)
+    if not sw or len(sw[0].kids) != 2:
+        return None
+    images = tm2_tms_images(tm2_tms)
+    red = {}
+    node = clone(sw[0].kids[1])
+
+    def retex(n):
+        converted.add(id(n))
+        if n.op != 0:
+            return
+        for p in n.mesh.prims:
+            if not p[0] & 0x7F:
+                continue
+            o = 16 + 4 * p[1] + 4
+            w = u32(p, o)
+            idx = (w >> 16) & 0x1F
+            if idx not in red:
+                key, timb = images[idx]
+                red[idx] = pack.tm2_entry(key ^ 0x52000000, red_tim(timb))
+            struct.pack_into('<I', p, o, (w & ~(0x1F << 16)) | red[idx] << 16)
+    node.walk(retex)
+    sw[0].kids.append(node)
+    return node
+
+
+def flames_to_back(root, t16, lo1, hi1, lo2, hi2, at=None, shift=None):
     """the TM2 car's turbo flames (the +6 switch) on a TM1 model of another size: as far in from its back bumper as
     they were from the TM2 car's (y: back is low), as far out for its width, at the same height (both on the ground);
     at = (x, y, z): at that place instead (each flame on its own side, x out from the middle)"""
@@ -602,8 +676,12 @@ def flames_to_back(root, t16, lo1, hi1, lo2, hi2, at=None):
 
     def place(x, y, z):
         if at is None:
-            return round(x * sx), y + dy, z
-        return (at[0] if x >= 0 else -at[0]), at[1], at[2]
+            x, y, z = round(x * sx), y + dy, z
+        else:
+            x, y, z = (at[0] if x >= 0 else -at[0]), at[1], at[2]
+        if shift:  # (a character's own: Pit Viper's down to her engine, Yellow Jacket's out of his bumper)
+            x, y, z = x + (shift[0] if x >= 0 else -shift[0]), y + shift[1], z + shift[2]
+        return x, y, z
 
     def move(n, seen):
         if n is None or id(n) in seen:
@@ -692,8 +770,65 @@ def add_shot(r1, conv, root, t16, shot, size):
     return shot_node
 
 
+def green_tim(tim):
+    """a TIM's CLUT colors as green (BGR555: each color's brightness kept in green, a little in red and blue; 0, the
+    see-through color, and the semi-transparency bit kept)"""
+    t = bytearray(tim)
+    if not u32(t, 4) & 8:
+        return bytes(t)
+    n = (u32(t, 8) - 12) // 2
+    for i in range(n):
+        o = 20 + 2 * i
+        c = u16(t, o)
+        if c & 0x7FFF == 0:
+            continue
+        r, g, b = c & 31, (c >> 5) & 31, (c >> 10) & 31
+        hi = max(r, g, b)
+        struct.pack_into('<H', t, o, (c & 0x8000) | (hi * 2 // 5) | hi << 5 | (hi // 4) << 10)
+    return bytes(t)
+
+
+def add_ice(root, t16, ice, pack, converted):
+    """the freeze's ice block, green, one early frame of its forming (TM2's object 692 in an arena file, `ice` =
+    (DMD, TMS, frame)), for a venom special's poisoned car (OpenTM2's vplus/mod_specials.c shows it on that car for
+    the poison's time); a fourth step of the car's turbo-flame switch, after the shot (never drawn there). None if
+    the switch has no shot step or the arena file has no ice."""
+    dmd, tms, frame = ice
+    sw = []
+    root.walk(lambda n: sw.append(n) if n.op == 9 and n.id == t16 + 6 else None)
+    if not sw or len(sw[0].kids) != 3:
+        return None
+    r = Tm2Reader.__new__(Tm2Reader)
+    r.d, r.base, r.memo = dmd, u32(dmd, 0x0C), {}
+    o = next((o for o in range(0x1C, len(dmd) - 8, 4) if dmd[o] == 9 and u16(dmd, o + 2) == 692 and dmd[o + 6] == 4), None)
+    if o is None:
+        return None
+    ice_sw = r.node(o)
+    forming = ice_sw.kids[1]
+    anim = forming.kids[0]
+    if anim.op != 3 or frame >= len(anim.kids):
+        return None
+    mesh = anim.kids[frame]
+    images = tm2_tms_images(tms)
+    green = {}
+    for p in mesh.mesh.prims:
+        if not p[0] & 0x7F:
+            continue
+        o = 16 + 4 * p[1] + 4
+        w = u32(p, o)
+        idx = (w >> 16) & 0x1F
+        if idx not in green:
+            key, timb = images[idx]
+            green[idx] = pack.tm2_entry(key ^ 0x47000000, green_tim(timb))
+        struct.pack_into('<I', p, o, (w & ~(0x1F << 16)) | green[idx] << 16)
+    node = group([mesh], flags=forming.hdr[0x15], sphere=struct.unpack_from('<4i', forming.hdr, 4))
+    node.walk(lambda n: converted.add(id(n)))
+    sw[0].kids.append(node)
+    return node
+
+
 def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, log=print, fit=False, shot=None,
-              shot_size=1.0, flames_from=None, flames_at=None):
+              shot_size=1.0, flames_from=None, flames_at=None, ice=None, flames_shift=None, flames_red_up=False):
     """(car.dmd bytes, car.tms bytes, notes) for TM2 car type tm2_type (0..14) with TM1 car tm1_kind's look"""
     r2 = Tm2Reader(tm2_dmd)
     r2.resolve_chains()
@@ -745,7 +880,11 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
     converted = set()
     if not fit:  # a character (TM1's own size): the turbo flames at its back, spread to its width
         box2 = borrow_flames(root, t16, flames_from, pack, converted) if flames_from else None
-        flames_to_back(root, t16, *bbox([tm1_stage0], near=True), *(box2 or bbox([sw2.kids[0]], near=True)), at=flames_at)
+        flames_to_back(root, t16, *bbox([tm1_stage0], near=True), *(box2 or bbox([sw2.kids[0]], near=True)), at=flames_at,
+                       shift=flames_shift)
+        if flames_red_up:  # (Darkside: up out of his stacks, and red for his overdrive)
+            flames_up(root, t16)
+            add_red_flames(root, t16, tm2_tms, pack, converted)
 
     new_stages = []
     for k in range(3):
@@ -808,6 +947,10 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
     # vplus/mod_specials.c) to draw in place of the TM2 shot's model
     shot_node = add_shot(r1, conv, root, t16, shot, shot_size) if shot else None
     notes['shot'] = shot_node is not None if shot else None
+    # a venom special's poisoned look: the freeze's ice, green (after the shot: the fourth step)
+    ice_node = add_ice(root, t16, ice, pack, converted) if ice and shot_node is not None else None
+    if ice:
+        notes['ice'] = ice_node is not None
 
     # everything kept from the TM2 car (turbo flames, weapon models, ...) keeps its pictures
     remap = {}

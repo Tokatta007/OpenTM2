@@ -60,16 +60,27 @@ CHARACTERS = [
 # for 3 s, his rams throw cars), Pit Viper's venom (the port's: a lightly homing shot of 3, then 5 s at 40% of top speed
 # and 3 damage a second), Crimson Fury's laser for now a small straight missile of 21, Yellow Jacket's molotov as napalm
 # burning twice as long
-SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 'special_life': 80, 'special_turn': 1,
+SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 'special_life': 240, 'special_turn': 1,
+                                    'special_steps': 3,
                                     'special_trail': '255, 20, 40'},
                    'yellow-jacket': {'special_damage': 12, 'special_burn_time': 200},
                    'pit-viper': {'special_damage': 3, 'special_speed': 100, 'special_turn': 4, 'special_slow': 60,
                                  'special_slow_time': 100, 'special_poison': 3},
-                   'darkside': {'special_boost_time': 50, 'special_boost_mass': 200, 'special_boost_speed': 125}}
+                   'darkside': {'special_boost_time': 50, 'special_boost_mass': 200, 'special_boost_speed': 200,
+                                'special_boost_accel': 300}}
 
 # TM1's own shots for the specials (the level file's sprite nodes, one picture a frame: Pit Viper's Sizzle, a green
 # splat, and Yellow Jacket's molotov, a burning bottle), drawn in place of the TM2 shot's model; their size there
 SHOTS = {'pit-viper': (309, 2.0), 'yellow-jacket': (302, 2.0)}
+# their dots on the radar (the user's 2026-12-11): Darkside black (a dark gray, seen on the map), Crimson Fury red,
+# Yellow Jacket yellow, Pit Viper green
+RADAR = {'darkside': (40, 40, 40), 'crimson-fury': (255, 30, 30), 'yellow-jacket': (255, 230, 0), 'pit-viper': (40, 255, 40)}
+# the venom's poisoned look (the user's 2026-12-11): the freeze's ice block, green, held at an early frame of its forming
+ICE = {'pit-viper': 4}
+# the turbo flames' places moved (x out, y forward, z up; the user's 2026-12-11 photos): Pit Viper's down to her engine,
+# Yellow Jacket's back out of his bumper; Darkside's point up out of his stacks, with a red copy for his overdrive
+FLAMES_SHIFT = {'pit-viper': (0, 0, -16), 'yellow-jacket': (0, -16, 0)}
+FLAMES_RED_UP = {'darkside'}
 # turbo flames (the user's 2026-12-11): Yellow Jacket's straight back as Crimson Fury's (Spectre's, not his base
 # Roadkill's, which point out of its sides); Darkside's out of the tops of his two stacks (x out, y forward, z up)
 FLAMES_FROM = {'yellow-jacket': 'Spectre'}
@@ -140,17 +151,21 @@ def pictures(src, out, card, bio, portrait):
     write(out, 'carinfo.bmp', media.bmp(media.scale(story, 640, 480)))
 
 
-def model(src, out, car, kind, level, key_base, fit=False, shot=None, flames_from=None, flames_at=None):
+def model(src, out, car, kind, level, key_base, fit=False, shot=None, flames_from=None, flames_at=None, ice=None,
+          flames_shift=None, flames_red_up=False):
     code = TM2_CODE[car]
     if flames_from:
         f = TM2_CODE[flames_from]
         flames_from = (src.t2.find('DMD/%s.DMD' % f), src.t2.find('TMS/%s.TMS' % f))
     tm2_dmd, tm2_tms = src.t2.find('DMD/%s.DMD' % code), src.t2.find('TMS/%s.TMS' % code)
+    if ice is not None:  # (the freeze's ice: Holland's arena file, as every arena's)
+        ice = (src.t2.find('DMD/DEN.DMD'), src.t2.find('TMS/DEN.TMS'), ice)
     r = car_model.Tm2Reader(tm2_dmd)
     dmd, tms, notes = car_model.build_car(tm2_dmd, tm2_tms, src.tm1('UADMD/%s.DMD' % level),
                                           src.tm1('UADMD/%s.TMS' % level), kind, r.roots[0].id // 16, key_base,
                                           fit=fit, shot=shot and shot[0], shot_size=shot[1] if shot else 1.0,
-                                          flames_from=flames_from, flames_at=flames_at)
+                                          flames_from=flames_from, flames_at=flames_at, ice=ice,
+                                          flames_shift=flames_shift, flames_red_up=flames_red_up)
     write(out, 'car.dmd', dmd)
     write(out, 'car.tms', tms)
     return notes
@@ -200,7 +215,8 @@ def make_character(src, mods, c):
     out = os.path.join(mods, 'characters', 'tm1-' + ident)
     os.makedirs(out, exist_ok=True)
     notes = model(src, out, base, kind, level, 0x54000000 | (kind << 16), shot=SHOTS.get(ident),
-                  flames_from=FLAMES_FROM.get(ident), flames_at=FLAMES_AT.get(ident))
+                  flames_from=FLAMES_FROM.get(ident), flames_at=FLAMES_AT.get(ident), ice=ICE.get(ident),
+                  flames_shift=FLAMES_SHIFT.get(ident), flames_red_up=ident in FLAMES_RED_UP)
     pictures(src, out, card, bio, portrait)
     write(out, 'special.wav', media.vab_program(src.tm1('SND/UACORE.VAB'), sound))
     text = HEAD.format(id='tm1-' + ident, uid=uid(ident), name=name, kind='character', sound=' and sound')
@@ -217,6 +233,8 @@ scream = {scream}
                  "PLACEHOLDER: TM1's special, %s, is not in TM2; this one stands in for it (special.wav is TM1's own "
                  "sound).") % tm1_special)
     text += ''.join('%s = %s\n' % kv for kv in SPECIAL_NUMBERS.get(ident, {}).items())
+    if ident in RADAR:
+        text += 'radar_color = %d, %d, %d\n' % RADAR[ident]
     # TM1's own numbers for this car (its program, tm1_exe.py). Most have the same scale in both games (the 9 cars
     # in both have nearly the same top speed, acceleration, slide speed, steering, size and ride height); health,
     # mass and brakes are scaled as TM2 changed them on those 9 cars.

@@ -235,10 +235,13 @@ static void check_stats(Mod *m, const Ini *ini)
      * base's special left unfired) and venom (a freeze missile whose hit slows the car and poisons it, no freeze) */
     if (sp && !SDL_strcasecmp(sp, "overdrive")) s->port_special = MOD_PS_OVERDRIVE, sp = NULL;
     else if (sp && !SDL_strcasecmp(sp, "venom")) s->port_special = MOD_PS_VENOM, sp = "freeze_missile";
-    s->boost_time = 50, s->boost_mass = 200, s->boost_speed = 125, s->slow = 60, s->slow_time = 100, s->poison = 3;
+    s->boost_time = 50, s->boost_mass = 200, s->boost_speed = 125, s->boost_accel = 100, s->slow = 60, s->slow_time = 100, s->poison = 3;
     if (stat_value(m, ini, "special_boost_time", 10, 200, &v)) s->boost_time = (short)v;
     if (stat_value(m, ini, "special_boost_mass", 100, 250, &v)) s->boost_mass = (short)v;
-    if (stat_value(m, ini, "special_boost_speed", 100, 150, &v)) s->boost_speed = (short)v;
+    if (stat_value(m, ini, "special_boost_speed", 100, 250, &v)) s->boost_speed = (short)v;
+    if (stat_value(m, ini, "special_boost_accel", 100, 400, &v)) s->boost_accel = (short)v;
+    s->shot_steps = 1;
+    if (stat_value(m, ini, "special_steps", 1, 4, &v)) s->shot_steps = (unsigned char)v;
     if (stat_value(m, ini, "special_slow", 0, 90, &v)) s->slow = (short)v;
     if (stat_value(m, ini, "special_slow_time", 1, 400, &v)) s->slow_time = (short)v;
     if (stat_value(m, ini, "special_poison", 0, 20, &v)) s->poison = (short)v;

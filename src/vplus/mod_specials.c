@@ -39,6 +39,7 @@ static struct {
     int8_t pad;
     int16_t from;       /* the poisoner's slot */
     int16_t id;         /* the poisoned car's object id (carApplyDamage's target) */
+    uint32_t ice_was;   /* venom: its ice record's held step before the green ice went in (0: none in) */
 } sp[SLOTS];
 
 /* the record offsets: a human's (0x814) and a computer car's (0x854) */
@@ -95,20 +96,73 @@ static int turbo_cap(uint32_t rec, int human)
     return t < lo ? lo : t > hi ? hi : t;
 }
 
-/* a car's turbo flame shown (1) or not (0): portCarTurboSetStep of its key (the game sets it only as the flame turns on
- * or off, so a step set here stays until then) */
-static void turbo_step(int s, int on)
+static int in_ram(uint32_t a) { return a >= 0x80000000u && a < 0x81000000u; }
+static uint32_t car_groups(void) /* portCarGroups (decomp include/semantic/car_groups.h), 0 none */
 {
-    static uint32_t cg = 1, step_fn;
-    if (cg == 1) cg = port_sym("portCarGroups"), step_fn = port_sym("portCarTurboSetStep");
-    if (!cg || !step_fn) return;
-    uint32_t key = mem_r32(&M.cpu, cg + 0x100 + 4u * (uint32_t)s); /* (slot_key) */
-    if (key) guest_call(step_fn, key, (uint32_t)on, 0, 0);
+    static uint32_t cg = 1;
+    if (cg == 1) cg = port_sym("portCarGroups");
+    return cg;
+}
+static uint32_t slot_key(int s) { return car_groups() ? mem_r32(&M.cpu, car_groups() + 0x100 + 4u * (uint32_t)s) : 0; }
+
+/* a car's turbo flame step: 0 off, 1 its flame, 2 (a character's own: Darkside's red one) by portCarTurboSetStep of its
+ * key (the game sets it only as the flame turns on or off, so a step set here stays until then) */
+static void turbo_step(int s, int step)
+{
+    static uint32_t step_fn = 1;
+    if (step_fn == 1) step_fn = port_sym("portCarTurboSetStep");
+    uint32_t key = slot_key(s);
+    if (key && step_fn) guest_call(step_fn, key, (uint32_t)step, 0, 0);
+}
+/* the slot's car file's turbo flame switch's child k (the converter's own steps past the game's two: tools/tm1), 0 none */
+static uint32_t turbo_child(int s, int k)
+{
+    uint32_t key = slot_key(s) >> 4;
+    uint32_t sw = car_groups() && key && key < 48 ? mem_r32(&M.cpu, car_groups() + 0x908 + 4u * key) : 0; /* (turbo) */
+    if (!in_ram(sw) || mem_r8(&M.cpu, sw) != 9 || mem_r8(&M.cpu, sw + 6) <= k) return 0;
+    uint32_t m = mem_r32(&M.cpu, sw + 0x10 + 4u * (uint32_t)k);
+    return in_ram(m) ? m : 0;
+}
+static int red_flames(int s) /* an overdrive with its own red flame (the turbo switch's third step) */
+{
+    const ModStats *st = stats_of(s);
+    return st && st->port_special == MOD_PS_OVERDRIVE && turbo_child(s, 2);
+}
+
+/* the venom's look on a poisoned car (the user's 2026-12-11): the freeze's ice block, green, an early frame of its
+ * forming (the shooter's car file: the turbo switch's fourth step, tools/tm1), in the car's ice record (portCarGroups
+ * .freeze: its held step, child 2) for the poison's time; the record's own back after */
+static void ice_on(int v, int shooter)
+{
+    uint32_t key = slot_key(v), node = turbo_child(shooter, 3);
+    if (!key || (key >> 4) >= 48 || !node) return;
+    uint32_t rec = car_groups() + 0xF08 + 264u * (key >> 4);
+    if (!sp[v].ice_was) sp[v].ice_was = mem_r32(&M.cpu, rec + 0x18);
+    if (!sp[v].ice_was) return;
+    mem_w32(&M.cpu, rec + 0x18, node);
+    guest_call(GA(0x80124C00u), key, 2, 0, 0); /* carFreezeSetState: held */
+}
+static void ice_hold(int v) /* (each frame: the freeze's own countdown sets its melt) */
+{
+    uint32_t key = slot_key(v);
+    if (sp[v].ice_was && key) guest_call(GA(0x80124C00u), key, 2, 0, 0);
+}
+static void ice_off(int v)
+{
+    uint32_t key = slot_key(v);
+    if (!sp[v].ice_was) return;
+    uint32_t rec = key && (key >> 4) < 48 ? car_groups() + 0xF08 + 264u * (key >> 4) : 0;
+    if (rec && mem_r32(&M.cpu, rec + 0x18) == turbo_child(sp[v].from, 3)) { /* (still ours: not a new battle's record) */
+        mem_w32(&M.cpu, car_groups() + 0xF08 + 264u * (key >> 4) + 0x18, sp[v].ice_was);
+        guest_call(GA(0x80124C00u), key, 0, 0, 0);
+    }
+    sp[v].ice_was = 0;
 }
 
 static void boost_end(int s, uint32_t rec, int human)
 {
-    if (rec && mem_r8(&M.cpu, rec + O_FLAME(human))) turbo_step(s, 1); /* (its own turbo still on: shown again) */
+    if (red_flames(s)) turbo_step(s, rec && mem_r8(&M.cpu, rec + O_FLAME(human)) ? 1 : 0); /* (its own turbo, or none) */
+    else if (rec && mem_r8(&M.cpu, rec + O_FLAME(human))) turbo_step(s, 1); /* (its own turbo still on: shown again) */
     if (sp[s].mass && rec) w16(rec + O_MASS(human), sp[s].mass);
     sp[s].mass = 0;
     sp[s].boost = 0;
@@ -117,20 +171,29 @@ static void boost_end(int s, uint32_t rec, int human)
 /* venom shots in flight (by projectile record): their last place, for their hit's puff */
 enum { SHOTS_MAX = 64 };
 static struct { int32_t on, pos[3]; } vshot[SHOTS_MAX];
+static int8_t fast[SHOTS_MAX]; /* special_steps: a shot's extra moves a frame (its type, to know it is still the same shot) */
+static int16_t fast_type[SHOTS_MAX];
 static void venom_puffs(void);
 
 static int test_on = -1, log_on;
+static int poisoning; /* (the venom's damage call running: profile/feat_hooks.c counts it as the special) */
+int mod_specials_poisoning(void) { return poisoning; }
+int mod_specials_boosting(int slot) { return slot >= 0 && slot < SLOTS && sp[slot].boost > 0; }
+int mod_specials_char(int slot) { return slot >= 0 && slot < SLOTS && stats_of(slot) != NULL; }
 static int round_seen; /* (vp_round_serial: a round started, everything over) */
 int vp_round_serial(void), vp_round_frames(void); /* vplus/fixes.c */
 void mod_specials_reset(void) /* a battle starts or ends */
 {
+    for (int s = 0; s < SLOTS; s++) ice_off(s);
     memset(sp, 0, sizeof sp);
     memset(vshot, 0, sizeof vshot);
+    memset(fast, 0, sizeof fast);
     round_seen = vp_round_serial();
 }
 void mod_specials_keep_register(void)
 {
     killcam_keep(sp, sizeof sp), killcam_keep(&round_seen, sizeof round_seen), killcam_keep(vshot, sizeof vshot);
+    killcam_keep(fast, sizeof fast), killcam_keep(fast_type, sizeof fast_type);
 }
 
 /* the overdrive's sound: its base car's special sound, tagged as the car's special (request 87: portSoundTag), so a
@@ -179,17 +242,10 @@ int mod_specials_fire(uint32_t car, int human)
 /* weaponFireSpecial's new projectile idx (profile/feat_hooks.c feat_Special): its trail's color, special_trail's (a
  * venom shot's green unless set: the freeze missile's is blue), by missileSetTrailColor as the game colors each
  * missile's; only the shots that have a trail (the missiles: types 10..14, the boomerang 51, Dark Tooth's 61) */
-static int in_ram(uint32_t a);
-static uint32_t shot_model(int s) /* a character's own shot model (tools/tm1: TM1's sprite), else 0 */
+static uint32_t shot_model(int s) /* a character's own shot model (tools/tm1: TM1's sprite, the turbo switch's third step), else 0 */
 {
-    static uint32_t cg = 1;
-    if (cg == 1) cg = port_sym("portCarGroups");
-    if (!cg) return 0;
-    uint32_t key = mem_r32(&M.cpu, cg + 0x100 + 4u * (uint32_t)s) >> 4;          /* (slot_key) */
-    uint32_t sw = key && key < 48 ? mem_r32(&M.cpu, cg + 0x908 + 4u * key) : 0; /* (turbo: the flame switch) */
-    if (!in_ram(sw) || mem_r8(&M.cpu, sw) != 9 || mem_r8(&M.cpu, sw + 6) != 3) return 0;
-    uint32_t m = mem_r32(&M.cpu, sw + 0x18); /* its third step, never shown there */
-    return in_ram(m) ? m : 0;
+    const ModStats *st = stats_of(s);
+    return st && st->port_special != MOD_PS_OVERDRIVE ? turbo_child(s, 2) : 0;
 }
 
 void mod_specials_shot(uint32_t car, int human, int idx)
@@ -208,6 +264,7 @@ void mod_specials_shot(uint32_t car, int human, int idx)
         if (type == 15 && !st->has_trail) /* a thrown bottle (TM1's molotov): no napalm trail over it (black: none) */
             guest_call(GA(0x800D8A7Cu), (uint32_t)idx, 0, 0, 0);
     }
+    if (st->shot_steps > 1 && idx >= 0 && idx < SHOTS_MAX) fast[idx] = (int8_t)(st->shot_steps - 1), fast_type[idx] = (int16_t)type;
     if (st->port_special == MOD_PS_VENOM && type == 14 && idx >= 0 && idx < SHOTS_MAX && in_ram(obj)) {
         vshot[idx].on = 1;
         for (uint32_t a = 0; a < 3; a++) vshot[idx].pos[a] = (int32_t)mem_r32(&M.cpu, obj + 0xA8 + 4 * a);
@@ -236,6 +293,7 @@ void mod_specials_hit(int shooter_slot, int victim_id, int victim_slot, int type
     sp[victim_slot].acc = 0;
     sp[victim_slot].from = (int16_t)shooter_slot;
     sp[victim_slot].id = (int16_t)victim_id;
+    ice_on(victim_slot, shooter_slot);
     if (log_on) fprintf(stderr, "specials: frame %d slot %d venom on slot %d\n", vp_round_frames(), shooter_slot, victim_slot);
 }
 
@@ -295,6 +353,7 @@ void mod_specials_throttle_end(uint32_t rec, int human, int token)
         const ModStats *st = stats_of(s);
         int top = turbo_cap(rec, human) * (st ? st->boost_speed : 100) / 100, v = r16(rec + O_SPEED(human));
         int launch = (int)mem_r32(&M.cpu, rec + O_LAUNCH(human)) * 4, step = launch - (launch - (int)mem_r32(&M.cpu, rec + O_ACCEL_TOP(human))) * v / top;
+        step = step * (st ? st->boost_accel : 100) / 100;
         if (v >= turbo_cap(rec, human) - 1 && v < top) w16(rec + O_SPEED(human), v + (step > 1 ? step : 1) > top ? top : v + (step > 1 ? step : 1));
     }
     if (sp[s].slow) {
@@ -337,7 +396,6 @@ void mod_specials_test_input(uint32_t rec) /* (vplus/four.c, after player 1's re
  * sat inside the truck and the depth buffer hid them (the PS1's painter's order drew some over it). Moved to its back
  * bumper and made 2.5 times as big, every frame they are still at the model's place (a rollback or a new load puts the model's back); every
  * machine the same. (Sweet Tooth's and Minion's show as they are; a mod car keeps its base's.) */
-static int in_ram(uint32_t a) { return a >= 0x80000000u && a < 0x81000000u; }
 static void flame_grow(uint32_t anim, int num, int den) /* an animation node's frames: their point sprites num/den as big */
 {
     if (!in_ram(anim) || (mem_r8(&M.cpu, anim) & 0x7F) != 3) return;
@@ -371,9 +429,8 @@ static void flame_grow(uint32_t anim, int num, int den) /* an animation node's f
 }
 static void flames_place(void)
 {
-    static uint32_t cg = 1;
+    uint32_t cg = car_groups();
     static int back = -1;
-    if (cg == 1) cg = port_sym("portCarGroups");
     if (back < 0) back = getenv("TM2PC_FLAME_Y") ? -atoi(getenv("TM2PC_FLAME_Y")) : 190; /* (tests: another place) */
     if (!cg) return;
     for (int k = 1; k < 48; k++) {
@@ -461,6 +518,15 @@ void mod_specials_frame(void)
         for (char *e; t && *t && test_n < 16; t = *e ? e + 1 : e) test_at[test_n++] = (int)strtol(t, &e, 10);
     }
     if (vp_round_serial() != round_seen) mod_specials_reset();
+    /* special_steps (Crimson Fury's laser, the user's: about 3 times a missile's speed): the game's own move, its hit
+     * tests with it, run again for the shot (the game caps every shot at 150 a frame) */
+    for (int i = 0; i < SHOTS_MAX; i++) {
+        if (!fast[i]) continue;
+        uint32_t rec = GA(0x801A5B08u) + 980u * (uint32_t)i;
+        for (int k = 0; k < fast[i] && r16(rec + 2) == fast_type[i] && r16(rec + 4) > 0; k++)
+            guest_call(GA(0x800DB110u), rec, 0, 0, 0); /* weaponProjectileUpdate */
+        if (r16(rec + 2) != fast_type[i] || r16(rec + 4) <= 0) fast[i] = 0;
+    }
     venom_puffs();
     int test_frame = vp_round_frames();
     if (log_on)
@@ -490,13 +556,18 @@ void mod_specials_frame(void)
         uint32_t rec = rec_of_slot(s, &human);
         if (!rec || mem_r8(&M.cpu, rec + O_DEAD(human))) { /* (gone or wrecked: over) */
             boost_end(s, rec, human);
+            ice_off(s);
             memset(&sp[s], 0, sizeof sp[s]);
             continue;
         }
-        if (sp[s].boost) stack_flames(rec, human, sp[s].boost), turbo_step(s, 0); /* (red only: the user's design) */
+        if (sp[s].boost) { /* red flames only (the user's design): its own red turbo flame, else red flame sprites */
+            if (red_flames(s)) turbo_step(s, 2);
+            else stack_flames(rec, human, sp[s].boost), turbo_step(s, 0);
+        }
         if (sp[s].boost && !--sp[s].boost) boost_end(s, rec, human);
         if (sp[s].slow) {
-            if (sp[s].slow % 3 == 0) { /* the venom's look: green smoke off the car (the game's tinted smoke, as its pink
+            if (sp[s].ice_was) ice_hold(s);
+            else if (sp[s].slow % 3 == 0) { /* the venom's look: green smoke off the car (the game's tinted smoke, as its pink
                                         * and red bursts: fxSpriteSpawn's kind 16 with its color on, no sound) */
                 uint32_t o = guest_call7(GA(0x80110918u), rec + (human ? 0x6FCu : 0x73Cu), 16, 2, 16, GA(0x80187064u), 1, 0);
                 if (o) {
@@ -508,9 +579,11 @@ void mod_specials_frame(void)
             sp[s].acc = (int8_t)(sp[s].acc + sp[s].rate);
             for (; sp[s].acc >= 20; sp[s].acc = (int8_t)(sp[s].acc - 20)) {
                 if (mem_r8(&M.cpu, rec + O_SHIELD(human))) continue; /* (a shield blocks it) */
+                poisoning = 1;
                 guest_call5(GA(0x800E5628u), (uint32_t)sp[s].id, 1, 0, 2, (uint32_t)(int32_t)sp[s].from); /* carApplyDamage */
+                poisoning = 0;
             }
-            if (!--sp[s].slow) sp[s].rate = 0, sp[s].acc = 0;
+            if (!--sp[s].slow) sp[s].rate = 0, sp[s].acc = 0, ice_off(s);
         }
     }
 }

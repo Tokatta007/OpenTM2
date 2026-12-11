@@ -201,6 +201,9 @@ void feat_WeaponHit(CPU *c) /* sub_800DC65C(hit, kind, sub, amount, dir, shooter
         case 43: case 49: case 51: case 61: cur_attack = A_SPECIAL; break;
         default: cur_attack = A_OTHER; break;
         }
+        int mod_specials_char(int slot); /* vplus/mod_specials.c */
+        if (special && mod_specials_char(slot_of_object(shooter))) cur_attack = A_SPECIAL; /* (a mod character's special:
+                                                     * its template's shot, a special in the kill feed and the tally) */
         void mod_specials_hit(int shooter_slot, int victim_id, int victim_slot, int type, int special); /* vplus/mod_specials.c: venom */
         mod_specials_hit(slot_of_object(shooter), hit, slot_of_object(hit), type, special);
         break;
@@ -347,6 +350,11 @@ void feat_Damage(CPU *c) /* sub_800E5628(victim id, amount, dir, type, attacker 
         }
         }
         break;
+    }
+    { /* the port's own specials (vplus/mod_specials.c): the venom's poison, the overdrive's rams */
+        int mod_specials_poisoning(void), mod_specials_boosting(int slot);
+        if (mod_specials_poisoning()) attack = A_SPECIAL;
+        else if (attack == A_RAM && attacker >= 0 && mod_specials_boosting(attacker)) attack = A_SPECIAL;
     }
     static int team_dbg = -1; /* tests: TM2PC_TEAM_DEBUG, each hit on a teammate with its attack */
     if (team_dbg < 0) team_dbg = getenv("TM2PC_TEAM_DEBUG") != NULL;

@@ -125,11 +125,14 @@ The special:
     special_turn_back = 1..4000     how far the boomerang flies before it turns back (300)
     special_boost_time = 10..200    overdrive: how long, in frames (50, 2.5 seconds)
     special_boost_mass = 100..250   overdrive: the car's mass meanwhile, percent of its own (200; 90 at most)
-    special_boost_speed = 100..150  overdrive: its top speed, percent of its turbo's (125)
+    special_boost_speed = 100..250  overdrive: its top speed, percent of its turbo's (125)
+    special_boost_accel = 100..400  overdrive: its speed-up past the turbo, percent of the turbo's (100)
     special_slow = 0..90            venom: the top speed the hit car loses, percent (60; its turbo's too)
     special_slow_time = 1..400      venom: how long, in frames (100, 5 seconds)
     special_poison = 0..20          venom: the hit car's health lost each second meanwhile (3)
     special_trail = r, g, b         its missile's trail color, 0..255 each (a missile's own; venom's green)
+    special_steps = 1..4            its shots move this many times a frame, past the game's top shot speed (1);
+                                    special_life counts that many a frame
     ai_special_ahead = 1..100       computer drivers: their chance (percent) to fire it at a car ahead
     ai_special_behind = 1..100      ... and at a car behind (else the special's own habits)
 The numbers apply to whatever special the car fires, its own or the one chosen. A mass of 100 doubles the damage of
