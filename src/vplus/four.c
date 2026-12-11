@@ -43,6 +43,7 @@ void four_setup(int humans, int car3, int car4)
     four_setup_cars(humans, cars);
 }
 int four_humans(void) { return four_n; }
+void four_split_now(void);
 /* the views on this machine: offline every player's (3-4: four_n); online this machine's players' only (more than 2: the
  * quarters; 1-2: the game's own one or two views, none of these) */
 int humans_local_count(void); /* vplus/humans.c */
@@ -862,10 +863,26 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
             if (!covered || cam_kept == 2) {
                 guest_call(GA(0x800E7380u), car, cam_kept, 0, 0); /* carSetViewMode */
                 fprintf(stderr, "camera: player %d's view %u again (was %u)\n", who + 1, cam_kept, now);
+                /* the mirror back (one view): the game's view 4 turns it off, and its 2 and 3 never on again (Joodeh's
+                 * and Darkside's: Farthest's view 4 for Twister's and Grasshopper's specials took the mirror away) */
+                if (who == 0 && !again && mem_r32(c, VIEW_SPLIT) == 0 && cam_kept != 4) {
+                    int mirror_mode(int p);
+                    int on = mem_r32(c, GA(0x801809DCu)) != 0, wants = mirror_mode(0) != 0; /* rtRearViewActive */
+                    if (on != wants) guest_call(GA(0x800D1BB8u), 0, 0, 0, 0); /* rtToggleRearView */
+                }
             }
         }
     }
     if (view_key) mem_w8(c, car + 0xD7, (uint8_t)view_key);
+    { /* tests: TM2PC_TEST_SPLIT_FLIP=V, the split setting flipped at VBlank V as Options does (four_split_now) */
+        static long long flip_at = -2;
+        if (flip_at == -2) flip_at = getenv("TM2PC_TEST_SPLIT_FLIP") ? atoll(getenv("TM2PC_TEST_SPLIT_FLIP")) : -1;
+        if (flip_at >= 0 && M.vblanks >= (uint64_t)flip_at) {
+            flip_at = -1;
+            settings_video.split = settings_video.split == 1 ? 2 : 1;
+            four_split_now();
+        }
+    }
     if (rear_key) mem_w8(c, car + 0xD9, (uint8_t)rear_key);
     if (getenv("TM2PC_HOTKEY_DEBUG") && (mem_r32(c, GA(0x80180A6Cu)) != radar || mem_r32(c, GA(0x80180A70u)) != list))
         fprintf(stderr, "hotkeys %llu: radar %08x -> %08x, list %08x -> %08x\n", (unsigned long long)M.vblanks, radar, mem_r32(c, GA(0x80180A6Cu)), list, mem_r32(c, GA(0x80180A70u)));
@@ -932,6 +949,24 @@ static void view_objects(void)
             mem_w32(&M.cpu, of[a] + 4u * k, to);
         }
 }
+/* Options > Video > Split screen changed in a 2-player battle (the pause menu): the new split now, not from the next
+ * match (KinggZZ's v1.1.19 report: set to side by side, still top and bottom). Offline, two views only: the game's own
+ * views made again in the new shape, as four_views_again does online */
+void four_split_now(void)
+{
+    int ui_battle_live(void);
+    if (!ui_battle_live() || humans_local_count() >= 0 || four_vn() || !mem_r32(&M.cpu, VIEW_SPLIT)) return;
+    uint32_t mode = settings_video.split == 1 ? 2u : 1u;
+    if (mem_r32(&M.cpu, VIEW_SPLIT) == mode) return;
+    fprintf(stderr, "views: split mode %u, the setting's now\n", mode);
+    guest_call(GA(0x800D1C24u), mode, 0, 0, 0); /* viewSetSplitMode (its hook: the setting) */
+    static const uint32_t modes[3][2] = {{1, 4}, {5, 6}, {2, 3}};
+    guest_call(GA(0x80119CA0u), VIEW0_FRAMES, modes[mode][0], 0, 0); /* viewCreateWithCamera */
+    guest_call(GA(0x80119CA0u), VIEW1_FRAMES, modes[mode][1], 1, 0);
+    guest_call(GA(0x800FB0B0u), 0, 0, 0, 0); /* hudInitPanels */
+    fprintf(stderr, "views: split now %s (the setting changed in the battle)\n", mode == 1 ? "side by side" : "top and bottom");
+}
+
 void four_views_again(void)
 {
     int local = humans_local_count();
