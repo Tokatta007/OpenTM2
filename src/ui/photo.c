@@ -416,7 +416,9 @@ static int session(int rewound)
     if (!rewound || !pose_kept) {
         yaw = (int32_t)mem_r32(c, RB_humanCars + 0x710) & 4095, pitch = 233, zoom = (int32_t)h_saved > 0 ? (int32_t)h_saved : 228;
         double a0 = yaw * 2 * M_PI / 4096;
-        x = car[0] - sin(a0) * 400, y = car[1] - cos(a0) * 400, z = car[2] + 160; /* (pitch 233: down at it) */
+        double back = 400, up = 160; /* tests: TM2PC_PHOTO_BACK=distance,height (a big car's whole back in view) */
+        if (getenv("TM2PC_PHOTO_BACK")) sscanf(getenv("TM2PC_PHOTO_BACK"), "%lf,%lf", &back, &up);
+        x = car[0] - sin(a0) * back, y = car[1] - cos(a0) * back, z = car[2] + up; /* (pitch 233: down at it) */
         pose_kept = 1;
     }
     if (getenv("TM2PC_PHOTO_AT")) sscanf(getenv("TM2PC_PHOTO_AT"), "%lf,%lf,%lf,%lf,%lf", &x, &y, &z, &yaw, &pitch); /* tests: a place
