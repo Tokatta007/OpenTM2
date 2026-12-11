@@ -1875,6 +1875,11 @@ void vp_WeaponBlockInit(CPU *c) /* weaponBlockInit(record, weapons, human) */
 {
     uint32_t weap = c->r[5];
     F_800FDCAC_orig(c);
+    /* Shadow balancing (the user's 2026-12-11, v1.1.20): his special recharges in 30 s, not 20 (600 frames, not the
+     * table's 400; a mod character's own recharge stays) */
+    if ((vp_online_rules() || vp_on(VP_BAL_SHADOW)) && (int32_t)mem_r32(c, c->r[4] + ((c->r[6] & 0xFF) ? 0x90u : 0x30u)) == 0xD0 &&
+        (int16_t)mem_r16(c, weap + 0x2C) == 400)
+        mem_w16(c, weap + 0x2C, 600);
     const GameType *t = battle_rules();
     if (!t) return;
     /* the start's 2 fire missiles and napalm (ammo[1], ammo[5]) only if the game type has them on (the user's 2026-10-29);
