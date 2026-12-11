@@ -616,7 +616,46 @@ def flames_to_back(root, t16, lo1, hi1, lo2, hi2):
     root.walk(lambda n: move(n, seen) if n.op == 9 and n.id == t16 + 6 else None)
 
 
-def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, log=print, fit=False):
+def add_shot(r1, conv, root, t16, shot, size):
+    """TM1's sprite for a special's shot (its node `shot` in the level file: one mesh of point sprites, one per
+    picture of its animation) as a TM2 animation node, one frame a picture, sizes times `size`. It goes in as a
+    third step of the car's turbo-flame switch (+6: the game sets steps 0 and 1 only), so it is loaded with the car
+    and never drawn there, and the game finds it (portCarGroups.turbo of the car's key, child 2). None if the car or
+    the level file has none."""
+    sw = []
+    root.walk(lambda n: sw.append(n) if n.op == 9 and n.id == t16 + 6 else None)
+    anims = []
+    if sw:
+        sw[0].walk(lambda n: anims.append(n) if n.op == 3 else None)
+    o = None
+    for r in r1.roots:
+        hit = r1.find(r, lambda x: u16(r1.d, x + 2) == shot and r1.d[x] == 0)
+        if hit:
+            o = hit[0]
+            break
+    if not sw or len(sw[0].kids) != 2 or not anims or o is None:
+        return None
+    m = conv.convert(o)
+    if m is None or not m.mesh.prims:
+        return None
+    frames = []
+    for p in m.mesh.prims:
+        p = bytearray(p)
+        if ((u32(p, 12) >> 16) & 7) not in (3, 4):  # a point sprite: +6 / +8 its half sizes
+            struct.pack_into('<2h', p, 6, round(s16(p, 6) * size), round(s16(p, 8) * size))
+        f = Node(0, m.hdr)
+        f.mesh = Mesh(m.mesh.verts, m.mesh.norms, [p])
+        struct.pack_into('<I', f.hdr, 0x10, 1)
+        frames.append(f)
+    anim = Node(3, anims[0].hdr)
+    anim.kids = frames
+    shot_node = group([anim], flags=4, sphere=(0, 0, 0, 300))  # (as the game's own shot models)
+    sw[0].kids.append(shot_node)
+    return shot_node
+
+
+def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, log=print, fit=False, shot=None,
+              shot_size=1.0):
     """(car.dmd bytes, car.tms bytes, notes) for TM2 car type tm2_type (0..14) with TM1 car tm1_kind's look"""
     r2 = Tm2Reader(tm2_dmd)
     r2.resolve_chains()
@@ -725,9 +764,16 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
                 om.mesh = Mesh(v, nm, prims if om is old_meshes[0] else [])
                 struct.pack_into('<I', om.hdr, 0x10, len(om.mesh.prims))
 
+    # the special's shot (a character's): TM1's sprite for it, hidden in the car's file for the game (OpenTM2's
+    # vplus/mod_specials.c) to draw in place of the TM2 shot's model
+    shot_node = add_shot(r1, conv, root, t16, shot, shot_size) if shot else None
+    notes['shot'] = shot_node is not None if shot else None
+
     # everything kept from the TM2 car (turbo flames, weapon models, ...) keeps its pictures
     remap = {}
     converted = set()
+    if shot_node is not None:
+        shot_node.walk(lambda n: converted.add(id(n)))
     for s in new_stages:
         s.walk(lambda n: converted.add(id(n)))
     if rot3 is not None:

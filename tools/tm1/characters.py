@@ -67,6 +67,10 @@ SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 
                                  'special_slow_time': 100, 'special_poison': 3},
                    'darkside': {'special_boost_time': 50, 'special_boost_mass': 200, 'special_boost_speed': 125}}
 
+# TM1's own shots for the specials (the level file's sprite nodes, one picture a frame: Pit Viper's Sizzle, a green
+# splat, and Yellow Jacket's molotov, a burning bottle), drawn in place of the TM2 shot's model; their size there
+SHOTS = {'pit-viper': (309, 2.0), 'yellow-jacket': (302, 2.0)}
+
 # the base cars' track width, front and rear axle, and roof height (the decomp's docs/CAR_STATS.md)
 BASE_SIZE = {'Hammerhead': (86, 64, 76, 33), 'Outlaw 2': (52, 58, 62, 32), 'Thumper': (52, 59, 75, 32), 'Spectre': (52, 48, 62, 32),
              'Roadkill': (52, 52, 64, 32), 'Grasshopper': (73, 41, 54, 32), 'Sweet Tooth': (66, 56, 33, 44)}
@@ -132,13 +136,13 @@ def pictures(src, out, card, bio, portrait):
     write(out, 'carinfo.bmp', media.bmp(media.scale(story, 640, 480)))
 
 
-def model(src, out, car, kind, level, key_base, fit=False):
+def model(src, out, car, kind, level, key_base, fit=False, shot=None):
     code = TM2_CODE[car]
     tm2_dmd, tm2_tms = src.t2.find('DMD/%s.DMD' % code), src.t2.find('TMS/%s.TMS' % code)
     r = car_model.Tm2Reader(tm2_dmd)
     dmd, tms, notes = car_model.build_car(tm2_dmd, tm2_tms, src.tm1('UADMD/%s.DMD' % level),
                                           src.tm1('UADMD/%s.TMS' % level), kind, r.roots[0].id // 16, key_base,
-                                          fit=fit)
+                                          fit=fit, shot=shot and shot[0], shot_size=shot[1] if shot else 1.0)
     write(out, 'car.dmd', dmd)
     write(out, 'car.tms', tms)
     return notes
@@ -187,7 +191,7 @@ def make_character(src, mods, c):
     ident, name, base, kind, level, card, bio, portrait, sound, scream, special, tm1_special = c
     out = os.path.join(mods, 'characters', 'tm1-' + ident)
     os.makedirs(out, exist_ok=True)
-    notes = model(src, out, base, kind, level, 0x54000000 | (kind << 16))
+    notes = model(src, out, base, kind, level, 0x54000000 | (kind << 16), shot=SHOTS.get(ident))
     pictures(src, out, card, bio, portrait)
     write(out, 'special.wav', media.vab_program(src.tm1('SND/UACORE.VAB'), sound))
     text = HEAD.format(id='tm1-' + ident, uid=uid(ident), name=name, kind='character', sound=' and sound')

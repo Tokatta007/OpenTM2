@@ -11,6 +11,10 @@
  *   the turbo's, so the turbo still gets it away a little faster: the user's) and takes
  *   special_poison health a second meanwhile (carApplyDamage, type 2: an energy shield blocks it, the hit flashes).
  *
+ * - a character's own shot model: a car.dmd whose turbo-flame switch (+6) has a third step (the game shows steps 0
+ *   and 1 only) has its special's shot drawn as that step (tools/tm1: TM1's Sizzle splat and molotov bottle), the
+ *   shot's hits unchanged; a napalm shot so drawn has no trail (TM1's bottle had none).
+ *
  * Every number is per car slot and kept with the machine (killcam_keep: rollback, replays), so online plays the same
  * on every machine. Frames are game frames (20 a second). */
 #include <stdio.h>
@@ -154,13 +158,36 @@ int mod_specials_fire(uint32_t car, int human)
 /* weaponFireSpecial's new projectile idx (profile/feat_hooks.c feat_Special): its trail's color, special_trail's (a
  * venom shot's green unless set: the freeze missile's is blue), by missileSetTrailColor as the game colors each
  * missile's; only the shots that have a trail (the missiles: types 10..14, the boomerang 51, Dark Tooth's 61) */
+static int in_ram(uint32_t a);
+static uint32_t shot_model(int s) /* a character's own shot model (tools/tm1: TM1's sprite), else 0 */
+{
+    static uint32_t cg = 1;
+    if (cg == 1) cg = port_sym("portCarGroups");
+    if (!cg) return 0;
+    uint32_t key = mem_r32(&M.cpu, cg + 0x100 + 4u * (uint32_t)s) >> 4;          /* (slot_key) */
+    uint32_t sw = key && key < 48 ? mem_r32(&M.cpu, cg + 0x908 + 4u * key) : 0; /* (turbo: the flame switch) */
+    if (!in_ram(sw) || mem_r8(&M.cpu, sw) != 9 || mem_r8(&M.cpu, sw + 6) != 3) return 0;
+    uint32_t m = mem_r32(&M.cpu, sw + 0x18); /* its third step, never shown there */
+    return in_ram(m) ? m : 0;
+}
+
 void mod_specials_shot(uint32_t car, int human, int idx)
 {
     int s = slot_of(car, human);
     const ModStats *st = s >= 0 ? stats_of(s) : NULL;
-    if (!st || (!st->has_trail && st->port_special != MOD_PS_VENOM)) return;
-    int type = r16(GA(0x801A5B08u) + 980u * (uint32_t)idx + 2);
-    if (log_on) fprintf(stderr, "specials: slot %d shot %d type %d\n", s, idx, type);
+    if (!st) return;
+    uint32_t rec = GA(0x801A5B08u) + 980u * (uint32_t)idx, obj = mem_r32(&M.cpu, rec + 0x34), model = shot_model(s);
+    int type = r16(rec + 2);
+    if (log_on) fprintf(stderr, "specials: slot %d shot %d type %d model %08X\n", s, idx, type, model);
+    /* the character's own shot model (its car file's: TM1's Sizzle and molotov), in place of the TM2 shot's */
+    static int keep = -1; /* (tests: TM2PC_SHOT_MODEL_OFF, the TM2 shot's own) */
+    if (keep < 0) keep = getenv("TM2PC_SHOT_MODEL_OFF") != NULL;
+    if (model && !keep && in_ram(obj) && mem_r32(&M.cpu, obj + 0x11C)) {
+        mem_w32(&M.cpu, obj + 0x11C, model);
+        if (type == 15 && !st->has_trail) /* a thrown bottle (TM1's molotov): no napalm trail over it (black: none) */
+            guest_call(GA(0x800D8A7Cu), (uint32_t)idx, 0, 0, 0);
+    }
+    if (!st->has_trail && st->port_special != MOD_PS_VENOM) return;
     if (!(type >= 10 && type <= 14) && type != 51 && type != 61) return;
     if (st->has_trail) guest_call(GA(0x800D8A7Cu), (uint32_t)idx, st->trail[0], st->trail[1], st->trail[2]);
     else guest_call(GA(0x800D8A7Cu), (uint32_t)idx, 40, 230, 40);
@@ -382,6 +409,15 @@ void mod_specials_frame(void)
     }
     if (vp_round_serial() != round_seen) mod_specials_reset();
     int test_frame = vp_round_frames();
+    if (log_on)
+        for (uint32_t i = 0; i < 16; i++) { /* (the shots: type, life, model, drawn) */
+            uint32_t rec = GA(0x801A5B08u) + 980u * i, obj = mem_r32(&M.cpu, rec + 0x34);
+            int type = r16(rec + 2);
+            if ((type == 14 || type == 15) && r16(rec + 4) > 0 && in_ram(obj))
+                fprintf(stderr, "specials: frame %d shot %u type %d life %d model %08X visible %d pos %d %d %d\n", test_frame, i, type,
+                        r16(rec + 4), mem_r32(&M.cpu, obj + 0x11C), (int)mem_r32(&M.cpu, obj + 8), (int)mem_r32(&M.cpu, obj + 0xA8),
+                        (int)mem_r32(&M.cpu, obj + 0xAC), (int)mem_r32(&M.cpu, obj + 0xB0));
+        }
     if (log_on)
         for (int s = 0; s < SLOTS; s++) {
             if (!sp[s].boost && !sp[s].slow) continue;
