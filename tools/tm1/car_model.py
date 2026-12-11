@@ -593,27 +593,65 @@ def scale(n, sc, seen):
         scale(k, sc, seen)
 
 
-def flames_to_back(root, t16, lo1, hi1, lo2, hi2):
+def flames_to_back(root, t16, lo1, hi1, lo2, hi2, at=None):
     """the TM2 car's turbo flames (the +6 switch) on a TM1 model of another size: as far in from its back bumper as
-    they were from the TM2 car's (y: back is low), as far out for its width, at the same height (both on the ground)"""
+    they were from the TM2 car's (y: back is low), as far out for its width, at the same height (both on the ground);
+    at = (x, y, z): at that place instead (each flame on its own side, x out from the middle)"""
     sx = (hi1[0] - lo1[0]) / max(1, hi2[0] - lo2[0])
     dy = lo1[1] - lo2[1]
+
+    def place(x, y, z):
+        if at is None:
+            return round(x * sx), y + dy, z
+        return (at[0] if x >= 0 else -at[0]), at[1], at[2]
 
     def move(n, seen):
         if n is None or id(n) in seen:
             return
         seen.add(id(n))
         if n.op == 4:  # a flame's place: its own contents stay as they are
-            x, y, z = struct.unpack_from('<3i', n.hdr, 4)
-            struct.pack_into('<3i', n.hdr, 4, round(x * sx), y + dy, z)
+            struct.pack_into('<3i', n.hdr, 4, *place(*struct.unpack_from('<3i', n.hdr, 4)))
             return
         if n.op == 1 and struct.unpack_from('<4i', n.hdr, 4) != (0, 0, 0, 0):  # (its sphere with it)
-            x, y, z = struct.unpack_from('<3i', n.hdr, 4)
-            struct.pack_into('<3i', n.hdr, 4, round(x * sx), y + dy, z)
+            struct.pack_into('<3i', n.hdr, 4, *place(*struct.unpack_from('<3i', n.hdr, 4)))
         for k in n.kids:
             move(k, seen)
     seen = set()
     root.walk(lambda n: move(n, seen) if n.op == 9 and n.id == t16 + 6 else None)
+
+
+def borrow_flames(root, t16, flames_from, pack, converted):
+    """another TM2 car's turbo flames (its +6 switch, with its pictures) in place of the base car's (Yellow Jacket's:
+    Roadkill's point out of its sides, Spectre's straight back); its places as on that car, for flames_to_back"""
+    dmd, tms = flames_from
+    r3 = Tm2Reader(dmd)
+    r3.resolve_chains()
+    root3 = r3.roots[0]
+    t3 = root3.id
+    sw3 = []
+    root3.walk(lambda n: sw3.append(n) if n.op == 9 and n.id == t3 + 6 else None)
+    body3 = next(k for k in root3.kids if k.op == 9 and k.id == t3 + 1)
+    if not sw3:
+        return None
+    images3 = tm2_tms_images(tms)
+
+    def retex(n):
+        if n.op != 0:
+            return
+        converted.add(id(n))
+        for p in n.mesh.prims:
+            if p[0] & 0x7F:
+                o = 16 + 4 * p[1] + 4
+                w = u32(p, o)
+                key, timb = images3[(w >> 16) & 0x1F]
+                struct.pack_into('<I', p, o, (w & ~(0x1F << 16)) | pack.tm2_entry(key, timb) << 16)
+    sw3[0].walk(lambda n: (converted.add(id(n)), retex(n)))
+    sw3[0].id = t16 + 6
+
+    def swap(n):
+        n.kids = [sw3[0] if k.op == 9 and k.id == t16 + 6 else k for k in n.kids]
+    root.walk(swap)
+    return bbox([body3.kids[0]], near=True)
 
 
 def add_shot(r1, conv, root, t16, shot, size):
@@ -655,7 +693,7 @@ def add_shot(r1, conv, root, t16, shot, size):
 
 
 def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, log=print, fit=False, shot=None,
-              shot_size=1.0):
+              shot_size=1.0, flames_from=None, flames_at=None):
     """(car.dmd bytes, car.tms bytes, notes) for TM2 car type tm2_type (0..14) with TM1 car tm1_kind's look"""
     r2 = Tm2Reader(tm2_dmd)
     r2.resolve_chains()
@@ -704,8 +742,10 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
         shadow_scale = (1, 1, 1)
     dz = lo2[2] - lo1[2]
     notes['dz'] = dz
+    converted = set()
     if not fit:  # a character (TM1's own size): the turbo flames at its back, spread to its width
-        flames_to_back(root, t16, *bbox([tm1_stage0], near=True), *bbox([sw2.kids[0]], near=True))
+        box2 = borrow_flames(root, t16, flames_from, pack, converted) if flames_from else None
+        flames_to_back(root, t16, *bbox([tm1_stage0], near=True), *(box2 or bbox([sw2.kids[0]], near=True)), at=flames_at)
 
     new_stages = []
     for k in range(3):
@@ -771,7 +811,6 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
 
     # everything kept from the TM2 car (turbo flames, weapon models, ...) keeps its pictures
     remap = {}
-    converted = set()
     if shot_node is not None:
         shot_node.walk(lambda n: converted.add(id(n)))
     for s in new_stages:
