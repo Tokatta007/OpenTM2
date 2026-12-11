@@ -1546,7 +1546,11 @@ static const GameType *survival_rules(void)
 }
 static const GameType *battle_rules(void)
 {
-    return !ui_battle_live() ? NULL : ui_survival() ? survival_rules() : battle_match_type();
+    const GameType *t = !ui_battle_live() ? NULL : ui_survival() ? survival_rules() : battle_match_type();
+    static int no_health = -1; /* tests: TM2PC_TEST_NO_HEALTH=1, the match's type with health pickups off */
+    if (no_health < 0) no_health = getenv("TM2PC_TEST_NO_HEALTH") != NULL;
+    if (no_health && t) { static GameType c; c = *t; c.health = 0; t = &c; }
+    return t;
 }
 static int vp_dm(void); /* a Deathmatch: respawns for all, kills win */
 static int respawn_extra(void) /* the game type's respawn time, seconds after the burning (0: none, or not a custom match) */
@@ -5126,6 +5130,18 @@ static void pickup_reroll_do(int n)
     for (int tries = 0; tries < 8 && b != pickup_kind0[n] && base != PICKUP_SPECIAL && base >= 401 && base <= 430 &&
                         !pickup_model[base - 400]; tries++)
         b = vp_pickup_id(pickup_kind0[n]), keep = b >= 440 ? 40 : 0, base = b - keep;
+    if (b != pickup_kind0[n] && !(base == PICKUP_SPECIAL && pickup_special_look()) &&
+        (base < 401 || base > 430 || !pickup_model[base - 400])) {
+        /* still none with a look: a pick among the kinds that are on AND have one here, never the turned-off kind's own look
+         * (Joodeh's, v1.1.19: with health off a health pickup stayed one to see, and gave a turbo when taken) */
+        const GameType *t = battle_rules();
+        int on[BATTLE_WEAPONS + 2], k = 0;
+        for (int w = 0; t && t->mode != MODE_GUN_GAME && w < BATTLE_WEAPONS; w++)
+            if (((t->weapons >> w) & 1) && pickup_model[PICKUP_ID[w] - 400]) on[k++] = PICKUP_ID[w];
+        if (t && t->special_pickups && t->specials && pickup_special_look()) on[k++] = PICKUP_SPECIAL;
+        if (t && t->turbo_random && t->turbo && pickup_model[30]) on[k++] = 430;
+        if (k) base = on[(int)vp_rand() % k], b = base, keep = 0; /* (a slot's own kind is 401..430) */
+    }
     if (base == PICKUP_SPECIAL && pickup_special_look()) { /* a special: the globe (the slot keeps its kind) */
         mem_w16(&M.cpu, node + 2, (uint16_t)b);
         mem_w32(&M.cpu, pickup_child_at(node), pickup_special_look());
@@ -5153,6 +5169,12 @@ static void pickups_round(void)
     pickup_step = 0; /* (a new round: no slot waiting) */
     memset(pickup_taken_step, 0, sizeof pickup_taken_step);
     if (!battle_rules()) { pickup_models_ready = 0; return; }
+    if (!battle_rules()->health) { /* health off: no hidden full-heal spot either (Joodeh's v1.1.19 match: full health "for no
+                                    * reason"). portArenaRules.heal 2 = none (request 114); each arena's load writes it again */
+        static uint32_t rules = 1;
+        if (rules == 1) rules = port_sym("portArenaRules");
+        if (rules) mem_w32(&M.cpu, rules, 2u);
+    }
     memset(pickup_model, 0, sizeof pickup_model);
     for (int n = 0; n < 50; n++) { /* the level's models, and each slot's own kind */
         uint32_t node = mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n);
