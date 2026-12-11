@@ -1138,7 +1138,14 @@ static void set_hud(int a, int v)
 static void set_sides(int a, int v) { (void)a; settings_video.menu_sides = v; changed |= SAVE_VIDEO; }
 static const char *const split_values[] = {"TOP AND BOTTOM", "SIDE BY SIDE"}; /* (1, 2: "by arena", 0, is gone) */
 static int get_split(int a) { (void)a; return settings_video.split == 1 ? 0 : 1; }
-static void set_split(int a, int v) { (void)a; settings_video.split = v ? 2 : 1; changed |= SAVE_VIDEO; }
+static void set_split(int a, int v)
+{
+    (void)a;
+    settings_video.split = v ? 2 : 1;
+    changed |= SAVE_VIDEO;
+    void four_split_now(void); /* vplus/four.c: in a 2-player battle, now */
+    four_split_now();
+}
 static int hud_preview_players = 1;
 static int hud_layout_classic_only(void) { return settings_video.hud_layout != 0; } /* classic: the one-view HUD only */
 static const char *const preview_values[] = {"1 PLAYER", "2 PLAYERS", "3 PLAYERS", "4 PLAYERS"};
@@ -2644,6 +2651,7 @@ static void add_tour_rows(void)
  * a playlist). Created or joined: the server's page (the players and their cars, the chat, voice chat, the host's Edit
  * game / Playlist / Start, Leave). No servers are found until the network is made; TM2PC_TEST_SERVERS fills the
  * browser (and a joined server) with sample ones for the pages' tests. */
+enum { CHAT_TYPE_MAX = 100 }; /* a chat line's letters (40 until v1.1.19; Joodeh's request; SES_CHAT_MAX is the wire's) */
 enum { NET_LAUNCH = -5, NET_CARSEL = -4, NET_BACK = -3, NET_REBUILD = -2, NET_PLAYLIST_MAX = 16, NET_CHAT_LINES = 40, NET_SERVERS_MAX = 64 };
 static const char *const net_game_values[NET_GAMES] = {"CHALLENGE MATCH", "CO-OP TOURNAMENT", "SURVIVAL", "VERSUS TOURNAMENT"};
 /* the games of many players: Challenge Match, Versus Tournament (the co-op ones: 4 players; the computer cars and teams
@@ -2751,7 +2759,7 @@ int netplay_lan_results(LobbyListing *out, int max);      /* the servers that an
 static NetServer net_list[NET_SERVERS_MAX];
 static int net_totals[3];           /* servers and players online (the browser's top), the dedicated servers free */
 static int net_list_n;
-static char net_chat[NET_CHAT_LINES][64];
+static char net_chat[NET_CHAT_LINES][72];
 static int net_chat_scroll;         /* lines up from the newest (the right stick) */
 static int net_target = -1;         /* the lobby's cell a player's page is about (its row) */
 static unsigned net_muted, net_kicked; /* the sample players muted, kicked (bits) */
@@ -3047,8 +3055,23 @@ static void net_countdown_show(int n) /* every machine: a new second (or the sto
 }
 static void net_chat_add(const char *who, const char *text)
 {
-    if (net_chat_n == NET_CHAT_LINES) { memmove(net_chat[0], net_chat[1], sizeof net_chat[0] * (NET_CHAT_LINES - 1)); net_chat_n--; }
-    snprintf(net_chat[net_chat_n++], sizeof net_chat[0], "%s: %s", who, text);
+    /* a long line (chat lines up to CHAT_TYPE_MAX, Joodeh's request): wrapped at a space into more rows, the next ones
+     * indented */
+    char all[SES_CHAT_MAX + LOBBY_NAME + 8];
+    snprintf(all, sizeof all, "%s: %s", who, text);
+    enum { WRAP = 60 };
+    for (const char *p = all, *start = all; *p; start = p) {
+        size_t n = strlen(p), cut = n;
+        int more = start != all;
+        if (n + (more ? 3 : 0) > WRAP) {
+            cut = WRAP - (more ? 3 : 0);
+            while (cut > 20 && p[cut] != ' ') cut--;
+            if (p[cut] != ' ') cut = WRAP - (more ? 3 : 0);
+        }
+        if (net_chat_n == NET_CHAT_LINES) { memmove(net_chat[0], net_chat[1], sizeof net_chat[0] * (NET_CHAT_LINES - 1)); net_chat_n--; }
+        snprintf(net_chat[net_chat_n++], sizeof net_chat[0], "%s%.*s", more ? "   " : "", (int)cut, p);
+        for (p += cut; *p == ' '; p++) {}
+    }
     if (!strcmp(who, "SERVER") || !strcmp(who, NET_CHAT_COUNTDOWN)) fprintf(stderr, "network: (chat) %s\n", text); /* (the
                                                                           * server's own lines, the countdown: the log too) */
 }
@@ -5397,7 +5420,7 @@ static int net_action(int act, int arg)
     case ACT_NET_SAY:
         name_start(0);
         naming.game_type = 4;
-        naming.max = 40;
+        naming.max = CHAT_TYPE_MAX;
         return -1;
     case ACT_NET_GAME:
         net_hosting = 1;
@@ -7864,7 +7887,11 @@ static void draw_naming_at(const View *v, int GRID_X, int NAME_Y, int GRID_Y, in
              strlen(naming.text) < (size_t)(naming.max ? naming.max : PROFILE_NAME_MAX) ? "_" : "");
     int ns = size;
     while (ns > S(v, 12) && text_width(shown, ns) > bw - S(v, 24)) ns--; /* a long description: smaller */
-    text_draw(v->c, shown, bx + S(v, 12), text_top_for_center(by + bh / 2, ns), ns, WHITE);
+    const char *from = shown; /* still too long (a long chat line): its end, where the typing is, behind "..." */
+    char tail[sizeof shown + 4];
+    while (from[0] && from[1] && text_width(from, ns) > bw - S(v, 24) - text_width("...", ns)) from++;
+    if (from != shown) snprintf(tail, sizeof tail, "...%s", from), from = tail;
+    text_draw(v->c, from, bx + S(v, 12), text_top_for_center(by + bh / 2, ns), ns, WHITE);
     for (int r = 0; r < NAME_GRID_ROWS; r++) {
         int cy = Y(v, GRID_Y + r * CELL_H + CELL_H / 2);
         if (r < NAME_GRID_ROWS - 1) {
@@ -9393,7 +9420,7 @@ static void draw_lobby_screen(const View *v, int sel, int online)
         int first = net_chat_n - shown - (int)net_chat_pos;
         if (first < 0) first = 0;
         for (int k = 0; k < shown && first + k < net_chat_n; k++) {
-            char up[64], fit[64];
+            char up[sizeof net_chat[0]], fit[sizeof net_chat[0]];
             snprintf(up, sizeof up, "%s", net_chat[first + k]); /* (as typed: small letters, punctuation; the user's) */
             fit_text(fit, sizeof fit, up, S(v, gw - 20), S(v, 9));
             int server = !strncmp(up, "SERVER:", 7), count = up[0] == NET_CHAT_COUNTDOWN[0];
@@ -18968,7 +18995,7 @@ static const char *const np_items[5] = {"RESUME", "OPTIONS", "PLAYERS", "TEXT CH
 static int tc_on;                     /* this PC's player typing (pm_open's) */
 int ui_chat_typing(void) { return tc_on; }
 enum { TC_SHOWN = 3, TC_MS = 8000 };
-static struct { char name[24], text[48]; uint8_t col[3]; uint32_t at; } tc_line[TC_SHOWN]; /* (the newest last) */
+static struct { char name[24], text[SES_CHAT_MAX + 1]; uint8_t col[3]; uint32_t at; } tc_line[TC_SHOWN]; /* (the newest last) */
 static int tc_next = -1;              /* the next lobby chat line to show (-1: from the match's start on) */
 static const char *pm_node_name(int node); /* (below) */
 static void tc_poll(void) /* the chat's new lines: under the kill feed a while */
@@ -19072,7 +19099,7 @@ static void pm_input(void)
         if (held && !tc_was && pm_open < 0 && !pv_on && l) {
             name_start(0);
             naming.game_type = 4; /* (a chat line: v1.0.19's fix) */
-            naming.max = 40;
+            naming.max = CHAT_TYPE_MAX;
             naming.text[0] = 0;
             tc_on = 1, pm_open = 0, np_on = 0;
             pm_prev[0] = 0xFFFF; /* (its press not seen as the keyboard's) */
@@ -19166,9 +19193,9 @@ static void pm_input(void)
                 } else if (np_sel == 2) { np_on = 0; pm_sel = 0; pm_sub = -1; }
                 else if (np_sel == 3) { /* the chat's keyboard */
                     name_start(0);
-                    naming.game_type = 4; /* a chat line (its own characters, 40), not a new profile's name: its done
+                    naming.game_type = 4; /* a chat line (its own characters), not a new profile's name: its done
                                            * made a profile of every line and refused one over 16 (Tegu's, 2026-11-26) */
-                    naming.max = 40;
+                    naming.max = CHAT_TYPE_MAX;
                     tc_on = 1;
                     np_on = 0;
                     fprintf(stderr, "text chat: open\n");
@@ -19282,7 +19309,7 @@ static int pm_frame(Image *sb, int *shown)
         if (typing && M.vblanks >= strtoull(typing, NULL, 10) && strchr(typing, ':') && pm_open < 0) {
             name_start(0);
             naming.game_type = 4;
-            naming.max = 40;
+            naming.max = CHAT_TYPE_MAX;
             snprintf(naming.text, sizeof naming.text, "%s", strchr(typing, ':') + 1);
             tc_on = 1, pm_open = 0, np_on = 0;
             typing = NULL;
@@ -19323,7 +19350,7 @@ static int pm_frame(Image *sb, int *shown)
     memset(sb->px, 0, (size_t)sb->w * sb->h * 3);
     View v = view_fit(sb);
     static const uint8_t panel[3] = {10, 10, 14}, line[3] = {188, 188, 196};
-    int rect[4 * 8], nr = 0; /* (the overlay's pieces: the notes, the chat's lines, the talkers, a box or the menu) */
+    int rect[4 * 16], nr = 0; /* (the overlay's pieces: the notes, the chat's lines, the talkers, a box or the menu) */
     int np_blend[4] = {0}, np_blended = 0; /* (the online menu's words: a blended piece) */
     char text[96];
     static const uint8_t mic_on[3] = {120, 220, 120};
@@ -19379,18 +19406,37 @@ static int pm_frame(Image *sb, int *shown)
         for (int i = 0; i < TC_SHOWN; i++) {
             if (!tc_line[i].at || (uint32_t)SDL_GetTicks() - tc_line[i].at >= TC_MS) continue;
             int ls = S(&v, 10);
-            char nm[32];
+            char nm[32], row[2][sizeof tc_line[0].text];
             snprintf(nm, sizeof nm, "%s: ", tc_line[i].name);
-            while (ls > S(&v, 7) && text_width(nm, ls) + text_width(tc_line[i].text, ls) > S(&v, 300)) ls--;
-            int w = text_width(nm, ls) + text_width(tc_line[i].text, ls), x = X(&v, right) - w, cy = Y(&v, by + 9 + 18 * k);
-            draw_fill(sb, x - S(&v, 6), Y(&v, by + 18 * k), w + S(&v, 12), S(&v, 17), panel, 255);
-            TextColor nc = WHITE;
-            memcpy(nc.top, tc_line[i].col, 3), memcpy(nc.bottom, tc_line[i].col, 3);
-            text_draw(sb, nm, x, text_top_for_center(cy, ls), ls, nc);
-            text_draw(sb, tc_line[i].text, x + text_width(nm, ls), text_top_for_center(cy, ls), ls, WHITE);
-            rect[4 * nr] = x - S(&v, 6), rect[4 * nr + 1] = Y(&v, by + 18 * k), rect[4 * nr + 2] = w + S(&v, 12), rect[4 * nr + 3] = S(&v, 17);
-            nr++; /* (each line its own piece: its strip only, the game round it) */
-            k++;
+            while (ls > S(&v, 8) && text_width(nm, ls) + text_width(tc_line[i].text, ls) > S(&v, 300)) ls--;
+            /* still too wide (a long line): two rows, cut at a space */
+            int rows = 1;
+            snprintf(row[0], sizeof row[0], "%s", tc_line[i].text);
+            row[1][0] = 0;
+            if (text_width(nm, ls) + text_width(row[0], ls) > S(&v, 300)) {
+                size_t cut = strlen(row[0]);
+                while (cut > 1 && text_width(nm, ls) + text_width(row[0], ls) > S(&v, 300)) row[0][--cut] = 0;
+                size_t sp = cut;
+                while (sp > cut / 2 && tc_line[i].text[sp] != ' ') sp--;
+                if (tc_line[i].text[sp] == ' ') cut = sp, row[0][cut] = 0;
+                const char *rest = tc_line[i].text + cut;
+                while (*rest == ' ') rest++;
+                snprintf(row[1], sizeof row[1], "%s", rest);
+                rows = 2;
+                while (ls > S(&v, 7) && text_width(row[1], ls) > S(&v, 300)) ls--;
+            }
+            for (int r = 0; r < rows; r++) {
+                const char *head = r == 0 ? nm : "";
+                int w = text_width(head, ls) + text_width(row[r], ls), x = X(&v, right) - w, cy = Y(&v, by + 9 + 18 * k);
+                draw_fill(sb, x - S(&v, 6), Y(&v, by + 18 * k), w + S(&v, 12), S(&v, 17), panel, 255);
+                TextColor nc = WHITE;
+                memcpy(nc.top, tc_line[i].col, 3), memcpy(nc.bottom, tc_line[i].col, 3);
+                if (r == 0) text_draw(sb, nm, x, text_top_for_center(cy, ls), ls, nc);
+                text_draw(sb, row[r], x + text_width(head, ls), text_top_for_center(cy, ls), ls, WHITE);
+                rect[4 * nr] = x - S(&v, 6), rect[4 * nr + 1] = Y(&v, by + 18 * k), rect[4 * nr + 2] = w + S(&v, 12), rect[4 * nr + 3] = S(&v, 17);
+                nr++; /* (each line its own piece: its strip only, the game round it) */
+                k++;
+            }
         }
     }
     /* split screen (the user's 2026-11-26): the menu, the chat's keyboard, and the vote's box in their player's own view
