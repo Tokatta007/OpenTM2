@@ -56,6 +56,10 @@ LEVELS = {
 PICKUPS = {401: 401, 402: 403, 403: 403, 404: 404, 405: 401, 406: 413, 410: 406, 411: 411, 412: 406, 413: 413,
            414: 413, 420: 418, 421: 418, 422: 418, 423: 418, 430: 430, 431: 430, 450: 417}
 KEEP_IDS = {1, 2, 3}
+# TM1 objects left out (kinds from the TM1 decompilation's UA.H): the static cops (753-755, standing in the streets:
+# solid walls in TM2, which has no code for them) and the health stands (920, and 921 their lightning: TM1's own
+# health station code is not TM2's, so they only stood in the way). The user's playtest, 2026-12-11.
+LEFT_OUT = {753, 754, 755, 920, 921}
 
 STEP = 40        # a wheel climbs this much; taller upright polygons are walls
 WALL_HALF = 48   # a wall box's half thickness
@@ -331,7 +335,7 @@ class Level:
             if o is None or depth > 64:
                 return
             op = m.op(o)
-            if m.kind(o) in PICKUPS:
+            if m.kind(o) in PICKUPS or m.kind(o) in LEFT_OUT:
                 return
             if op == 0:
                 vp = m.p(o + 4)
@@ -923,6 +927,9 @@ class Converter:
             if o in conv:
                 return conv[o]
             op, kind = m1.op(o), m1.kind(o)
+            if kind in LEFT_OUT:
+                conv[o] = 0
+                return 0
             if kind in PICKUPS and npick[0] < 50 and PICKUPS[kind] in models:
                 npick[0] += 1
                 child = cp.copy(models[PICKUPS[kind]])
