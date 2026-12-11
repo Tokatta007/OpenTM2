@@ -644,6 +644,7 @@ void feats_frame(void)
 {
     if (!in_battle) return;
     vp_battle_frame();
+    { void dark_tooth_flames_frame(void); dark_tooth_flames_frame(); } /* (vplus/dt_flames.c) */
     { /* tools (decomp HIDDEN_AREAS.md 9.6): player 1 placed, a view, the chase camera logged each frame */
         static int n;
         uint32_t h = human_rec(getenv("TM2PC_CAM_PLAYER") ? atoi(getenv("TM2PC_CAM_PLAYER")) : 0); /* (TM2PC_CAM_PLAYER=k: player k + 1) */
