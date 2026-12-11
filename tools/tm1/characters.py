@@ -60,7 +60,8 @@ CHARACTERS = [
 # for 3 s, his rams throw cars), Pit Viper's venom (the port's: a lightly homing shot of 3, then 5 s at 40% of top speed
 # and 3 damage a second), Crimson Fury's laser for now a small straight missile of 21, Yellow Jacket's molotov as napalm
 # burning twice as long
-SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 'special_life': 80, 'special_turn': 1},
+SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 'special_life': 80, 'special_turn': 1,
+                                    'special_trail': '255, 20, 40'},
                    'yellow-jacket': {'special_damage': 12, 'special_burn_time': 200},
                    'pit-viper': {'special_damage': 3, 'special_speed': 100, 'special_turn': 4, 'special_slow': 60,
                                  'special_slow_time': 100, 'special_poison': 3},
@@ -202,7 +203,7 @@ scream = {scream}
                  "own sound)." if special in ('overdrive', 'venom') else
                  "PLACEHOLDER: TM1's special, %s, is not in TM2; this one stands in for it (special.wav is TM1's own "
                  "sound).") % tm1_special)
-    text += ''.join('%s = %d\n' % kv for kv in SPECIAL_NUMBERS.get(ident, {}).items())
+    text += ''.join('%s = %s\n' % kv for kv in SPECIAL_NUMBERS.get(ident, {}).items())
     # TM1's own numbers for this car (its program, tm1_exe.py). Most have the same scale in both games (the 9 cars
     # in both have nearly the same top speed, acceleration, slide speed, steering, size and ride height); health,
     # mass and brakes are scaled as TM2 changed them on those 9 cars.

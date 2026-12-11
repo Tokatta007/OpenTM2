@@ -129,6 +129,7 @@ The special:
     special_slow = 0..90            venom: the top speed the hit car loses, percent (60; its turbo's too)
     special_slow_time = 1..400      venom: how long, in frames (100, 5 seconds)
     special_poison = 0..20          venom: the hit car's health lost each second meanwhile (3)
+    special_trail = r, g, b         its missile's trail color, 0..255 each (a missile's own; venom's green)
     ai_special_ahead = 1..100       computer drivers: their chance (percent) to fire it at a car ahead
     ai_special_behind = 1..100      ... and at a car behind (else the special's own habits)
 The numbers apply to whatever special the car fires, its own or the one chosen. A mass of 100 doubles the damage of

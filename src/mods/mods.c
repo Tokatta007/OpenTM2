@@ -269,6 +269,13 @@ static void check_stats(Mod *m, const Ini *ini)
     }
     if (stat_value(m, ini, "ai_special_ahead", 1, 100, &v)) s->ai_ahead = (unsigned char)v;
     if (stat_value(m, ini, "ai_special_behind", 1, 100, &v)) s->ai_behind = (unsigned char)v;
+    const char *t = ini_get(ini, "character", "special_trail");
+    if (t) {
+        int r, g, b;
+        if (sscanf(t, "%d , %d , %d", &r, &g, &b) != 3 || r < 0 || g < 0 || b < 0 || r > 255 || g > 255 || b > 255)
+            problem(m, "[character] special_trail = %s: red, green, blue (0 to 255 each)", t);
+        else s->has_trail = 1, s->trail[0] = (unsigned char)r, s->trail[1] = (unsigned char)g, s->trail[2] = (unsigned char)b;
+    }
     const char *c = ini_get(ini, "character", "radar_color");
     if (c) {
         int r, g, b;
