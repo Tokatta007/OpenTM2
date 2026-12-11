@@ -105,7 +105,7 @@ The special:
                                     car: a character built on one of them keeps its own special.)
                                     Or one of OpenTM2's own:
                                     overdrive: no shot; free turbo and a heavier car for a few seconds, so its rams
-                                    throw cars (special_boost_time, special_boost_mass)
+                                    throw cars (special_boost_time, special_boost_mass, special_boost_speed)
                                     venom: a freeze missile whose hit slows the car and poisons it, with no freeze
                                     (special_slow, special_slow_time, special_poison)
     special_recharge = 300..2400    frames for one more special (360 Sweet Tooth .. 1600 Thumper)
@@ -123,9 +123,10 @@ The special:
     special_blast_damage = 0..8191  Shadow's blast at its center (25)
     special_blast_radius = 1..400   Shadow's blast radius (75)
     special_turn_back = 1..4000     how far the boomerang flies before it turns back (300)
-    special_boost_time = 10..200    overdrive: how long, in frames (60, 3 seconds)
+    special_boost_time = 10..200    overdrive: how long, in frames (50, 2.5 seconds)
     special_boost_mass = 100..250   overdrive: the car's mass meanwhile, percent of its own (200; 90 at most)
-    special_slow = 0..90            venom: the top speed the hit car loses, percent (60)
+    special_boost_speed = 100..150  overdrive: its top speed, percent of its turbo's (125)
+    special_slow = 0..90            venom: the top speed the hit car loses, percent (60; its turbo's too)
     special_slow_time = 1..400      venom: how long, in frames (100, 5 seconds)
     special_poison = 0..20          venom: the hit car's health lost each second meanwhile (3)
     ai_special_ahead = 1..100       computer drivers: their chance (percent) to fire it at a car ahead

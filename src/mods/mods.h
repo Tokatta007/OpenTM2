@@ -25,7 +25,8 @@ typedef struct {
     short sp_value[16];
     unsigned char port_special;             /* MOD_PS_*: one of the port's own specials (vplus/mod_specials.c), fired in
                                              * place of the template's or through it */
-    short boost_time, boost_mass;           /* overdrive: frames of free turbo, the car's mass meanwhile (percent) */
+    short boost_time, boost_mass, boost_speed; /* overdrive: frames of free turbo, the car's mass meanwhile (percent), its top
+                                               * speed meanwhile (percent of its turbo's) */
     short slow, slow_time, poison;          /* venom: the hit car's top speed taken (percent), for how long (frames),
                                              * its damage over that time (per second) */
     unsigned char ai_ahead, ai_behind;      /* computer drivers' chance to fire it (percent, 0: the template's own) */

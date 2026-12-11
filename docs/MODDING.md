@@ -211,15 +211,17 @@ A mod picks a **special template** and sets its numbers; it cannot add new behav
 - No machine-gun burst (the game has none). More templates later, as mods ask for them.
 - The port's own specials (`vplus/mod_specials.c`, 2026-12-11, for the TM1 characters), new behavior run around the
   game's code, every number kept with the machine (rollback, replays):
-  - `special = overdrive`: no shot. For `special_boost_time` frames (10..200, default 60 = 3 s) the car drives on the
-    game's turbo (4/3 top speed, at least 140 mph; 4x acceleration; its flame and sound) without using turbo fuel, and
+  - `special = overdrive`: no shot. For `special_boost_time` frames (10..200, default 50 = 2.5 s) the car drives on
+    the game's turbo (4x acceleration; its flame and sound) without using turbo fuel, up to `special_boost_speed`
+    percent of its turbo's top speed (100..150, default 125; the turbo's is 4/3 of its top speed, 140 to 180 mph), and
     weighs `special_boost_mass` percent of its mass (100..250, default 200, at most 90: 100 would double its specials'
     damage), so its rams throw cars and hit harder. The base's own special is never fired; its computer driver fires it
     by the base's habits.
   - `special = venom`: the freeze missile without its freeze (1 tick unless `special_freeze_time` is set); its hit
     holds the car under `100 - special_slow` percent of its top speed (0..90, default 60) for `special_slow_time`
-    frames (1..400, default 100 = 5 s), turbo included, and takes `special_poison` health a second meanwhile (0..20,
-    default 3; `carApplyDamage` type 2, so an energy shield blocks it and the kill is the shooter's). The usual
+    frames (1..400, default 100 = 5 s), its turbo still working under the same share of the turbo's speed, and takes
+    `special_poison` health a second meanwhile (0..20, default 3; `carApplyDamage` type 2, so an energy shield blocks
+    it and the kill is the shooter's). The usual
     numbers set the shot (`special_damage` its hit, `_speed`, `_turn` its homing).
 
 ### 4.4 Twisted Metal 1 characters

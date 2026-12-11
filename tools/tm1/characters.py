@@ -64,7 +64,7 @@ SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 
                    'yellow-jacket': {'special_damage': 12, 'special_burn_time': 200},
                    'pit-viper': {'special_damage': 3, 'special_speed': 100, 'special_turn': 4, 'special_slow': 60,
                                  'special_slow_time': 100, 'special_poison': 3},
-                   'darkside': {'special_boost_time': 60, 'special_boost_mass': 200}}
+                   'darkside': {'special_boost_time': 50, 'special_boost_mass': 200, 'special_boost_speed': 125}}
 
 # the base cars' track width, front and rear axle, and roof height (the decomp's docs/CAR_STATS.md)
 BASE_SIZE = {'Hammerhead': (86, 64, 76, 33), 'Outlaw 2': (52, 58, 62, 32), 'Thumper': (52, 59, 75, 32), 'Spectre': (52, 48, 62, 32),

@@ -2,11 +2,13 @@
  * behavior the game's specials have none of, run here around the game's own code.
  *
  * - overdrive (TM1's Darkside, the user's design 2026-12-11): no shot. For special_boost_time frames the car drives
- *   on the game's turbo (its 4/3 top speed, 4x acceleration, flame and sound) without using turbo fuel, and weighs
+ *   on the game's turbo (4x acceleration, flame and sound) without using turbo fuel, past it to special_boost_speed
+ *   percent of the turbo's top speed, and weighs
  *   special_boost_mass percent of its mass (at most 90: 100 is Dark Tooth's double damage), so its rams throw cars
  *   as a heavy car's do (car_collision.c: the heavier car's push, car_contact_resolve.c: ram damage by mass).
  * - venom (TM1's Pit Viper): the freeze missile (mods.c sets its freeze to 1 tick), and its hit slows the car for
- *   special_slow_time frames (its speed held under 100 - special_slow percent of its top speed, turbo too) and takes
+ *   special_slow_time frames (its speed held under 100 - special_slow percent of its top speed; with its turbo on, of
+ *   the turbo's, so the turbo still gets it away a little faster: the user's) and takes
  *   special_poison health a second meanwhile (carApplyDamage, type 2: an energy shield blocks it, the hit flashes).
  *
  * Every number is per car slot and kept with the machine (killcam_keep: rollback, replays), so online plays the same
@@ -45,6 +47,9 @@ static struct {
 #define O_TURBO_IN(h) ((h) ? 0x0D3u : 0x047u)    /* input.turbo */
 #define O_MASS(h) ((h) ? 0x1C6u : 0x576u)        /* stats.mass */
 #define O_CAP(h) ((h) ? 0x204u : 0x5B4u)         /* stats.speed_cap */
+#define O_LAUNCH(h) ((h) ? 0x200u : 0x5B0u)      /* stats.accel_launch */
+#define O_ACCEL_TOP(h) ((h) ? 0x1FCu : 0x5ACu)   /* stats.accel_top */
+#define O_STATE(h) ((h) ? 0x09Cu : 0x06Cu)       /* state: +4 accelerating, +7 reversing, +0xB a wheel in the air */
 #define O_SPEED(h) ((h) ? 0x6E6u : 0x726u)       /* motion.speed (s16) */
 #define O_FUEL(h) ((h) ? 0x7FAu : 0x83Au)        /* weapons.turbo */
 
@@ -77,6 +82,13 @@ static uint32_t rec_of_slot(int slot, int *human) /* a car's record by its slot,
 static int can_drive(uint32_t rec, int human)
 {
     return !mem_r8(&M.cpu, rec + O_DEAD(human)) && !mem_r8(&M.cpu, rec + O_FROZEN(human)) && !mem_r8(&M.cpu, rec + O_HELD(human));
+}
+
+/* the game's turbo top speed (carThrottleSteer): 4/3 of the car's, 140..180 mph (a game frame is 3 ticks) */
+static int turbo_cap(uint32_t rec, int human)
+{
+    int t = (int)mem_r32(&M.cpu, rec + O_CAP(human)) * 4 / 3, lo = 3 * 2660 / 100 * 32, hi = 3 * 3420 / 100 * 32;
+    return t < lo ? lo : t > hi ? hi : t;
 }
 
 static void boost_end(int s, uint32_t rec, int human)
@@ -167,6 +179,7 @@ int mod_specials_throttle_begin(uint32_t rec, int human)
     int s = slot_of(rec, human);
     if (s < 0 || (!sp[s].boost && !sp[s].slow)) return 0;
     int token = 1;
+    if (mem_r8(&M.cpu, rec + O_TURBO_IN(human)) && r16(rec + O_FUEL(human)) > 0) token |= 4; /* (a slowed car's own turbo) */
     if (sp[s].boost && can_drive(rec, human)) {
         mem_w8(&M.cpu, rec + O_TURBO_IN(human), 1);
         int fuel = r16(rec + O_FUEL(human));
@@ -180,8 +193,18 @@ void mod_specials_throttle_end(uint32_t rec, int human, int token)
     if (!token) return;
     int s = slot_of(rec, human);
     if (token & 2) w16(rec + O_FUEL(human), (int16_t)(token >> 8)); /* (the fuel as it was) */
-    if (s >= 0 && sp[s].slow) {
-        int cap = (int)mem_r32(&M.cpu, rec + O_CAP(human)) * (100 - sp[s].slow_pct) / 100, v = r16(rec + O_SPEED(human));
+    if (s < 0) return;
+    uint32_t fl = rec + O_STATE(human);
+    if ((token & 2) && sp[s].boost && mem_r8(&M.cpu, fl + 4) && !mem_r8(&M.cpu, fl + 7) && !mem_r8(&M.cpu, fl + 0xB)) {
+        /* past the turbo: the overdrive's own top speed, reached at the turbo's acceleration (tapered as the game's) */
+        const ModStats *st = stats_of(s);
+        int top = turbo_cap(rec, human) * (st ? st->boost_speed : 100) / 100, v = r16(rec + O_SPEED(human));
+        int launch = (int)mem_r32(&M.cpu, rec + O_LAUNCH(human)) * 4, step = launch - (launch - (int)mem_r32(&M.cpu, rec + O_ACCEL_TOP(human))) * v / top;
+        if (v >= turbo_cap(rec, human) - 1 && v < top) w16(rec + O_SPEED(human), v + (step > 1 ? step : 1) > top ? top : v + (step > 1 ? step : 1));
+    }
+    if (sp[s].slow) {
+        int full = (token & 4) ? turbo_cap(rec, human) : (int)mem_r32(&M.cpu, rec + O_CAP(human));
+        int cap = full * (100 - sp[s].slow_pct) / 100, v = r16(rec + O_SPEED(human));
         if (v > cap) w16(rec + O_SPEED(human), cap + (v - cap) / 4);
         else if (v < -cap) w16(rec + O_SPEED(human), -cap + (v + cap) / 4);
     }
@@ -230,10 +253,11 @@ void mod_specials_frame(void)
             int human = 0;
             uint32_t rec = rec_of_slot(s, &human);
             if (rec)
-                fprintf(stderr, "specials: frame %d slot %d boost %d slow %d speed %d cap %d mass %d hp %d fuel %d turbo %d\n", test_frame,
+                fprintf(stderr, "specials: frame %d slot %d boost %d slow %d speed %d cap %d mass %d hp %d fuel %d turbo %d flags %02X%02X%02X\n", test_frame,
                         s, sp[s].boost, sp[s].slow, r16(rec + O_SPEED(human)), (int)mem_r32(&M.cpu, rec + O_CAP(human)),
                         r16(rec + O_MASS(human)), (int)mem_r32(&M.cpu, rec + (human ? 0x1F0u : 0x5A0u)), r16(rec + O_FUEL(human)),
-                        mem_r8(&M.cpu, rec + O_TURBO_IN(human)));
+                        mem_r8(&M.cpu, rec + O_TURBO_IN(human)), mem_r8(&M.cpu, rec + O_STATE(human) + 4),
+                        mem_r8(&M.cpu, rec + O_STATE(human) + 0xB), mem_r8(&M.cpu, rec + O_STATE(human) + 0xC));
         }
     for (int s = 0; s < SLOTS; s++) {
         if (!sp[s].boost && !sp[s].mass && !sp[s].slow) continue;
