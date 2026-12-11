@@ -6576,7 +6576,7 @@ static void build(PageId page)
         add_choice("Videos", "The sound of the intro, the endings, and the other videos.", get_volume, set_volume, 2, NULL, 11);
         add_choice("Menu sounds", "Menu cursor and select sounds.",
                    get_menu_sounds, set_menu_sounds, 0, onoff_values, 2);
-        add_choice("Even out song volumes", "Your music files play at about the loudness of the game's own music.",
+        add_choice("Even out volumes", "Your music files play at about the loudness of the game's own music.",
                    get_level_songs, set_level_songs, 0, onoff_values, 2);
         if (from_title) add_page("Custom music", PAGE_MUSIC, "Choose the music for each arena and the menus.");
         load_mics();
@@ -10063,13 +10063,17 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                 } else if (r->music) {
                     int t = music_playback(r->arg);
                     const char *type = playback_values[t];
-                    text_draw(c, type, X(&v, MUSIC_PLAY_X) - text_width(type, size) / 2, ty, size, ORANGE);
-                    if (t == PLAY_SONG || t == PLAY_FOLDER_RANDOM || t == PLAY_FOLDER_ORDER ||
-                        !SDL_strncasecmp(music_page_setting(r->arg), "random:", 7)) { /* (the song, or the folder) */
+                    /* centered in its column, but never over the track's name (FOLDER IN ORDER: SG's 2026-12-11) */
+                    int pw = text_width(type, size), px = X(&v, MUSIC_PLAY_X) - pw / 2, name_end = left + text_width(label, size) + S(&v, 10);
+                    if (px < name_end) px = name_end;
+                    text_draw(c, type, px, ty, size, ORANGE);
+                    /* the song, or a Random's folder (a Folder mode's is the arena's own, its name already the row's) */
+                    if (t == PLAY_SONG || (t == PLAY_RANDOM && !SDL_strncasecmp(music_page_setting(r->arg), "random:", 7))) {
                         char song[160], up[256];
                         const char *set = music_page_setting(r->arg);
                         shorten(up, sizeof up, t == PLAY_SONG ? set : strchr(set, ':') + 1, t == PLAY_SONG);
                         int sx = X(&v, MUSIC_SONG_X);
+                        if (sx < px + pw + S(&v, 10)) sx = px + pw + S(&v, 10);
                         fit_text(song, sizeof song, up, c->w - S(&v, MUSIC_SONG_MARGIN) - sx, size);
                         text_draw(c, song, sx, ty, size, ORANGE);
                     }
