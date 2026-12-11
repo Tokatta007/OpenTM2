@@ -16,6 +16,8 @@ documentation, no code taken). Every file read here comes from the player's own 
 import struct
 import zlib
 
+TM1_SHADOW = False  # TM1's own shadow picture under the car (else the TM2 car's own shadow, at the TM1 model's size)
+
 BASE = 0x80019C40  # TM2: the address a car DMD's pointers are built for (relocated at load)
 TM1_SIZE = {0: 0x5C, 1: 0x18, 2: 0x14, 3: 0x10, 4: 0x14, 5: 0x28, 9: 0x08}
 TM2_SIZE = {0: 0x2C, 1: 0x18, 2: 0x14, 3: 0x20, 4: 0x14, 5: 0x28, 8: 0x50, 9: 0x10, 11: 0x10, 12: 0x08}
@@ -859,6 +861,7 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
 
     # where the ground is: the lowest point of stage 0 in each game
     lo2, hi2 = bbox([sw2.kids[0]])
+    sw2_stage0 = sw2.kids[0]
     tm1_stage0 = conv.convert(stages1[0])
     lo1, hi1 = bbox([tm1_stage0])
     notes = dict(tm1_size=[h - l for l, h in zip(lo1, hi1)], tm2_size=[h - l for l, h in zip(lo2, hi2)])
@@ -928,9 +931,23 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
         new_stages.append(top)
     sw2.kids[:3] = new_stages
 
-    # the shadow: TM1's shadow quad, on the ground as TM2's (z of TM2's shadow mesh)
+    # the shadow: the TM2 car's own, stretched to the TM1 model's size (the user's 2026-12-11: TM1's shadow picture,
+    # a dark copy of the car's outline, looked like a reflection on TM2's ground)
     rot3 = next((k for k in sw2.kids if k.op == 5 and k.id == t16 + 3), None)
-    shadow_groups = r1.find(stages1[0], lambda o: u16(r1.d, o + 2) == tm1_kind + 3)
+    shadow_groups = r1.find(stages1[0], lambda o: u16(r1.d, o + 2) == tm1_kind + 3) if TM1_SHADOW else []
+    if rot3 is not None and not fit:
+        lo_1, hi_1 = bbox([tm1_stage0], near=True)
+        lo_2, hi_2 = bbox([sw2_stage0], near=True)
+        k = [(hi_1[a] - lo_1[a]) / max(1, hi_2[a] - lo_2[a]) for a in (0, 1)]
+        mid1 = [(hi_1[a] + lo_1[a]) / 2 for a in (0, 1)]
+        mid2 = [(hi_2[a] + lo_2[a]) / 2 for a in (0, 1)]
+        done = set()
+        for om in meshes_under(rot3):
+            if id(om.mesh) in done:
+                continue
+            done.add(id(om.mesh))
+            om.mesh.verts = [(round((x - mid2[0]) * k[0] + mid1[0]), round((y - mid2[1]) * k[1] + mid1[1]), z)
+                             for x, y, z in om.mesh.verts]
     if rot3 is not None and shadow_groups:
         m1 = r1.find(shadow_groups[0], lambda o: r1.d[o] == 0)
         old_meshes = meshes_under(rot3)
