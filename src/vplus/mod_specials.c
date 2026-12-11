@@ -328,6 +328,35 @@ static void flames_place(void)
 }
 
 /* every game frame of a battle (profile/feat_hooks.c feats_frame): the times run down, the poison bites */
+/* the overdrive's look (TM1's Darkside, the user's): red flames out of the truck's two stacks while it runs. The game's
+ * flame sprites (fxFlameStreamParticle's: fxExplosionFrames 1..4, scale 9) with their color on, red, at the stacks'
+ * places turned by the car's rotation (motion.rot_m), rising. Test: TM2PC_STACKS=across,forward,up,size (a stack's place
+ * from the car's middle, and the flame's size) */
+static void stack_flames(uint32_t rec, int human, int left)
+{
+    static int at[4] = {-1};
+    if (at[0] == -1) {
+        const char *e = getenv("TM2PC_STACKS");
+        if (!e || sscanf(e, "%d,%d,%d,%d", &at[0], &at[1], &at[2], &at[3]) != 4) at[0] = 36, at[1] = -8, at[2] = 96, at[3] = 4;
+    }
+    uint32_t mo = rec + (human ? 0x6DCu : 0x71Cu), pos = mo + 0x20, m = mo + 0x50;
+    for (int side = -1; side <= 1; side += 2) {
+        int local[3] = {at[1], at[0] * side, at[2]}, world[3]; /* (the car's own frame: x forward, y across, z up) */
+        for (int r = 0; r < 3; r++) {
+            int sum = 0;
+            for (int c = 0; c < 3; c++) sum += r16(m + 2u * (uint32_t)(3 * r + c)) * local[c];
+            world[r] = (int)mem_r32(&M.cpu, pos + 4u * (uint32_t)r) + (sum >> 12);
+        }
+        int frame = (left * 2 + (side > 0)) & 3; /* (each its own of the 4 pictures, by the frames left: the same everywhere) */
+        uint32_t o = guest_call7(GA(0x80110918u), pos, (uint32_t)at[3], 1, 2, GA(0x80186DE4u) + 8u + 8u * (uint32_t)frame, 0, 0);
+        if (!o) return;
+        for (int r = 0; r < 3; r++) mem_w32(&M.cpu, o + 20 + 4u * (uint32_t)r, (uint32_t)world[r]);
+        mem_w32(&M.cpu, o + 32, 0), mem_w32(&M.cpu, o + 36, 0), mem_w32(&M.cpu, o + 40, 8);
+        mem_w8(&M.cpu, o + 2, 1);
+        mem_w8(&M.cpu, o + 3, 230), mem_w8(&M.cpu, o + 4, 20), mem_w8(&M.cpu, o + 5, 10); /* (r, g, b) */
+    }
+}
+
 void mod_specials_frame(void)
 {
     flames_place();
@@ -359,6 +388,7 @@ void mod_specials_frame(void)
             memset(&sp[s], 0, sizeof sp[s]);
             continue;
         }
+        if (sp[s].boost) stack_flames(rec, human, sp[s].boost);
         if (sp[s].boost && !--sp[s].boost) boost_end(s, rec, human);
         if (sp[s].slow) {
             if (sp[s].slow % 3 == 0) { /* the venom's look: green smoke off the car (the game's tinted smoke, as its pink
