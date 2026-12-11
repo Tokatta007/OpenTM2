@@ -279,13 +279,25 @@ static uint32_t player_latch(int p) /* the game's latch layout (padDecode): the 
 }
 
 void F_800DE5F8_orig(CPU *c);
+int mod_specials_input_begin(uint32_t rec); /* vplus/mod_specials.c: overdrive holds the turbo */
+void mod_specials_input_end(uint32_t rec, int token);
 void vp_HumanCarReadInput(CPU *c) /* humanCarReadInput(car) */
 {
-    int p = (int16_t)mem_r16(c, c->r[4]);
-    if (!four_n || p < 2 || p > 3) { F_800DE5F8_orig(c); return; }
+    uint32_t rec = c->r[4];
+    int p = (int16_t)mem_r16(c, rec), token = mod_specials_input_begin(rec);
+    void mod_specials_test_input(uint32_t rec); /* (tests: TM2PC_TEST_SPECIAL_FIRE) */
+    if (!four_n || p < 2 || p > 3) { F_800DE5F8_orig(c); mod_specials_input_end(rec, token); mod_specials_test_input(rec); return; }
     pad_as = p;
     F_800DE5F8_orig(c);
     pad_as = -1;
+    mod_specials_input_end(rec, token);
+}
+void F_800EC180_orig(CPU *c);
+void vp_AiInputFinalize(CPU *c) /* aiInputFinalize(ai): its turbo wish, flame and fire button */
+{
+    void mod_specials_ai_input(uint32_t rec); /* vplus/mod_specials.c */
+    mod_specials_ai_input(c->r[4]);
+    F_800EC180_orig(c);
 }
 
 /* Players 3-4's buttons per action: the game's table for port 0

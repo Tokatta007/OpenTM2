@@ -131,6 +131,7 @@
   "80137D38": "wrap:vp_MenuPlaySoundRun",
   "8012BD94": "wrap:vp_SessionBind",
   "800DE5F8": "wrap:vp_HumanCarReadInput",
+  "800EC180": "wrap:vp_AiInputFinalize",
   "80150CFC": "wrap:vp_PadCheckAction",
   "800D3244": "wrap:vp_SoundStartPlayerLoop",
   "800D328C": "wrap:vp_SoundStopPlayerLoop",

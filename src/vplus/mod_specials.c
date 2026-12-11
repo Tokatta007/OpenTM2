@@ -1,0 +1,257 @@
+/* The port's own specials for characters (mods/characters, [character] special = ..., docs/MODDING.md 4.2): new
+ * behavior the game's specials have none of, run here around the game's own code.
+ *
+ * - overdrive (TM1's Darkside, the user's design 2026-12-11): no shot. For special_boost_time frames the car drives
+ *   on the game's turbo (its 4/3 top speed, 4x acceleration, flame and sound) without using turbo fuel, and weighs
+ *   special_boost_mass percent of its mass (at most 90: 100 is Dark Tooth's double damage), so its rams throw cars
+ *   as a heavy car's do (car_collision.c: the heavier car's push, car_contact_resolve.c: ram damage by mass).
+ * - venom (TM1's Pit Viper): the freeze missile (mods.c sets its freeze to 1 tick), and its hit slows the car for
+ *   special_slow_time frames (its speed held under 100 - special_slow percent of its top speed, turbo too) and takes
+ *   special_poison health a second meanwhile (carApplyDamage, type 2: an energy shield blocks it, the hit flashes).
+ *
+ * Every number is per car slot and kept with the machine (killcam_keep: rollback, replays), so online plays the same
+ * on every machine. Frames are game frames (20 a second). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "runtime/runtime.h"
+#include "runtime/rebase_table.h"
+#include "mods/mods.h"
+#include "vplus/cars.h"
+
+int mod_of_slot(int slot); /* vplus/mod_cars.c */
+void killcam_keep(void *p, size_t n);
+
+enum { SLOTS = 64 }; /* (TM2_CAR_SLOT_CAP) */
+static struct {
+    int16_t boost;      /* overdrive: frames left */
+    int16_t mass;       /* the car's own mass, while boosted (0: not changed) */
+    int16_t slow;       /* venom: frames left */
+    int8_t slow_pct;    /* its top speed taken */
+    int8_t rate;        /* poison a second */
+    int8_t acc;         /* (poison owed, twentieths) */
+    int8_t pad;
+    int16_t from;       /* the poisoner's slot */
+    int16_t id;         /* the poisoned car's object id (carApplyDamage's target) */
+} sp[SLOTS];
+
+/* the record offsets: a human's (0x814) and a computer car's (0x854) */
+#define O_SLOT(h) ((h) ? 0x004u : 0x006u)
+#define O_DEAD(h) ((h) ? 0x09Cu : 0x06Cu)        /* state.dead */
+#define O_FROZEN(h) ((h) ? 0x0A9u : 0x079u)      /* state.frozen */
+#define O_SHIELD(h) ((h) ? 0x0AAu : 0x07Au)      /* state.energy_shield */
+#define O_HELD(h) ((h) ? 0x0B9u : 0x089u)        /* state.f1D: held by Mr. Slam */
+#define O_FLAME(h) ((h) ? 0x0B8u : 0x088u)       /* state.f1C: the turbo flame on */
+#define O_TURBO_IN(h) ((h) ? 0x0D3u : 0x047u)    /* input.turbo */
+#define O_MASS(h) ((h) ? 0x1C6u : 0x576u)        /* stats.mass */
+#define O_CAP(h) ((h) ? 0x204u : 0x5B4u)         /* stats.speed_cap */
+#define O_SPEED(h) ((h) ? 0x6E6u : 0x726u)       /* motion.speed (s16) */
+#define O_FUEL(h) ((h) ? 0x7FAu : 0x83Au)        /* weapons.turbo */
+
+static int16_t r16(uint32_t a) { return (int16_t)mem_r16(&M.cpu, a); }
+static void w16(uint32_t a, int v) { mem_w16(&M.cpu, a, (uint16_t)v); }
+static int slot_of(uint32_t rec, int human)
+{
+    int s = r16(rec + O_SLOT(human));
+    return s >= 0 && s < SLOTS ? s : -1;
+}
+static const ModStats *stats_of(int slot)
+{
+    int i = mod_of_slot(slot);
+    const Mod *m = i >= 0 ? mods_get(i) : NULL;
+    return m && m->kind == MOD_CHARACTER ? &m->stats : NULL;
+}
+static int humans_now(void)
+{
+    int n = (int)mem_r32(&M.cpu, GA(0x80181014u)); /* humanCarTotal */
+    return n < 0 ? 0 : n > CARS_HUMANS_MAX ? CARS_HUMANS_MAX : n;
+}
+static uint32_t rec_of_slot(int slot, int *human) /* a car's record by its slot, 0 none */
+{
+    for (int i = 0; i < humans_now(); i++)
+        if (r16(HUMAN_REC(i) + 4) == slot) { *human = 1; return HUMAN_REC(i); }
+    for (int i = 0; i < cars_ai_count(); i++)
+        if (r16(AI_REC(i) + 6) == slot) { *human = 0; return AI_REC(i); }
+    return 0;
+}
+static int can_drive(uint32_t rec, int human)
+{
+    return !mem_r8(&M.cpu, rec + O_DEAD(human)) && !mem_r8(&M.cpu, rec + O_FROZEN(human)) && !mem_r8(&M.cpu, rec + O_HELD(human));
+}
+
+static void boost_end(int s, uint32_t rec, int human)
+{
+    if (sp[s].mass && rec) w16(rec + O_MASS(human), sp[s].mass);
+    sp[s].mass = 0;
+    sp[s].boost = 0;
+}
+
+static int test_on = -1, log_on;
+static int round_seen; /* (vp_round_serial: a round started, everything over) */
+int vp_round_serial(void), vp_round_frames(void); /* vplus/fixes.c */
+void mod_specials_reset(void) /* a battle starts or ends */
+{
+    memset(sp, 0, sizeof sp);
+    round_seen = vp_round_serial();
+}
+void mod_specials_keep_register(void) { killcam_keep(sp, sizeof sp); killcam_keep(&round_seen, sizeof round_seen); }
+
+/* weaponFireSpecial (profile/feat_hooks.c feat_Special): 1 when the car's special is the port's and was used here (the
+ * game's special left unfired; the caller still takes the charge) */
+int mod_specials_fire(uint32_t car, int human)
+{
+    int s = slot_of(car, human);
+    const ModStats *st = s >= 0 ? stats_of(s) : NULL;
+    if (!st || st->port_special != MOD_PS_OVERDRIVE) return 0;
+    if (!sp[s].mass) {
+        int mass = r16(car + O_MASS(human)), heavy = mass * st->boost_mass / 100;
+        sp[s].mass = (int16_t)(mass > 0 ? mass : 1);
+        w16(car + O_MASS(human), heavy > 90 ? (mass > 90 ? mass : 90) : heavy);
+    }
+    sp[s].boost = st->boost_time;
+    if (log_on) fprintf(stderr, "specials: frame %d slot %d overdrive (mass %d)\n", vp_round_frames(), s, r16(car + O_MASS(human)));
+    return 1;
+}
+
+/* a projectile's hit (feat_WeaponHit): a venom car's special on another car */
+void mod_specials_hit(int shooter_slot, int victim_id, int victim_slot, int type, int special)
+{
+    if (log_on && type == 14) fprintf(stderr, "specials: hit type 14 by slot %d on id %d slot %d special %d\n", shooter_slot, victim_id, victim_slot, special);
+    if (type != 14 || !special || shooter_slot < 0 || victim_slot < 0 || victim_slot >= SLOTS || victim_slot == shooter_slot) return;
+    const ModStats *st = stats_of(shooter_slot);
+    if (!st || st->port_special != MOD_PS_VENOM) return;
+    int human;
+    uint32_t rec = rec_of_slot(victim_slot, &human);
+    if (!rec || mem_r8(&M.cpu, rec + O_SHIELD(human)) || mem_r8(&M.cpu, rec + O_DEAD(human))) return;
+    sp[victim_slot].slow = st->slow_time;
+    sp[victim_slot].slow_pct = (int8_t)st->slow;
+    sp[victim_slot].rate = (int8_t)st->poison;
+    sp[victim_slot].acc = 0;
+    sp[victim_slot].from = (int16_t)shooter_slot;
+    sp[victim_slot].id = (int16_t)victim_id;
+    if (log_on) fprintf(stderr, "specials: frame %d slot %d venom on slot %d\n", vp_round_frames(), shooter_slot, victim_slot);
+}
+
+/* humanCarReadInput (vplus/fixes.c): an overdrive holds the turbo down. The reader sets the turbo from the pad and turns
+ * the flame on or off by it; its flag is cleared for the read, so it does not turn the flame off, and set again after */
+int mod_specials_input_begin(uint32_t rec)
+{
+    int s = slot_of(rec, 1);
+    if (s < 0 || !sp[s].boost || !can_drive(rec, 1)) return 0;
+    int flame = mem_r8(&M.cpu, rec + O_FLAME(1));
+    mem_w8(&M.cpu, rec + O_FLAME(1), 0);
+    return 1 | flame << 1;
+}
+void mod_specials_input_end(uint32_t rec, int token)
+{
+    if (!token) return;
+    mem_w8(&M.cpu, rec + O_TURBO_IN(1), 1);
+    if (!mem_r8(&M.cpu, rec + O_FLAME(1))) {
+        mem_w8(&M.cpu, rec + O_FLAME(1), 1);
+        static uint32_t key_fn = 1, step_fn;
+        if (key_fn == 1) key_fn = port_sym("portCarKey"), step_fn = port_sym("portCarTurboSetStep");
+        if (!(token & 2) && key_fn && step_fn) /* (on already: its object is shown) */
+            guest_call(step_fn, guest_call(key_fn, (uint32_t)r16(rec + 4), mem_r32(&M.cpu, rec + 0x90), 0, 0), 1, 0, 0);
+    }
+}
+/* aiInputFinalize: a computer car's turbo wish, before its flame and throttle read it */
+void mod_specials_ai_input(uint32_t rec)
+{
+    int s = slot_of(rec, 0);
+    if (s >= 0 && sp[s].boost && can_drive(rec, 0)) mem_w8(&M.cpu, rec + O_TURBO_IN(0), 1);
+}
+
+/* carThrottleSteer (vplus/fixes.c vp_ThrottleSteer), around the game's: the overdrive's turbo without fuel, the slow */
+int mod_specials_throttle_begin(uint32_t rec, int human)
+{
+    int s = slot_of(rec, human);
+    if (s < 0 || (!sp[s].boost && !sp[s].slow)) return 0;
+    int token = 1;
+    if (sp[s].boost && can_drive(rec, human)) {
+        mem_w8(&M.cpu, rec + O_TURBO_IN(human), 1);
+        int fuel = r16(rec + O_FUEL(human));
+        token |= 2 | (fuel & 0xFFFF) << 8;
+        if (fuel < 51) w16(rec + O_FUEL(human), 51); /* (the turbo needs fuel; a burning car's takes 50 a frame) */
+    }
+    return token;
+}
+void mod_specials_throttle_end(uint32_t rec, int human, int token)
+{
+    if (!token) return;
+    int s = slot_of(rec, human);
+    if (token & 2) w16(rec + O_FUEL(human), (int16_t)(token >> 8)); /* (the fuel as it was) */
+    if (s >= 0 && sp[s].slow) {
+        int cap = (int)mem_r32(&M.cpu, rec + O_CAP(human)) * (100 - sp[s].slow_pct) / 100, v = r16(rec + O_SPEED(human));
+        if (v > cap) w16(rec + O_SPEED(human), cap + (v - cap) / 4);
+        else if (v < -cap) w16(rec + O_SPEED(human), -cap + (v + cap) / 4);
+    }
+}
+
+/* tests: TM2PC_TEST_SPECIAL_FIRE=a,b,c (battle frames): player 1 asks for the special then, with one in stock;
+ * TM2PC_SPECIALS_LOG=1: each car under an overdrive or venom, each frame */
+static int test_at[16], test_n;
+void mod_specials_test_input(uint32_t rec) /* (vplus/four.c, after player 1's read) */
+{
+    if (test_on <= 0 || rec != HUMAN_REC(0)) return;
+    int test_frame = vp_round_frames();
+    static int ring = -1; /* TM2PC_TEST_SPECIAL_RING=d: computer cars 0..3 held d units around player 1 (one ahead) */
+    if (ring < 0) ring = getenv("TM2PC_TEST_SPECIAL_RING") ? atoi(getenv("TM2PC_TEST_SPECIAL_RING")) : 0;
+    int hold = 0;
+    for (int i = 0; i < test_n; i++) hold |= test_frame >= test_at[i] - 20 && test_frame <= test_at[i] + 6;
+    for (int k = 0; ring && hold && k < 4 && k < cars_ai_count(); k++) {
+        static const int dx[4] = {0, 1, 0, -1}, dy[4] = {1, 0, -1, 0};
+        uint32_t a = AI_REC(k);
+        mem_w32(&M.cpu, a + 0x73C, mem_r32(&M.cpu, rec + 0x6FC) + (uint32_t)(dx[k] * ring));
+        mem_w32(&M.cpu, a + 0x740, mem_r32(&M.cpu, rec + 0x700) + (uint32_t)(dy[k] * ring));
+        mem_w32(&M.cpu, a + 0x744, mem_r32(&M.cpu, rec + 0x704));
+    }
+    for (int i = 0; i < test_n; i++)
+        if (test_frame == test_at[i]) {
+            if (r16(rec + 0x7C8 + 0x0E) < 1) w16(rec + 0x7C8 + 0x0E, 1);
+            mem_w8(&M.cpu, rec + 0x7C8 + 0x0D, 0); /* (the special selected, fire pressed) */
+            mem_w8(&M.cpu, rec + 0xD0 + 0x1A, 1);
+            fprintf(stderr, "specials: frame %d player 1 fires\n", test_frame);
+        }
+}
+
+/* every game frame of a battle (profile/feat_hooks.c feats_frame): the times run down, the poison bites */
+void mod_specials_frame(void)
+{
+    if (test_on < 0) {
+        const char *t = getenv("TM2PC_TEST_SPECIAL_FIRE");
+        test_on = t != NULL, log_on = getenv("TM2PC_SPECIALS_LOG") != NULL;
+        for (char *e; t && *t && test_n < 16; t = *e ? e + 1 : e) test_at[test_n++] = (int)strtol(t, &e, 10);
+    }
+    if (vp_round_serial() != round_seen) mod_specials_reset();
+    int test_frame = vp_round_frames();
+    if (log_on)
+        for (int s = 0; s < SLOTS; s++) {
+            if (!sp[s].boost && !sp[s].slow) continue;
+            int human = 0;
+            uint32_t rec = rec_of_slot(s, &human);
+            if (rec)
+                fprintf(stderr, "specials: frame %d slot %d boost %d slow %d speed %d cap %d mass %d hp %d fuel %d turbo %d\n", test_frame,
+                        s, sp[s].boost, sp[s].slow, r16(rec + O_SPEED(human)), (int)mem_r32(&M.cpu, rec + O_CAP(human)),
+                        r16(rec + O_MASS(human)), (int)mem_r32(&M.cpu, rec + (human ? 0x1F0u : 0x5A0u)), r16(rec + O_FUEL(human)),
+                        mem_r8(&M.cpu, rec + O_TURBO_IN(human)));
+        }
+    for (int s = 0; s < SLOTS; s++) {
+        if (!sp[s].boost && !sp[s].mass && !sp[s].slow) continue;
+        int human = 0;
+        uint32_t rec = rec_of_slot(s, &human);
+        if (!rec || mem_r8(&M.cpu, rec + O_DEAD(human))) { /* (gone or wrecked: over) */
+            boost_end(s, rec, human);
+            memset(&sp[s], 0, sizeof sp[s]);
+            continue;
+        }
+        if (sp[s].boost && !--sp[s].boost) boost_end(s, rec, human);
+        if (sp[s].slow) {
+            sp[s].acc = (int8_t)(sp[s].acc + sp[s].rate);
+            for (; sp[s].acc >= 20; sp[s].acc = (int8_t)(sp[s].acc - 20)) {
+                if (mem_r8(&M.cpu, rec + O_SHIELD(human))) continue; /* (a shield blocks it) */
+                guest_call5(GA(0x800E5628u), (uint32_t)sp[s].id, 1, 0, 2, (uint32_t)(int32_t)sp[s].from); /* carApplyDamage */
+            }
+            if (!--sp[s].slow) sp[s].rate = 0, sp[s].acc = 0;
+        }
+    }
+}

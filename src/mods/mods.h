@@ -9,6 +9,7 @@ enum { MOD_NAME_MAX = 16 }; /* a mod's name: letters at most (as a profile's, PR
 /* A character's own numbers ([character] in its mod.ini, MODDING.md 4.2), as the decomp's per-car profile takes them
  * (car_numbers.h TM2PortCarProfile, request 70, CAR_PROFILES.md): stats-block fields over the base car's, and the special's numbers */
 enum { MOD_STATS = 24, MOD_STAT_STEP = 1, MOD_STAT_SPECIAL = 2, MOD_STAT_RADAR = 4 };
+enum { MOD_PS_NONE, MOD_PS_OVERDRIVE, MOD_PS_VENOM }; /* the port's own specials (ModStats.port_special) */
 typedef struct {
     int n;                                  /* stat entries */
     unsigned char offset[MOD_STATS], width[MOD_STATS];
@@ -22,6 +23,11 @@ typedef struct {
     int sp_n;                               /* its numbers: field ids (TM2_SPN_*) and values */
     unsigned char sp_field[16];
     short sp_value[16];
+    unsigned char port_special;             /* MOD_PS_*: one of the port's own specials (vplus/mod_specials.c), fired in
+                                             * place of the template's or through it */
+    short boost_time, boost_mass;           /* overdrive: frames of free turbo, the car's mass meanwhile (percent) */
+    short slow, slow_time, poison;          /* venom: the hit car's top speed taken (percent), for how long (frames),
+                                             * its damage over that time (per second) */
     unsigned char ai_ahead, ai_behind;      /* computer drivers' chance to fire it (percent, 0: the template's own) */
     unsigned char ai_fire;                  /* [ai] fire_chance: how often its computer driver fires (1..100, 0: its
                                              * special template's, decomp request 87) */

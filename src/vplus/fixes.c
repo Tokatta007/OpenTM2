@@ -7411,12 +7411,16 @@ void vp_ThrottleSteer(CPU *c) /* carThrottleSteer(car, human) */
     int human = (c->r[5] & 0xFF) != 0, p = human ? (int16_t)mem_r16(c, rec) : -1;
     int humans_on(void), humans_steer(int h); /* vplus/humans.c */
     int amount = p >= 0 && humans_on() ? humans_steer(p) : p >= 0 && p <= 3 ? (int)killcam_input(1, p, (uint32_t)input_steer_amount(p)) : 4096;
-    if (amount >= 4096) { F_800DD304_orig(c); return; }
+    int mod_specials_throttle_begin(uint32_t rec, int human); /* vplus/mod_specials.c: overdrive, venom */
+    void mod_specials_throttle_end(uint32_t rec, int human, int token);
+    int token = mod_specials_throttle_begin(rec, human);
+    if (amount >= 4096) { F_800DD304_orig(c); mod_specials_throttle_end(rec, human, token); return; }
     uint16_t saved = mem_r16(c, rec + 0x1B0);
     int lim = (int16_t)saved * amount / 4096;
     mem_w16(c, rec + 0x1B0, (uint16_t)(lim < 1 ? 1 : lim));
     F_800DD304_orig(c);
     mem_w16(c, rec + 0x1B0, saved);
+    mod_specials_throttle_end(rec, human, token);
 }
 
 /* ---- Teams: team-colored cars (decomp TEAM_COLORS.md, way A) ----
@@ -8668,6 +8672,8 @@ void vp_keep_register(void)
     KEEP(duo_win_team); KEEP(prev_easy); KEEP(prev_pad); KEEP(prev_trade); KEEP(hill_goal); KEEP(jugg_damage); KEEP(jugg_frac); KEEP(jc_pending); KEEP(jc_driver);
     void feats_keep_register(void); /* profile/feat_hooks.c: the last hits */
     feats_keep_register();
+    void mod_specials_keep_register(void); /* vplus/mod_specials.c: overdrive and venom times */
+    mod_specials_keep_register();
     void ui_keep_register(void); /* ui/options.c: a Versus Tournament's totals (the honorable mentions), its computer cars */
     ui_keep_register();
     KEEP(spect_retarget); KEEP(team_next); KEEP(equal_next); KEEP(hill_retarget); KEEP(versus);

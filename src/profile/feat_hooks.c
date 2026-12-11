@@ -76,7 +76,12 @@ static int car_of_slot(int slot)
 }
 
 static int in_battle; /* the session runner is running a match */
-void feats_battle(int on) { in_battle = on; }
+void feats_battle(int on)
+{
+    void mod_specials_reset(void); /* vplus/mod_specials.c */
+    if (on != in_battle) mod_specials_reset();
+    in_battle = on;
+}
 int feats_in_battle(void) { return in_battle; }
 
 static void match_damage(int attacker, int amount);
@@ -135,6 +140,11 @@ void feat_Special(CPU *c) /* sub_80105A7C(car, human): the car's special */
     if (vp_ai_spam_full(car, human, 0)) { mem_w16(&M.cpu, ammo0, (uint16_t)(mem_r16(&M.cpu, ammo0) + 1)); return; }
     const uint32_t ammo_own = car + (human ? 0x7C8u : 0x808u) + 0x0E;
     uint16_t before = mem_r16(&M.cpu, ammo_own);
+    int mod_specials_fire(uint32_t car, int human); /* vplus/mod_specials.c: a character's overdrive */
+    if (mod_specials_fire(car, human)) {
+        if (!human) vp_ai_spam_used(car, human, 0);
+        return;
+    }
     int rear = rear_flag(c->r[4]);
     tag_before();
     F_80105A7C_orig(c);
@@ -186,6 +196,8 @@ void feat_WeaponHit(CPU *c) /* sub_800DC65C(hit, kind, sub, amount, dir, shooter
         case 43: case 49: case 51: case 61: cur_attack = A_SPECIAL; break;
         default: cur_attack = A_OTHER; break;
         }
+        void mod_specials_hit(int shooter_slot, int victim_id, int victim_slot, int type, int special); /* vplus/mod_specials.c: venom */
+        mod_specials_hit(slot_of_object(shooter), hit, slot_of_object(hit), type, special);
         break;
     }
     case 0x80109BF4u: cur_attack = A_MINE; break; /* retail-address */
@@ -644,6 +656,8 @@ void feats_frame(void)
 {
     if (!in_battle) return;
     vp_battle_frame();
+    void mod_specials_frame(void); /* vplus/mod_specials.c: overdrive and venom times */
+    mod_specials_frame();
     { /* tools (decomp HIDDEN_AREAS.md 9.6): player 1 placed, a view, the chase camera logged each frame */
         static int n;
         uint32_t h = human_rec(getenv("TM2PC_CAM_PLAYER") ? atoi(getenv("TM2PC_CAM_PLAYER")) : 0); /* (TM2PC_CAM_PLAYER=k: player k + 1) */

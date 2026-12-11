@@ -231,13 +231,23 @@ static void check_stats(Mod *m, const Ini *ini)
         {"homing_missile", 0x102}, {"remote_bomb", 0x103}, {"power_missile", 0x104}, {"napalm", 0x105},
         {"ricochet", 0x106},   {"mega_napalm", 0x10A}, {"freeze_missile", 0x164}};
     const char *sp = ini_get(ini, "character", "special");
+    /* the port's own specials (vplus/mod_specials.c): overdrive (no shot: free turbo and a heavier car for a time, the
+     * base's special left unfired) and venom (a freeze missile whose hit slows the car and poisons it, no freeze) */
+    if (sp && !SDL_strcasecmp(sp, "overdrive")) s->port_special = MOD_PS_OVERDRIVE, sp = NULL;
+    else if (sp && !SDL_strcasecmp(sp, "venom")) s->port_special = MOD_PS_VENOM, sp = "freeze_missile";
+    s->boost_time = 60, s->boost_mass = 200, s->slow = 60, s->slow_time = 100, s->poison = 3;
+    if (stat_value(m, ini, "special_boost_time", 10, 200, &v)) s->boost_time = (short)v;
+    if (stat_value(m, ini, "special_boost_mass", 100, 250, &v)) s->boost_mass = (short)v;
+    if (stat_value(m, ini, "special_slow", 0, 90, &v)) s->slow = (short)v;
+    if (stat_value(m, ini, "special_slow_time", 1, 400, &v)) s->slow_time = (short)v;
+    if (stat_value(m, ini, "special_poison", 0, 20, &v)) s->poison = (short)v;
     if (sp && SDL_strcasecmp(sp, "own")) {
         size_t k = 0;
         while (k < sizeof templates / sizeof templates[0] && SDL_strcasecmp(sp, templates[k].name)) k++;
         if (k == sizeof templates / sizeof templates[0])
             problem(m, "[character] special = %s: own, a car's (sweet_tooth, outlaw, warthog, mr_grimm, thumper, spectre, "
                        "roadkill, axel, shadow, minion) or a weapon's (fire_missile, homing_missile, remote_bomb, "
-                       "power_missile, napalm, ricochet, mega_napalm, freeze_missile)", sp);
+                       "power_missile, napalm, ricochet, mega_napalm, freeze_missile) or the port's (overdrive, venom)", sp);
         else s->special = templates[k].type;
     }
     static const struct { const char *key; unsigned char field; short lo, hi; } sp_keys[] = {
@@ -251,6 +261,11 @@ static void check_stats(Mod *m, const Ini *ini)
             s->sp_field[s->sp_n] = sp_keys[k].field;
             s->sp_value[s->sp_n++] = (short)v;
         }
+    if (s->port_special == MOD_PS_VENOM) { /* (no freeze: the slow is its hold; a freeze time of 1 tick, unless set) */
+        int set = 0;
+        for (int k = 0; k < s->sp_n; k++) set |= s->sp_field[k] == 9;
+        if (!set && s->sp_n < 16) s->sp_field[s->sp_n] = 9, s->sp_value[s->sp_n++] = 1;
+    }
     if (stat_value(m, ini, "ai_special_ahead", 1, 100, &v)) s->ai_ahead = (unsigned char)v;
     if (stat_value(m, ini, "ai_special_behind", 1, 100, &v)) s->ai_behind = (unsigned char)v;
     const char *c = ini_get(ini, "character", "radar_color");

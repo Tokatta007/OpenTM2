@@ -177,6 +177,7 @@ add_executable(tm2pc
     src/vplus/humans.c
     src/vplus/render_stats.c
     src/vplus/mod_cars.c
+    src/vplus/mod_specials.c
     src/vplus/mod_sounds.c
     src/music/music.c
     src/music/decoders.c

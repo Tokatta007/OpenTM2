@@ -50,19 +50,21 @@ CHARACTERS = [
     # id, name, base (PLACEHOLDER), TM1 kind, level, card, bio, portrait, sound, scream, special (PLACEHOLDER), TM1's
     ('yellow-jacket', 'Yellow Jacket', 'Roadkill', 20, 'WH1', 'CAB_CARD', 2, 1, 43, 'male', 'napalm',
      'Molotov Cocktails'),
-    ('darkside', 'Darkside', 'Hammerhead', 30, 'WH1', 'SEMI_CAR', 3, 10, 40, 'male', 'own', 'Death Blast (a fire beam)'),
+    ('darkside', 'Darkside', 'Sweet Tooth', 30, 'WH1', 'SEMI_CAR', 3, 10, 40, 'male', 'overdrive', 'Death Blast (a fire beam)'),
     ('crimson-fury', 'Crimson Fury', 'Spectre', 60, 'WH1', 'LAMBO_CA', 6, 6, 42, 'male', 'fire_missile',
      'Crimson Blade (a laser)'),
-    ('pit-viper', 'Pit Viper', 'Grasshopper', 90, 'WH1', 'DUNEB_CA', 7, 3, 46, 'female', 'freeze_missile',
+    ('pit-viper', 'Pit Viper', 'Grasshopper', 90, 'WH1', 'DUNEB_CA', 7, 3, 46, 'female', 'venom',
      'Sizzle (green acid)'),
 ]
-# first drafts of the specials with today's templates, the nearest each comes to the planned one (new behavior needs
-# game code: docs in the user's plan): Crimson Fury's laser as Mr. Grimm's straight shot (fastest, longer reach, a
-# little under his 40 damage); Yellow Jacket's molotov as napalm burning twice as long; Pit Viper's venom as a short
-# freeze (the planned 60% slow for 5 s costs about as much as 2 s stopped)
+# the specials (drafts, the user's designs 2026-12-11): Darkside's overdrive (the port's: free turbo and twice his mass
+# for 3 s, his rams throw cars), Pit Viper's venom (the port's: a lightly homing shot of 3, then 5 s at 40% of top speed
+# and 3 damage a second), Crimson Fury's laser for now a small straight missile of 21, Yellow Jacket's molotov as napalm
+# burning twice as long
 SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 'special_life': 80, 'special_turn': 1},
                    'yellow-jacket': {'special_damage': 12, 'special_burn_time': 200},
-                   'pit-viper': {'special_freeze_time': 120, 'special_damage': 15}}
+                   'pit-viper': {'special_damage': 3, 'special_speed': 100, 'special_turn': 4, 'special_slow': 60,
+                                 'special_slow_time': 100, 'special_poison': 3},
+                   'darkside': {'special_boost_time': 60, 'special_boost_mass': 200}}
 
 # the base cars' track width, front and rear axle, and roof height (the decomp's docs/CAR_STATS.md)
 BASE_SIZE = {'Hammerhead': (86, 64, 76, 33), 'Outlaw 2': (52, 58, 62, 32), 'Thumper': (52, 59, 75, 32), 'Spectre': (52, 48, 62, 32),
@@ -192,10 +194,14 @@ def make_character(src, mods, c):
 [character]
 ; the base car: its handling where TM1 has no number (turning, roll-over) and its AI.
 base = {base}
-; PLACEHOLDER: TM1's special, {tm1}, is not in TM2; this one stands in for it (special.wav is TM1's own sound).
+; {note}
 special = {special}
 scream = {scream}
-""".format(base=base, tm1=tm1_special, special=special, scream=scream)
+""".format(base=base, special=special, scream=scream,
+           note=("TM1's special, %s, is not in TM2: OpenTM2's own special in its place (a draft; special.wav is TM1's "
+                 "own sound)." if special in ('overdrive', 'venom') else
+                 "PLACEHOLDER: TM1's special, %s, is not in TM2; this one stands in for it (special.wav is TM1's own "
+                 "sound).") % tm1_special)
     text += ''.join('%s = %d\n' % kv for kv in SPECIAL_NUMBERS.get(ident, {}).items())
     # TM1's own numbers for this car (its program, tm1_exe.py). Most have the same scale in both games (the 9 cars
     # in both have nearly the same top speed, acceleration, slide speed, steering, size and ride height); health,
