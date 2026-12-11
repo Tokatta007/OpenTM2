@@ -551,8 +551,9 @@ def meshes_under(n):
     return out
 
 
-def bbox(nodes, t=(0, 0, 0)):
-    """the box of every vertex under the nodes, following offsets (rotations are left out: wheels, small)"""
+def bbox(nodes, t=(0, 0, 0), near=False):
+    """the box of every vertex under the nodes, following offsets (rotations are left out: wheels, small); near: of
+    each level of detail only the closest (the far ones can be a rough box, bigger than the car)"""
     lo, hi = [1 << 30] * 3, [-(1 << 30)] * 3
 
     def go(n, t, seen):
@@ -567,7 +568,7 @@ def bbox(nodes, t=(0, 0, 0)):
             off = 4 if n.op == 4 else 0x18
             d = struct.unpack_from('<3i', n.hdr, off)
             t = tuple(a + b for a, b in zip(t, d))
-        for k in n.kids:
+        for k in (n.kids[:1] if near and n.op == 2 else n.kids):
             go(k, t, seen)
     seen = set()
     for n in nodes:
@@ -590,6 +591,29 @@ def scale(n, sc, seen):
             struct.pack_into('<i', n.hdr, 0x10, round(s32(n.hdr, 0x10) * max(sc)))
     for k in n.kids:
         scale(k, sc, seen)
+
+
+def flames_to_back(root, t16, lo1, hi1, lo2, hi2):
+    """the TM2 car's turbo flames (the +6 switch) on a TM1 model of another size: as far in from its back bumper as
+    they were from the TM2 car's (y: back is low), as far out for its width, at the same height (both on the ground)"""
+    sx = (hi1[0] - lo1[0]) / max(1, hi2[0] - lo2[0])
+    dy = lo1[1] - lo2[1]
+
+    def move(n, seen):
+        if n is None or id(n) in seen:
+            return
+        seen.add(id(n))
+        if n.op == 4:  # a flame's place: its own contents stay as they are
+            x, y, z = struct.unpack_from('<3i', n.hdr, 4)
+            struct.pack_into('<3i', n.hdr, 4, round(x * sx), y + dy, z)
+            return
+        if n.op == 1 and struct.unpack_from('<4i', n.hdr, 4) != (0, 0, 0, 0):  # (its sphere with it)
+            x, y, z = struct.unpack_from('<3i', n.hdr, 4)
+            struct.pack_into('<3i', n.hdr, 4, round(x * sx), y + dy, z)
+        for k in n.kids:
+            move(k, seen)
+    seen = set()
+    root.walk(lambda n: move(n, seen) if n.op == 9 and n.id == t16 + 6 else None)
 
 
 def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, log=print, fit=False):
@@ -641,6 +665,8 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
         shadow_scale = (1, 1, 1)
     dz = lo2[2] - lo1[2]
     notes['dz'] = dz
+    if not fit:  # a character (TM1's own size): the turbo flames at its back, spread to its width
+        flames_to_back(root, t16, *bbox([tm1_stage0], near=True), *bbox([sw2.kids[0]], near=True))
 
     new_stages = []
     for k in range(3):
