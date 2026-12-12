@@ -618,11 +618,20 @@ void mods_set_cpu_skins(int on)
     cpu_skins = on;
     settings_save_section("mods");
 }
+static int skin_portraits = 1; /* car select shows a skin's own driver portrait (its portrait_1.bmp; the user's 2026-12-11) */
+int mods_skin_portraits(void) { return skin_portraits; }
+void mods_set_skin_portraits(int on)
+{
+    if (skin_portraits == on) return;
+    skin_portraits = on;
+    settings_save_section("mods");
+}
 void mods_ini_key(const char *key, const char *val)
 {
     if (!SDL_strcasecmp(key, "use_mods")) { use_mods = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "random_skins")) { cpu_skins = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "random_characters")) { cpu_characters = SDL_strcasecmp(val, "off") != 0; return; }
+    if (!SDL_strcasecmp(key, "skin_portraits")) { skin_portraits = SDL_strcasecmp(val, "off") != 0; return; }
     Switch *w = switch_of(key, 1);
     if (w) w->on = SDL_strcasecmp(val, "off") != 0;
 }
@@ -635,6 +644,8 @@ void mods_ini_write(FILE *f)
     fprintf(f, "random_characters = %s\n", cpu_characters ? "on" : "off");
     fprintf(f, "; random_skins: Random computer drivers can wear the skins that are on (the same places): on or off\n");
     fprintf(f, "random_skins = %s\n", cpu_skins ? "on" : "off");
+    fprintf(f, "; skin_portraits: car select shows a skin's own driver portrait (if it has one): on or off\n");
+    fprintf(f, "skin_portraits = %s\n", skin_portraits ? "on" : "off");
     fprintf(f, "; each mod on or off (Options > Mods), by its uid; a mod not listed is on\n");
     for (int i = 0; i < switch_count; i++) {
         const char *name = "";

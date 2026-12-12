@@ -1378,6 +1378,8 @@ static int get_cpu_characters(int a) { (void)a; return mods_cpu_characters(); }
 static void set_cpu_characters(int a, int v) { (void)a; mods_set_cpu_characters(v); }
 static int get_cpu_skins(int a) { (void)a; return mods_cpu_skins(); }
 static void set_cpu_skins(int a, int v) { (void)a; mods_set_cpu_skins(v); }
+static int get_skin_portraits(int a) { (void)a; return mods_skin_portraits(); }
+static void set_skin_portraits(int a, int v) { (void)a; mods_set_skin_portraits(v); }
 static int get_mod_on(int i) { const Mod *m = mods_get(i); return m && mod_on(m); } /* Options > Mods */
 static void set_mod_on(int i, int v) { mod_set_on(i, v); }
 
@@ -5931,6 +5933,9 @@ static void build(PageId page)
         rc = add_choice("Mod Skins in Random", "On: Random computer drivers can wear the skins that are on, in Challenge Match, "
                    "Custom Tournament, and Survival.", get_cpu_skins, set_cpu_skins, 0, onoff_values, 2);
         rc->locked = !mods_used();
+        rc = add_choice("Skin Portraits", "On: car select shows a skin's own driver portrait. Off: its car's driver.",
+                        get_skin_portraits, set_skin_portraits, 0, onoff_values, 2);
+        rc->locked = !mods_used();
         for (int k = 0; k < 3; k++) {
             int n = 0;
             for (int i = 0; i < mods_count(); i++) n += mods_get(i)->kind == kinds[k];
@@ -7420,6 +7425,11 @@ static void draw_car_portrait(const View *v, int car, int n, int x, int y, int w
     static const uint8_t black[3] = {0, 0, 0};
     draw_fill(v->c, x, y, w, h, black, 255);
     if (car >= 0x20 && skin_portrait(v->c, car, n, x, y, w, h)) return; /* (a mod character: its own pictures) */
+    int mod_car_is_character(int number), mod_car_base(int number);
+    if (car >= 0x20 && !mod_car_is_character(car) && mod_car_base(car) >= 0 && mod_car_base(car) < PROFILE_CHARACTERS) {
+        draw_car_portrait(v, mod_car_base(car), n, x, y, w, h); /* (a skin without its own, or Skin Portraits off: its car's) */
+        return;
+    }
     int c = car - PROFILE_CHARACTERS;
     const Image *img = c >= 0 && c < EXTRA_CARS ? &extra_portraits[c][n ? 1 : 0] : NULL;
     if (img && !img->px && n) img = &extra_portraits[c][0];
@@ -15920,6 +15930,8 @@ static const Image *skin_pic(int number, int which)
     int mod_car_picture(int number, const char *file, char *path, int size);
     int m = number - 0x20;
     if (m < 0 || m >= 128 || which < 0 || which > 3) return NULL;
+    int mod_car_is_character(int number);
+    if (which < 2 && !mods_skin_portraits() && !mod_car_is_character(number)) return NULL; /* (Skin Portraits off: its car's driver) */
     if (!tried[m][which]) {
         char path[700];
         tried[m][which] = 1;
