@@ -60,6 +60,10 @@ KEEP_IDS = {1, 2, 3}
 # solid walls in TM2, which has no code for them) and the health stands (920, and 921 their lightning: TM1's own
 # health station code is not TM2's, so they only stood in the way). The user's playtest, 2026-12-11.
 LEFT_OUT = {753, 754, 755, 920, 921}
+# TM1 sets bit 12 of a polygon's control word on its floors (4,308 of Rooftops' 4,317 polygons with it are flat). TM2
+# reads bits 7..12 as a signed sort bias, so the floors were sorted 32 units nearer: drawn over the cars on them in the
+# PS1's draw order (wobble smooth or ps1; Rooftops' roofs, the user's playtest 2026-12-11). TM2's floors have 0 there.
+FLOOR_BIT = 0x1000
 
 STEP = 40        # a wheel climbs this much; taller upright polygons are walls
 WALL_HALF = 48   # a wall box's half thickness
@@ -946,6 +950,7 @@ class Converter:
                 data = bytearray()
                 for p, ln in m1.polys(o):
                     rec = bytearray(m1.d[p:p + ln])
+                    struct.pack_into('<I', rec, 12, struct.unpack_from('<I', rec, 12)[0] & ~FLOOR_BIT)
                     if p in remap and rec[0] & 0x80 and len(remap[p]) == rec[0] & 0x7F:  # (a window no longer
                         rec[0] &= 0x7F                                                   # needed: off, its word unread)
                     if p in remap:
@@ -1341,7 +1346,9 @@ class Tm1Ground:
                 self.speed[a][b] = min(255, max(0, grp['speed'][b_old])) if a != b else 0
         # starts: TM1's, then the points farthest from those (off the ramps, so the computer cars start on a floor)
         st = [idx[s] for s in starts if s in idx]
-        flat = [i for i, p in enumerate(self.nodes) if p['z'] == self.sec[p['sec']]['floor']]
+        # (on the drawn ground: Suburbs has route points at -8000, -8000, off the map, where nothing leads; one was a
+        # start, the user's playtest 2026-12-11)
+        flat = [i for i, p in enumerate(self.nodes) if p['z'] == self.sec[p['sec']]['floor'] and self.model_heights(p['x'], p['y'])]
         while len(st) < 15 and len(st) < len(flat):
             far = max((i for i in flat if i not in st), key=lambda i: min(
                 (math.dist((self.nodes[i]['x'], self.nodes[i]['y']), (self.nodes[j]['x'], self.nodes[j]['y']))
