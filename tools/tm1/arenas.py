@@ -539,9 +539,35 @@ def merge_stacked(segs):
     return out
 
 
-def wall_boxes(polys, floor):
+def crosses(w, links):
+    """the level route links (two (x, y, z) points each; a sloped one may be a jump) that a car driving them would meet
+    wall w (t0, t1, z0, z1, nx, ny, c) in: crossing its plane inside its length, a car's height over them meeting its
+    height"""
+    t0, t1, z0, z1, nx, ny, c = w
+    out = []
+    for a, b in links:
+        if abs(a[2] - b[2]) > STEP:
+            continue
+        da, db = nx * a[0] + ny * a[1] - c, nx * b[0] + ny * b[1] - c
+        if da * db > 0 or da == db:
+            continue
+        f = da / (da - db)
+        x, y, z = (a[k] + f * (b[k] - a[k]) for k in range(3))
+        if t0 <= -ny * x + nx * y <= t1 and z + 16 < z1 and z + 100 > z0:
+            out.append((a, b))
+    return out
+
+
+SOLID = 400  # a route link crossing two parallel walls this close: a solid block between them, not a lone plane
+
+
+def wall_boxes(polys, floor, links=()):
     """thin boxes around the upright polygons taller than a step over the floor under them (a height, or
-    floor(x, y, z)), merged along a wall where they line up"""
+    floor(x, y, z)), merged along a wall where they line up. A lone wall one of TM1's route links goes through is left
+    out: TM1 hits only its boxes, not its polygons, and its computer cars drive the links (Rooftops' black backdrop at
+    y 7200, drawn while the camera is out of the ballroom, stood across the roof, start 29 in it; the user's playtest,
+    2026-12-11; Freeway's tunnel had two undrawn walls across it). A link through two facing walls (Suburbs' statue
+    on its block) keeps them."""
     walls = {}
     for skip, vs in polys:
         pl = plane(vs)
@@ -578,8 +604,18 @@ def wall_boxes(polys, floor):
         if cur:
             out.append(cur)
     out = merge_stacked(out)
+    hits = [crosses(w, links) for w in out]
     boxes = []
-    for t0, t1, z0, z1, nx, ny, c in out:
+    for w, hw in zip(out, hits):
+        hw = [ln for ln in hw if not any(ln in hv and v is not w and abs(v[4] * w[4] + v[5] * w[5]) > 0.99 and
+                                         abs(v[6] - w[6] * (v[4] * w[4] + v[5] * w[5])) < SOLID for v, hv in zip(out, hits))]
+        if hw:
+            hit = hw[0]
+            t0, t1, z0, z1, nx, ny, c = w
+            print(f'  wall at {round(nx * c - ny * t0)},{round(ny * c + nx * t0)} to {round(nx * c - ny * t1)},'
+                  f'{round(ny * c + nx * t1)} ({round(z0)}..{round(z1)}) left out: route {hit[0]} to {hit[1]} crosses it')
+            continue
+        t0, t1, z0, z1, nx, ny, c = w
         n, t, z = (nx, ny, 0.0), (-ny, nx, 0.0), (0.0, 0.0, 1.0)
         rows = [(n, -(c - WALL_HALF)), (t, -(t0 - 8)), (z, -(z0 - 64)),
                 ((-nx, -ny, 0.0), c + WALL_HALF), ((ny, -nx, 0.0), t1 + 8), ((0.0, 0.0, -1.0), z1 - 8)]
@@ -1683,7 +1719,8 @@ def convert(tm1, tm2, level, mods, ground, sky):
     ys = [v[1] for _, vs in polys for v in vs]
     bbox = (min(xs), min(ys), max(xs), max(ys))
     gd = Tm1Ground(ground, polys)
-    boxes = wall_boxes([p for p in polys if p[0] == 1], gd.wall_floor)
+    links = [((p['x'], p['y'], p['z']), (q['x'], q['y'], q['z'])) for p in gd.nodes for q in (gd.nodes[k] for k in p['links'])]
+    boxes = wall_boxes([p for p in polys if p[0] == 1], gd.wall_floor, links)
     floors = ', '.join(str(s['floor']) for s in gd.sec)
     print(f'  {len(gd.sec)} sections (floors {floors}), {len(gd.surfs) - gd.curbs} ramps and decks, {gd.curbs} curbs, {len(polys)} polygons, '
           f'{len(boxes)} wall boxes')
