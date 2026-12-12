@@ -85,6 +85,11 @@ FLAMES_RED_UP = {'darkside'}
 # Roadkill's, which point out of its sides); Darkside's out of the tops of his two stacks (x out, y forward, z up)
 FLAMES_FROM = {'yellow-jacket': 'Spectre'}
 FLAMES_AT = {'darkside': (36, -8, 92)}
+# skins (the user's 2026-12-11): Mr. Grimm TM1 as wide as it is long (TM2 Mr. Grimm is wider for his skull box, x 13..31)
+# and on the car's middle, so its two gun pods (x +-20) are at the machine gun's muzzles (x +-13, mirrored each shot);
+# his two flames (TM2's x -15 and -5, left of TM2's bike) moved to either side of its rear wheel
+SKIN_MIDDLE = {'mr-grimm': 0}
+SKIN_FLAMES_MOVE = {'mr-grimm': (10, 0, 0)}
 
 # the base cars' track width, front and rear axle, and roof height (the decomp's docs/CAR_STATS.md)
 BASE_SIZE = {'Hammerhead': (86, 64, 76, 33), 'Outlaw 2': (52, 58, 62, 32), 'Thumper': (52, 59, 75, 32), 'Spectre': (52, 48, 62, 32),
@@ -152,7 +157,7 @@ def pictures(src, out, card, bio, portrait):
 
 
 def model(src, out, car, kind, level, key_base, fit=False, shot=None, flames_from=None, flames_at=None, ice=None,
-          flames_shift=None, flames_red_up=False):
+          flames_shift=None, flames_red_up=False, fit_middle=None, flames_move=None):
     code = TM2_CODE[car]
     if flames_from:
         f = TM2_CODE[flames_from]
@@ -165,7 +170,8 @@ def model(src, out, car, kind, level, key_base, fit=False, shot=None, flames_fro
                                           src.tm1('UADMD/%s.TMS' % level), kind, r.roots[0].id // 16, key_base,
                                           fit=fit, shot=shot and shot[0], shot_size=shot[1] if shot else 1.0,
                                           flames_from=flames_from, flames_at=flames_at, ice=ice,
-                                          flames_shift=flames_shift, flames_red_up=flames_red_up)
+                                          flames_shift=flames_shift, flames_red_up=flames_red_up, fit_middle=fit_middle,
+                                          flames_move=flames_move)
     write(out, 'car.dmd', dmd)
     write(out, 'car.tms', tms)
     return notes
@@ -199,7 +205,8 @@ def make_skin(src, mods, s):
     ident, name, car, kind, level, card, bio, portrait = s
     out = os.path.join(mods, 'skins', 'tm1-' + ident)
     os.makedirs(out, exist_ok=True)
-    notes = model(src, out, car, kind, level, 0x54000000 | (kind << 16), fit=True)
+    notes = model(src, out, car, kind, level, 0x54000000 | (kind << 16), fit=True, fit_middle=SKIN_MIDDLE.get(ident),
+                  flames_move=SKIN_FLAMES_MOVE.get(ident))
     if card:
         pictures(src, out, card, bio, portrait)
     text = HEAD.format(id='tm1-' + ident, uid=uid(ident), name=name, kind='skin', sound='')

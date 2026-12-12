@@ -676,7 +676,7 @@ def add_red_flames(root, t16, tm2_tms, pack, converted):
     return node
 
 
-def flames_to_back(root, t16, lo1, hi1, lo2, hi2, at=None, shift=None):
+def flames_to_back(root, t16, lo1, hi1, lo2, hi2, at=None, shift=None, by=None):
     """the TM2 car's turbo flames (the +6 switch) on a TM1 model of another size: as far in from its back bumper as
     they were from the TM2 car's (y: back is low), as far out for its width, at the same height (both on the ground);
     at = (x, y, z): at that place instead (each flame on its own side, x out from the middle)"""
@@ -690,6 +690,8 @@ def flames_to_back(root, t16, lo1, hi1, lo2, hi2, at=None, shift=None):
             x, y, z = (at[0] if x >= 0 else -at[0]), at[1], at[2]
         if shift:  # (a character's own: Pit Viper's down to her engine, Yellow Jacket's out of his bumper)
             x, y, z = x + (shift[0] if x >= 0 else -shift[0]), y + shift[1], z + shift[2]
+        if by:  # (all of them by the same: a skin's)
+            x, y, z = x + by[0], y + by[1], z + by[2]
         return x, y, z
 
     def move(n, seen):
@@ -837,7 +839,8 @@ def add_ice(root, t16, ice, pack, converted):
 
 
 def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, log=print, fit=False, shot=None,
-              shot_size=1.0, flames_from=None, flames_at=None, ice=None, flames_shift=None, flames_red_up=False):
+              shot_size=1.0, flames_from=None, flames_at=None, ice=None, flames_shift=None, flames_red_up=False,
+              fit_middle=None, flames_move=None):
     """(car.dmd bytes, car.tms bytes, notes) for TM2 car type tm2_type (0..14) with TM1 car tm1_kind's look"""
     r2 = Tm2Reader(tm2_dmd)
     r2.resolve_chains()
@@ -880,13 +883,15 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
         lo1, hi1 = bbox([tm1_stage0], near='closest')
         lo2, hi2 = bbox([sw2_stage0], near='closest')
         sc = [(h2 - l2) / max(1, h1 - l1) for l1, h1, l2, h2 in zip(lo1, hi1, lo2, hi2)]
+        if fit_middle is not None:  # (a TM2 car with more on one side, Mr. Grimm's skull box: the TM1 one as wide as
+            sc[0] = sc[1]           # long, its middle at x fit_middle, where the TM2 car's own body is)
         sc[2] = (sc[0] + sc[1]) / 2
         seen = set()
         for st in stages1:
             scale(conv.convert(st), sc, seen)
         shadow_scale = sc
         lo1, hi1 = bbox([tm1_stage0], near='closest')
-        dx = round((lo2[0] + hi2[0] - lo1[0] - hi1[0]) / 2)
+        dx = round(fit_middle - (lo1[0] + hi1[0]) / 2) if fit_middle is not None else round((lo2[0] + hi2[0] - lo1[0] - hi1[0]) / 2)
         dy = round((lo2[1] + hi2[1] - lo1[1] - hi1[1]) / 2)
         notes['scale'] = [round(v, 2) for v in sc]
     else:
@@ -894,6 +899,8 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
     dz = lo2[2] - lo1[2]
     notes['dz'] = dz
     converted = set()
+    if fit and flames_move:  # a skin's own flame places (Mr. Grimm TM1's: the middle of its back, not TM2's left side)
+        flames_to_back(root, t16, (0, 0, 0), (1, 0, 0), (0, 0, 0), (1, 0, 0), by=flames_move)
     if not fit:  # a character (TM1's own size): the turbo flames at its back, spread to its width
         box2 = borrow_flames(root, t16, flames_from, pack, converted) if flames_from else None
         flames_to_back(root, t16, *bbox([tm1_stage0], near=True), *(box2 or bbox([sw2.kids[0]], near=True)), at=flames_at,
