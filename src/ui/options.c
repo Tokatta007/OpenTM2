@@ -4800,7 +4800,7 @@ static void net_server_rows(void)
     int teams = net_teams(), n = 0;
     static NetSlot s[16];
     for (int p = 0; p < play_players && p < 4 && n < 16; p++, n++)
-        s[n] = (NetSlot){{LC_PLAYER, "", player_picture(p), net_car[p], !teams ? -1 : net_server.host || netplay_lobby() ? get_net_team(p) : net_join_team(p),
+        s[n] = (NetSlot){{LC_PLAYER, "", player_picture(p), vote_look(p), !teams ? -1 : net_server.host || netplay_lobby() ? get_net_team(p) : net_join_team(p),
                           net_in_charge() && p == 0, 0, 0,
                           net_ready[p], p + 1, netplay_lobby() && p == 0 ? lobby_node(netplay_lobby()) + 1 : 0}, 0, p,
                  (netplay_lobby() ? lobby_node(netplay_lobby()) : 0) * 4 + p}; /* (the
@@ -4809,8 +4809,13 @@ static void net_server_rows(void)
         if ((net_kicked >> i) & 1) continue;
         int car = net_remote[i].car;
         int real = netplay_lobby() != NULL;
+        if (real) { /* (a skin or a mod character: its own plate, the lobby's own number for it; Crimson Fury showed
+                     * Spectre's, the user's 2026-12-11) */
+            int look = lobby_mods_skin_number(lobby_view(netplay_lobby())->m[net_remote_node[i]].p[net_remote_local[i]].skin);
+            if (mod_is_look(look) && mod_car_base(look) == car) car = look;
+        }
         int pic = real ? lobby_view(netplay_lobby())->m[net_remote_node[i]].p[net_remote_local[i]].picture : -1;
-        s[n] = (NetSlot){{LC_REMOTE, "", pic >= 0 ? pic : (car < 0 ? 0 : car) * PROFILE_PORTRAITS, car, teams ? net_remote[i].team : -1,
+        s[n] = (NetSlot){{LC_REMOTE, "", pic >= 0 ? pic : (net_remote[i].car < 0 ? 0 : net_remote[i].car) * PROFILE_PORTRAITS, car, teams ? net_remote[i].team : -1,
                           net_remote[i].host, real ? 0 : i == 1,
                           real ? (int)((net_mute_node >> net_remote_node[i]) & 1) : (int)((net_muted >> i) & 1),
                           real ? lobby_view(netplay_lobby())->m[net_remote_node[i]].p[net_remote_local[i]].ready : i != 1, 0,
@@ -8405,6 +8410,7 @@ static void draw_lobby(const View *v, int sel)
 static void draw_plate_car(const View *v, int car, int x, int y, int w, int h)
 {
     static const uint8_t dark[3] = {22, 22, 26};
+    if (car == LOOK_DT2) car = 14; /* (Dark Tooth's second phase: his plate) */
     const Image *own = car >= 0x20 ? skin_pic(car, 3) : NULL; /* (a mod: its plate.bmp, else its base's) */
     if (car >= 0x20) car = mod_car_base(car);
     if (own) {
