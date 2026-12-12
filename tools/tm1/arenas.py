@@ -157,6 +157,12 @@ TARGET_THICK = 160  # a breakable's box at least this thick (Freeway's barricade
 # (the user's playtest, 2026-12-11). There both are drawn, always.
 ZONES_BOTH = {'SUBURB1'}
 
+# TM1 tests a few low points of each car against its boxes; TM2 tests the whole car, roof included. A box (a volume, a
+# box, or a mesh's own) hanging lower than this over the floor or a deck under it is left out: a TM1 car drove under it
+# (Park's bridges: an undrawn box 40 over the deck, the whole bridge long, stopped every car where the ramp met the deck,
+# and raised, still stopped a car jumping off the ramp; the user's playtest, 2026-12-11)
+CAR_ROOM = 160
+
 STEP = 40        # a wheel climbs this much; taller upright polygons are walls
 WALL_HALF = 48   # a wall box's half thickness
 FLAT = 0.6       # |normal z| above this: ground
@@ -699,6 +705,34 @@ def tri_surfaces(a, b, c, n, d):
     return out
 
 
+def first_wins(surfs):
+    """TM1 takes the first of its surfaces under a wheel, TM2 the highest: a flat, square-on surface loses the parts
+    an earlier, lower surface covers (Park's grass, 8 high, over the river, -80, listed first: cars drove over the
+    water; the user's playtest, 2026-12-11)"""
+    out = []
+    for s in surfs:
+        h = s['h'][0]
+        if s['type'] != 0 or s['ang'] or any(z != h for z in s['h']):
+            out.append(s)
+            continue
+        pieces = [(s['x'], s['y'], s['x'] + s['w'], s['y'] + s['l'])]
+        for e in out:
+            if e['type'] != 0 or e['ang'] or min(e['h']) >= h:
+                continue
+            ex0, ey0, ex1, ey1 = e['x'], e['y'], e['x'] + e['w'], e['y'] + e['l']
+            cut = []
+            for x0, y0, x1, y1 in pieces:
+                if ex0 >= x1 or ex1 <= x0 or ey0 >= y1 or ey1 <= y0:
+                    cut.append((x0, y0, x1, y1))
+                    continue
+                cut += [r for r in ((x0, y0, x1, ey0), (x0, ey1, x1, y1), (x0, max(y0, ey0), ex0, min(y1, ey1)),
+                                    (ex1, max(y0, ey0), x1, min(y1, ey1))) if r[2] - r[0] >= 8 and r[3] - r[1] >= 8]
+            pieces = cut
+        for x0, y0, x1, y1 in pieces:
+            out.append(dict(s, x=x0, y=y0, w=x1 - x0, l=y1 - y0, area=(x1 - x0) * (y1 - y0)))
+    return out
+
+
 def rmp_bytes(surfs):
     b = bytearray(6300)
     for i, s in enumerate(surfs[:225]):
@@ -968,6 +1002,34 @@ class Converter:
                             out.add(i)
 
     # ---- the model
+    def car_room(self, box, t):
+        """a TM2 box (bytes; t: its translation), or None (left out) when it hangs less than CAR_ROOM over the floor or
+        deck under it"""
+        n = box[4]
+        rows = struct.unpack_from('<9h', box, 0x10) + struct.unpack_from('<9h', box, 0x30)
+        lims = list(struct.unpack_from('<3i', box, 0x24) + struct.unpack_from('<3i', box, 0x44))
+        lo, hi, bot = [-1e9] * 3, [1e9] * 3, None
+        for i in range(n):  # (inside: row . (p - t) / 4096 + lim >= 0)
+            r = rows[3 * i:3 * i + 3]
+            if sorted(abs(c) for c in r) != [0, 0, 4096]:
+                return box  # (a slanted plane: left as it is)
+            k = [abs(c) for c in r].index(4096)
+            if r[k] > 0:
+                lo[k] = t[k] - lims[i]
+                if k == 2:
+                    bot = i
+            else:
+                hi[k] = t[k] + lims[i]
+        if bot is None or max(hi) >= 1e9 or min(lo) <= -1e9:
+            return box
+        under = [d[4] for d in getattr(self, 'decks', []) if d[0] < hi[0] and d[2] > lo[0] and d[1] < hi[1] and d[3] > lo[1]
+                 and d[4] <= lo[2]]
+        if not under or not 16 < lo[2] - max(under) < CAR_ROOM:
+            return box
+        print(f'  box at {lo[0]:.0f}..{hi[0]:.0f}, {lo[1]:.0f}..{hi[1]:.0f} ({lo[2]:.0f}..{hi[2]:.0f}): left out '
+              f'(over {max(under)})')
+        return None
+
     def model(self, remap, add_boxes):
         """the DMD: TM1's roots converted, the wall boxes (add_boxes(out) -> their group addresses) under the
         environment root, then Holland's shared roots"""
@@ -988,6 +1050,22 @@ class Converter:
         conv = {}
         npick = [0]
         kinds = pickup_kinds(m1, roots1)
+        vol_t, seen_t = {}, set()
+
+        def place(o, t):  # (each volume's translation)
+            if o is None or o in seen_t:
+                return
+            seen_t.add(o)
+            if m1.op(o) in (0, 7, 8):
+                vol_t[o] = t
+                if m1.op(o) != 0:
+                    return
+            if m1.op(o) == 4:
+                t = tuple(a + b for a, b in zip(t, struct.unpack_from('<3i', m1.d, o + 4)))
+            for c in m1.children(o):
+                place(c, t)
+        for r in roots1:
+            place(r, (0, 0, 0))
         polys_done = {}
         verts_done = {}
         vmax, nmax = {}, {}
@@ -1066,13 +1144,19 @@ class Converter:
                     mat = s16x(m1.d, o + 0x2C, 9)
                     lo, hi = s16x(m1.d, o + 0x4C, 3), s16x(m1.d, o + 0x54, 3)
                     box = tm1_box(mat, lo, hi)
-                    ba = out.add(box)
-                    a = out.add(struct.pack('<BBH3iiBBH', 1, 0, kid, *struct.unpack_from('<3i', m1.d, o + 0x1C),
-                                            m1.s32(o + 0x28) + 64, 2, 0, 0) + struct.pack('<II', mesh_a, ba))
+                    box = box if in_target[0] else self.car_room(box, vol_t.get(o, (0, 0, 0)))
+                    if box is None:
+                        a = mesh_a
+                    else:
+                        ba = out.add(box)
+                        a = out.add(struct.pack('<BBH3iiBBH', 1, 0, kid, *struct.unpack_from('<3i', m1.d, o + 0x1C),
+                                                m1.s32(o + 0x28) + 64, 2, 0, 0) + struct.pack('<II', mesh_a, ba))
                 conv[o] = a
                 return a
             if op == 7:  # TM1 box: code + HdBox
-                a = out.add(tm1_box(s16x(m1.d, o + 8, 9), s16x(m1.d, o + 0x28, 3), s16x(m1.d, o + 0x30, 3)))
+                box = tm1_box(s16x(m1.d, o + 8, 9), s16x(m1.d, o + 0x28, 3), s16x(m1.d, o + 0x30, 3))
+                box = box if in_target[0] else self.car_room(box, vol_t.get(o, (0, 0, 0)))
+                a = out.add(box) if box else 0
                 conv[o] = a
                 return a
             if op == 8 and m1.s8(o + 5) == -2:  # TM1's open space (code -2: the streets, where a car hits nothing):
@@ -1095,6 +1179,10 @@ class Converter:
                 struct.pack_into('<BBHBbBB', b, 0, 8, 0xFF, 0, m1.u8(o + 4), m1.s8(o + 5), 0, 0)
                 struct.pack_into('<9hH3i', b, 0x10, *rows[:9], 0, *lims[:3])
                 struct.pack_into('<9hH3i', b, 0x30, *rows[9:], 0, *lims[3:])
+                b = b if in_target[0] else self.car_room(bytes(b), vol_t.get(o, (0, 0, 0)))
+                if b is None:
+                    conv[o] = 0
+                    return 0
                 a = out.add(bytes(b))
                 conv[o] = a
                 return a
@@ -1351,6 +1439,7 @@ class Tm1Ground:
                 self.surfs.append({'type': 0, 'x': c['x'], 'y': c['y'], 'w': c['w'], 'l': c['l'], 'ang': 0.0,
                                    'h': [base + c['h']] * 4, 'base': base, 'area': c['w'] * c['l']})
         self.curbs = len(data.get('curbs', []))
+        self.surfs = first_wins(self.surfs)
         self.raised = [i for i, s in enumerate(self.sec) if s['floor'] > last['floor']]
         self._points(data)
 
@@ -1616,6 +1705,8 @@ def convert(tm1, tm2, level, mods, ground, sky):
             addrs.append(out.add(struct.pack('<BBH3iiBBH', 1, 0, 0, *(int(v) for v in c), int(r), len(ba), 2, 0) +
                                  b''.join(struct.pack('<I', a) for a in ba)))
         return addrs
+    cv.decks = [(s['x'], s['y'], s['x'] + s['w'], s['y'] + s['l'], max(s['h'])) for s in gd.surfs] + \
+        [(s['x'], s['y'], s['x'] + s['w'], s['y'] + s['l'], s['floor']) for s in gd.sec]
     dmd = cv.model(remap, add_boxes)
     print(f'  {len(dmd)} bytes model, {len(tms)} bytes textures, {len(gd.nodes)} route points'
           + (f" ({gd.dropped} of TM1's left out: TM2 takes {MAX_POINTS})" if gd.dropped else ''))
