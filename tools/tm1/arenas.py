@@ -861,8 +861,9 @@ class Converter:
                 su, tu = tile_of(us, win & 31, (win >> 10) & 31)  # (an axis with no mask: as without a window)
                 sv, tv = tile_of(vs, (win >> 5) & 31, (win >> 15) & 31)
                 tile = (su, px * div + tu, sv, py + tv)
-                if (su or 0) > 64 * div:  # (wider than its page: a 16-bit image's, the polygon left as it is)
-                    tile = None
+                # (a 16-bit tile wider than its page reads on into the next ones, as an image placed with that reach
+                # does: Suburbs' trench floor repeats a 128-wide one. Left without its window, a polygon past the
+                # tile's edge read the next image: colored noise, the user's playtest, 2026-12-11)
             pix = [(px * div + (w & 0xFF), py + ((w >> 8) & 0xFF)) for w in ws]
             if tile:  # (the tile's corners, on its repeating axes, in place of the polygon's texels)
                 su, x0, sv, y0 = tile
