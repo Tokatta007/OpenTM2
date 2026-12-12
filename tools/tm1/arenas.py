@@ -53,8 +53,11 @@ LEVELS = {
 
 # TM1 pickup -> TM2 pickup (TM2: 401 fire, 403 homing, 404 power, 406 remote bomb, 411 napalm, 413 ricochet,
 # 417 full health, 418 a third of health, 430 turbo)
-PICKUPS = {401: 401, 402: 403, 403: 403, 404: 404, 405: 401, 406: 413, 410: 406, 411: 411, 412: 406, 413: 413,
-           414: 413, 420: 418, 421: 418, 422: 418, 423: 418, 430: 430, 431: 430, 450: 417}
+PICKUPS = {401: 401, 402: 403, 403: 403, 404: 404, 405: 401, 406: 413, 410: 413, 411: 411, 412: 413, 413: 406,
+           414: 406, 420: 418, 421: 418, 422: 418, 423: 418, 430: 430, 431: 430}
+# (TM1's 450 is its special-weapon pickup: TM2 has none, so it is left out.) TM1's health stands (920, run by TM1's code)
+# become TM2's health pickup, a third of health, on the stand's spot (the user's playtest, 2026-12-11)
+STAND_HEALTH = {920: 418}
 KEEP_IDS = {1, 2, 3}
 # TM1 objects left out (kinds from the TM1 decompilation's UA.H): the static cops (753-755, standing in the streets:
 # solid walls in TM2, which has no code for them) and the health stands (920, and 921 their lightning: TM1's own
@@ -949,16 +952,17 @@ class Converter:
             if o in conv:
                 return conv[o]
             op, kind = m1.op(o), m1.kind(o)
+            pick = PICKUPS.get(kind) or STAND_HEALTH.get(kind)
+            if pick and npick[0] < 50 and pick in models:
+                npick[0] += 1
+                child = cp.copy(models[pick])
+                t = struct.unpack_from('<3i', m1.d, o + 4) if op == 4 else (0, 0, 0)
+                a = out.add(struct.pack('<BBH3iHBB', 4, 0, pick, *t, 0, 1, 0) + struct.pack('<I', child))
+                conv[o] = a
+                return a
             if kind in LEFT_OUT:
                 conv[o] = 0
                 return 0
-            if kind in PICKUPS and npick[0] < 50 and PICKUPS[kind] in models:
-                npick[0] += 1
-                child = cp.copy(models[PICKUPS[kind]])
-                t = struct.unpack_from('<3i', m1.d, o + 4) if op == 4 else (0, 0, 0)
-                a = out.add(struct.pack('<BBH3iHBB', 4, 0, PICKUPS[kind], *t, 0, 1, 0) + struct.pack('<I', child))
-                conv[o] = a
-                return a
             kid = kind if kind in KEEP_IDS else TARGETS[kind] if op == 9 and kind in TARGETS else 0
             if op == 0:
                 vp, np_, pp = m1.p(o + 4), safe_p(m1, o + 8), m1.p(o + 0x0C)
