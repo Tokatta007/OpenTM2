@@ -378,6 +378,7 @@ void vp_SoundStopPlayerLoop(CPU *c) /* soundStopPlayerLoop(type, side) */
 #define OT_BASE 0x80DC0000u          /* views 3-4: two order tables each (4096 entries) */
 #define FRAMES_BASE 0x80DD0000u      /* views 2-4: a pair of frame records each (0x100 a view; slot 0, view 2, the C's) */
 static int four_left;                /* 3 players: player 1 the left half (else the top) */
+static int four_quarters;            /* 3 players: a quarter each, the last one black (Options > Video > 3 players) */
 static int view_mode[4], view_shape[4]; /* each view's row; its chase offsets: 0 one view, 1 side by side, 2 top/bottom */
 static uint32_t view_rec[4];         /* views 3-4: the frame record of this frame */
 
@@ -421,7 +422,7 @@ void vp_DoubleBufferInit(CPU *c) /* rtDoubleBufferInit: the frame records */
 static void four_radars(void);
 static void four_views_create(void)
 {
-    if (four_vn() == 4) { view_mode[0] = 9; view_mode[1] = 10; view_mode[2] = 11; view_mode[3] = 12; }
+    if (four_vn() == 4 || four_quarters) { view_mode[0] = 9; view_mode[1] = 10; view_mode[2] = 11; view_mode[3] = 12; }
     else if (four_left) { view_mode[0] = 5; view_mode[1] = 10; view_mode[2] = 12; }
     else { view_mode[0] = 2; view_mode[1] = 11; view_mode[2] = 12; }
     for (int k = 0; k < four_vn(); k++) {
@@ -466,6 +467,7 @@ int four_split_mode(int level) /* the session's split (vp_ViewSetSplitMode): 2; 
 {
     (void)level;
     four_left = settings_video.split != 1;
+    four_quarters = settings_video.split3 != 0;
     port_config_sync();
     return 2;
 }
@@ -658,7 +660,11 @@ static void camera_update(CPU *c)
         }
     }
     if (port_config_on()) { /* the port's C does the guard and the shapes (decomp/ overlay): the watching here */
+        /* (3 players a quarter each: the C gives player 1 of 3 a half's chase; as 4 players for the call) */
+        int as_four = four_quarters && i == 0 && four_views() == 3;
+        if (as_four) mem_w8(c, rc_port_config + PCFG_HUMANS, 4);
         F_80102BE8_orig(c);
+        if (as_four) mem_w8(c, rc_port_config + PCFG_HUMANS, 3);
     } else if (i >= 2 && !mem_r32(c, RB_viewCameraObjects + 4u * (uint32_t)(i & 3))) {
         /* no view (viewSetRotation has no guard) */
     } else if (!four_views() || i < 0 || i > 3) {
@@ -880,6 +886,7 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
         if (flip_at >= 0 && M.vblanks >= (uint64_t)flip_at) {
             flip_at = -1;
             settings_video.split = settings_video.split == 1 ? 2 : 1;
+            if (four_vn() == 3) settings_video.split3 = !settings_video.split3; /* (3 players: the quarters too) */
             four_split_now();
         }
     }
@@ -911,7 +918,7 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
     }
     if (!four_vn() || mem_r32(c, VIEW_SPLIT) == before) return;
     guest_call(GA(0x800D1C24u), before, 0, 0, 0); /* viewSetSplitMode back */
-    if (four_vn() == 3) {
+    if (four_vn() == 3 && !four_quarters) {
         four_left = !four_left;
         settings_video.split = four_left ? 2 : 1; /* (kept as the setting) */
         settings_save_section("video");
@@ -954,8 +961,18 @@ static void view_objects(void)
  * views made again in the new shape, as four_views_again does online */
 void four_split_now(void)
 {
-    int ui_battle_live(void);
-    if (!ui_battle_live() || humans_local_count() >= 0 || four_vn() || !mem_r32(&M.cpu, VIEW_SPLIT)) return;
+    int feats_in_battle(void); /* (every mode: ui_battle_live is a Challenge Match only, a tournament kept the old split) */
+    if (!feats_in_battle() || humans_local_count() >= 0 || !mem_r32(&M.cpu, VIEW_SPLIT)) return;
+    if (four_vn() == 3) { /* 3 players: player 1's half, or a quarter each */
+        if (four_left == (settings_video.split != 1) && four_quarters == (settings_video.split3 != 0)) return;
+        four_split_mode(0);
+        four_views_create();
+        guest_call(GA(0x800FB0B0u), 0, 0, 0, 0); /* hudInitPanels */
+        fprintf(stderr, "views: 3 players now %s (the setting changed in the battle)\n",
+                four_quarters ? "a quarter each" : four_left ? "player 1 left" : "player 1 on top");
+        return;
+    }
+    if (four_vn()) return;
     uint32_t mode = settings_video.split == 1 ? 2u : 1u;
     if (mem_r32(&M.cpu, VIEW_SPLIT) == mode) return;
     fprintf(stderr, "views: split mode %u, the setting's now\n", mode);
@@ -1024,9 +1041,9 @@ void four_view_size(int player, int *w, int *h) /* a player's view, in the game'
     *w = m == 2 ? 320 : 160;
     *h = m == 5 ? 240 : 120;
 }
-int four_divider_kind(void) /* hud_layout.c's thin dividers: 4 quarters, 3 player 1 on top, 5 player 1 left */
+int four_divider_kind(void) /* hud_layout.c's thin dividers: 4 quarters, 6 three of them, 3 player 1 on top, 5 player 1 left */
 {
-    return four_views() == 4 ? 4 : four_views() == 3 ? (four_left ? 5 : 3) : 0;
+    return four_views() == 4 ? 4 : four_views() == 3 ? (four_quarters ? 6 : four_left ? 5 : 3) : 0;
 }
 
 static void hud_copies(void) /* records and radars 3-4: record 2's, as the game set it up */

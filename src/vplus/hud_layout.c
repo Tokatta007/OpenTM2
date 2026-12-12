@@ -748,14 +748,15 @@ void vp_DrawOTag(CPU *c) /* DrawOTag(ot): a HUD, laid out for its view */
 static int div_kind = -1, div_w, div_h, ui_owns;
 static uint64_t div_seen;
 void hudlay_overlay_ui(int on) { ui_owns = on; if (!on) div_kind = -1; } /* the UI's overlay (scoreboard, banner): it draws the lines */
-int hudlay_divider_rects(int w, int h, int r[2][4]) /* the lines for a w x h overlay */
+int hudlay_divider_rects(int w, int h, int r[3][4]) /* the lines for a w x h overlay */
 {
     int killcam_showing(void); /* vplus/killcam.c: its shots are full screen */
     if (div_kind <= 0 || M.vblanks > div_seen + 6 || killcam_showing()) return 0;
     int t = h / 540 > 1 ? h / 540 : 1, n = 0, hy = h / 2 - t / 2, vx = w / 2 - t / 2, kind = div_kind;
-    if (kind == 2 || kind == 4 || kind == 3) { r[n][0] = 0; r[n][1] = hy; r[n][2] = w; r[n][3] = t; n++; }
+    if (kind == 2 || kind == 4 || kind == 3 || kind == 6) { r[n][0] = 0; r[n][1] = hy; r[n][2] = w; r[n][3] = t; n++; }
     if (kind == 5) { r[n][0] = w / 2; r[n][1] = hy; r[n][2] = w - w / 2; r[n][3] = t; n++; }
-    if (kind == 1 || kind == 4 || kind == 5) { r[n][0] = vx; r[n][1] = 0; r[n][2] = t; r[n][3] = h; n++; }
+    if (kind == 1 || kind == 4 || kind == 5 || kind == 6) { r[n][0] = vx; r[n][1] = 0; r[n][2] = t; r[n][3] = h; n++; }
+    if (kind == 6) { r[n][0] = w / 2; r[n][1] = h / 2; r[n][2] = w - w / 2; r[n][3] = h - h / 2; n++; } /* 3 players a quarter each: the last one black */
     if (kind == 3) { r[n][0] = vx; r[n][1] = h / 2; r[n][2] = t; r[n][3] = h - h / 2; n++; }
     return n;
 }
@@ -792,11 +793,12 @@ void hudlay_dividers(int kind)
     free(div_px);
     div_px = calloc((size_t)size.w * size.h, 3); /* black */
     if (!div_px) return;
-    int t = size.h / 540 > 1 ? size.h / 540 : 1, w = size.w, h = size.h, r[2][4], n = 0;
+    int t = size.h / 540 > 1 ? size.h / 540 : 1, w = size.w, h = size.h, r[3][4], n = 0;
     int hy = h / 2 - t / 2, vx = w / 2 - t / 2;
-    if (kind == 2 || kind == 4 || kind == 3) { r[n][0] = 0; r[n][1] = hy; r[n][2] = w; r[n][3] = t; n++; }
+    if (kind == 2 || kind == 4 || kind == 3 || kind == 6) { r[n][0] = 0; r[n][1] = hy; r[n][2] = w; r[n][3] = t; n++; }
     if (kind == 5) { r[n][0] = w / 2; r[n][1] = hy; r[n][2] = w - w / 2; r[n][3] = t; n++; }
-    if (kind == 1 || kind == 4 || kind == 5) { r[n][0] = vx; r[n][1] = 0; r[n][2] = t; r[n][3] = h; n++; }
+    if (kind == 1 || kind == 4 || kind == 5 || kind == 6) { r[n][0] = vx; r[n][1] = 0; r[n][2] = t; r[n][3] = h; n++; }
+    if (kind == 6) { r[n][0] = w / 2; r[n][1] = h / 2; r[n][2] = w - w / 2; r[n][3] = h - h / 2; n++; } /* 3 players a quarter each: the last one black */
     if (kind == 3) { r[n][0] = vx; r[n][1] = h / 2; r[n][2] = t; r[n][3] = h - h / 2; n++; }
     Psyz_VideoSetOverlay(div_px, w, h, &r[0][0], n);
 }

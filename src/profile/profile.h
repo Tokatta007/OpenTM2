@@ -64,6 +64,9 @@ int profile_use(const char *name);
 /* A new profile with the default controls and the given picture, signed in. */
 int profile_create(const char *name, int picture);
 /* Renames the signed-in profile (its file too). */
+/* another profile's settings into a new one: its controls, HUD, Challenge Match, game types, custom tournaments, and
+ * playlist; never its progress, stats, portrait or online id. 0: not done */
+int profile_copy_settings(const char *from, const char *to);
 int profile_rename(const char *name);
 int profile_rename_other(const char *from, const char *to); /* a profile not signed in, too */
 int profile_set_picture_of(const char *who, int pic);

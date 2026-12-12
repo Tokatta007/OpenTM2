@@ -405,7 +405,8 @@ typedef enum { PAGE_MAIN, PAGE_GAMEPLAY, PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, 
                PAGE_BATTLE_MODE, PAGE_BATTLE_DRIVERS, PAGE_BATTLE_TEAMS, PAGE_BATTLE_WEAPONS, PAGE_BATTLE_ENERGY,
                PAGE_BATTLE_PICKUPS, PAGE_BATTLE_HAZARDS, PAGE_NETWORK, PAGE_PASSWORD, PAGE_SURVIVAL, PAGE_HUD, PAGE_LOBBY, PAGE_BATTLE_JUGG, PAGE_BATTLE_GUN, PAGE_BATTLE_HUNTED, PAGE_BATTLE_KOTH, PAGE_MATCH_TEAMS, PAGE_STATS, PAGE_CUSTOM_TOUR, PAGE_TOUR_DRIVERS,
                PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_FILTERS, PAGE_NET_HOST, PAGE_NET_TOUR, PAGE_NET_VERSUS, PAGE_NET_SERVER,
-               PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_REPLAYS, PAGE_REPLAY, PAGE_TOUR_PLAYER_DRIVERS, PAGE_COUNT } PageId;
+               PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_REPLAYS, PAGE_REPLAY, PAGE_TOUR_PLAYER_DRIVERS,
+               PAGE_PROFILE_COPY, PAGE_PROFILE_FROM, PAGE_COUNT } PageId;
 #define NET_PAGE(p) ((p) == PAGE_NETWORK || ((p) >= PAGE_NET_MODE && (p) <= PAGE_NET_PLAYER))
 #define BATTLE_PAGE(p) ((p) >= PAGE_BATTLE_TYPES && (p) <= PAGE_BATTLE_HAZARDS)
 static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDEO", "AUDIO", "CONTROLS", "VANILLA PLUS",
@@ -415,7 +416,8 @@ static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDE
                                                     "DRIVERS", "TEAMS", "WEAPONS AND PICKUPS", "ENERGY ATTACKS", "PICKUPS",
                                                     "ARENA HAZARDS", "NETWORK PLAY", "PASSWORD", "SURVIVAL", "CUSTOMIZE HUD", "LOBBY", "JUGGERNAUT", "GUN GAME", "HUNTED", "KING OF THE HILL", "TEAMS", "STATS", "CUSTOM TOURNAMENT", "CPU DRIVERS",
                                                     "ONLINE", "SERVERS", "FILTERS", "HOST SERVER", "CO-OP TOURNAMENT", "VERSUS TOURNAMENT",
-                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS", "REPLAYS", "REPLAY", "PLAYER DRIVERS"};
+                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS", "REPLAYS", "REPLAY", "PLAYER DRIVERS",
+                                                    "COPY SETTINGS?", "COPY FROM"};
 /* Where O goes back to from each page (the main page closes the pages). */
 static const PageId page_parent[PAGE_COUNT] = {
     PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_AUDIO, PAGE_CONTROLS, PAGE_MAIN, PAGE_PROFILES,
@@ -427,6 +429,7 @@ static const PageId page_parent[PAGE_COUNT] = {
     PAGE_NETWORK, PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_MODE, PAGE_NET_HOST, PAGE_NET_HOST, PAGE_NET_MODE, PAGE_NET_HOST,
     PAGE_NET_SERVER, PAGE_LOBBY, PAGE_NET_SERVER, PAGE_NET_MODE, PAGE_MAIN, PAGE_MAIN, PAGE_NET_SERVER, PAGE_MAIN, PAGE_LOBBY,
     PAGE_MOVIE_LIST, PAGE_MAIN, PAGE_MODS, PAGE_MAIN, PAGE_REPLAYS, PAGE_CUSTOM_TOUR,
+    PAGE_PROFILE, PAGE_PROFILE_COPY,
 };
 enum { PAGE_NONE = -1, PAGE_MOVIES = -2, PAGE_ACTION = -3 }; /* ROW_PAGE targets that are not pages here (PAGE_ACTION: the row's act) */
 
@@ -472,7 +475,7 @@ typedef struct {
     int icon;                         /* an icon after the label (ICON_x + 1): the HUD's weapons, the pickups */
 } Row;
 /* Rows of the profile pages */
-enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE,
+enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE, ACT_COPY_YES, ACT_COPY_NO, ACT_COPY_FROM,
        ACT_TWO_PLAYERS, ACT_NEW_TOURNAMENT, ACT_CHALLENGE, ACT_LOAD_SLOT, ACT_MOVIE,
        ACT_BATTLE_START, ACT_GT_PICK, ACT_GT_LIST, ACT_GT_MODE, ACT_GT_RENAME, ACT_GT_SAVE, ACT_GT_DELETE,
        ACT_GT_DESC, ACT_SURVIVAL_START, ACT_RECHECK_PADS, ACT_LOBBY_CAR, ACT_LOBBY_EDIT, ACT_LOBBY_QUIT, ACT_TOUR_START,
@@ -781,6 +784,7 @@ static int name_done(void)
             return 0;
         }
     } else {
+        if (changed && profile_signed_in()) profile_save(); /* (the one signed in now: its changes not written yet) */
         /* a new profile starts with a driver's free portrait, at random */
         int pic = (int)(SDL_GetTicks() % 12) * PROFILE_PORTRAITS; /* a driver's Portrait 1 (not the secret two) */
         if (naming.for_player2 ? !profile_make(t, pic) : !profile_create(t, pic)) {
@@ -1144,6 +1148,16 @@ static void set_split(int a, int v)
     settings_video.split = v ? 2 : 1;
     changed |= SAVE_VIDEO;
     void four_split_now(void); /* vplus/four.c: in a 2-player battle, now */
+    four_split_now();
+}
+static const char *const split3_values[] = {"HALF FOR PLAYER 1", "A QUARTER EACH"};
+static int get_split3(int a) { (void)a; return settings_video.split3 != 0; }
+static void set_split3(int a, int v)
+{
+    (void)a;
+    settings_video.split3 = v;
+    changed |= SAVE_VIDEO;
+    void four_split_now(void); /* (as set_split) */
     four_split_now();
 }
 static int hud_preview_players = 1;
@@ -6311,6 +6325,21 @@ static void build(PageId page)
         add_page("Delete", PAGE_ACTION, "Delete this profile, its controls and its progress.");
         rows[row_count - 1].act = ACT_DELETE;
         break;
+    case PAGE_PROFILE_COPY: /* a new profile just made, others there (SG's wish, 2026-12-12) */
+        add_page("Yes", PAGE_ACTION, "Use another profile's controls, HUD, and match settings. Stats and unlocks are not copied.");
+        rows[row_count - 1].act = ACT_COPY_YES;
+        add_page("No", PAGE_ACTION, "Start with the default settings.");
+        rows[row_count - 1].act = ACT_COPY_NO;
+        break;
+    case PAGE_PROFILE_FROM:
+        for (int i = 0; i < profile_count(); i++) {
+            if (!SDL_strcasecmp(profile_list_name(i), profile_name())) continue;
+            Row *r = add(ROW_PAGE, profile_list_name(i), "Copy this profile's settings with X.");
+            r->page = PAGE_ACTION;
+            r->act = ACT_COPY_FROM;
+            r->arg = i;
+        }
+        break;
     case PAGE_GAMEPLAY:
         add_choice("Difficulty", from_title ? "Endings are earned on Medium and Hard."
                                             : "Change it from the title menu's Options.",
@@ -6342,6 +6371,8 @@ static void build(PageId page)
                    get_sides, set_sides, 0, sides_values, 3);
         add_choice("Split screen", "2 and 3 players. In a battle, Select + Up changes each player's own camera.",
                    get_split, set_split, 0, split_values, 2);
+        add_choice("3 players", "Player 1 gets half of the screen, or every player gets a quarter.",
+                   get_split3, set_split3, 0, split3_values, 2);
         if (hdtex_available())
             add_choice("Textures", "Sharpest: the PC version's sharper arena textures where they match. "
                                    "PlayStation: only the PlayStation's textures.",
@@ -7958,7 +7989,7 @@ static int preview_views(int n, int r[4][4]) /* the views of an n-player screen 
         return 2;
     }
     int quads[4][4] = {{0, 0, 160, 120}, {160, 0, 160, 120}, {0, 120, 160, 120}, {160, 120, 160, 120}};
-    if (n >= 4) { memcpy(r, quads, sizeof quads); return 4; }
+    if (n >= 4 || settings_video.split3) { memcpy(r, quads, sizeof quads); return n >= 4 ? 4 : 3; }
     int top[3][4] = {{0, 0, 320, 120}, {0, 120, 160, 120}, {160, 120, 160, 120}};
     int left[3][4] = {{0, 0, 160, 240}, {160, 0, 160, 120}, {160, 120, 160, 120}};
     memcpy(r, side ? left : top, sizeof top);
@@ -9837,7 +9868,8 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
     static const Image *base_bg;
     static int base_sides = -1;
     /* at startup the profile screen is on the title picture, as the intro ends */
-    int on_title = startup && bg_title.px && (page == PAGE_PROFILES || page == PAGE_PROFILE);
+    int on_title = startup && bg_title.px && (page == PAGE_PROFILES || page == PAGE_PROFILE || page == PAGE_PROFILE_COPY ||
+                                              page == PAGE_PROFILE_FROM);
     const Image *bg = on_title                            ? &bg_title
                       : page == PAGE_MAIN && bg_options.px  ? &bg_options
                       : page == PAGE_AUDIO && bg_audio.px ? &bg_audio
@@ -10135,7 +10167,9 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
     /* a profile's picture, at the right */
     if (page == PAGE_PROFILES && sel >= 0 && sel < row_count && rows[sel].profile)
         draw_portrait(&v, profile_list_picture(rows[sel].profile - 1), 1);
-    if (page == PAGE_PROFILE)
+    if (page == PAGE_PROFILE_FROM && sel >= 0 && sel < row_count && rows[sel].act == ACT_COPY_FROM)
+        draw_portrait(&v, profile_list_picture(rows[sel].arg), 1);
+    if (page == PAGE_PROFILE || page == PAGE_PROFILE_COPY)
         draw_portrait(&v, profile_picture(), 1);
     if (has_summary(page))
         draw_battle_summary(&v, page, sel);
@@ -10866,9 +10900,10 @@ static int run(PageId start)
                 naming.game_type = 0;
             } else if (done > 0 && naming.renaming) {
                 build(page); /* the title is the new name */
-            } else if (done > 0) { /* a new profile, signed in: its page, to pick a portrait */
+            } else if (done > 0) { /* a new profile, signed in: another's settings? Then its page, to pick a portrait */
                 opened_from[PAGE_PROFILE] = sel;
-                page = PAGE_PROFILE;
+                opened_from[PAGE_PROFILE_COPY] = 0;
+                page = profile_count() > 1 ? PAGE_PROFILE_COPY : PAGE_PROFILE;
                 build(page);
                 sel = first_selectable();
                 scroll = 0;
@@ -11383,6 +11418,24 @@ static int run(PageId start)
                     name_start(r->act == ACT_RENAME);
                     if (!script) input_new_key(); /* keys held now are not typed */
                     naming.prev = script ? b : input_pad_buttons();
+                } else if (r->act == ACT_COPY_YES) {
+                    opened_from[PAGE_PROFILE_FROM] = sel;
+                    page = PAGE_PROFILE_FROM;
+                    build(page);
+                    sel = first_selectable();
+                    scroll = 0;
+                } else if (r->act == ACT_COPY_NO || r->act == ACT_COPY_FROM) {
+                    if (r->act == ACT_COPY_FROM) {
+                        char from[64], to[64];
+                        snprintf(from, sizeof from, "%s", profile_list_name(r->arg));
+                        snprintf(to, sizeof to, "%s", profile_name());
+                        if (profile_copy_settings(from, to)) apply_game_settings();
+                        else denied_sound();
+                    }
+                    page = PAGE_PROFILE;
+                    build(page);
+                    sel = first_selectable();
+                    scroll = 0;
                 } else if (r->act == ACT_PICTURE) {
                     pgrid.active = 1;
                     pgrid.sel = profile_picture();
@@ -11589,7 +11642,7 @@ static int run(PageId start)
             seen_count = input_controller_count();
             seen_active = active;
         }
-        if (startup && (page == PAGE_PROFILES || page == PAGE_PROFILE)) { /* the title picture's hair, 30 frames a second */
+        if (startup && (page == PAGE_PROFILES || page == PAGE_PROFILE || page == PAGE_PROFILE_COPY || page == PAGE_PROFILE_FROM)) { /* the title picture's hair, 30 frames a second */
             unsigned t = (unsigned)(SDL_GetTicks() * 60 / 1000);
             if (t / 2 != hair_tick / 2) dirty = 1;
             hair_tick = t;
@@ -12114,7 +12167,7 @@ static int sp_n = 2;          /* players signing in: 2, or the 3 and 4 Players m
  * DELETE (X held 3.5 s), DONE. Both halves can change a profile at once:
  * the profile's unlocks are read when its grid opens (it is signed in for
  * that moment), and each change signs it in only while it is made. */
-enum { SP_LIST, SP_MENU, SP_GRID, SP_DELETE };
+enum { SP_LIST, SP_MENU, SP_GRID, SP_DELETE, SP_COPY, SP_FROM }; /* (the last two: a new profile, another's settings copied into it) */
 static const char *const sp_menu_items[4] = {"PORTRAIT", "RENAME", "DELETE", "DONE"};
 static char signin_home[64]; /* player 1's profile when the sign-in opened (signed in again after a change) */
 static int sp_pics[512], sp_npics; /* the pictures in the grid's order */
@@ -12132,6 +12185,13 @@ static void sp_edit_begin(int p, const char *who)
     sp[p].pic = sp_list_picture(who);
 }
 static void sp_edit_end(void) { profile_rescan(); }
+static int sp_from_count(void) { return profile_count() > 1 ? profile_count() - 1 : 0; }
+static int sp_from_item(int p, int i) /* SP_FROM's row: a profile's place in the list, not the new one's */
+{
+    for (int k = 0; k < profile_count(); k++)
+        if (SDL_strcasecmp(profile_list_name(k), sp[p].edit) && i-- == 0) return k;
+    return -1;
+}
 /* the profile's unlocks, for its grid: it is signed in to read them, then player 1's again */
 static void sp_read_unlocks(int p)
 {
@@ -12364,6 +12424,32 @@ static void compose_signin(Image *c)
             }
             continue;
         }
+        if (sp[p].mode == SP_COPY || sp[p].mode == SP_FROM) { /* a new profile: another's settings? Whose? */
+            int from = sp[p].mode == SP_FROM, big = sp_n > 2, size = S(hp, big ? 24 : 17), lx = X(hp, hx + 18), pitch = big ? 34 : 28;
+            int n = from ? sp_from_count() : 2, shown = from ? (big ? 6 : 8) : 2, first = sp[p].msel - (shown - 2);
+            int room = X(hpr, hx + 206) - lx - S(hp, 14);
+            if (first > n - shown) first = n - shown;
+            if (first < 0) first = 0;
+            const char *head = from ? "COPY FROM" : "COPY SETTINGS?";
+            int hs = size;
+            if (text_width(head, hs) > room) hs = hs * room / text_width(head, hs);
+            text_draw(c, head, lx, text_top_for_center(Y(hp, 92), hs), hs, ORANGE);
+            for (int i = first; i < n && i < first + shown; i++) {
+                int cy = Y(hp, 92 + pitch * (i - first + 1) + (from ? 0 : 8));
+                char label[64], fit[64];
+                snprintf(label, sizeof label, "%s", from ? profile_list_name(sp_from_item(p, i)) : i ? "NO" : "YES");
+                for (char *q = label; *q; q++) *q = (char)toupper((unsigned char)*q);
+                fit_text(fit, sizeof fit, label, room, size);
+                if (p == 0) mhit(X(hp, hx + 12), cy - S(hp, pitch / 2), X(hpr, hx + 200), cy + S(hp, pitch / 2), MH_SIGNIN + 100 + i);
+                if (i == sp[p].msel) draw_bar(hp, X(hp, hx + 12), lx + text_width(fit, size) + S(hp, 10), cy, size);
+                text_draw(c, fit, lx, text_top_for_center(cy, size), size, WHITE);
+            }
+            int pic = from ? profile_list_picture(sp_from_item(p, sp[p].msel)) : sp[p].pic;
+            int pw = S(hpr, sp_n > 2 ? 114 : 96), ph = 2 * pw, px = X(hpr, hx + 206), py = Y(hpr, 80), t = S(hp, 1.5f) > 1 ? S(hp, 1.5f) : 1;
+            draw_fill(c, px - t, py - t, pw + 2 * t, ph + 2 * t, frame, 255);
+            draw_portrait_image(hpr, pic, px, py, pw, ph);
+            continue;
+        }
         /* the list, on the left: a name as wide as the room to the portrait, its letters smaller (to 3/4) before it is cut */
         int big = sp_n > 2; /* the quarters: bigger letters, fewer rows (it scrolls) */
         int room = X(hpr, hx + 206) - X(hp, hx + 18) - S(hp, 14);
@@ -12556,6 +12642,15 @@ static int signin_run(void)
             }
             break; /* one place at a time, in order */
         }
+        /* each player's place in the list, by its name: another player's new, renamed, or deleted profile moves the rows
+         * (player 1 on one profile signed in as the next) */
+        struct { int sel, item, on; char name[64]; } at_row[4];
+        for (int p = 0; p < 4; p++) {
+            at_row[p].sel = sp[p].sel;
+            at_row[p].item = signin_item(p, sp[p].sel);
+            at_row[p].on = sp[p].joined && sp[p].mode == SP_LIST && !sp[p].nm.active;
+            snprintf(at_row[p].name, sizeof at_row[p].name, "%s", at_row[p].item >= 0 ? profile_list_name(at_row[p].item) : "");
+        }
         for (int p = 0; p < sp_n && result < 0; p++) {
             if (!sp[p].joined) continue;
             uint16_t b = signin_input(p, &p2_tick);
@@ -12567,6 +12662,8 @@ static int signin_run(void)
                     over = -1;
                 } else if (sp[0].mode == SP_LIST && !sp[0].ready) at = &sp[0].sel, base = MH_SIGNIN, n = signin_items(0);
                 else if (sp[0].mode == SP_MENU) at = &sp[0].msel, base = MH_SIGNIN + 100, n = 4;
+                else if (sp[0].mode == SP_COPY) at = &sp[0].msel, base = MH_SIGNIN + 100, n = 2;
+                else if (sp[0].mode == SP_FROM) at = &sp[0].msel, base = MH_SIGNIN + 100, n = sp_from_count() < 100 ? sp_from_count() : 100;
                 else if (sp[0].mode == SP_GRID) at = &sp[0].gsel, base = MH_SIGNIN + 200, n = sp_npics;
                 if (at && over >= base && over < base + n) {
                     if (*at != over - base) {
@@ -12606,6 +12703,11 @@ static int signin_run(void)
                     profile_rescan();
                     for (int i = 0; i < profile_count(); i++)
                         if (!SDL_strcasecmp(profile_list_name(i), sp[p].nm.text)) sp[p].sel = i;
+                    if (!sp[p].nm.renaming && profile_count() > 1) { /* a new one: another's settings? */
+                        sp_edit_begin(p, sp[p].nm.text);
+                        sp[p].mode = SP_COPY;
+                        sp[p].msel = 0;
+                    }
                 }
                 if (done) sp[p].prev = 0xFFFF;
                 dirty = 1;
@@ -12614,7 +12716,28 @@ static int signin_run(void)
             if (sp[p].mode != SP_LIST) { /* the profile's options */
                 uint16_t pr = (uint16_t)(b & ~sp[p].prev);
                 sp[p].prev = b;
-                if (sp[p].mode == SP_MENU) {
+                if (sp[p].mode == SP_COPY || sp[p].mode == SP_FROM) { /* a new profile: another's settings? Whose? */
+                    int from = sp[p].mode == SP_FROM, n = from ? sp_from_count() : 2;
+                    if (sp[p].msel >= n) sp[p].msel = n ? n - 1 : 0; /* (another player deleted one) */
+                    if (n && (pr & (B_UP | B_DOWN))) {
+                        sp[p].msel = (sp[p].msel + ((pr & B_UP) ? n - 1 : 1)) % n;
+                        menu_sound(0);
+                    } else if (pr & (B_CROSS | B_START)) {
+                        menu_sound(1);
+                        if (!from && sp[p].msel == 0) {
+                            sp[p].mode = SP_FROM;
+                        } else {
+                            if (from) profile_copy_settings(profile_list_name(sp_from_item(p, sp[p].msel)), sp[p].edit);
+                            sp_edit_end();
+                            sp[p].mode = SP_LIST;
+                        }
+                        sp[p].msel = 0;
+                    } else if (pr & (B_CIRCLE | B_SELECT)) {
+                        menu_sound(1);
+                        sp[p].mode = from ? SP_COPY : SP_LIST;
+                        sp[p].msel = 0;
+                    }
+                } else if (sp[p].mode == SP_MENU) {
                     if (pr & (B_UP | B_DOWN)) {
                         sp[p].msel = (sp[p].msel + ((pr & B_UP) ? 3 : 1)) % 4;
                         menu_sound(0);
@@ -12769,6 +12892,18 @@ static int signin_run(void)
                 else sp[p].joined = 0;
                 dirty = 1;
             }
+        }
+        for (int p = 0; p < 4; p++) {
+            if (!at_row[p].on || sp[p].sel != at_row[p].sel) continue;
+            int n = signin_items(p);
+            for (int i = 0; i < n; i++) {
+                int it = signin_item(p, i);
+                if (at_row[p].item >= 0 ? it >= 0 && !SDL_strcasecmp(profile_list_name(it), at_row[p].name) : it == at_row[p].item) {
+                    sp[p].sel = i;
+                    break;
+                }
+            }
+            if (sp[p].sel >= n) sp[p].sel = n - 1; /* (theirs deleted) */
         }
         PsyzSize size = Psyz_VideoGetDisplaySize();
         if (size.w > 0 && size.h > 0 && (dirty || size.w != canvas.w || size.h != canvas.h) &&
@@ -18930,7 +19065,7 @@ void photo_legend(int show)
 /* In a battle, while the button is held: the scoreboard over the game (the overlay). The
  * thin split lines (vplus/hud_layout.c) share the overlay: drawn into it while it is ours. */
 void hudlay_overlay_ui(int on);
-int hudlay_divider_rects(int w, int h, int r[2][4]);
+int hudlay_divider_rects(int w, int h, int r[3][4]);
 int vp_watching(int player);
 /* A dark edge around the lit pixels within x0..x1, y0..y1 (not pure black: that is see-through in the overlay's blended
  * pieces), o pixels wide: words straight on the game, readable over anything */
@@ -18968,7 +19103,7 @@ static void dark_edge(Image *sb, int x0, int y0, int x1, int y1, int o)
 static void overlay_with_lines(Image *sb, int *rect, int n) /* our rects, and the split lines */
 {
     static const uint8_t black[3] = {0, 0, 0};
-    int all[12][4], k = 0, lines[2][4];
+    int all[13][4], k = 0, lines[3][4];
     for (int i = 0; i < n && k < 10; i++) memcpy(all[k++], rect + 4 * i, sizeof all[0]);
     int nl = hudlay_divider_rects(sb->w, sb->h, lines);
     for (int i = 0; i < nl; i++) { draw_fill(sb, lines[i][0], lines[i][1], lines[i][2], lines[i][3], black, 255); memcpy(all[k++], lines[i], sizeof all[0]); }
