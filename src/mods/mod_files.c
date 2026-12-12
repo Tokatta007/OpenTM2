@@ -137,7 +137,10 @@ int mod_package(const char *dir, int kind, ModFile *files, int max, uint64_t *fi
     uint64_t h = 0xCBF29CE484222325ull;
     for (int i = 0; i < n; i++) {
         h = fnv(h, files[i].name, strlen(files[i].name) + 1);
-        h = fnv(h, &files[i].size, sizeof files[i].size);
+        uint8_t size[4] = {(uint8_t)files[i].size, (uint8_t)(files[i].size >> 8), (uint8_t)(files[i].size >> 16),
+                           (uint8_t)(files[i].size >> 24)}; /* (4 bytes, low first, on every OS: a long is 4 bytes on
+                                                             * Windows, 8 on Linux and macOS) */
+        h = fnv(h, size, sizeof size);
         h = fnv(h, &files[i].hash, sizeof files[i].hash);
     }
     *fingerprint = h;
