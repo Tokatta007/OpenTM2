@@ -16617,6 +16617,19 @@ static int carsel_far(int car)
     const char *e = getenv("TM2PC_DT_FAR");
     return e ? atoi(e) : 340;
 }
+/* how much higher a mod car (a skin or a character: its in-game model) stands on the carousel than its base car's
+ * (model units). The carousel's own models stand on z -16; an in-game model stands on its wheels, which can reach
+ * lower: Hammerhead's to -66, Warthog's to -26, so their mods sank into the floor (the user's playtest 2026-12-11).
+ * The bases whose carousel model is the in-game one moved up (the same size: CARSEL.DMD against the cars' DMDs);
+ * the others as they are */
+int vp_carousel_look(void); /* vplus/fixes.c */
+static int carsel_lift(int number)
+{
+    static const int8_t lift[6] = {50, 0, 10, 1, 1, -2}; /* Hammerhead, Outlaw 2, Warthog, Mr. Grimm, Grasshopper, Thumper */
+    if (number < 0x20) return 0;
+    int base = mod_car_base(number);
+    return base >= 0 && base < 6 ? lift[base] : 0;
+}
 void gte_tr_smooth_begin(int slot, double between); /* runtime/gte.c */
 extern int vp_emit_fine; /* vplus/precise.c: the car select's car sorted over more order-table slots */
 void gte_tr_smooth_end(void);
@@ -16658,7 +16671,11 @@ void ui_SceneDraw(CPU *c)
                 mem_w32(c, obj + 28, (uint32_t)(-1200 + ((int32_t)place[1] + 1200) * far / 100));
                 mem_w32(c, obj + 32, (uint32_t)(80 + ((int32_t)place[2] - 80) * far / 100));
             }
+            int lift = id == CAROUSEL_OBJ && mem_r32(c, obj + 4) ? carsel_lift(vp_carousel_look()) : 0;
+            uint32_t zat = mem_r32(c, obj + 32);
+            if (lift) mem_w32(c, obj + 32, zat + (uint32_t)lift);
             F_80122124_orig(c);
+            if (lift) mem_w32(c, obj + 32, zat);
             for (int i = 0; far && i < 3; i++) mem_w32(c, obj + 24 + 4u * (uint32_t)i, place[i]);
             vp_emit_fine = 0;
             gte_tr_smooth_end();
@@ -16741,7 +16758,7 @@ void ui_SceneDraw(CPU *c)
         mem_w8(c, node + 7, (uint8_t)cs_node_car(c, node, p));
         mem_w32(c, obj + 24, (uint32_t)px);
         mem_w32(c, obj + 28, (uint32_t)(depth + py));
-        mem_w32(c, obj + 32, (uint32_t)(z + pz)); /* lower, as further */
+        mem_w32(c, obj + 32, (uint32_t)(z + pz + carsel_lift(cs_look(p)))); /* lower, as further; a mod car on its wheels */
         mem_w32(c, obj + 36, (uint32_t)ph);
         mem_w32(c, obj + 40, 0);
         mem_w32(c, obj + 44, 0);

@@ -555,7 +555,9 @@ def meshes_under(n):
 
 def bbox(nodes, t=(0, 0, 0), near=False):
     """the box of every vertex under the nodes, following offsets (rotations are left out: wheels, small); near: of
-    each level of detail only the closest (the far ones can be a rough box, bigger than the car)"""
+    each level of detail only the first record (the far ones can be a rough box, bigger than the car); near='closest':
+    only the records starting at 0 (TM2 lists its levels far to near, TM1 near to far, and some TM1 cars, Hammerhead's,
+    keep each level in its own node of one record)"""
     lo, hi = [1 << 30] * 3, [-(1 << 30)] * 3
 
     def go(n, t, seen):
@@ -570,7 +572,12 @@ def bbox(nodes, t=(0, 0, 0), near=False):
             off = 4 if n.op == 4 else 0x18
             d = struct.unpack_from('<3i', n.hdr, off)
             t = tuple(a + b for a, b in zip(t, d))
-        for k in (n.kids[:1] if near and n.op == 2 else n.kids):
+        kids = n.kids
+        if near == 'closest' and n.op == 2:
+            kids = [k for k, r in zip(n.kids, n.recs) if r[1] == 0] if n.recs else n.kids[:1]
+        elif near and n.op == 2:
+            kids = n.kids[:1]
+        for k in kids:
             go(k, t, seen)
     seen = set()
     for n in nodes:
@@ -867,12 +874,18 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
     notes = dict(tm1_size=[h - l for l, h in zip(lo1, hi1)], tm2_size=[h - l for l, h in zip(lo2, hi2)])
     dx = dy = 0
     if fit:  # a skin: the TM1 model stretched to the TM2 car's size (its hit box), axis by axis, and centered on it
+        # (the closest level of detail of each: the far ones are drawn bigger than the car, Warthog TM1's 84 wide and
+        # 87 high around a car 56 x 58, and fitting those made it narrow and squashed, sitting low on car select; the
+        # height by the mean of the other two, so the TM1 car keeps its shape: the user's playtest 2026-12-11)
+        lo1, hi1 = bbox([tm1_stage0], near='closest')
+        lo2, hi2 = bbox([sw2_stage0], near='closest')
         sc = [(h2 - l2) / max(1, h1 - l1) for l1, h1, l2, h2 in zip(lo1, hi1, lo2, hi2)]
+        sc[2] = (sc[0] + sc[1]) / 2
         seen = set()
         for st in stages1:
             scale(conv.convert(st), sc, seen)
         shadow_scale = sc
-        lo1, hi1 = bbox([tm1_stage0])
+        lo1, hi1 = bbox([tm1_stage0], near='closest')
         dx = round((lo2[0] + hi2[0] - lo1[0] - hi1[0]) / 2)
         dy = round((lo2[1] + hi2[1] - lo1[1] - hi1[1]) / 2)
         notes['scale'] = [round(v, 2) for v in sc]
