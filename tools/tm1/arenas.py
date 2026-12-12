@@ -75,6 +75,11 @@ FLOOR_BIT = 0x1000
 TARGETS = {600: 501, 601: 501, 610: 501, 612: 501, 700: 520}
 TARGET_THICK = 160  # a breakable's box at least this thick (Freeway's barricades are 80: a fast car went through them)
 
+# TM1's zones (op 11) draw one model while the camera is in their boxes and another while it is out. Suburbs' one zone
+# is the town's box: the highway ring around it out, the town in, so the town popped in through the off-ramp tunnels
+# (the user's playtest, 2026-12-11). There both are drawn, always.
+ZONES_BOTH = {'SUBURB1'}
+
 STEP = 40        # a wheel climbs this much; taller upright polygons are walls
 WALL_HALF = 48   # a wall box's half thickness
 FLAT = 0.6       # |normal z| above this: ground
@@ -637,6 +642,7 @@ class Converter:
         self.den = tm2_dmd.Tm2Dmd(tm2.find('DMD\\DEN.DMD'))
         self.dentms = tm2.find('TMS\\DEN.TMS')
         self.lv = Level(self.m1)
+        self.stem = stem
 
     # ---- textures
     def textures(self):
@@ -1065,6 +1071,10 @@ class Converter:
                             b''.join(struct.pack('<I', k) for k in kids))
                 if at != (0, 0, 0):
                     a = out.add(struct.pack('<BBH3iHBB', 4, 0, 0, *at, 0, 1, 0) + struct.pack('<I', a))
+            elif op == 11 and self.stem in ZONES_BOTH:  # (both of its models, always: a group)
+                kids = [k for k in (node(m1.p(o + 0x0C)), node(m1.p(o + 0x10))) if k]
+                a = out.add(struct.pack('<BBH3iiBBH', 1, 0, kid, 0, 0, 0, 0xB505, len(kids), 4, 0) +
+                            b''.join(struct.pack('<I', k) for k in kids))
             elif op == 11:
                 outside, inside = node(m1.p(o + 0x0C)), node(m1.p(o + 0x10))
                 regions = []
