@@ -58,6 +58,45 @@ PICKUPS = {401: 401, 402: 403, 403: 403, 404: 404, 405: 401, 406: 413, 410: 413,
 # (TM1's 450 is its special-weapon pickup: TM2 has none, so it is left out.) TM1's health stands (920, run by TM1's code)
 # become TM2's health pickup, a third of health, on the stand's spot (the user's playtest, 2026-12-11)
 STAND_HEALTH = {920: 418}
+# every arena has each of these at least once (the user, 2026-12-11: TM1's own layouts lack some on four arenas)
+EVERY_PICKUP = (401, 403, 404, 406, 411, 413, 430)
+
+
+def pickup_kinds(m, roots):
+    """{TM1 pickup node: its TM2 pickup}: TM1's spots and kinds (PICKUPS), then each kind in EVERY_PICKUP a level lacks
+    takes a spot of its most common pickup: the spot nearest another of that kind (the layout's spread kept)"""
+    spots, seen = [], set()
+
+    def go(o, t):
+        if o is None or o in seen:
+            return
+        seen.add(o)
+        if m.kind(o) in LEFT_OUT:
+            return
+        if m.op(o) == 4:
+            t = tuple(a + b for a, b in zip(t, struct.unpack_from('<3i', m.d, o + 4)))
+        if m.kind(o) in PICKUPS:
+            spots.append([o, PICKUPS[m.kind(o)], t])
+            return
+        for c in m.children(o):
+            go(c, t)
+    for r in roots:
+        go(r, (0, 0, 0))
+    for need in EVERY_PICKUP:
+        count = {}
+        for sp in spots:
+            count[sp[1]] = count.get(sp[1], 0) + 1
+        if count.get(need) or not spots:
+            continue
+        donor = max(count, key=lambda k: (count[k], -k))
+        if count[donor] < 2:
+            continue
+        own = [sp for sp in spots if sp[1] == donor]
+
+        def crowd(sp):
+            return min(sum((a - b) ** 2 for a, b in zip(sp[2], q[2])) for q in own if q is not sp)
+        min(own, key=crowd)[1] = need
+    return {sp[0]: sp[1] for sp in spots}
 KEEP_IDS = {1, 2, 3}
 # TM1 objects left out (kinds from the TM1 decompilation's UA.H): the static cops (753-755, standing in the streets:
 # solid walls in TM2, which has no code for them) and the health stands (920, and 921 their lightning: TM1's own
@@ -913,6 +952,7 @@ class Converter:
         den.walk(den.roots[0], find)
         conv = {}
         npick = [0]
+        kinds = pickup_kinds(m1, roots1)
         polys_done = {}
         verts_done = {}
         vmax, nmax = {}, {}
@@ -952,7 +992,7 @@ class Converter:
             if o in conv:
                 return conv[o]
             op, kind = m1.op(o), m1.kind(o)
-            pick = PICKUPS.get(kind) or STAND_HEALTH.get(kind)
+            pick = kinds.get(o, PICKUPS.get(kind)) or STAND_HEALTH.get(kind)
             if pick and npick[0] < 50 and pick in models:
                 npick[0] += 1
                 child = cp.copy(models[pick])
