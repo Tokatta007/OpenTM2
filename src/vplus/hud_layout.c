@@ -230,11 +230,12 @@ static void fix_update(int p) /* the last frame's measures into the corrections 
     float ink = 1.25f * (lay.scale[G_BL] > 0 ? lay.scale[G_BL] : 1);
     if (hudstyle() && hudstyle_box_ok[p]) /* a style's own box (drawn by itself; TM:Black's bottom given exactly) */
         m->box_bot = (float)(hudstyle_box_bottom[p] - (hudstyle() == 1 ? 0 : 1));
-    if (!hudstyle() && lay.src == 0) {
+    if (!hudstyle()) {
         /* Twisted Metal 2's one view: the bottom left is the lives over the health bar, the bar further left and lower.
          * Lining the lives up moved the bar off the view's left edge and up to the energy bar (TM2 Icon), or under the
          * view's bottom (TM2 List: its box reaches lower), the user's. The whole group instead: its left the radar's,
-         * its bottom where the PlayStation has the bar's (11 units over the view's bottom). */
+         * its bottom where the PlayStation has the bar's (11 units over the view's bottom). Split screen too (its health
+         * bar is moved under the lives, place()): the same two faults there, Lt. Gonflette's report of 2026-12-12. */
         float want = (float)lay.vh - 11 * (lay.scale[G_BL] > 0 ? lay.scale[G_BL] : 1);
         if (!vp_watch_hud(p) && m->bl_bot > -1e8f) NUDGE(fix[p].bly, want - m->bl_bot);
         if (!vp_watch_hud(p) && m->bl_left < 1e8f && m->radar_left < 1e8f) NUDGE(fix[p].blx, m->radar_left - m->bl_left);
@@ -413,7 +414,7 @@ static int place(int cx, int cy, int *dx, int *dy, int *g)
             *dx = lay.src == 1 ? 10 - 82 : 10 - 238;
             *dy = lay.src == 1 ? 220 - 19 : 100 - 17; /* (the TM2 turbo bar's room under it) */
         } else if ((cur_off >= 0x6B8 && cur_off < 0x70C) || in_retail(cur_addr, 0x80182160u, 0x80182308u)) {
-            *dy = -20;
+            *dy = -12; /* (just over the health bar: -20 left a gap that put the turbo line into the target panel in the half views, Lt. Gonflette's 2026-12-12) */
         }
     }
     if (vp_watch_hud(cur_player()) && !feed_on && (*g == G_TL || *g == G_TR || *g == G_BR || watch_drops()))
