@@ -193,6 +193,19 @@ void vp_vblank(void)
             guest_call(GA(0x80125118u), (uint32_t)type, (uint32_t)inst, 10000, 0);
         }
     }
+    static int target_log = -1; /* tests: TM2PC_TARGET_LOG, each breakable's counter change logged */
+    if (target_log < 0) target_log = getenv("TM2PC_TARGET_LOG") != NULL;
+    if (target_log) {
+        static int16_t last[50];
+        for (int i = 0; i < 50; i++) {
+            uint32_t r = GA(0x801909D0u) + 20u * (uint32_t)i;
+            int16_t left = (int16_t)mem_r16(&M.cpu, r + 4);
+            if (left != last[i])
+                fprintf(stderr, "test: vblank %llu target %d/%d counter %d -> %d\n", (unsigned long long)M.vblanks,
+                        (int16_t)mem_r16(&M.cpu, r), (int16_t)mem_r16(&M.cpu, r + 2), last[i], left);
+            last[i] = left;
+        }
+    }
     if (boom_at && vp_gv() >= boom_at) {
         boom_at = 0;
         low_explosion();

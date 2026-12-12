@@ -64,6 +64,13 @@ LEFT_OUT = {753, 754, 755, 920, 921}
 # reads bits 7..12 as a signed sort bias, so the floors were sorted 32 units nearer: drawn over the cars on them in the
 # PS1's draw order (wobble smooth or ps1; Rooftops' roofs, the user's playtest 2026-12-11). TM2's floors have 0 there.
 FLOOR_BIT = 0x1000
+# TM1's breakable props: a switch of the standing model (with its hit box) and its wreck, as TM2's. They are written
+# as TM2's breakable targets (the game registers a switch of kind 500..520, and a hit on a box under it damages it;
+# destroyed, the switch shows its next child): Freeway's barricades (700) as TM2's 520, broken by a touch (Paris's
+# trees), the rest (600, 601, 610, 612) as 501, two hits. Their standing models make no walls of the level's own. The
+# user's playtest, 2026-12-11 (they could not be destroyed, and Freeway's barricades blocked the way).
+TARGETS = {600: 501, 601: 501, 610: 501, 612: 501, 700: 520}
+TARGET_THICK = 160  # a breakable's box at least this thick (Freeway's barricades are 80: a fast car went through them)
 
 STEP = 40        # a wheel climbs this much; taller upright polygons are walls
 WALL_HALF = 48   # a wall box's half thickness
@@ -367,7 +374,7 @@ class Level:
                 go(self.nearest(o), f, depth + 1)
             elif op == 3:
                 go(m.p(o + 0x10 + 4 * min(m.u8(o + 0x0C), m.u8(o + 0x0B) - 1)), f, depth + 1)
-            elif op == 9:
+            elif op == 9 and m.kind(o) not in TARGETS:  # (a breakable prop: its own box, gone when it breaks)
                 go(m.p(o + 8 + 4 * min(m.u8(o + 7), m.u8(o + 6) - 1)), f, depth + 1)
             elif op in (1, 11):
                 for c in m.children(o):
@@ -925,6 +932,8 @@ class Converter:
                 verts_done[r0] = out.add(m1.d[r0:r1])
             return verts_done[r0] + (off - r0)
 
+        in_target = [0]  # (inside a breakable prop's switch)
+
         def node(o):
             if o is None:
                 return 0
@@ -941,7 +950,7 @@ class Converter:
                 a = out.add(struct.pack('<BBH3iHBB', 4, 0, PICKUPS[kind], *t, 0, 1, 0) + struct.pack('<I', child))
                 conv[o] = a
                 return a
-            kid = kind if kind in KEEP_IDS else 0
+            kid = kind if kind in KEEP_IDS else TARGETS[kind] if op == 9 and kind in TARGETS else 0
             if op == 0:
                 vp, np_, pp = m1.p(o + 4), safe_p(m1, o + 8), m1.p(o + 0x0C)
                 v = blob(('v', vp), m1.d[vp:vp + 8 * (vmax.get(vp, 0) + 1)])
@@ -983,9 +992,21 @@ class Converter:
                 return 0
             if op == 8:  # TM1 volume: the same test as TM2's box
                 b = bytearray(0x50)
+                rows = list(s16x(m1.d, o + 8, 9)) + list(s16x(m1.d, o + 0x28, 9))
+                lims = list(s16x(m1.d, o + 0x48, 3)) + list(s16x(m1.d, o + 0x50, 3))
+                if in_target[0]:  # (a breakable's: no thinner than TARGET_THICK between two opposite planes)
+                    n = min(6, m1.u8(o + 4))
+                    for i in range(n):
+                        for j in range(i + 1, n):
+                            if rows[3 * i:3 * i + 3] == [-c for c in rows[3 * j:3 * j + 3]] and any(rows[3 * i:3 * i + 3]):
+                                thick = lims[i] + lims[j]
+                                if 0 <= thick < TARGET_THICK:
+                                    grow = (TARGET_THICK - thick + 1) // 2
+                                    lims[i] += grow
+                                    lims[j] += grow
                 struct.pack_into('<BBHBbBB', b, 0, 8, 0xFF, 0, m1.u8(o + 4), m1.s8(o + 5), 0, 0)
-                struct.pack_into('<9hH3i', b, 0x10, *s16x(m1.d, o + 8, 9), 0, *s16x(m1.d, o + 0x48, 3))
-                struct.pack_into('<9hH3i', b, 0x30, *s16x(m1.d, o + 0x28, 9), 0, *s16x(m1.d, o + 0x50, 3))
+                struct.pack_into('<9hH3i', b, 0x10, *rows[:9], 0, *lims[:3])
+                struct.pack_into('<9hH3i', b, 0x30, *rows[9:], 0, *lims[3:])
                 a = out.add(bytes(b))
                 conv[o] = a
                 return a
@@ -1024,11 +1045,23 @@ class Converter:
                                         *struct.unpack_from('<3i', m1.d, o + 0x18), m1.s16(o + 0x24), len(kids),
                                         m1.u8(o + 0x27)) + b''.join(struct.pack('<I', k) for k in kids))
             elif op == 9:
+                in_target[0] += kind in TARGETS
                 kids = [node(c) for c in m1.children(o)]
+                in_target[0] -= kind in TARGETS
                 kids = [k if k else out.add(struct.pack('<BBH3iiBBH', 1, 0, 0, 0, 0, 0, 0, 0, 2, 0)) for k in kids]
+                # a breakable's place is where the game loads it (its explosions and sound there): its standing model's
+                # middle (Freeway's barricades stand 1,100 units from their parent's offset), the switch put there and
+                # its children moved back by as much
+                first = m1.children(o)[0] if m1.children(o) else None
+                at = struct.unpack_from('<3i', m1.d, first + 4) if kind in TARGETS and first is not None and m1.op(first) == 1 else (0, 0, 0)
+                if at != (0, 0, 0):
+                    kids = [out.add(struct.pack('<BBH3iHBB', 4, 0, 0, *(-c for c in at), 0, 1, 0) + struct.pack('<I', k))
+                            for k in kids]
                 a = out.add(struct.pack('<BBHHBBBBHI', 9, 0, kid, m1.u16(o + 4), len(kids),
-                                        min(m1.u8(o + 7), max(0, len(kids) - 1)), 0, 0, 0, 0) +
+                                        0 if kid in TARGETS.values() else min(m1.u8(o + 7), max(0, len(kids) - 1)), 0, 0, 0, 0) +
                             b''.join(struct.pack('<I', k) for k in kids))
+                if at != (0, 0, 0):
+                    a = out.add(struct.pack('<BBH3iHBB', 4, 0, 0, *at, 0, 1, 0) + struct.pack('<I', a))
             elif op == 11:
                 outside, inside = node(m1.p(o + 0x0C)), node(m1.p(o + 0x10))
                 regions = []
