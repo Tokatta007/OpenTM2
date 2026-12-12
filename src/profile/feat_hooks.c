@@ -773,6 +773,16 @@ void feats_frame(void)
             cars_trace = getenv("TM2PC_CARS_TRACE"), ct = cars_trace ? fopen(cars_trace, "w") : NULL;
             if (getenv("TM2PC_CARS_TRACE_EVERY") && atoi(getenv("TM2PC_CARS_TRACE_EVERY")) > 0) every = atoi(getenv("TM2PC_CARS_TRACE_EVERY"));
         }
+        /* tests: TM2PC_SHOTS_TRACE=path, every frame each projectile's record, type, life, and x, y, z */
+        static int shots_read;
+        static FILE *shots;
+        if (!shots_read) shots_read = 1, shots = getenv("TM2PC_SHOTS_TRACE") ? fopen(getenv("TM2PC_SHOTS_TRACE"), "w") : NULL;
+        for (int i = 0; shots && i < PROJ_N; i++) {
+            uint32_t rec = PROJECTILES + (uint32_t)i * PROJECTILE_SIZE, obj = mem_r32(&M.cpu, rec + 0x34);
+            if (r16s(rec + 4) <= 0 || obj < 0x80000000u) continue;
+            fprintf(shots, "%d %d type %d life %d pos %d %d %d\n", n, i, r16s(rec + 2), r16s(rec + 4), r32s(obj + 0xA8), r32s(obj + 0xAC), r32s(obj + 0xB0));
+            fflush(shots);
+        }
         if (ct && n % every == 0) {
             fprintf(ct, "%d  %d %d %d", n, r32s(h + 0x6FC), r32s(h + 0x700), r32s(h + 0x704));
             for (int i = 0; i < cars_ai_count(); i++)

@@ -17,6 +17,7 @@ How a TM1 level becomes a TM2 arena:
   (DMD/DEN.DMD, TMS/DEN.TMS) on the TM2 disc. TM1's pickups become TM2's (each with TM2's model).
 - Walls: TM2 cars hit only box nodes (type 8). TM1's own boxes and volumes are converted, and every upright polygon
   taller than a car's step becomes a thin box around it.
+  Shots hit only boxes too, the ground among them: solid boxes under the floor, the decks, and the ramps.
 - Ground: TM2's ground is the terrain files: a flat floor (GRP sections) and surfaces (RMP: ramps and decks). Every
   upward polygon above the floor becomes surfaces (merged into rectangles where they make one).
 - Textures: the polygons' images are moved into the VRAM a TM2 arena may use (the rest is the cars'), shrunk by
@@ -1365,6 +1366,116 @@ def box_groups(out_boxes):
     return list(cells.values())
 
 
+# ------------------------------------------------------------------ solid ground
+CLIMB = 120   # a car gets up a side this high (TM2's wheel step)
+SLAB = 96     # a deck's, ramp's, or raised floor's thickness (a shot moves 75 at most between two of its tests)
+DEEP = 2000   # the ground's
+
+
+def solid(x0, y0, x1, y1, top, bottom, slope=(0.0, 0.0), thick=None):
+    """a box over a rectangle: its top `top` at x0, y0, rising by slope (dz/dx, dz/dy); its bottom level, or `thick`
+    under the top"""
+    gx, gy = slope
+    k = math.sqrt(1 + gx * gx + gy * gy)
+    up = (-gx / k, -gy / k, 1 / k)  # (the top's normal)
+    d = up[0] * x0 + up[1] * y0 + up[2] * top
+    under = ((0.0, 0.0, 1.0), -bottom) if thick is None else (up, -(d - thick / k))
+    rows = [((1.0, 0.0, 0.0), -x0), ((0.0, 1.0, 0.0), -y0), under,
+            ((-1.0, 0.0, 0.0), x1), ((0.0, -1.0, 0.0), y1), (tuple(-c for c in up), d)]
+    zs = [top + gx * (x - x0) + gy * (y - y0) for x in (x0, x1) for y in (y0, y1)]
+    low = bottom if thick is None else min(zs) - thick
+    return box_rows(rows), [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (low, max(zs))]
+
+
+def cut_out(pieces, holes):
+    """the rectangles without the holes'"""
+    for hx0, hy0, hx1, hy1 in holes:
+        out = []
+        for x0, y0, x1, y1 in pieces:
+            if hx0 >= x1 or hx1 <= x0 or hy0 >= y1 or hy1 <= y0:
+                out.append((x0, y0, x1, y1))
+                continue
+            out += [r for r in ((x0, y0, x1, hy0), (x0, hy1, x1, y1), (x0, max(y0, hy0), hx0, min(y1, hy1)),
+                                (hx1, max(y0, hy0), x1, min(y1, hy1))) if r[2] - r[0] >= 8 and r[3] - r[1] >= 8]
+        pieces = out
+    return pieces
+
+
+def ground_boxes(gd, bbox, links):
+    """The ground solid for shots: TM2's projectiles and bullets hit only boxes, never the surfaces the cars drive on, and
+    every TM2 arena but Roof Tops has boxes under its ground, their tops at its height. Without them a shot coming down
+    went through (Park's napalm, the user's playtest, 2026-12-11). The tops are lower where a car climbs a small step
+    (a side it could hit), so no new walls."""
+    x0, y0, x1, y1 = bbox[0] - 1000, bbox[1] - 1000, bbox[2] + 1000, bbox[3] + 1000
+    last = gd.sec[-1]['floor']
+    boxes = []
+    # the floor, and what is sunk into it (Park's river): 160 around it the floor's top is the sunk ground's
+    low = [s for s in gd.surfs if min(s['h']) < last - 4]
+    holes = [(s['x'] - 160, s['y'] - 160, s['x'] + s['w'] + 160, s['y'] + s['l'] + 160) for s in low]
+    for r in cut_out([(x0, y0, x1, y1)], holes):
+        boxes.append(solid(*r, last - 2, last - DEEP))
+    if low:
+        bot = min(min(s['h']) for s in low)
+        boxes.append(solid(min(h[0] for h in holes), min(h[1] for h in holes), max(h[2] for h in holes), max(h[3] for h in holes),
+                           bot - 4, last - DEEP))
+    floor_n = len(boxes)
+    # raised floors (Rooftops' roofs): slabs
+    for i in gd.raised:
+        s = gd.sec[i]
+        near = [t['floor'] for t in gd.sec[:-1] if 0 < s['floor'] - t['floor'] <= CLIMB and t['x'] - 200 < s['x'] + s['w'] and
+                t['x'] + t['w'] + 200 > s['x'] and t['y'] - 200 < s['y'] + s['l'] and t['y'] + t['l'] + 200 > s['y']]
+        top = min([s['floor']] + near) - 4
+        # (not where a ramp leads down from it: Rooftops' roof reaches over its long ramp's top)
+        down = [(t['x'], t['y'], t['x'] + t['w'], t['y'] + t['l']) for t in gd.surfs
+                if min(t['h']) < top and max(t['h']) > top - CAR_ROOM]
+        for r in cut_out([(s['x'], s['y'], s['x'] + s['w'], s['y'] + s['l'])], down):
+            boxes.append(solid(*r, top, top - SLAB))
+    raised_n = len(boxes) - floor_n
+    # decks and ramps, from the height a car no longer climbs onto them at the side; none with a route under it
+    under = 0
+    for s in gd.surfs:
+        h, w, l, base = s['h'], s['w'], s['l'], s['base']
+        if s['type'] != 0 or s['ang'] or max(h) < base + CLIMB or w < 8 or l < 8 or abs(h[0] + h[3] - h[1] - h[2]) > 2:
+            continue
+        gx, gy = (h[1] - h[0]) / w, (h[2] - h[0]) / l
+        if gx and gy:
+            continue
+        a, b = [s['x'], s['y']], [s['x'] + w, s['y'] + l]
+        for k, g in ((0, gx), (1, gy)):  # (a ramp: only its part over CLIMB)
+            if g:
+                at = a[k] + (base + CLIMB - h[0]) / g
+                if g > 0:
+                    a[k] = max(a[k], at)
+                else:
+                    b[k] = min(b[k], at)
+        if b[0] - a[0] < 8 or b[1] - a[1] < 8:
+            continue
+        top = h[0] + gx * (a[0] - s['x']) + gy * (a[1] - s['y'])
+        hit = False
+        ways = {t['h'][0] != t['h'][2] for t in gd.surfs if t['h'][0] != t['h'][3] and t['x'] - 8 <= s['x'] + w and
+                t['x'] + t['w'] + 8 >= s['x'] and t['y'] - 8 <= s['y'] + l and t['y'] + t['l'] + 8 >= s['y']}
+        if not (gx or gy) and top - SLAB >= base + CAR_ROOM:
+            pass  # (a car has room under it)
+        else:
+            for p, q in links:
+                # (along a ramp, or along a deck its ramps lead to: over it. TM1's links run from the ground before a
+                # bridge to the ground after it; one longer than 12000 is to a point off the map)
+                if abs(p[2] - q[2]) > CLIMB or math.dist(p, q) > 12000 or (abs(q[0] - p[0]) < abs(q[1] - p[1])) in ways:
+                    continue
+                for k in range(17):
+                    t = k / 16
+                    x, y, z = (p[c] + (q[c] - p[c]) * t for c in range(3))
+                    if a[0] < x < b[0] and a[1] < y < b[1] and z < top + gx * (x - a[0]) + gy * (y - a[1]) - SLAB:
+                        hit = True
+        if hit:
+            under += 1
+            continue
+        boxes.append(solid(a[0], a[1], b[0], b[1], top - (12 if gx or gy else 4), 0, (gx, gy), SLAB))
+    print(f'  solid ground: {floor_n} floor, {raised_n} raised floors, {len(boxes) - floor_n - raised_n} decks and ramps '
+          f'({under} left out: a route under them)')
+    return boxes
+
+
 # ------------------------------------------------------------------ routes
 def routes(polys, boxes, floor, bbox):
     """route points on a grid over the floor, away from walls; links to the neighbors with no wall between"""
@@ -1730,7 +1841,7 @@ def convert(tm1, tm2, level, mods, ground, sky):
         if seen and min(abs(z - s['floor']) for z in seen) > 48:
             print(f'  section {i} floor {s["floor"]}: the model there is at {sorted(set(int(z) for z in seen))}')
     tms, remap = cv.textures()
-    groups = box_groups(boxes)
+    groups = box_groups(boxes) + [[bx] for bx in ground_boxes(gd, bbox, links)]  # (each ground box its own group)
 
     def add_boxes(out):
         """each cell's boxes and a group around them (its sphere holds them all)"""
