@@ -58,8 +58,11 @@ PICKUPS = {401: 401, 402: 403, 403: 403, 404: 404, 405: 401, 406: 413, 410: 406,
 KEEP_IDS = {1, 2, 3}
 # TM1 objects left out (kinds from the TM1 decompilation's UA.H): the static cops (753-755, standing in the streets:
 # solid walls in TM2, which has no code for them) and the health stands (920, and 921 their lightning: TM1's own
-# health station code is not TM2's, so they only stood in the way). The user's playtest, 2026-12-11.
-LEFT_OUT = {753, 754, 755, 920, 921}
+# health station code is not TM2's, so they only stood in the way), the hover cops (750, 752) and the pedestrians (751,
+# 756, 760, 772, 773, 775-778, 781, 782): models TM1's code copies and moves, kept at the map's middle (0, 0, 0), where
+# TM2 drew them standing still and solid (Park's pedestrians; Rooftops' hover cop floated there). The user's playtest,
+# 2026-12-11.
+LEFT_OUT = {753, 754, 755, 920, 921, 750, 752, 751, 756, 760, 772, 773, 775, 776, 777, 778, 781, 782}
 # TM1 sets bit 12 of a polygon's control word on its floors (4,308 of Rooftops' 4,317 polygons with it are flat). TM2
 # reads bits 7..12 as a signed sort bias, so the floors were sorted 32 units nearer: drawn over the cars on them in the
 # PS1's draw order (wobble smooth or ps1; Rooftops' roofs, the user's playtest 2026-12-11). TM2's floors have 0 there.
