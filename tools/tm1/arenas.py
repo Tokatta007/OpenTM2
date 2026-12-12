@@ -58,13 +58,35 @@ PICKUPS = {401: 401, 402: 403, 403: 403, 404: 404, 405: 401, 406: 413, 410: 413,
 # (TM1's 450 is its special-weapon pickup: TM2 has none, so it is left out.) TM1's health stands (920, run by TM1's code)
 # become TM2's health pickup, a third of health, on the stand's spot (the user's playtest, 2026-12-11)
 STAND_HEALTH = {920: 418}
-# every arena has each of these at least once (the user, 2026-12-11: TM1's own layouts lack some on four arenas)
-EVERY_PICKUP = (401, 403, 404, 406, 411, 413, 430)
+# every arena has turbo (the user, 2026-12-11: TM1's own layouts lack it on some), and its weapon spots are shared out
+# as TM2's are: the weapon pickups in TM2's nine arena models (BURB, DEN, DISH, FREEWAY, GLACIER, HKONG, ISLANDS,
+# PARIS, and ROOF) are 52 fire, 57 homing, 27 power, 20 remote, 33 napalm, and 35 ricochet; each at least
+# once (the user, 2026-12-12: TM1's own layouts had too many ricochets)
+TURBO = 430
+TM2_WEAPONS = {401: 52, 403: 57, 404: 27, 406: 20, 411: 33, 413: 35}
+# pickups the converter adds (level: [(kind, world position)]): TM1 Arena's health, in the air off its +y jump ramp,
+# where a car at full speed peaks (the other ramp's jump has TM1's homing; the user, 2026-12-12)
+EXTRA_PICKUPS = {'XARENA1': [(418, (2080, 3184, 184))]}
+
+
+def weapon_targets(n):
+    """n weapon spots shared out as TM2_WEAPONS (largest remainder), each kind at least once"""
+    total = sum(TM2_WEAPONS.values())
+    raw = {k: n * v / total for k, v in TM2_WEAPONS.items()}
+    t = {k: max(1, int(v)) for k, v in raw.items()}
+    while sum(t.values()) < n:
+        k = max(raw, key=lambda k: (raw[k] - t[k], -k))
+        t[k] += 1
+    while sum(t.values()) > n:
+        k = max((k for k in t if t[k] > 1), key=lambda k: (t[k] - raw[k], k))
+        t[k] -= 1
+    return t
 
 
 def pickup_kinds(m, roots):
-    """{TM1 pickup node: its TM2 pickup}: TM1's spots and kinds (PICKUPS), then each kind in EVERY_PICKUP a level lacks
-    takes a spot of its most common pickup: the spot nearest another of that kind (the layout's spread kept)"""
+    """{TM1 pickup node: its TM2 pickup}: TM1's spots and kinds (PICKUPS); a level without turbo gets one, and the
+    weapon spots are shared out as TM2's (weapon_targets). A spot changes from the kind with the most over its share
+    to the one most under, the spot nearest another of its old kind (the layout's spread kept)"""
     spots, seen = [], set()
 
     def go(o, t):
@@ -82,20 +104,33 @@ def pickup_kinds(m, roots):
             go(c, t)
     for r in roots:
         go(r, (0, 0, 0))
-    for need in EVERY_PICKUP:
-        count = {}
+
+    def counts(ks):
+        c = {k: 0 for k in ks}
         for sp in spots:
-            count[sp[1]] = count.get(sp[1], 0) + 1
-        if count.get(need) or not spots:
-            continue
-        donor = max(count, key=lambda k: (count[k], -k))
-        if count[donor] < 2:
-            continue
+            if sp[1] in c:
+                c[sp[1]] += 1
+        return c
+
+    def move(donor, need):
         own = [sp for sp in spots if sp[1] == donor]
 
         def crowd(sp):
             return min(sum((a - b) ** 2 for a, b in zip(sp[2], q[2])) for q in own if q is not sp)
         min(own, key=crowd)[1] = need
+    c = counts(TM2_WEAPONS)
+    if not counts((TURBO,))[TURBO] and sum(c.values()) > len(TM2_WEAPONS):
+        move(max(c, key=lambda k: (c[k], -k)), TURBO)
+    c = counts(TM2_WEAPONS)
+    if sum(c.values()) >= len(TM2_WEAPONS):
+        want = weapon_targets(sum(c.values()))
+        while True:
+            c = counts(TM2_WEAPONS)
+            over = max(c, key=lambda k: (c[k] - want[k], -k))
+            under = min(c, key=lambda k: (c[k] - want[k], k))
+            if c[over] <= want[over]:
+                break
+            move(over, under)
     return {sp[0]: sp[1] for sp in spots}
 KEEP_IDS = {1, 2, 3}
 # TM1 objects left out (kinds from the TM1 decompilation's UA.H): the static cops (753-755, standing in the streets:
@@ -1074,6 +1109,11 @@ class Converter:
                 b = struct.pack('<BBH3iiBBH', 1, 0, kid, *struct.unpack_from('<3i', m1.d, o + 4), r,
                                 len(kids), m1.u8(o + 0x15), m1.u16(o + 0x16))
                 if kind == 1:
+                    for pk, pos in EXTRA_PICKUPS.get(self.stem, []):  # (a group's +4 is its sphere: no move)
+                        if pk in models:
+                            npick[0] += 1
+                            kids.append(out.add(struct.pack('<BBH3iHBB', 4, 0, pk, *pos, 0, 1, 0) +
+                                                struct.pack('<I', cp.copy(models[pk]))))
                     b = b[:0x14] + struct.pack('<BBH', len(kids) + len(boxes), m1.u8(o + 0x15) | 4, 0)
                     kids = kids + boxes
                 a = out.add(b + b''.join(struct.pack('<I', k) for k in kids))
