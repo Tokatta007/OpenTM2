@@ -732,19 +732,23 @@ static void camera_update(CPU *c)
     }
     /* tight spaces: the view's offset nearer for the call (the split's own above, or one view's 3 or 4) */
     uint32_t view_off = 0, off_keep[3] = {0};
+    int shape = split;
     if ((v == 3 || v == 4) && i >= 0 && i < 4 && vp_on(VP_CAM_TIGHT)) {
-        int s = split == 2; /* (the split's offset read: +0x68 side by side, +0x74 top and bottom; the port's 3-4 views: below) */
-        view_off = split ? car + 0x68 + 12u * (uint32_t)s : car + (v == 3 ? 0x50u : 0x5Cu);
+        /* the offset read: one view's, or the split's (+0x68 side by side, +0x74 top and bottom); with 3-4 players each
+         * view's by its shape, a quarter's as one view's */
+        shape = four_views() ? view_shape[i] : split;
+        int s = shape == 2;
+        view_off = shape ? car + 0x68 + 12u * (uint32_t)s : car + (v == 3 ? 0x50u : 0x5Cu);
         int32_t far[3], near[3];
         for (int k = 0; k < 3; k++) {
             off_keep[k] = mem_r32(c, view_off + 4u * (uint32_t)k), far[k] = (int32_t)off_keep[k];
-            near[k] = split ? (int32_t)keep[3 * s + k] : (int32_t)mem_r32(c, car + 0x44 + 4u * (uint32_t)k);
+            near[k] = shape ? (int32_t)keep[3 * s + k] : (int32_t)mem_r32(c, car + 0x44 + 4u * (uint32_t)k);
         }
         double z = camera_tight(car, i, far, near);
-        for (int q = 0; q < (split ? 2 : 1); q++)
+        for (int q = 0; q < (shape ? 2 : 1); q++)
             for (int k = 0; k < 3; k++) {
-                uint32_t a = (split ? car + 0x68 + 12u * (uint32_t)q : view_off) + 4u * (uint32_t)k;
-                int32_t f = (int32_t)mem_r32(c, a), nr = split ? (int32_t)keep[3 * q + k] : near[k];
+                uint32_t a = (shape ? car + 0x68 + 12u * (uint32_t)q : view_off) + 4u * (uint32_t)k;
+                int32_t f = (int32_t)mem_r32(c, a), nr = shape ? (int32_t)keep[3 * q + k] : near[k];
                 if (z > 0) mem_w32(c, a, (uint32_t)(int32_t)lround(f + (nr - f) * z));
             }
         c->r[4] = car, c->r[5] = (uint32_t)i;
@@ -765,7 +769,7 @@ static void camera_update(CPU *c)
         F_80102BE8_orig(c);
         mem_w32(c, VIEW_SPLIT, saved);
     }
-    if (view_off && !split)
+    if (view_off && !shape)
         for (int k = 0; k < 3; k++) mem_w32(c, view_off + 4u * (uint32_t)k, off_keep[k]);
     if (own)
         for (int k = 0; k < 6; k++) mem_w32(c, car + 0x68 + 4u * (uint32_t)k, keep[k]);
