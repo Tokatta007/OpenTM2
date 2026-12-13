@@ -11,6 +11,13 @@
  *   the turbo's, so the turbo still gets it away a little faster: the user's) and takes
  *   special_poison health a second meanwhile (carApplyDamage, type 2: an energy shield blocks it, the hit flashes).
  *
+ * - molotov (TM1's Yellow Jacket, the user's design: twice the fire's radius, a longer fire on the ground, a blast that
+ *   knocks cars back, not the most damaging): the napalm shot; where it bursts, 4 of the game's ground fires instead of
+ *   one, at the corners that make the fire special_fire_radius percent as wide (its fires burn in a square: 4 at the
+ *   corners of one twice as wide cover it with no gap), held at their middle age until they last special_fire_time
+ *   frames; and every other car near (teammates only with friendly fire) pushed away, special_push at the middle, half
+ *   of it at the edge, less its mass percent, as a missile's push (carKnockBack). No damage of its own.
+ *
  * - a character's own shot model: a car.dmd whose turbo-flame switch (+6) has a third step (the game shows steps 0
  *   and 1 only) has its special's shot drawn as that step (tools/tm1: TM1's Sizzle splat and molotov bottle), the
  *   shot's hits unchanged; a napalm shot so drawn has no trail (TM1's bottle had none).
@@ -191,19 +198,122 @@ static void beam_follow(int i) /* shot i moved: the beams that follow it */
             for (uint32_t a = 0; a < 3; a++) beam[s].pos[a] = (int32_t)mem_r32(&M.cpu, obj + 0xA8 + 4 * a);
 }
 
+int vp_round_serial(void), vp_round_frames(void); /* vplus/fixes.c */
 static int test_on = -1, log_on;
+
+/* the molotov: shot i in flight is one (its thrower's slot + 1); blast: a burst this frame, pushed after the shot's own
+ * hit (whose smaller push would replace it); fire_hold: frames ground fire i is still held */
+enum { FIRES = 30, FIRE_SIZE = 40, FIRE_REACH = 200, BLAST_REACH = 520 };
+static int8_t molotov[SHOTS_MAX];
+static struct { int32_t on, push, pos[3]; } blast[SLOTS];
+static int16_t fire_hold[FIRES];
+static uint32_t fire_rec(int i) { return GA(0x801842C4u) + (uint32_t)(FIRE_SIZE * i); } /* groundFires */
+
+void F_8010C020_orig(CPU *c);
+void vp_GroundFireSpawn(CPU *c) /* groundFireSpawn(pos), where a napalm bursts (pos: its object's place) */
+{
+    uint32_t pos = c->r[4];
+    int i = 0, free_n = 0;
+    while (i < SHOTS_MAX && !(molotov[i] && mem_r32(&M.cpu, GA(0x801A5B08u) + 980u * (uint32_t)i + 0x34) + 0xA8 == pos)) i++;
+    int s = i < SHOTS_MAX ? molotov[i] - 1 : -1;
+    const ModStats *st = s >= 0 && s < SLOTS ? stats_of(s) : NULL;
+    if (i < SHOTS_MAX) molotov[i] = 0;
+    uint8_t was[FIRES];
+    for (int k = 0; k < FIRES; k++) was[k] = mem_r8(&M.cpu, fire_rec(k)), free_n += !was[k];
+    if (!st || st->port_special != MOD_PS_MOLOTOV) {
+        F_8010C020_orig(c);
+        for (int k = 0; k < FIRES; k++)
+            if (!was[k] && mem_r8(&M.cpu, fire_rec(k))) fire_hold[k] = 0;
+        return;
+    }
+    const CPU regs = *c; /* (the game's registers at the call, for each spawn) */
+    int32_t at[3];
+    for (uint32_t a = 0; a < 3; a++) at[a] = (int32_t)mem_r32(&M.cpu, pos + 4 * a);
+    int off = FIRE_REACH * (st->fire_radius - 100) / 100, made = 0;
+    static uint32_t ground = 1;
+    if (ground == 1) ground = GA(0x800EF340u); /* worldGroundHeightAt */
+    if (off > 0 && free_n >= 8) /* (nearly every fire in use: one, as a napalm's) */
+        for (int k = 0; k < 4; k++) {
+            mem_w32(&M.cpu, pos, (uint32_t)(at[0] + (k & 1 ? off : -off)));
+            mem_w32(&M.cpu, pos + 4, (uint32_t)(at[1] + (k & 2 ? off : -off)));
+            mem_w32(&M.cpu, pos + 8, (uint32_t)(at[2] + 128));
+            int g = (int)guest_call(ground, pos, 0, 0, 0);
+            if (abs(g - at[2]) > 256) continue; /* (over a drop, or in a wall) */
+            mem_w32(&M.cpu, pos + 8, (uint32_t)g);
+            *c = regs;
+            F_8010C020_orig(c);
+            made++;
+        }
+    for (uint32_t a = 0; a < 3; a++) mem_w32(&M.cpu, pos + 4 * a, (uint32_t)at[a]);
+    if (made < 4) {
+        *c = regs;
+        F_8010C020_orig(c);
+    }
+    for (int k = 0; k < FIRES; k++)
+        if (!was[k] && mem_r8(&M.cpu, fire_rec(k))) fire_hold[k] = (int16_t)(st->fire_time - 100);
+    blast[s].on = 1, blast[s].push = st->push;
+    for (uint32_t a = 0; a < 3; a++) blast[s].pos[a] = at[a];
+    if (log_on) fprintf(stderr, "specials: molotov of slot %d bursts at %d %d %d, %d fires\n", s, at[0], at[1], at[2], made < 4 ? made + 1 : made);
+}
+
+int vp_team_blocks_damage(int victim_key, int attacker_slot); /* vplus/fixes.c */
+static void blast_push(int s)
+{
+    for (int k = 0; k < humans_now() + cars_ai_count(); k++) {
+        int human = k < humans_now(), i = human ? k : k - humans_now();
+        uint32_t rec = human ? HUMAN_REC(i) : AI_REC(i), p = rec + (human ? 0x6FCu : 0x73Cu);
+        if (slot_of(rec, human) == s || mem_r8(&M.cpu, rec + O_DEAD(human)) || vp_team_blocks_damage(human ? i : CARS_HUMANS_MAX + i, s)) continue;
+        int d[3], far_ = 0;
+        for (uint32_t a = 0; a < 3; a++) {
+            d[a] = (int32_t)mem_r32(&M.cpu, p + 4 * a) - blast[s].pos[a];
+            if (abs(d[a]) > far_) far_ = abs(d[a]);
+        }
+        if (far_ >= BLAST_REACH) continue;
+        double len = sqrt((double)d[0] * d[0] + (double)d[1] * d[1]);
+        const uint32_t dir = 0x80DF6C40u; /* (the port's scratch) */
+        mem_w32(&M.cpu, dir, len < 1 ? 0 : (uint32_t)(int32_t)(d[0] * 4096.0 / len));
+        mem_w32(&M.cpu, dir + 4, len < 1 ? 4096 : (uint32_t)(int32_t)(d[1] * 4096.0 / len));
+        mem_w32(&M.cpu, dir + 8, 0);
+        int push = blast[s].push - blast[s].push * far_ / (2 * BLAST_REACH);
+        push -= push * r16(rec + O_MASS(human)) / 100;
+        if (push > 0) guest_call(GA(0x800E5F24u), rec, (uint32_t)human, dir, (uint32_t)push); /* carKnockBack */
+        if (log_on) fprintf(stderr, "specials: frame %d blast of slot %d pushes slot %d by %d (%d away)\n", vp_round_frames(), s, slot_of(rec, human), push, far_);
+    }
+}
+static void molotovs_frame(void)
+{
+    for (int s = 0; s < SLOTS; s++)
+        if (blast[s].on) blast[s].on = 0, blast_push(s);
+    for (int i = 0; i < SHOTS_MAX; i++) { /* (gone without a fire: on the water, on some objects) */
+        uint32_t rec = GA(0x801A5B08u) + 980u * (uint32_t)i;
+        if (molotov[i] && (r16(rec + 2) != 15 || r16(rec + 4) <= 0)) molotov[i] = 0;
+    }
+    for (int k = 0; k < FIRES; k++) {
+        if (!fire_hold[k]) continue;
+        uint32_t f = fire_rec(k);
+        if (!mem_r8(&M.cpu, f)) { fire_hold[k] = 0; continue; }
+        if (log_on) fprintf(stderr, "specials: frame %d fire %d age %d held %d more\n", vp_round_frames(), k, r16(f + 4), fire_hold[k]);
+        if (r16(f + 4) < 60) continue;
+        fire_hold[k]--;
+        w16(f + 4, 59); /* (its age back: the game adds 1 a frame, and ends it at 100) */
+        for (uint32_t j = 0; j < 5; j++) { /* (its flames' sprites: their time with it) */
+            uint32_t o = mem_r32(&M.cpu, f + 0x14 + 4 * j);
+            if (in_ram(o) && r16(o + 0x0C) > 0 && r16(o + 0x0C) < 30) w16(o + 0x0C, 30);
+        }
+    }
+}
 static int poisoning; /* (the venom's damage call running: profile/feat_hooks.c counts it as the special) */
 int mod_specials_poisoning(void) { return poisoning; }
 int mod_specials_boosting(int slot) { return slot >= 0 && slot < SLOTS && sp[slot].boost > 0; }
 int mod_specials_char(int slot) { return slot >= 0 && slot < SLOTS && stats_of(slot) != NULL; }
 static int round_seen; /* (vp_round_serial: a round started, everything over) */
-int vp_round_serial(void), vp_round_frames(void); /* vplus/fixes.c */
 void mod_specials_reset(void) /* a battle starts or ends */
 {
     for (int s = 0; s < SLOTS; s++) ice_off(s);
     memset(sp, 0, sizeof sp);
     memset(vshot, 0, sizeof vshot);
     memset(beam, 0, sizeof beam);
+    memset(molotov, 0, sizeof molotov), memset(blast, 0, sizeof blast), memset(fire_hold, 0, sizeof fire_hold);
     memset(fast, 0, sizeof fast);
     round_seen = vp_round_serial();
 }
@@ -211,6 +321,7 @@ void mod_specials_keep_register(void)
 {
     killcam_keep(sp, sizeof sp), killcam_keep(&round_seen, sizeof round_seen), killcam_keep(vshot, sizeof vshot);
     killcam_keep(beam, sizeof beam);
+    killcam_keep(molotov, sizeof molotov), killcam_keep(blast, sizeof blast), killcam_keep(fire_hold, sizeof fire_hold);
     killcam_keep(fast, sizeof fast), killcam_keep(fast_type, sizeof fast_type);
 }
 
@@ -287,6 +398,7 @@ void mod_specials_shot(uint32_t car, int human, int idx)
         for (uint32_t a = 0; a < 3; a++) beam[s].pos[a] = (int32_t)mem_r32(&M.cpu, car + (human ? 0x6FCu : 0x73Cu) + 4 * a);
         beam_follow(idx);
     }
+    if (idx >= 0 && idx < SHOTS_MAX) molotov[idx] = (int8_t)(st->port_special == MOD_PS_MOLOTOV && type == 15 ? s + 1 : 0);
     if (st->shot_steps > 1 && idx >= 0 && idx < SHOTS_MAX) fast[idx] = (int8_t)(st->shot_steps - 1), fast_type[idx] = (int16_t)type;
     if (st->port_special == MOD_PS_VENOM && type == 14 && idx >= 0 && idx < SHOTS_MAX && in_ram(obj)) {
         vshot[idx].on = 1;
@@ -395,6 +507,24 @@ void mod_specials_test_input(uint32_t rec) /* (vplus/four.c, after player 1's re
     if (test_on <= 0 || rec != HUMAN_REC(0)) return;
     int test_frame = vp_round_frames();
     static int ring = -1; /* TM2PC_TEST_SPECIAL_RING=d: computer cars 0..3 held d units around player 1 (one ahead) */
+    static int burst = -1; /* TM2PC_TEST_BURST=d: at frame a + 10 a molotov in flight has computer cars 0..3 around it, d units away, and drops */
+    if (burst < 0) burst = getenv("TM2PC_TEST_BURST") ? atoi(getenv("TM2PC_TEST_BURST")) : 0;
+    for (int i = 0; burst && i < SHOTS_MAX; i++) {
+        if (!molotov[i] || test_frame != test_at[0] + 10) continue;
+        uint32_t pr = GA(0x801A5B08u) + 980u * (uint32_t)i, o = mem_r32(&M.cpu, pr + 0x34) + 0xA8;
+        for (int k = 0; k < 4 && k < cars_ai_count(); k++) {
+            static const int dx[4] = {1, 0, -1, 0}, dy[4] = {0, 1, 0, -1};
+            uint32_t a = AI_REC(k);
+            mem_w32(&M.cpu, a + 0x73C, mem_r32(&M.cpu, o) + (uint32_t)(dx[k] * burst));
+            mem_w32(&M.cpu, a + 0x740, mem_r32(&M.cpu, o + 4) + (uint32_t)(dy[k] * burst));
+            mem_w32(&M.cpu, a + 0x744, mem_r32(&M.cpu, rec + 0x704));
+        }
+        mem_w32(&M.cpu, o + 8, mem_r32(&M.cpu, rec + 0x704)), w16(pr + 4, 1);
+    }
+    if (log_on && burst && test_frame >= test_at[0] + 9 && test_frame < test_at[0] + 40)
+        for (int k = 0; k < 4 && k < cars_ai_count(); k++)
+            fprintf(stderr, "burst: frame %d car %d at %d %d %d hp %d\n", test_frame, k, (int)mem_r32(&M.cpu, AI_REC(k) + 0x73C),
+                    (int)mem_r32(&M.cpu, AI_REC(k) + 0x740), (int)mem_r32(&M.cpu, AI_REC(k) + 0x744), (int)mem_r32(&M.cpu, AI_REC(k) + 0x5A0));
     if (ring < 0) ring = getenv("TM2PC_TEST_SPECIAL_RING") ? atoi(getenv("TM2PC_TEST_SPECIAL_RING")) : 0;
     int hold = 0;
     for (int i = 0; i < test_n; i++) hold |= test_frame >= test_at[i] - 20 && test_frame <= test_at[i] + 6;
@@ -554,6 +684,7 @@ void mod_specials_frame(void)
         if (r16(rec + 2) != fast_type[i] || r16(rec + 4) <= 0) fast[i] = 0;
     }
     venom_puffs();
+    molotovs_frame();
     int test_frame = vp_round_frames();
     if (log_on)
         for (uint32_t i = 0; i < 16; i++) { /* (the shots: type, life, model, drawn) */

@@ -228,6 +228,12 @@ A mod picks a **special template** and sets its numbers; it cannot add new behav
     `special_poison` health a second meanwhile (0..20, default 3; `carApplyDamage` type 2, so an energy shield blocks
     it and the kill is the shooter's). The usual
     numbers set the shot (`special_damage` its hit, `_speed`, `_turn` its homing).
+  - `special = molotov`: the napalm, with a bigger fire and a blast. Where it bursts, the game's ground fire is
+    `special_fire_radius` percent as wide (100..200, default 200) and lasts `special_fire_time` frames (100..600,
+    default 200 = 10 s; napalm's is 100), and every other car within about 65 distance units is pushed away
+    (`special_push`, 0..1000, default 600 at the middle, half at the edge, less the car's mass percent; a 25-damage
+    missile's is 280), a teammate only with friendly fire on, the thrower never. The blast does no damage of its own;
+    `special_damage` is a direct hit's, `special_burn_time` how long a car it hits burns.
 
 ### 4.4 Twisted Metal 1 characters
 

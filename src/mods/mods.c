@@ -232,10 +232,16 @@ static void check_stats(Mod *m, const Ini *ini)
         {"ricochet", 0x106},   {"mega_napalm", 0x10A}, {"freeze_missile", 0x164}};
     const char *sp = ini_get(ini, "character", "special");
     /* the port's own specials (vplus/mod_specials.c): overdrive (no shot: free turbo and a heavier car for a time, the
-     * base's special left unfired) and venom (a freeze missile whose hit slows the car and poisons it, no freeze) */
+     * base's special left unfired) and venom (a freeze missile whose hit slows the car and poisons it, no freeze)
+     * and molotov (a napalm with a wider, longer ground fire and a blast that pushes cars away) */
     if (sp && !SDL_strcasecmp(sp, "overdrive")) s->port_special = MOD_PS_OVERDRIVE, sp = NULL;
     else if (sp && !SDL_strcasecmp(sp, "venom")) s->port_special = MOD_PS_VENOM, sp = "freeze_missile";
+    else if (sp && !SDL_strcasecmp(sp, "molotov")) s->port_special = MOD_PS_MOLOTOV, sp = "napalm";
     s->boost_time = 50, s->boost_mass = 200, s->boost_speed = 125, s->boost_accel = 100, s->slow = 60, s->slow_time = 100, s->poison = 3;
+    s->fire_radius = 200, s->fire_time = 200, s->push = 600;
+    if (stat_value(m, ini, "special_fire_radius", 100, 200, &v)) s->fire_radius = (short)v;
+    if (stat_value(m, ini, "special_fire_time", 100, 600, &v)) s->fire_time = (short)v;
+    if (stat_value(m, ini, "special_push", 0, 1000, &v)) s->push = (short)v;
     if (stat_value(m, ini, "special_boost_time", 10, 200, &v)) s->boost_time = (short)v;
     if (stat_value(m, ini, "special_boost_mass", 100, 250, &v)) s->boost_mass = (short)v;
     if (stat_value(m, ini, "special_boost_speed", 100, 250, &v)) s->boost_speed = (short)v;
@@ -251,7 +257,7 @@ static void check_stats(Mod *m, const Ini *ini)
         if (k == sizeof templates / sizeof templates[0])
             problem(m, "[character] special = %s: own, a car's (sweet_tooth, outlaw, warthog, mr_grimm, thumper, spectre, "
                        "roadkill, axel, shadow, minion) or a weapon's (fire_missile, homing_missile, remote_bomb, "
-                       "power_missile, napalm, ricochet, mega_napalm, freeze_missile) or the port's (overdrive, venom)", sp);
+                       "power_missile, napalm, ricochet, mega_napalm, freeze_missile) or the port's (overdrive, venom, molotov)", sp);
         else s->special = templates[k].type;
     }
     static const struct { const char *key; unsigned char field; short lo, hi; } sp_keys[] = {

@@ -49,7 +49,7 @@ SKINS = [
 ]
 CHARACTERS = [
     # id, name, base (PLACEHOLDER), TM1 kind, level, card, bio, portrait, sound, scream, special (PLACEHOLDER), TM1's
-    ('yellow-jacket', 'Yellow Jacket', 'Roadkill', 20, 'WH1', 'CAB_CARD', 2, 1, 43, 'male', 'napalm',
+    ('yellow-jacket', 'Yellow Jacket', 'Roadkill', 20, 'WH1', 'CAB_CARD', 2, 1, 43, 'male', 'molotov',
      'Molotov Cocktails'),
     ('darkside', 'Darkside', 'Sweet Tooth', 30, 'WH1', 'SEMI_CAR', 3, 10, 40, 'male', 'overdrive', 'Death Blast (a fire beam)'),
     ('crimson-fury', 'Crimson Fury', 'Spectre', 60, 'WH1', 'LAMBO_CA', 6, 6, 42, 'male', 'fire_missile',
@@ -60,12 +60,12 @@ CHARACTERS = [
 # the specials (drafts, the user's designs 2026-12-11): Darkside's overdrive (the port's: free turbo and twice his mass
 # for 3 s, his rams throw cars), Pit Viper's venom (the port's: a lightly homing shot of 3, then 5 s at 40% of top speed
 # and 3 damage a second), Crimson Fury's laser a straight, very fast shot of 21
-# drawn as a beam (BEAMS), Yellow Jacket's molotov as napalm
-# burning twice as long
+# drawn as a beam (BEAMS), Yellow Jacket's molotov (the port's: a napalm whose
+# fire is twice as wide and burns on the ground twice as long, with a blast that pushes cars away)
 SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 'special_life': 240, 'special_turn': 1,
                                     'special_steps': 3,
                                     'special_trail': '0, 0, 0'},
-                   'yellow-jacket': {'special_damage': 12, 'special_burn_time': 200},
+                   'yellow-jacket': {'special_damage': 12, 'special_fire_radius': 200, 'special_fire_time': 200, 'special_push': 600},
                    'pit-viper': {'special_damage': 3, 'special_speed': 100, 'special_turn': 4, 'special_slow': 60,
                                  'special_slow_time': 100, 'special_poison': 3},
                    'darkside': {'special_boost_time': 50, 'special_boost_mass': 200, 'special_boost_speed': 200,
@@ -244,7 +244,7 @@ special = {special}
 scream = {scream}
 """.format(base=base, special=special, scream=scream,
            note=("TM1's special, %s, is not in TM2: OpenTM2's own special in its place (a draft; special.wav is TM1's "
-                 "own sound)." if special in ('overdrive', 'venom') or ident in BEAMS else
+                 "own sound)." if special in ('overdrive', 'venom', 'molotov') or ident in BEAMS else
                  "PLACEHOLDER: TM1's special, %s, is not in TM2; this one stands in for it (special.wav is TM1's own "
                  "sound).") % tm1_special)
     text += ''.join('%s = %s\n' % kv for kv in SPECIAL_NUMBERS.get(ident, {}).items())
