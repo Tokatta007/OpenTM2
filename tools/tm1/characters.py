@@ -59,11 +59,12 @@ CHARACTERS = [
 ]
 # the specials (drafts, the user's designs 2026-12-11): Darkside's overdrive (the port's: free turbo and twice his mass
 # for 3 s, his rams throw cars), Pit Viper's venom (the port's: a lightly homing shot of 3, then 5 s at 40% of top speed
-# and 3 damage a second), Crimson Fury's laser for now a small straight missile of 21, Yellow Jacket's molotov as napalm
+# and 3 damage a second), Crimson Fury's laser a straight, very fast shot of 21
+# drawn as a beam (BEAMS), Yellow Jacket's molotov as napalm
 # burning twice as long
 SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 'special_life': 240, 'special_turn': 1,
                                     'special_steps': 3,
-                                    'special_trail': '255, 20, 40'},
+                                    'special_trail': '0, 0, 0'},
                    'yellow-jacket': {'special_damage': 12, 'special_burn_time': 200},
                    'pit-viper': {'special_damage': 3, 'special_speed': 100, 'special_turn': 4, 'special_slow': 60,
                                  'special_slow_time': 100, 'special_poison': 3},
@@ -73,6 +74,9 @@ SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 
 # TM1's own shots for the specials (the level file's sprite nodes, one picture a frame: Pit Viper's Sizzle, a green
 # splat, and Yellow Jacket's molotov, a burning bottle), drawn in place of the TM2 shot's model; their size there
 SHOTS = {'pit-viper': (309, 2.0), 'yellow-jacket': (302, 2.0)}
+# Crimson Fury's laser (the user's design: a visible long beam): half its width, and its ends before and behind the shot;
+# as long as the shot flies in a game frame (150 x 3), so the line has no gaps; where it leaves the car (y forward, z up)
+BEAMS = {'crimson-fury': (9, -60, 450, 84, 0)}
 # their dots on the radar (the user's 2026-12-11): Darkside black (a dark gray, seen on the map), Crimson Fury red,
 # Yellow Jacket yellow, Pit Viper green
 RADAR = {'darkside': (40, 40, 40), 'crimson-fury': (255, 30, 30), 'yellow-jacket': (255, 230, 0), 'pit-viper': (40, 255, 40)}
@@ -158,7 +162,7 @@ def pictures(src, out, card, bio, portrait):
 
 
 def model(src, out, car, kind, level, key_base, fit=False, shot=None, flames_from=None, flames_at=None, ice=None,
-          flames_shift=None, flames_red_up=False, fit_middle=None, flames_move=None):
+          flames_shift=None, flames_red_up=False, fit_middle=None, flames_move=None, beam=None):
     code = TM2_CODE[car]
     if flames_from:
         f = TM2_CODE[flames_from]
@@ -172,7 +176,7 @@ def model(src, out, car, kind, level, key_base, fit=False, shot=None, flames_fro
                                           fit=fit, shot=shot and shot[0], shot_size=shot[1] if shot else 1.0,
                                           flames_from=flames_from, flames_at=flames_at, ice=ice,
                                           flames_shift=flames_shift, flames_red_up=flames_red_up, fit_middle=fit_middle,
-                                          flames_move=flames_move)
+                                          flames_move=flames_move, beam=beam)
     write(out, 'car.dmd', dmd)
     tms, notes['team_paint'] = team_paint.apply(os.path.basename(out)[4:], tms)  # (tm1-...)
     write(out, 'car.tms', tms)
@@ -226,7 +230,8 @@ def make_character(src, mods, c):
     os.makedirs(out, exist_ok=True)
     notes = model(src, out, base, kind, level, 0x54000000 | (kind << 16), shot=SHOTS.get(ident),
                   flames_from=FLAMES_FROM.get(ident), flames_at=FLAMES_AT.get(ident), ice=ICE.get(ident),
-                  flames_shift=FLAMES_SHIFT.get(ident), flames_red_up=ident in FLAMES_RED_UP)
+                  flames_shift=FLAMES_SHIFT.get(ident), flames_red_up=ident in FLAMES_RED_UP,
+                  beam=BEAMS.get(ident))
     pictures(src, out, card, bio, portrait)
     write(out, 'special.wav', media.vab_program(src.tm1('SND/UACORE.VAB'), sound))
     text = HEAD.format(id='tm1-' + ident, uid=uid(ident), name=name, kind='character', sound=' and sound')
@@ -239,7 +244,7 @@ special = {special}
 scream = {scream}
 """.format(base=base, special=special, scream=scream,
            note=("TM1's special, %s, is not in TM2: OpenTM2's own special in its place (a draft; special.wav is TM1's "
-                 "own sound)." if special in ('overdrive', 'venom') else
+                 "own sound)." if special in ('overdrive', 'venom') or ident in BEAMS else
                  "PLACEHOLDER: TM1's special, %s, is not in TM2; this one stands in for it (special.wav is TM1's own "
                  "sound).") % tm1_special)
     text += ''.join('%s = %s\n' % kv for kv in SPECIAL_NUMBERS.get(ident, {}).items())

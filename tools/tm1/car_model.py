@@ -13,6 +13,7 @@ CLUT and UVs, and writes a TMS of those images (with their CLUTs) plus the TM2 c
 use. Layouts: FILE_FORMATS.md sections 2 and 3; TM1's node layouts from the TM1 decompilation's SCENE.H (read as
 documentation, no code taken). Every file read here comes from the player's own discs.
 """
+import math
 import struct
 import zlib
 
@@ -781,6 +782,61 @@ def add_shot(r1, conv, root, t16, shot, size):
     return shot_node
 
 
+BEAM_STEP = 300  # (as OpenTM2's vplus/mod_specials.c)
+
+
+def add_beam(root, t16, beam, pack, converted):
+    """a laser beam for a special's shot (Crimson Fury's: TM1's Crimson Blade), as add_shot's third step of the car's
+    turbo-flame switch: `beam` = (half width, from y, to y, muzzle y, muzzle z). Three glowing strips through the flight line (+y), turned
+    60 degrees from each other so that one faces every side, in short pieces (the PS1's polygon size limit). The picture
+    is made here: a pale core in red light, added to what is behind it. Then the beam out of the car itself, for the
+    shot's first moments (the shot is far off the first time it is drawn): steps 3..8, from the muzzle BEAM_STEP to 6
+    BEAM_STEPs long, and 9..14, the same with the turbo flame on. None without the switch."""
+    sw, meshes = [], []
+    root.walk(lambda n: sw.append(n) if n.op == 9 and n.id == t16 + 6 else None)
+    if not sw or len(sw[0].kids) != 2:
+        return None
+    root.walk(lambda n: meshes.append(n) if n.op == 0 else None)
+    half, y0, y1, my, mz = beam
+    # 16 x 8 texels, 4-bit: the same 16 across in every row, bright in the middle; bit 15: blended
+    light = [0, 1, 3, 6, 10, 15, 21, 28, 28, 21, 15, 10, 6, 3, 1, 0]
+    ramp = sorted(set(light))
+    colors = [0] + [0x8000 | v | max(0, v - 18) << 5 | max(0, v - 18) << 10 for v in ramp[1:]]
+    row = [ramp.index(v) for v in light]
+    pix = bytes(row[i] | row[i + 1] << 4 for i in range(0, 16, 2)) * 8
+    idx = pack.tm2_entry(0x4C415345, tim(0, 4, 8, pix, colors + [0] * (16 - len(colors))))
+
+    def strips(y0, y1, z0):
+        pieces = max(1, round((y1 - y0) / 75))
+        verts, prims = [], []
+        for k in range(3):
+            a = math.pi * k / 3
+            x, z = half * math.cos(a), half * math.sin(a)
+            first = len(verts)
+            for j in range(pieces + 1):
+                y = round(y0 + (y1 - y0) * j / pieces)
+                verts += [(round(-x), y, round(z0 - z)), (round(x), y, round(z0 + z))]
+            for j in range(pieces):
+                v = first + 2 * j
+                prims.append(bytearray(struct.pack('<4B4hI5I', 4, 1, 9, 9, v, v + 1, v + 2, v + 3, 0x95840000, 0x2E808080,
+                                                   0, 15 | (idx | 1 << 5) << 16, 7 << 8, 15 | 7 << 8)))
+        mesh = Node(0, meshes[0].hdr)
+        mesh.hdr[1:4] = bytes(3)
+        mesh.mesh = Mesh(verts, [(0, 0, 4096)], prims)
+        struct.pack_into('<I', mesh.hdr, 0x10, len(prims))
+        struct.pack_into('<I3iI', mesh.hdr, 0x14, 0, 0, round((y0 + y1) / 2), round(z0), round((y1 - y0) / 2 + half))
+        return mesh
+    node = group([strips(y0, y1, 0)], flags=4, sphere=(0, 0, 0, max(-y0, y1) + half))
+    flame = sw[0].kids[1]
+    from_car = [strips(my, my + BEAM_STEP * k, mz) for k in range(1, 7)]
+    steps = [group([m], flags=4, sphere=(0, 0, 0, my + BEAM_STEP * 6 + half)) for m in from_car]
+    steps += [group([flame, m], flags=4, sphere=(0, 0, 0, my + BEAM_STEP * 6 + half)) for m in from_car]
+    for n in [node] + steps:
+        n.walk(lambda k: converted.add(id(k)) if k.mesh is None or k.mesh.verts and k.mesh.prims[0][12:16] == b'\0\0\x84\x95' else None)
+    sw[0].kids += [node] + steps
+    return node
+
+
 def green_tim(tim):
     """a TIM's CLUT colors as green (BGR555: each color's brightness kept in green, a little in red and blue; 0, the
     see-through color, and the semi-transparency bit kept)"""
@@ -840,7 +896,7 @@ def add_ice(root, t16, ice, pack, converted):
 
 def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, log=print, fit=False, shot=None,
               shot_size=1.0, flames_from=None, flames_at=None, ice=None, flames_shift=None, flames_red_up=False,
-              fit_middle=None, flames_move=None):
+              fit_middle=None, flames_move=None, beam=None):
     """(car.dmd bytes, car.tms bytes, notes) for TM2 car type tm2_type (0..14) with TM1 car tm1_kind's look"""
     r2 = Tm2Reader(tm2_dmd)
     r2.resolve_chains()
@@ -983,7 +1039,9 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
     # the special's shot (a character's): TM1's sprite for it, hidden in the car's file for the game (OpenTM2's
     # vplus/mod_specials.c) to draw in place of the TM2 shot's model
     shot_node = add_shot(r1, conv, root, t16, shot, shot_size) if shot else None
-    notes['shot'] = shot_node is not None if shot else None
+    if beam:
+        shot_node = add_beam(root, t16, beam, pack, converted)
+    notes['shot'] = shot_node is not None if shot or beam else None
     # a venom special's poisoned look: the freeze's ice, green (after the shot: the fourth step)
     ice_node = add_ice(root, t16, ice, pack, converted) if ice and shot_node is not None else None
     if ice:
