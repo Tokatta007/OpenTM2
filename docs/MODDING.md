@@ -188,7 +188,8 @@ the special's behavior. `[character]` sets:
   numbers, `carBuildCollisionBox`): it should match the model.
 - Name, team/radar colors, whether it starts unlocked (default yes). Team colors (built 2026-10-27, skins too): `team_paint =`
   the body texture's palette entries that take the team's color, as the game's cars (`vplus/team_paint.h`); without
-  it the car keeps its own colors in team games.
+  it the car keeps its own colors in team games. `team_strength`, `team_brightness`, and `team_lift` (percent; built
+  2026-12-13) set how the paint takes the color: gray and black cars need more than the default 35, 100, and 0.
 - Death scream (2026-11-30, RoRo's; skins too): `scream = male` or `scream = female` picks the game's scream for the
   car (else its base car's: the female one for Grasshopper's, Outlaw 2's and Twister's, the male one for the rest; the
   male one is the sample the pedestrians use too). A character's `scream.wav` plays in its place.

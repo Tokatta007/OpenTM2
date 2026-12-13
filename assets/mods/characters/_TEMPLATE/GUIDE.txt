@@ -151,6 +151,9 @@ entries of the car's body texture, the first picture in its TMS, shifted to the 
 tires, weapons and driver keep theirs. List your car's paint entries in mod.ini, under [character]:
 
     team_paint = 16-47, 80, 82-95     ; palette entries 0..255 of car.tms's first picture
+    team_strength = 35                ; optional: the least color the paint takes, 0 to 100 (more for gray or white)
+    team_brightness = 100             ; optional: the paint's brightness, 10 to 400 percent
+    team_lift = 0                     ; optional: brightness added, 0 to 80 percent (so black paint can show a color)
 
 Keep the paint in palette entries of its own (not shared with the glass or the tires), so only the paint turns.
 Without team_paint the car keeps its own colors in team games.

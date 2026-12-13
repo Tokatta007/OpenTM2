@@ -26,6 +26,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import car_model  # noqa: E402
 import media  # noqa: E402
+import team_paint  # noqa: E402
 import tm1_disc  # noqa: E402
 import tm1_exe  # noqa: E402
 
@@ -173,6 +174,7 @@ def model(src, out, car, kind, level, key_base, fit=False, shot=None, flames_fro
                                           flames_shift=flames_shift, flames_red_up=flames_red_up, fit_middle=fit_middle,
                                           flames_move=flames_move)
     write(out, 'car.dmd', dmd)
+    tms, notes['team_paint'] = team_paint.apply(os.path.basename(out)[4:], tms)  # (tm1-...)
     write(out, 'car.tms', tms)
     return notes
 
@@ -213,6 +215,7 @@ def make_skin(src, mods, s):
     text += '\n[skin]\ncar = %s\n' % car
     if ident != 'minion':
         text += 'scream = male\n'
+    text += notes.pop('team_paint')
     ini(os.path.join(out, 'mod.ini'), text)
     return out, notes
 
@@ -242,6 +245,7 @@ scream = {scream}
     text += ''.join('%s = %s\n' % kv for kv in SPECIAL_NUMBERS.get(ident, {}).items())
     if ident in RADAR:
         text += 'radar_color = %d, %d, %d\n' % RADAR[ident]
+    text += notes.pop('team_paint')
     # TM1's own numbers for this car (its program, tm1_exe.py). Most have the same scale in both games (the 9 cars
     # in both have nearly the same top speed, acceleration, slide speed, steering, size and ride height); health,
     # mass and brakes are scaled as TM2 changed them on those 9 cars.

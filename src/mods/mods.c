@@ -290,7 +290,8 @@ static void check_stats(Mod *m, const Ini *ini)
 }
 
 /* team_paint = 16-47, 80, 82-95: the palette entries (0..255) of car.tms's first image, its body texture, that take
- * the team's color in team games (as the game's cars, vplus/team_paint.h); without it the car keeps its own colors */
+ * the team's color in team games (as the game's cars, vplus/team_paint.h); without it the car keeps its own colors.
+ * team_strength, team_brightness, and team_lift (percent): how they take it */
 static void check_team(Mod *m, const Ini *ini, const char *sec)
 {
     const char *v = ini_get(ini, sec, "team_paint");
@@ -308,6 +309,10 @@ static void check_team(Mod *m, const Ini *ini, const char *sec)
         for (long i = a; i <= b; i++) m->stats.team_paint[i >> 3] |= (unsigned char)(1 << (i & 7));
     }
     m->stats.has_team = 1;
+    int n;
+    m->stats.team_strength = section_value(m, ini, sec, "team_strength", 0, 100, &n) ? (short)n : 35;
+    m->stats.team_brightness = section_value(m, ini, sec, "team_brightness", 10, 400, &n) ? (short)n : 100;
+    m->stats.team_lift = section_value(m, ini, sec, "team_lift", 0, 80, &n) ? (short)n : 0;
 }
 
 /* ---- one mod ---- */

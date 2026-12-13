@@ -7479,6 +7479,8 @@ void vp_ThrottleSteer(CPU *c) /* carThrottleSteer(car, human) */
  * copy; assetInstallImage then points that car's primitives at it. */
 #include "team_paint.h"
 static const int team_hue[BATTLE_TEAM_COLORS] = {0, 225, 120, 55}; /* red, blue, green, yellow */
+static int team_look[3] = {35, 100, 0}; /* a mod car's own strength, brightness, and lift (percent; mods.c), for car TEAM_MOD */
+enum { TEAM_MOD = 15 };
 static uint16_t team_recolor(uint16_t e, int hue, int car) /* car: its strength (team_smin, team_vgain) */
 {
     if (!(e & 0x7FFF)) return e; /* transparent stays */
@@ -7486,6 +7488,7 @@ static uint16_t team_recolor(uint16_t e, int hue, int car) /* car: its strength 
     double mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
     double s = mx > 0 ? (mx - mn) / mx : 0, v = mx;
     double smin = team_smin[car < 0 || car > 14 ? 14 : car] / 100.0, gain = team_vgain[car < 0 || car > 14 ? 14 : car] / 100.0;
+    if (car == TEAM_MOD) smin = team_look[0] / 100.0, gain = team_look[1] / 100.0;
     static int tune_car = -2, tune_smin, tune_gain, tune_flat; /* tests: TM2PC_TEAM_TUNE=car:smin:gain[:flat] (hundredths), a
                                                                 * car's strength; flat: its paint's brightness evened out */
     if (tune_car == -2 && (tune_car = -1, getenv("TM2PC_TEAM_TUNE")))
@@ -7498,6 +7501,7 @@ static uint16_t team_recolor(uint16_t e, int hue, int car) /* car: its strength 
     if (smin < floor_team) smin = floor_team;
     s = smin + (1 - smin) * s;
     v *= gain;
+    if (car == TEAM_MOD) v += team_look[2] / 100.0;
     if (hue == 55) v *= 1.3; /* yellow: bright, not olive */
     if (v > 1) v = 1;
     double h = hue / 60.0, f = h - floor(h), p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
@@ -7716,6 +7720,21 @@ int vp_team_dark_tooth_file(uint32_t buf, int team) /* (vplus/mod_cars.c: car se
     }
     return changed;
 }
+/* a mod car's file in car select, its paint in the team's color before it goes up (as in battle: its first picture) */
+int vp_team_mod_file(uint32_t buf, int number, int team)
+{
+    const unsigned char *mod_car_team_paint(int number);
+    void mod_car_team_look(int number, int *strength, int *brightness, int *lift);
+    const uint8_t *paint = mod_car_team_paint(number);
+    uint32_t t = buf + 4u * (4u + mem_r32(&M.cpu, buf + 12) + 1u);
+    if (!paint || team < 0 || mem_r32(&M.cpu, t) != 0x10u || !(mem_r32(&M.cpu, t + 4) & 8)) return 0;
+    uint32_t n = (mem_r32(&M.cpu, t + 8) - 12) / 2;
+    mod_car_team_look(number, &team_look[0], &team_look[1], &team_look[2]);
+    for (uint32_t i = 0; i < n && i < 256; i++)
+        if (paint[i >> 3] & (1 << (i & 7)))
+            mem_w16(&M.cpu, t + 20 + 2 * i, team_recolor(mem_r16(&M.cpu, t + 20 + 2 * i), team_hue[team % BATTLE_TEAM_COLORS], TEAM_MOD));
+    return 1;
+}
 static void team_dark_tooth(uint32_t buf, int n)
 {
     if (mem_r32(&M.cpu, buf + 16) != 0xEA65u) return; /* (not his file: no team lookup) */
@@ -7729,6 +7748,7 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
     if (buf == 0x80019C40u) last_group = n; /* (the Santa's group: the next) */
     int mod_cars_group_number(int g); /* vplus/mod_cars.c: the group's mod car number this load, -1 the disc's */
     const unsigned char *mod_car_team_paint(int number);
+    void mod_car_team_look(int number, int *strength, int *brightness, int *lift);
     int mod_number = buf == 0x80019C40u && n >= 1 ? mod_cars_group_number(n) : -1;
     if (buf == 0x80019C40u && n >= 1 && mod_number < 0) team_split_apply(buf, n); /* (a mod's texture: not the base's layout) */
     if (buf == 0x80019C40u && n >= 1 && mod_number < 0) team_dark_tooth(buf, n);
@@ -7742,7 +7762,10 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
     /* a mod car (a skin or a character): the entries its mod.ini names (team_paint), else its own colors */
     const uint8_t *paint = mod_number >= 0 ? mod_car_team_paint(mod_number) : car >= 0 && car <= 13 ? team_paint[car] : NULL;
     if (team < 0 || !paint) return;
-    if (mod_number >= 0) car = 14; /* (the recolor's strength: the general one; no accents, no Axel eyes) */
+    if (mod_number >= 0) { /* (the recolor's strength: its own; no accents, no Axel eyes) */
+        mod_car_team_look(mod_number, &team_look[0], &team_look[1], &team_look[2]);
+        car = TEAM_MOD;
+    }
     uint32_t body = buf + 4u * (4u + mem_r32(&M.cpu, buf + 12) + 1u + 5u);
     const uint32_t pal = DM_TEXT + 0x400; /* 512 bytes */
     int changed = 0;

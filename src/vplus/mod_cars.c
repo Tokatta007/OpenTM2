@@ -360,6 +360,11 @@ const unsigned char *mod_car_team_paint(int number)
     const Mod *m = skin_of(number);
     return m && m->stats.has_team ? m->stats.team_paint : NULL;
 }
+void mod_car_team_look(int number, int *strength, int *brightness, int *lift) /* how its paint takes the color (percent) */
+{
+    const Mod *m = skin_of(number);
+    if (m && m->stats.has_team) *strength = m->stats.team_strength, *brightness = m->stats.team_brightness, *lift = m->stats.team_lift;
+}
 void mod_cars_load(int humans)
 {
     static uint32_t src = 1, numbers;
@@ -497,9 +502,10 @@ void mod_cars_carsel_frame(void)
     }
     static int failed[CARSEL_LOADS] = {-1, -1, -1, -1}; /* (a number whose files failed: not again this car select) */
     static int slot_dt2[CARSEL_LOADS]; /* (a slot's Dark Tooth: 1 his second phase, the head alone; request 118, DARK_TOOTH_PLAYER.md) */
-    static int slot_team[CARSEL_LOADS] = {-1, -1, -1, -1}; /* (a slot's Dark Tooth: the team color he was loaded in, -1 his own) */
+    static int slot_team[CARSEL_LOADS] = {-1, -1, -1, -1}; /* (a slot's Dark Tooth or mod car: the team color it was loaded in, -1 its own) */
     int vp_carsel_team(int p); /* ui/options.c: player p's team color in car select, -1 no teams */
     int vp_team_dark_tooth_file(uint32_t buf, int team); /* vplus/fixes.c: his pink in the team's color */
+    int vp_team_mod_file(uint32_t buf, int number, int team); /* (a mod car's paint) */
     if (!loads || !load_fn || !sel || (int)mem_r32(&M.cpu, sel + 4) <= DARK_TOOTH) { /* (not the extended carousel) */
         for (int k = 0; k < CARSEL_LOADS; k++) failed[k] = -1, slot_dt2[k] = 0, slot_team[k] = -1;
         carsel_inplace_drop();
@@ -510,15 +516,18 @@ void mod_cars_carsel_frame(void)
     for (int k = 0; k < CARSEL_LOADS; k++) {
         int number = carsel_shown(k), dt2 = number == LOOK_DT2;
         if (dt2) number = DARK_TOOTH;
-        int team = number == DARK_TOOTH ? vp_carsel_team(k) : -1; /* (teams: his truck in this player's team color) */
+        int team = number == DARK_TOOTH || (number > DARK_TOOTH && mod_car_team_paint(number)) ? vp_carsel_team(k) : -1; /* (teams:
+                                                                                        * it's in this player's team color) */
         if (number < DARK_TOOTH || (number > DARK_TOOTH && !mod_car_on(number)) || number >= (int)mem_r32(&M.cpu, sel + 4)) continue;
         uint32_t slot = loads + CARSEL_SLOT * (uint32_t)k;
-        /* a mod car: one copy on the carousel for every player on it; Dark Tooth: each player's own slot (his look and
+        /* a mod car: one copy on the carousel for every player on it (in the team color of the one it was loaded for);
+         * Dark Tooth: each player's own slot (his look and
          * team color: ui/options.c points the carousel's child at it for that player's draw) */
         int shown = 0;
         for (int j = 0; j < CARSEL_LOADS; j++)
             if ((int)mem_r32(&M.cpu, loads + CARSEL_SLOT * (uint32_t)j) == number) {
-                if (number != DARK_TOOTH || (j == k && slot_dt2[j] == dt2 && slot_team[j] == team)) shown = 1;
+                if (number != DARK_TOOTH ? j != k || slot_team[j] == team : j == k && slot_dt2[j] == dt2 && slot_team[j] == team)
+                    shown = 1;
             }
         if (shown || failed[k] == number + (dt2 << 8) + ((team + 1) << 12)) continue; /* (on the carousel already) */
         uint32_t dmd = slot + CARSEL_DMD, dmd_n, tms = MOD_FILES, tms_n;
@@ -539,6 +548,7 @@ void mod_cars_carsel_frame(void)
                 carsel_inplace[k] = 0;
             }
             tms_n = read_into(mod->dir, own ? "carselect.tms" : "car.tms", tms, carsel_tms_end());
+            if (tms_n && team >= 0 && !own) vp_team_mod_file(tms, number, team);
             uint32_t want = file_bytes(mod->dir, own ? "carselect.dmd" : "car.dmd");
             uint32_t at = (carsel_lowest(k) - want) & ~3u; /* (its room: under the others', as big as it is) */
             if (!dmd_n && tms_n && inplace_fn && want && want < carsel_lowest(k) - MOD_FILES &&
