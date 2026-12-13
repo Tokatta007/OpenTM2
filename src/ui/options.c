@@ -16563,19 +16563,20 @@ static void team_walk(CPU *c, uint32_t node, uint16_t from, uint16_t to, int dep
     }
     for (int i = 0; i < n && i < 64; i++) team_walk(c, mem_r32(c, kids + 4u * (uint32_t)i), from, to, depth + 1);
 }
-/* Dark Tooth on the carousel (decomp request 71, CAR_PROFILES.md 5-7): each player's view draws the truck its own load
- * slot holds (vplus/mod_cars.c loads player p's into slot p: his look, his team color), the carousel's one child for him
- * pointed at it for that player's draw and put back after */
+/* Dark Tooth and the mod cars on the carousel (decomp request 71, CAR_PROFILES.md 5-7): each player's view draws the
+ * model their own load slot holds (vplus/mod_cars.c loads player p's into slot p: their look, their team color), the
+ * carousel's one child for the car pointed at it for that player's draw and put back after */
 static uint32_t dt_child_at, dt_child_was;
 static void dt_child_begin(CPU *c, uint32_t select, int car, int p)
 {
-    static uint32_t loads = 1;
-    if (loads == 1) loads = port_sym("portCarSelLoads");
+    uint32_t mod_cars_carsel_model(int p, int number, int team);
     dt_child_at = 0;
-    if (!loads || car != 14 || p < 0 || p > 3 || !select || mem_r8(c, select) != 9 || mem_r8(c, select + 6) <= 14) return;
-    uint32_t slot = loads + 0x203C0u * (uint32_t)p, model = mem_r32(c, slot + 0x3B8);
-    if ((int32_t)mem_r32(c, slot) != 14 || !model) return; /* (this player's slot: not him; the child as it is) */
-    dt_child_at = select + 0x10 + 4u * 14;
+    if (p < 0 || p > 3 || !select || mem_r8(c, select) != 9) return;
+    if (car != 14) car = mem_r8(c, select + 7); /* (a mod car: the child shown, not its base) */
+    if (car < 14 || mem_r8(c, select + 6) <= car) return;
+    uint32_t model = mod_cars_carsel_model(p, car, vp_carsel_team(p));
+    if (!model) return; /* (not loaded yet: the child as it is) */
+    dt_child_at = select + 0x10 + 4u * (uint32_t)car;
     dt_child_was = mem_r32(c, dt_child_at);
     mem_w32(c, dt_child_at, model);
 }

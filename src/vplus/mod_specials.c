@@ -16,7 +16,8 @@
  *   one, at the corners that make the fire special_fire_radius percent as wide (its fires burn in a square: 4 at the
  *   corners of one twice as wide cover it with no gap), held at their middle age until they last special_fire_time
  *   frames; and every other car near (teammates only with friendly fire) pushed away, special_push at the middle, half
- *   of it at the edge, less its mass percent, as a missile's push (carKnockBack). No damage of its own.
+ *   of it at the edge, less its mass percent, as a missile's push (carKnockBack), and hurt by special_blast_damage (the
+ *   user's 2026-12-13: 15; a car hit directly takes special_damage alone, not both).
  *
  * - a character's own shot model: a car.dmd whose turbo-flame switch (+6) has a third step (the game shows steps 0
  *   and 1 only) has its special's shot drawn as that step (tools/tm1: TM1's Sizzle splat and molotov bottle), the
@@ -205,7 +206,7 @@ static int test_on = -1, log_on;
  * hit (whose smaller push would replace it); fire_hold: frames ground fire i is still held */
 enum { FIRES = 30, FIRE_SIZE = 40, FIRE_REACH = 200, BLAST_REACH = 520 };
 static int8_t molotov[SHOTS_MAX];
-static struct { int32_t on, push, pos[3]; } blast[SLOTS];
+static struct { int32_t on, push, pos[3], damage, hit; } blast[SLOTS]; /* (hit: the object id the shot hit, 0 none) */
 static int16_t fire_hold[FIRES];
 static uint32_t fire_rec(int i) { return GA(0x801842C4u) + (uint32_t)(FIRE_SIZE * i); } /* groundFires */
 
@@ -216,6 +217,7 @@ void vp_GroundFireSpawn(CPU *c) /* groundFireSpawn(pos), where a napalm bursts (
     int i = 0, free_n = 0;
     while (i < SHOTS_MAX && !(molotov[i] && mem_r32(&M.cpu, GA(0x801A5B08u) + 980u * (uint32_t)i + 0x34) + 0xA8 == pos)) i++;
     int s = i < SHOTS_MAX ? molotov[i] - 1 : -1;
+    int hit = i < SHOTS_MAX ? (int32_t)mem_r32(&M.cpu, GA(0x801A5B08u) + 980u * (uint32_t)i + 0x0C) : 0;
     const ModStats *st = s >= 0 && s < SLOTS ? stats_of(s) : NULL;
     if (i < SHOTS_MAX) molotov[i] = 0;
     uint8_t was[FIRES];
@@ -251,12 +253,13 @@ void vp_GroundFireSpawn(CPU *c) /* groundFireSpawn(pos), where a napalm bursts (
     }
     for (int k = 0; k < FIRES; k++)
         if (!was[k] && mem_r8(&M.cpu, fire_rec(k))) fire_hold[k] = (int16_t)(st->fire_time - 100);
-    blast[s].on = 1, blast[s].push = st->push;
+    blast[s].on = 1, blast[s].push = st->push, blast[s].damage = st->blast_damage, blast[s].hit = hit;
     for (uint32_t a = 0; a < 3; a++) blast[s].pos[a] = at[a];
     if (log_on) fprintf(stderr, "specials: molotov of slot %d bursts at %d %d %d, %d fires\n", s, at[0], at[1], at[2], made < 4 ? made + 1 : made);
 }
 
 int vp_team_blocks_damage(int victim_key, int attacker_slot); /* vplus/fixes.c */
+static int poisoning; /* (the venom's or the molotov's damage call running: profile/feat_hooks.c counts it as the special) */
 static void blast_push(int s)
 {
     for (int k = 0; k < humans_now() + cars_ai_count(); k++) {
@@ -277,7 +280,13 @@ static void blast_push(int s)
         int push = blast[s].push - blast[s].push * far_ / (2 * BLAST_REACH);
         push -= push * r16(rec + O_MASS(human)) / 100;
         if (push > 0) guest_call(GA(0x800E5F24u), rec, (uint32_t)human, dir, (uint32_t)push); /* carKnockBack */
-        if (log_on) fprintf(stderr, "specials: frame %d blast of slot %d pushes slot %d by %d (%d away)\n", vp_round_frames(), s, slot_of(rec, human), push, far_);
+        uint32_t id = guest_call(GA(0x8011D280u), (uint32_t)i, (uint32_t)human, 0, 0); /* carObjectId */
+        int hurt = (int)id == blast[s].hit ? 0 : blast[s].damage;
+        if (log_on) fprintf(stderr, "specials: frame %d blast of slot %d pushes slot %d by %d, damage %d (%d away)\n", vp_round_frames(), s, slot_of(rec, human), push, hurt, far_);
+        if (!hurt) continue;
+        poisoning = 1;
+        guest_call5(GA(0x800E5628u), id, (uint32_t)hurt, dir, 2, (uint32_t)s); /* carApplyDamage */
+        poisoning = 0;
     }
 }
 static void molotovs_frame(void)
@@ -302,7 +311,6 @@ static void molotovs_frame(void)
         }
     }
 }
-static int poisoning; /* (the venom's damage call running: profile/feat_hooks.c counts it as the special) */
 int mod_specials_poisoning(void) { return poisoning; }
 int mod_specials_boosting(int slot) { return slot >= 0 && slot < SLOTS && sp[slot].boost > 0; }
 int mod_specials_char(int slot) { return slot >= 0 && slot < SLOTS && stats_of(slot) != NULL; }

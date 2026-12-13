@@ -61,11 +61,11 @@ CHARACTERS = [
 # for 3 s, his rams throw cars), Pit Viper's venom (the port's: a lightly homing shot of 3, then 5 s at 40% of top speed
 # and 3 damage a second), Crimson Fury's laser a straight, very fast shot of 21
 # drawn as a beam (BEAMS), Yellow Jacket's molotov (the port's: a napalm whose
-# fire is twice as wide and burns on the ground twice as long, with a blast that pushes cars away)
+# fire is twice as wide and burns on the ground twice as long, with a blast of 15 that pushes cars away)
 SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 'special_life': 240, 'special_turn': 1,
                                     'special_steps': 3,
                                     'special_trail': '0, 0, 0'},
-                   'yellow-jacket': {'special_damage': 12, 'special_fire_radius': 200, 'special_fire_time': 200, 'special_push': 600},
+                   'yellow-jacket': {'special_damage': 15, 'special_blast_damage': 15, 'special_fire_radius': 200, 'special_fire_time': 200, 'special_push': 600},
                    'pit-viper': {'special_damage': 3, 'special_speed': 100, 'special_turn': 4, 'special_slow': 60,
                                  'special_slow_time': 100, 'special_poison': 3},
                    'darkside': {'special_boost_time': 50, 'special_boost_mass': 200, 'special_boost_speed': 200,
