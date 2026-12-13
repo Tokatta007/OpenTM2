@@ -230,11 +230,12 @@ static void fix_update(int p) /* the last frame's measures into the corrections 
     float ink = 1.25f * (lay.scale[G_BL] > 0 ? lay.scale[G_BL] : 1);
     if (hudstyle() && hudstyle_box_ok[p]) /* a style's own box (drawn by itself; TM:Black's bottom given exactly) */
         m->box_bot = (float)(hudstyle_box_bottom[p] - (hudstyle() == 1 ? 0 : 1));
-    if (!hudstyle() && lay.src == 0) {
+    if (!hudstyle()) {
         /* Twisted Metal 2's one view: the bottom left is the lives over the health bar, the bar further left and lower.
          * Lining the lives up moved the bar off the view's left edge and up to the energy bar (TM2 Icon), or under the
          * view's bottom (TM2 List: its box reaches lower), the user's. The whole group instead: its left the radar's,
-         * its bottom where the PlayStation has the bar's (11 units over the view's bottom). */
+         * its bottom where the PlayStation has the bar's (11 units over the view's bottom). Split screen too (its health
+         * bar is moved under the lives, place()): the same two faults there, Lt. Gonflette's report of 2026-12-12. */
         float want = (float)lay.vh - 11 * (lay.scale[G_BL] > 0 ? lay.scale[G_BL] : 1);
         if (!vp_watch_hud(p) && m->bl_bot > -1e8f) NUDGE(fix[p].bly, want - m->bl_bot);
         if (!vp_watch_hud(p) && m->bl_left < 1e8f && m->radar_left < 1e8f) NUDGE(fix[p].blx, m->radar_left - m->bl_left);
@@ -413,7 +414,7 @@ static int place(int cx, int cy, int *dx, int *dy, int *g)
             *dx = lay.src == 1 ? 10 - 82 : 10 - 238;
             *dy = lay.src == 1 ? 220 - 19 : 100 - 17; /* (the TM2 turbo bar's room under it) */
         } else if ((cur_off >= 0x6B8 && cur_off < 0x70C) || in_retail(cur_addr, 0x80182160u, 0x80182308u)) {
-            *dy = -20;
+            *dy = -12; /* (just over the health bar: -20 left a gap that put the turbo line into the target panel in the half views, Lt. Gonflette's 2026-12-12) */
         }
     }
     if (vp_watch_hud(cur_player()) && !feed_on && (*g == G_TL || *g == G_TR || *g == G_BR || watch_drops()))
@@ -747,14 +748,15 @@ void vp_DrawOTag(CPU *c) /* DrawOTag(ot): a HUD, laid out for its view */
 static int div_kind = -1, div_w, div_h, ui_owns;
 static uint64_t div_seen;
 void hudlay_overlay_ui(int on) { ui_owns = on; if (!on) div_kind = -1; } /* the UI's overlay (scoreboard, banner): it draws the lines */
-int hudlay_divider_rects(int w, int h, int r[2][4]) /* the lines for a w x h overlay */
+int hudlay_divider_rects(int w, int h, int r[3][4]) /* the lines for a w x h overlay */
 {
     int killcam_showing(void); /* vplus/killcam.c: its shots are full screen */
     if (div_kind <= 0 || M.vblanks > div_seen + 6 || killcam_showing()) return 0;
     int t = h / 540 > 1 ? h / 540 : 1, n = 0, hy = h / 2 - t / 2, vx = w / 2 - t / 2, kind = div_kind;
-    if (kind == 2 || kind == 4 || kind == 3) { r[n][0] = 0; r[n][1] = hy; r[n][2] = w; r[n][3] = t; n++; }
+    if (kind == 2 || kind == 4 || kind == 3 || kind == 6) { r[n][0] = 0; r[n][1] = hy; r[n][2] = w; r[n][3] = t; n++; }
     if (kind == 5) { r[n][0] = w / 2; r[n][1] = hy; r[n][2] = w - w / 2; r[n][3] = t; n++; }
-    if (kind == 1 || kind == 4 || kind == 5) { r[n][0] = vx; r[n][1] = 0; r[n][2] = t; r[n][3] = h; n++; }
+    if (kind == 1 || kind == 4 || kind == 5 || kind == 6) { r[n][0] = vx; r[n][1] = 0; r[n][2] = t; r[n][3] = h; n++; }
+    if (kind == 6) { r[n][0] = w / 2; r[n][1] = h / 2; r[n][2] = w - w / 2; r[n][3] = h - h / 2; n++; } /* 3 players a quarter each: the last one black */
     if (kind == 3) { r[n][0] = vx; r[n][1] = h / 2; r[n][2] = t; r[n][3] = h - h / 2; n++; }
     return n;
 }
@@ -791,11 +793,12 @@ void hudlay_dividers(int kind)
     free(div_px);
     div_px = calloc((size_t)size.w * size.h, 3); /* black */
     if (!div_px) return;
-    int t = size.h / 540 > 1 ? size.h / 540 : 1, w = size.w, h = size.h, r[2][4], n = 0;
+    int t = size.h / 540 > 1 ? size.h / 540 : 1, w = size.w, h = size.h, r[3][4], n = 0;
     int hy = h / 2 - t / 2, vx = w / 2 - t / 2;
-    if (kind == 2 || kind == 4 || kind == 3) { r[n][0] = 0; r[n][1] = hy; r[n][2] = w; r[n][3] = t; n++; }
+    if (kind == 2 || kind == 4 || kind == 3 || kind == 6) { r[n][0] = 0; r[n][1] = hy; r[n][2] = w; r[n][3] = t; n++; }
     if (kind == 5) { r[n][0] = w / 2; r[n][1] = hy; r[n][2] = w - w / 2; r[n][3] = t; n++; }
-    if (kind == 1 || kind == 4 || kind == 5) { r[n][0] = vx; r[n][1] = 0; r[n][2] = t; r[n][3] = h; n++; }
+    if (kind == 1 || kind == 4 || kind == 5 || kind == 6) { r[n][0] = vx; r[n][1] = 0; r[n][2] = t; r[n][3] = h; n++; }
+    if (kind == 6) { r[n][0] = w / 2; r[n][1] = h / 2; r[n][2] = w - w / 2; r[n][3] = h - h / 2; n++; } /* 3 players a quarter each: the last one black */
     if (kind == 3) { r[n][0] = vx; r[n][1] = h / 2; r[n][2] = t; r[n][3] = h - h / 2; n++; }
     Psyz_VideoSetOverlay(div_px, w, h, &r[0][0], n);
 }

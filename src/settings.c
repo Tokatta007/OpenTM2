@@ -80,6 +80,8 @@ static void video_key(const char *key, const char *val)
         settings_video.menu_sides = !strcmp(val, "blur") ? 1 : !strcmp(val, "black") ? 2 : 0;
     } else if (!strcmp(key, "split")) {
         settings_video.split = !strcmp(val, "top_bottom") ? 1 : 2; /* (side by side unless top and bottom: "arena" is gone) */
+    } else if (!strcmp(key, "split_3_players")) {
+        settings_video.split3 = !strcmp(val, "quarters");
     } else if (!strcmp(key, "widescreen")) {
         settings_video.widescreen = !strcmp(val, "on");
     } else if (!strcmp(key, "frame_rate")) {
@@ -242,6 +244,8 @@ static void video_write(FILE *f)
     fprintf(f, "; split: the split screen: side_by_side (the default) or top_bottom (3 players: player 1's half\n"
                "; at the left or on top). Options > Video changes it, in a battle too.\n");
     fprintf(f, "split = %s\n", split[settings_video.split % 3]);
+    fprintf(f, "; split_3_players: half (player 1 half of the screen, the others a quarter) or quarters (a quarter each).\n"
+               "split_3_players = %s\n", settings_video.split3 ? "quarters" : "half");
     fprintf(f, "; the battle HUD of players without a profile (Customize HUD; a profile keeps its own in [hud]):\n"
                "; hud_radar on/off, hud_weapons selected/full, hud_target (the targeted car's name and health)\n"
                "; on/off, hud_messages on/off.\n");

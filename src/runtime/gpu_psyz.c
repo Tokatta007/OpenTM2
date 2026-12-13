@@ -46,7 +46,10 @@ static int dev_run(void)
     static int dev = -1;
     if (dev < 0) {
         dev = 0;
-        for (char **e = environ; e && *e; e++) if (!strncmp(*e, "TM2PC_", 6)) dev = 1;
+        /* (the updater's own, TM2PC_UPDATED_TO, is not a test's: the game it starts kept the player's window mode;
+         * SG's report, 2026-12-12: the first start after each update was windowed) */
+        for (char **e = environ; e && *e; e++)
+            if (!strncmp(*e, "TM2PC_", 6) && strncmp(*e, "TM2PC_UPDATED_TO=", 17)) dev = 1;
     }
     return dev;
 }

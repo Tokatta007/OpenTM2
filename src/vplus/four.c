@@ -6,6 +6,7 @@
  * for the load (portCarOptions and the rest, below), the views on this machine (offline every player's, online this
  * machine's players'), and players 3-4's pad tables for the old per-port reads (padCheckAction through port 0 set to
  * that player's for the moment). Sound: their engine and gun loops go to the shared list. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -378,6 +379,7 @@ void vp_SoundStopPlayerLoop(CPU *c) /* soundStopPlayerLoop(type, side) */
 #define OT_BASE 0x80DC0000u          /* views 3-4: two order tables each (4096 entries) */
 #define FRAMES_BASE 0x80DD0000u      /* views 2-4: a pair of frame records each (0x100 a view; slot 0, view 2, the C's) */
 static int four_left;                /* 3 players: player 1 the left half (else the top) */
+static int four_quarters;            /* 3 players: a quarter each, the last one black (Options > Video > 3 players) */
 static int view_mode[4], view_shape[4]; /* each view's row; its chase offsets: 0 one view, 1 side by side, 2 top/bottom */
 static uint32_t view_rec[4];         /* views 3-4: the frame record of this frame */
 
@@ -421,7 +423,7 @@ void vp_DoubleBufferInit(CPU *c) /* rtDoubleBufferInit: the frame records */
 static void four_radars(void);
 static void four_views_create(void)
 {
-    if (four_vn() == 4) { view_mode[0] = 9; view_mode[1] = 10; view_mode[2] = 11; view_mode[3] = 12; }
+    if (four_vn() == 4 || four_quarters) { view_mode[0] = 9; view_mode[1] = 10; view_mode[2] = 11; view_mode[3] = 12; }
     else if (four_left) { view_mode[0] = 5; view_mode[1] = 10; view_mode[2] = 12; }
     else { view_mode[0] = 2; view_mode[1] = 11; view_mode[2] = 12; }
     for (int k = 0; k < four_vn(); k++) {
@@ -466,6 +468,7 @@ int four_split_mode(int level) /* the session's split (vp_ViewSetSplitMode): 2; 
 {
     (void)level;
     four_left = settings_video.split != 1;
+    four_quarters = settings_video.split3 != 0;
     port_config_sync();
     return 2;
 }
@@ -624,6 +627,76 @@ static void four_present_views(void)
 int vp_player_out(int p); /* vplus/fixes.c */
 int humans_of_slot(int L); /* vplus/humans.c: view -> human */
 
+/* Far and Farthest in tight spaces (VP_CAM_TIGHT, SG's 2026-12-12): under a roof that is between the car and the view's
+ * place, the camera comes in as far as it has to, at most to the normal view (2), and
+ * goes back out once it has had room for a while. It is the offset that moves, eased both ways, so the camera glides
+ * (a camera stopped at each wall as it came jumped in close fights: "Camera inside the arena", retired 2026-11-03).
+ * This machine's picture only (the camera is in no state hash); a step run again keeps the zoom it had. 0: the view as
+ * it is, 1: the normal view. */
+static double tight[4], tight_want[4];
+#define CAM_WORK 0x80DF6900u /* (the port's spare RAM, as killcam.c's POS_BUF: put back after) */
+static double camera_room(uint32_t wall_fn, uint32_t visual, const double *look, const double *eye) /* the part of the way from look to eye that is free */
+{
+    const uint32_t L = CAM_WORK, E = CAM_WORK + 0x10;
+    uint32_t was = mem_r32(&M.cpu, visual), keep[8];
+    double full = 0, along = 0;
+    for (int k = 0; k < 8; k++) keep[k] = mem_r32(&M.cpu, L + 4u * (uint32_t)k);
+    for (int k = 0; k < 3; k++) {
+        mem_w32(&M.cpu, L + 4u * (uint32_t)k, (uint32_t)(int32_t)look[k]);
+        mem_w32(&M.cpu, E + 4u * (uint32_t)k, (uint32_t)(int32_t)eye[k]);
+    }
+    mem_w32(&M.cpu, visual, was | 0x20u);
+    guest_call(wall_fn, L, E, 0, 0);
+    mem_w32(&M.cpu, visual, was);
+    for (int k = 0; k < 3; k++) {
+        double d = eye[k] - look[k];
+        full += d * d, along += d * ((int32_t)mem_r32(&M.cpu, E + 4u * (uint32_t)k) - look[k]);
+    }
+    for (int k = 0; k < 8; k++) mem_w32(&M.cpu, L + 4u * (uint32_t)k, keep[k]);
+    return full > 1 ? along / full : 1;
+}
+static double camera_tight(uint32_t car, int i, const int32_t *far, const int32_t *near)
+{
+    extern int rbs_resimulating, killcam_replaying;
+    static uint32_t wall_fn = 1, visual;
+    static unsigned long long at[4], clear_since[4], shut_since[4];
+    static int logs = -1;
+    if (logs < 0) logs = getenv("TM2PC_CAM_TIGHT_LOG") != NULL;
+    if (wall_fn == 1) wall_fn = port_sym("portVisualCameraWall"), visual = port_sym("portVisual");
+    if (rbs_resimulating || killcam_replaying || !wall_fn || !visual) return tight[i];
+    unsigned long long now = M.vblanks;
+    if (now < at[i] || now - at[i] > 30) tight[i] = tight_want[i] = 0, clear_since[i] = shut_since[i] = now; /* (a new battle, or after another view) */
+    double step = now > at[i] ? (double)(now - at[i]) : 0;
+    at[i] = now;
+    /* from over the car to the view's place behind it (the chase's: the car's heading, all of its offset) */
+    int32_t pos[3];
+    for (int k = 0; k < 3; k++) pos[k] = (int32_t)mem_r32(&M.cpu, car + 0x6FC + 4u * (uint32_t)k);
+    double yaw = (int16_t)mem_r16(&M.cpu, car + 0x710) * (2 * M_PI / 4096), sn = sin(yaw), cs = cos(yaw);
+    double look[3] = {pos[0], pos[1], pos[2] + near[2] * 0.5};
+    double eye[3] = {pos[0] + far[0] * cs + far[1] * sn, pos[1] - far[0] * sn + far[1] * cs, (double)pos[2] + far[2]};
+    double room = camera_room(wall_fn, visual, look, eye);
+    /* only a roof over the car, lower than the view, starts it: a tunnel. Not a bridge it passed under, a pillar, or a
+     * wall behind it: the game draws those from the front only, so the car shows through */
+    double up[3] = {look[0], look[1], (double)pos[2] + far[2]};
+    int roof = room < 1 && camera_room(wall_fn, visual, look, up) < 0.98;
+    double n = sqrt((double)near[0] * near[0] + (double)near[1] * near[1] + (double)near[2] * near[2]) / sqrt((double)far[0] * far[0] + (double)far[1] * far[1] + (double)far[2] * far[2]);
+    double need = n < 0.99 ? (1 - room) / (1 - n) : 0;
+    need = need > 1 ? 1 : need;
+    if (need > 0.2) { /* (a tunnel: in, and not out before its roof is out of the way) */
+        clear_since[i] = now;
+        if (now - shut_since[i] >= 8 && (roof || tight_want[i] > 0) && need > tight_want[i]) tight_want[i] = need;
+    } else {
+        shut_since[i] = now;
+        if (now - clear_since[i] >= 45) tight_want[i] = 0;
+    }
+    double rate = tight_want[i] > tight[i] ? 0.10 : 0.035, before = tight[i];
+    tight[i] += (tight_want[i] - tight[i]) * (1 - pow(1 - rate, step));
+    if (tight[i] < 0.002 && tight_want[i] == 0) tight[i] = 0;
+    if (logs && (now % 30 < step || (before == 0) != (tight[i] == 0)))
+        fprintf(stderr, "cam tight: vb %llu player %d at %d %d %d room %.2f%s want %.2f zoom %.2f\n", now, i + 1, pos[0], pos[1], pos[2], room, roof ? " roof" : "", tight_want[i], tight[i]);
+    return tight[i];
+}
+
 void F_80102BE8_orig(CPU *c);
 static void camera_update(CPU *c);
 void vp_watch_view(int i, int enter); /* fixes.c: the game's watched car, player i's while their camera runs */
@@ -657,8 +730,35 @@ static void camera_update(CPU *c)
             }
         }
     }
+    /* tight spaces: the view's offset nearer for the call (the split's own above, or one view's 3 or 4) */
+    uint32_t view_off = 0, off_keep[3] = {0};
+    int shape = split;
+    if ((v == 3 || v == 4) && i >= 0 && i < 4 && vp_on(VP_CAM_TIGHT)) {
+        /* the offset read: one view's, or the split's (+0x68 side by side, +0x74 top and bottom); with 3-4 players each
+         * view's by its shape, a quarter's as one view's */
+        shape = four_views() ? view_shape[i] : split;
+        int s = shape == 2;
+        view_off = shape ? car + 0x68 + 12u * (uint32_t)s : car + (v == 3 ? 0x50u : 0x5Cu);
+        int32_t far[3], near[3];
+        for (int k = 0; k < 3; k++) {
+            off_keep[k] = mem_r32(c, view_off + 4u * (uint32_t)k), far[k] = (int32_t)off_keep[k];
+            near[k] = shape ? (int32_t)keep[3 * s + k] : (int32_t)mem_r32(c, car + 0x44 + 4u * (uint32_t)k);
+        }
+        double z = camera_tight(car, i, far, near);
+        for (int q = 0; q < (shape ? 2 : 1); q++)
+            for (int k = 0; k < 3; k++) {
+                uint32_t a = (shape ? car + 0x68 + 12u * (uint32_t)q : view_off) + 4u * (uint32_t)k;
+                int32_t f = (int32_t)mem_r32(c, a), nr = shape ? (int32_t)keep[3 * q + k] : near[k];
+                if (z > 0) mem_w32(c, a, (uint32_t)(int32_t)lround(f + (nr - f) * z));
+            }
+        c->r[4] = car, c->r[5] = (uint32_t)i;
+    }
     if (port_config_on()) { /* the port's C does the guard and the shapes (decomp/ overlay): the watching here */
+        /* (3 players a quarter each: the C gives player 1 of 3 a half's chase; as 4 players for the call) */
+        int as_four = four_quarters && i == 0 && four_views() == 3;
+        if (as_four) mem_w8(c, rc_port_config + PCFG_HUMANS, 4);
         F_80102BE8_orig(c);
+        if (as_four) mem_w8(c, rc_port_config + PCFG_HUMANS, 3);
     } else if (i >= 2 && !mem_r32(c, RB_viewCameraObjects + 4u * (uint32_t)(i & 3))) {
         /* no view (viewSetRotation has no guard) */
     } else if (!four_views() || i < 0 || i > 3) {
@@ -669,6 +769,8 @@ static void camera_update(CPU *c)
         F_80102BE8_orig(c);
         mem_w32(c, VIEW_SPLIT, saved);
     }
+    if (view_off && !shape)
+        for (int k = 0; k < 3; k++) mem_w32(c, view_off + 4u * (uint32_t)k, off_keep[k]);
     if (own)
         for (int k = 0; k < 6; k++) mem_w32(c, car + 0x68 + 4u * (uint32_t)k, keep[k]);
 }
@@ -880,6 +982,7 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
         if (flip_at >= 0 && M.vblanks >= (uint64_t)flip_at) {
             flip_at = -1;
             settings_video.split = settings_video.split == 1 ? 2 : 1;
+            if (four_vn() == 3) settings_video.split3 = !settings_video.split3; /* (3 players: the quarters too) */
             four_split_now();
         }
     }
@@ -911,7 +1014,7 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
     }
     if (!four_vn() || mem_r32(c, VIEW_SPLIT) == before) return;
     guest_call(GA(0x800D1C24u), before, 0, 0, 0); /* viewSetSplitMode back */
-    if (four_vn() == 3) {
+    if (four_vn() == 3 && !four_quarters) {
         four_left = !four_left;
         settings_video.split = four_left ? 2 : 1; /* (kept as the setting) */
         settings_save_section("video");
@@ -954,8 +1057,18 @@ static void view_objects(void)
  * views made again in the new shape, as four_views_again does online */
 void four_split_now(void)
 {
-    int ui_battle_live(void);
-    if (!ui_battle_live() || humans_local_count() >= 0 || four_vn() || !mem_r32(&M.cpu, VIEW_SPLIT)) return;
+    int feats_in_battle(void); /* (every mode: ui_battle_live is a Challenge Match only, a tournament kept the old split) */
+    if (!feats_in_battle() || humans_local_count() >= 0 || !mem_r32(&M.cpu, VIEW_SPLIT)) return;
+    if (four_vn() == 3) { /* 3 players: player 1's half, or a quarter each */
+        if (four_left == (settings_video.split != 1) && four_quarters == (settings_video.split3 != 0)) return;
+        four_split_mode(0);
+        four_views_create();
+        guest_call(GA(0x800FB0B0u), 0, 0, 0, 0); /* hudInitPanels */
+        fprintf(stderr, "views: 3 players now %s (the setting changed in the battle)\n",
+                four_quarters ? "a quarter each" : four_left ? "player 1 left" : "player 1 on top");
+        return;
+    }
+    if (four_vn()) return;
     uint32_t mode = settings_video.split == 1 ? 2u : 1u;
     if (mem_r32(&M.cpu, VIEW_SPLIT) == mode) return;
     fprintf(stderr, "views: split mode %u, the setting's now\n", mode);
@@ -1024,9 +1137,9 @@ void four_view_size(int player, int *w, int *h) /* a player's view, in the game'
     *w = m == 2 ? 320 : 160;
     *h = m == 5 ? 240 : 120;
 }
-int four_divider_kind(void) /* hud_layout.c's thin dividers: 4 quarters, 3 player 1 on top, 5 player 1 left */
+int four_divider_kind(void) /* hud_layout.c's thin dividers: 4 quarters, 6 three of them, 3 player 1 on top, 5 player 1 left */
 {
-    return four_views() == 4 ? 4 : four_views() == 3 ? (four_left ? 5 : 3) : 0;
+    return four_views() == 4 ? 4 : four_views() == 3 ? (four_quarters ? 6 : four_left ? 5 : 3) : 0;
 }
 
 static void hud_copies(void) /* records and radars 3-4: record 2's, as the game set it up */

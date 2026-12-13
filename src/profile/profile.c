@@ -1218,6 +1218,46 @@ int profile_create(const char *who, int pic)
     return 1;
 }
 
+/* The sections that are settings (by their start; the rest is what the profile did and who it is) */
+static const char *const settings_sections[] = {"[controls]", "[battle]", "[custom_tournament]", "[versus_tournament]", "[game_type",
+                                                "[playlist", "[hud]", NULL};
+static void emit_settings(FILE *f, void *ctx) /* ctx: the other profile's file, those sections of it as they are */
+{
+    int keep = 0, any = 0;
+    for (const char *line = ctx, *end; *line; line = *end ? end + 1 : end) {
+        end = strchr(line, '\n');
+        if (!end) end = line + strlen(line);
+        int n = (int)(end - line);
+        if (n && line[n - 1] == '\r') n--;
+        if (line[0] == '[') {
+            keep = 0;
+            for (int i = 0; settings_sections[i]; i++)
+                if (!strncmp(line, settings_sections[i], strlen(settings_sections[i]))) keep = 1;
+            if (keep && any) fputc('\n', f);
+            any |= keep;
+        }
+        if (keep && n) fprintf(f, "%.*s\n", n, line);
+    }
+}
+int profile_copy_settings(const char *from, const char *to)
+{
+    char path[640];
+    if (!profile_name_ok(from) || !profile_name_ok(to) || !SDL_strcasecmp(from, to)) return 0;
+    path_for(path, sizeof path, from);
+    if (!file_whole(path)) return 0;
+    char *text = SDL_LoadFile(path, NULL); /* (ends with a 0) */
+    if (!text) return 0;
+    int ok = rewrite_sections(to, settings_sections, 1, emit_settings, text);
+    SDL_free(text);
+    if (!ok) return 0;
+    fprintf(stderr, "profile %s: the settings of %s copied\n", to, from);
+    if (profile_signed_in() && !SDL_strcasecmp(to, name)) { /* signed in: read again */
+        bind_player1_defaults();
+        profile_load();
+    }
+    return 1;
+}
+
 int profile_rename(const char *who)
 {
     char from[640], to[640];
