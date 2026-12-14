@@ -8,7 +8,7 @@ hold programs or scripts.
       characters/<your-character>/   a new driver and car             (guide: characters/_TEMPLATE/GUIDE.txt)
       skins/<your-skin>/             a new look for an existing car    (guide: skins/_TEMPLATE/GUIDE.txt)
       arenas/<your-arena>/           a new map                         (guide: arenas/_TEMPLATE/GUIDE.txt)
-      tournaments/<your-pack>/       a ready-made tournament           (checked; not loaded yet)
+      tournaments/<your-pack>/       a ready-made tournament           (guide: tournaments/_TEMPLATE/GUIDE.txt)
 
 Options > Mods lists every mod by kind with an On/Off switch (kept in OpenTM2.ini, the same for every player on
 this PC); a mod with a problem shows why it cannot be turned on.

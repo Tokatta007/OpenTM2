@@ -385,6 +385,65 @@ static void check_arena(Mod *m)
     }
     free(ini);
 }
+/* a tournament pack's lists: names between commas */
+static int tour_names(const char *v, char (*out)[TOUR_PACK_NAME], int max)
+{
+    int n = 0;
+    while (v && *v && n < max) {
+        size_t len = strcspn(v, ",");
+        snprintf(out[n], TOUR_PACK_NAME, "%.*s", (int)(len < TOUR_PACK_NAME ? len : TOUR_PACK_NAME - 1), v);
+        trim(out[n]);
+        n += out[n][0] != 0;
+        v += len;
+        if (*v == ',') v++;
+    }
+    return n;
+}
+static void tour_pack_parse(const Ini *ini, TourPack *t)
+{
+    memset(t, 0, sizeof *t);
+    const char *v = ini_get(ini, "tournament", "levels");
+    t->levels = v ? atoi(v) : 0;
+    if (t->levels < 0 || t->levels > TOUR_PACK_LEVELS) t->levels = 0;
+    t->opponents_n = tour_names(ini_get(ini, "tournament", "opponents"), t->opponents, TOUR_PACK_CARS);
+    for (int k = 0; k < t->levels; k++) {
+        char sec[16];
+        snprintf(sec, sizeof sec, "level%d", k + 1);
+        snprintf(t->level[k].arena, sizeof t->level[k].arena, "%s", (v = ini_get(ini, sec, "arena")) ? v : "");
+        t->level[k].enemies = (v = ini_get(ini, sec, "enemies")) ? atoi(v) : 0;
+        t->level[k].bosses = tour_names(ini_get(ini, sec, "boss"), t->level[k].boss, 2);
+    }
+    for (int i = 0; i < ini->n && t->endings_n < TOUR_PACK_CARS; i++) {
+        if (SDL_strcasecmp(ini->line[i].section, "endings")) continue;
+        snprintf(t->ending[t->endings_n].driver, sizeof t->ending[0].driver, "%s", ini->line[i].key);
+        snprintf(t->ending[t->endings_n].file, sizeof t->ending[0].file, "%.*s", (int)sizeof t->ending[0].file - 1, ini->line[i].value);
+        t->endings_n++;
+    }
+}
+static void check_tour_pack(Mod *m, const Ini *ini)
+{
+    TourPack t;
+    tour_pack_parse(ini, &t);
+    const char *v = ini_get(ini, "tournament", "levels");
+    if (t.levels < 1) problem(m, "[tournament] levels = %s: 1 to %d", v ? v : "(none)", TOUR_PACK_LEVELS);
+    v = ini_get(ini, "tournament", "drivers");
+    if (!v || SDL_strcasecmp(v, "any")) problem(m, "[tournament] drivers = %s: only any (every driver) for now", v ? v : "(none)");
+    for (int k = 0; k < t.levels; k++) {
+        if (!t.level[k].arena[0]) problem(m, "[level%d] has no arena", k + 1);
+        if (t.level[k].enemies < 1 || t.level[k].enemies > 15) problem(m, "[level%d] enemies: 1 to 15", k + 1);
+    }
+    for (int i = 0; i < t.endings_n; i++) {
+        char name[48], path[700], why[120];
+        snprintf(name, sizeof name, "ending_%s.mpg", t.ending[i].file);
+        if (file_size(m, name) >= 0) { /* its video (optional) */
+            snprintf(path, sizeof path, "%s%s", m->dir, name);
+            if (!mod_video_check(path, why, sizeof why)) problem(m, "%s %s", name, why);
+            continue;
+        }
+        snprintf(name, sizeof name, "ending_%s.txt", t.ending[i].file);
+        if (file_size(m, name) < 0) problem(m, "missing %s (%s's ending)", name, t.ending[i].driver);
+    }
+}
 static void check_kind(Mod *m, const Ini *ini)
 {
     m->base = -1;
@@ -442,19 +501,23 @@ static void check_kind(Mod *m, const Ini *ini)
         check_bmp(m, "lineup.bmp", -320, -240, 1); /* (the line-up's picture: 320 x 240 or larger, 4:3) */
         check_arena(m);
         break;
-    case MOD_TOURNAMENT: {
-        const char *v = ini_get(ini, "tournament", "levels");
-        int levels = v ? atoi(v) : 0;
-        if (levels < 1 || levels > 16) problem(m, "[tournament] levels = %s: 1 to 16", v ? v : "(none)");
-        for (int k = 1; k <= levels && k <= 16; k++) {
-            char sec[16];
-            snprintf(sec, sizeof sec, "level%d", k);
-            if (!ini_get(ini, sec, "arena")) problem(m, "[%s] has no arena", sec);
-        }
-        if (!ini_get(ini, "tournament", "drivers")) problem(m, "[tournament] has no drivers");
+    case MOD_TOURNAMENT:
+        check_tour_pack(m, ini);
         break;
     }
-    }
+}
+int mods_tour_pack(int i, TourPack *out)
+{
+    memset(out, 0, sizeof *out);
+    const Mod *m = mods_get(i);
+    Ini *ini = m && m->kind == MOD_TOURNAMENT ? malloc(sizeof *ini) : NULL;
+    if (!ini) return 0;
+    char path[700];
+    snprintf(path, sizeof path, "%smod.ini", m->dir);
+    int ok = ini_read(path, ini);
+    if (ok) tour_pack_parse(ini, out);
+    free(ini);
+    return ok;
 }
 static void check_folder(Mod *m)
 {

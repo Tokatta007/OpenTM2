@@ -48,6 +48,7 @@ void profile_mod_tournament_won(const char *uid, const char *who, int difficulty
 void profile_p2_mod_tournament_won(const char *uid, const char *who, int difficulty);
 void profile_extra_mod_tournament_won(int p, const char *uid, const char *who, int difficulty);
 int profile_mod_ending_earned(const char *uid);
+void profile_mod_ending_earn(const char *key, const char *who); /* a tournament pack's, by its key */
 
 /* ---- the profile screen (ui/options.c) ---- */
 

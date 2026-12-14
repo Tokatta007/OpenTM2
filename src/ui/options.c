@@ -405,7 +405,7 @@ typedef enum { PAGE_MAIN, PAGE_GAMEPLAY, PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, 
                PAGE_BATTLE_MODE, PAGE_BATTLE_DRIVERS, PAGE_BATTLE_TEAMS, PAGE_BATTLE_WEAPONS, PAGE_BATTLE_ENERGY,
                PAGE_BATTLE_PICKUPS, PAGE_BATTLE_HAZARDS, PAGE_NETWORK, PAGE_PASSWORD, PAGE_SURVIVAL, PAGE_HUD, PAGE_LOBBY, PAGE_BATTLE_JUGG, PAGE_BATTLE_GUN, PAGE_BATTLE_HUNTED, PAGE_BATTLE_KOTH, PAGE_MATCH_TEAMS, PAGE_STATS, PAGE_CUSTOM_TOUR, PAGE_TOUR_DRIVERS,
                PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_FILTERS, PAGE_NET_HOST, PAGE_NET_TOUR, PAGE_NET_VERSUS, PAGE_NET_SERVER,
-               PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_REPLAYS, PAGE_REPLAY, PAGE_TOUR_PLAYER_DRIVERS,
+               PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_REPLAYS, PAGE_REPLAY, PAGE_TOUR_PLAYER_DRIVERS, PAGE_TOUR_PACK, PAGE_MOD_TOURS,
                PAGE_PROFILE_COPY, PAGE_PROFILE_FROM, PAGE_COUNT } PageId;
 #define NET_PAGE(p) ((p) == PAGE_NETWORK || ((p) >= PAGE_NET_MODE && (p) <= PAGE_NET_PLAYER))
 #define BATTLE_PAGE(p) ((p) >= PAGE_BATTLE_TYPES && (p) <= PAGE_BATTLE_HAZARDS)
@@ -416,7 +416,7 @@ static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDE
                                                     "DRIVERS", "TEAMS", "WEAPONS AND PICKUPS", "ENERGY ATTACKS", "PICKUPS",
                                                     "ARENA HAZARDS", "NETWORK PLAY", "PASSWORD", "SURVIVAL", "CUSTOMIZE HUD", "LOBBY", "JUGGERNAUT", "GUN GAME", "HUNTED", "KING OF THE HILL", "TEAMS", "STATS", "CUSTOM TOURNAMENT", "CPU DRIVERS",
                                                     "ONLINE", "SERVERS", "FILTERS", "HOST SERVER", "CO-OP TOURNAMENT", "VERSUS TOURNAMENT",
-                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS", "REPLAYS", "REPLAY", "PLAYER DRIVERS",
+                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS", "REPLAYS", "REPLAY", "PLAYER DRIVERS", "TOURNAMENT", "MOD TOURNAMENTS",
                                                     "COPY SETTINGS?", "COPY FROM"};
 /* Where O goes back to from each page (the main page closes the pages). */
 static const PageId page_parent[PAGE_COUNT] = {
@@ -428,7 +428,7 @@ static const PageId page_parent[PAGE_COUNT] = {
     PAGE_BATTLE, PAGE_MAIN, PAGE_TOURNAMENT, PAGE_CUSTOM_TOUR,
     PAGE_NETWORK, PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_MODE, PAGE_NET_HOST, PAGE_NET_HOST, PAGE_NET_MODE, PAGE_NET_HOST,
     PAGE_NET_SERVER, PAGE_LOBBY, PAGE_NET_SERVER, PAGE_NET_MODE, PAGE_MAIN, PAGE_MAIN, PAGE_NET_SERVER, PAGE_MAIN, PAGE_LOBBY,
-    PAGE_MOVIE_LIST, PAGE_MAIN, PAGE_MODS, PAGE_MAIN, PAGE_REPLAYS, PAGE_CUSTOM_TOUR,
+    PAGE_MOVIE_LIST, PAGE_MAIN, PAGE_MODS, PAGE_MAIN, PAGE_REPLAYS, PAGE_CUSTOM_TOUR, PAGE_MOD_TOURS, PAGE_TOURNAMENT,
     PAGE_PROFILE, PAGE_PROFILE_COPY,
 };
 enum { PAGE_NONE = -1, PAGE_MOVIES = -2, PAGE_ACTION = -3 }; /* ROW_PAGE targets that are not pages here (PAGE_ACTION: the row's act) */
@@ -478,7 +478,7 @@ typedef struct {
 enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE, ACT_COPY_YES, ACT_COPY_NO, ACT_COPY_FROM,
        ACT_TWO_PLAYERS, ACT_NEW_TOURNAMENT, ACT_CHALLENGE, ACT_LOAD_SLOT, ACT_MOVIE,
        ACT_BATTLE_START, ACT_GT_PICK, ACT_GT_LIST, ACT_GT_MODE, ACT_GT_RENAME, ACT_GT_SAVE, ACT_GT_DELETE,
-       ACT_GT_DESC, ACT_SURVIVAL_START, ACT_RECHECK_PADS, ACT_LOBBY_CAR, ACT_LOBBY_EDIT, ACT_LOBBY_QUIT, ACT_TOUR_START,
+       ACT_GT_DESC, ACT_SURVIVAL_START, ACT_RECHECK_PADS, ACT_LOBBY_CAR, ACT_LOBBY_EDIT, ACT_LOBBY_QUIT, ACT_TOUR_START, ACT_PACK_START, ACT_PACK_ENDING,
        ACT_NET_MODE, ACT_NET_REFRESH, ACT_NET_JOIN, ACT_NET_NAME, ACT_NET_GAME, ACT_NET_CREATE, ACT_NET_SAY, ACT_NET_START,
        ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_VOTEKICK, ACT_NET_MAKE_HOST,
        ACT_NET_BAN,
@@ -490,6 +490,10 @@ static void opponent_values_init(void);
 static const char *car_label(int number);
 static const Image *skin_pic(int number, int which); /* a mod car's pictures (its folder's) */
 int mod_characters(void), mod_character(int i); /* vplus/mod_cars.c: the characters that are on */
+static void ending_video(const char *path); /* (below) a tournament pack's ending */
+static void ending_scroll(const char *text_path, const char *pic_path);
+static void movie_begin(void);
+static void movie_end(void);
 void ui_mod_ending(int number); /* (below) a mod character's ending page */
 enum { GT_USER = 100, GT_GUEST = 300 };
 static const GameType *gt_of_arg(int arg) /* ACT_GT_PICK's arg: built in, the profile's, or another signed-in player's */
@@ -501,7 +505,7 @@ enum { MOVIE_INTRO = -1, MOVIE_CREDITS = -2, MOVIE_MODS = -3 }; /* ACT_MOVIE's a
 enum { PAGE_CREDITS = -4 };                    /* run's result: the game's credits screen */
 /* What the Local Play pages end with (run's result): the game goes on there */
 enum { LOCAL_BACK = 0, LOCAL_TOURNAMENT = 1, LOCAL_CHALLENGE = 2, LOCAL_TWO_PLAYERS = 3, LOCAL_BATTLE = 4,
-       LOCAL_PASSWORD = 5, LOCAL_SURVIVAL = 6, LOCAL_LOBBY_CAR = 7, LOCAL_CUSTOM_TOUR = 8,
+       LOCAL_PASSWORD = 5, LOCAL_SURVIVAL = 6, LOCAL_LOBBY_CAR = 7, LOCAL_CUSTOM_TOUR = 8, LOCAL_PACK_TOUR = 9,
        LOCAL_LOAD = 10 /* + the slot */ };
 /* The tournament's arenas, by level (1..8) */
 static const char *const tournament_arenas[13] = {"", "Los Angeles", "Moscow", "Paris", "Amazonia", "New York",
@@ -1655,6 +1659,7 @@ int ui_replay_survival(void) { return survival_on + 2 * survival_boss_on; }
 void ui_replay_survival_set(int v) { survival_on = v & 1; survival_boss_on = (v >> 1) & 1; }
 static const int boss_room[13] = {0, 3, 10, 0, 6, 3, 6, 9, 3, 0, 0, 0, 0}; /* (by level; the secret arenas: banks) */
 static const char *const boss_values[2] = {"MINION", "DARK TOOTH"};
+static int pack_mod = -1; /* a tournament pack (mods_get's index): the one its page shows, or being played */
 static int get_survival_boss(int a) { (void)a; return survival_boss_pick; }
 static void set_survival_boss(int a, int v) { (void)a; survival_boss_pick = v; }
 int port_config_on(void); /* vplus/port_config.c: the hybrid's settings block */
@@ -2589,6 +2594,170 @@ static void set_tour(int a, int v)
     default: t->stage[s].bosses = v; rebuild_page = 1; break;
     }
     changed |= SAVE_BATTLE;
+}
+static void menu_loop_start(void);
+int mod_car_base(int number);
+/* ---- tournament packs (mods/tournaments, docs/MODDING.md 7): a Custom Tournament set by a mod: its stages, its
+ * computer cars, its bosses (mod cars too) and an ending for each driver that has one ---- */
+static TourPack pack;             /* pack_mod's, read as its page is built */
+static int pack_difficulty = 1;
+static int get_pack_difficulty(int a) { (void)a; return pack_difficulty; }
+static void set_pack_difficulty(int a, int v) { (void)a; pack_difficulty = v; }
+static int pack_car(const char *name) /* a driver's car number: a game car's name, or a car mod's id (on); -1 */
+{
+    for (int c = 0; c <= TOUR_DARK_TOOTH; c++)
+        if (!SDL_strcasecmp(name, profile_character_name(c))) return c;
+    int mod_car_number_of(int mod_index); /* vplus/mod_cars.c */
+    for (int i = 0; i < mods_count(); i++) {
+        const Mod *m = mods_get(i);
+        if ((m->kind == MOD_SKIN || m->kind == MOD_CHARACTER) && m->ok && !m->alt && mod_on(m) && !strcmp(m->id, name))
+            return mod_car_number_of(i);
+    }
+    return -1;
+}
+static int pack_arena(const char *name) /* an arena's value (arena_level's): an arena's name, or an arena mod's id; -1 */
+{
+    for (int v = 1; v < BATTLE_ARENAS + 1 + BATTLE_SECRET_ARENAS; v++)
+        if (!SDL_strcasecmp(name, arena_values[v])) return v;
+    int idx[ARENA_MODS_MAX], n = mod_arenas(idx);
+    for (int k = 0; k < n; k++)
+        if (!strcmp(mods_get(idx[k])->id, name)) return ARENA_MOD_BASE + k;
+    return -1;
+}
+static const char *pack_missing(void) /* the first arena or boss of the pack's that is off or not here; NULL: all there */
+{
+    for (int s = 0; s < pack.levels; s++) {
+        if (pack_arena(pack.level[s].arena) < 0) return pack.level[s].arena;
+        for (int b = 0; b < pack.level[s].bosses; b++)
+            if (pack_car(pack.level[s].boss[b]) < 0) return pack.level[s].boss[b];
+    }
+    return NULL;
+}
+static void pack_tour_make(CustomTour *t)
+{
+    *t = *battle_tour(); /* (the Versus rows: not read) */
+    memset(t->stage, 0, sizeof t->stage);
+    t->stages = pack.levels;
+    t->difficulty = pack_difficulty;
+    t->roster = 0xFFFu; /* (past the pack's own drivers: the regular ones) */
+    t->player_lives = t->cpu_lives = 0;
+    for (int s = 0; s < pack.levels && s < TOUR_STAGES_MAX; s++) {
+        int a = pack_arena(pack.level[s].arena);
+        t->stage[s].arena = a > 0 ? a : 0;
+        t->stage[s].enemies = pack.level[s].enemies;
+        t->stage[s].bosses = pack.level[s].bosses;
+        for (int b = 0; b < TOUR_BOSSES_MAX; b++) t->stage[s].boss[b] = b < pack.level[s].bosses ? pack_car(pack.level[s].boss[b]) : -1;
+    }
+}
+int mod_cars_human_car(int h); /* vplus/mod_cars.c */
+int mod_car_is_character(int number);
+/* a stage's n computer cars: the pack's drivers at random, each once, never a player's car or its other look */
+static void pack_opponents(int *out, int n)
+{
+    int pool[TOUR_PACK_CARS], k = 0, humans = play_players > 1 ? play_players : 1;
+    for (int i = 0; i < pack.opponents_n; i++) {
+        int car = pack_car(pack.opponents[i]), taken = car < 0;
+        for (int h = 0; h < humans; h++) {
+            int mine = mod_cars_human_car(h);
+            taken |= mine == car || (!mod_car_is_character(mine) && !mod_car_is_character(car) && mod_car_base(mine) == mod_car_base(car));
+        }
+        if (!taken) pool[k++] = car;
+    }
+    for (int i = 0; i < BATTLE_OPPONENT_SLOTS; i++) {
+        out[i] = -1; /* (more enemies than drivers: the game's, at random) */
+        if (i >= n || !k) continue;
+        int p = (int)SDL_rand(k);
+        out[i] = pool[p];
+        pool[p] = pool[--k];
+    }
+}
+/* the ending of a driver (by car number): its own name's; a skin's: its car's; else the pack's "default"; -1 none */
+static int pack_ending_named(const char *name)
+{
+    for (int i = 0; i < pack.endings_n; i++)
+        if (!SDL_strcasecmp(pack.ending[i].driver, name)) return i;
+    return -1;
+}
+static int pack_ending_of(int car)
+{
+    int mod_car_index(int number), e = -1; /* vplus/mod_cars.c */
+    if (car >= 0x20 && mods_get(mod_car_index(car))) e = pack_ending_named(mods_get(mod_car_index(car))->id);
+    if (e < 0 && !mod_car_is_character(car)) e = pack_ending_named(profile_character_name(mod_car_base(car)));
+    return e >= 0 ? e : pack_ending_named("default");
+}
+static void pack_ending_key(int e, char key[33]) /* in the profile: the pack's uid and the ending's file, as a mod's uid */
+{
+    const Mod *m = mods_get(pack_mod);
+    uint32_t h = 2166136261u;
+    for (const char *p = pack.ending[e].file; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
+    uint32_t u = 2166136261u;
+    for (const char *p = m ? m->uid : ""; *p; p++) u = (u ^ (uint8_t)*p) * 16777619u;
+    snprintf(key, 33, "%08x%08x%.16s", u, h, m && strlen(m->uid) == 32 ? m->uid + 16 : "0000000000000000");
+}
+static void pack_ending_play(int e, int from_menu)
+{
+    const Mod *m = mods_get(pack_mod);
+    if (!m || e < 0 || e >= pack.endings_n) return;
+    char video[720], text[720], pic[720];
+    SDL_PathInfo info;
+    snprintf(video, sizeof video, "%sending_%s.mpg", m->dir, pack.ending[e].file);
+    snprintf(text, sizeof text, "%sending_%s.txt", m->dir, pack.ending[e].file);
+    snprintf(pic, sizeof pic, "%sending_%s.bmp", m->dir, pack.ending[e].file);
+    if (!SDL_GetPathInfo(pic, &info)) snprintf(pic, sizeof pic, "%sending.bmp", m->dir);
+    int has_video = SDL_GetPathInfo(video, &info), has_text = SDL_GetPathInfo(text, &info);
+    fprintf(stderr, "tournament pack: the ending %s (%s%s)\n", pack.ending[e].file, has_video ? "video " : "", has_text ? "text" : "");
+    if (!from_menu && !has_video) menu_loop_start(); /* (after the last battle: the menus' music under the text) */
+    if (has_video) {
+        movie_begin();
+        ending_video(video);
+        movie_end();
+    }
+    if (has_text) ending_scroll(text, pic);
+}
+static void pack_tour_won(int h)
+{
+    int car = mod_cars_human_car(h), e = pack_ending_of(car);
+    fprintf(stderr, "tournament pack: won by player %d (%s), ending %s\n", h + 1, car_label(car), e < 0 ? "none" : pack.ending[e].file);
+    if (e < 0) return;
+    char key[33];
+    pack_ending_key(e, key);
+    if (h == 0) profile_mod_ending_earn(key, pack.ending[e].driver); /* (player 1's profile, as the Custom Tournament's setup) */
+    pack_ending_play(e, 0);
+}
+static void add_pack_rows(void)
+{
+    static char text[TOUR_PACK_LEVELS][120], ends[TOUR_PACK_CARS][40], off[120];
+    if (!mods_tour_pack(pack_mod, &pack)) return;
+    const char *missing = pack_missing();
+    if (missing) snprintf(off, sizeof off, "Turn on %s first (Options, Mods).", missing);
+    add_page("Start", missing ? PAGE_NONE : PAGE_ACTION, missing ? off : "Choose your car and play the first stage.");
+    rows[row_count - 1].small = 1;
+    rows[row_count - 1].act = ACT_PACK_START;
+    add_choice("Difficulty", "How the computer cars fight.", get_pack_difficulty, set_pack_difficulty, 0, difficulty_values, 3)->small = 1;
+    add(ROW_HEADER, "Stages", NULL);
+    for (int s = 0; s < pack.levels; s++) {
+        int a = pack_arena(pack.level[s].arena), b = pack.level[s].bosses ? pack_car(pack.level[s].boss[0]) : -1;
+        char label[16];
+        snprintf(label, sizeof label, "Stage %d", s + 1);
+        snprintf(text[s], sizeof text[s], "%d %s%s%s%s.", pack.level[s].enemies, pack.level[s].enemies == 1 ? "enemy" : "enemies",
+                 b >= 0 ? ", then " : "", b >= 0 ? car_label(b) : "", pack.level[s].bosses > 1 ? " and another boss" : "");
+        add_locked(label, text[s], a >= 0 ? arena_name(a) : "NOT HERE")->small = 1;
+    }
+    int header = 0;
+    for (int e = 0; e < pack.endings_n; e++) { /* the endings earned, to see again (one file: one row) */
+        int again = 0;
+        for (int q = 0; q < e; q++) again |= !strcmp(pack.ending[q].file, pack.ending[e].file);
+        char key[33];
+        pack_ending_key(e, key);
+        if (again || !profile_mod_ending_earned(key)) continue;
+        if (!header++) add(ROW_HEADER, "Endings", NULL);
+        snprintf(ends[e], sizeof ends[e], "%s", pack.ending[e].driver);
+        int c = pack_car(pack.ending[e].driver);
+        add_page(c >= 0 ? car_label(c) : ends[e], PAGE_ACTION, "Watch this ending again.");
+        rows[row_count - 1].small = 1;
+        rows[row_count - 1].act = ACT_PACK_ENDING;
+        rows[row_count - 1].arg = e;
+    }
 }
 static int net_hosting_versus(void); /* (below, with the server's settings) */
 static void add_tour_rows(void)
@@ -5972,12 +6141,13 @@ static void build(PageId page)
         break;
     }
     case PAGE_MODS: { /* the kinds of mods, a page each (the user's 2026-11-29: a page of ~120 rows held them all) */
-        static char counts[3][8];
-        static const int kinds[3] = {MOD_SKIN, MOD_CHARACTER, MOD_ARENA};
-        static const char *const names[3] = {"Skins", "Vehicles", "Arenas"};
-        static const char *const descs3[3] = {"New looks for the game's cars: turn each on or off.",
+        static char counts[MOD_KINDS][8];
+        static const int kinds[MOD_KINDS] = {MOD_SKIN, MOD_CHARACTER, MOD_ARENA, MOD_TOURNAMENT};
+        static const char *const names[MOD_KINDS] = {"Skins", "Vehicles", "Arenas", "Tournaments"};
+        static const char *const descs3[MOD_KINDS] = {"New looks for the game's cars: turn each on or off.",
                                               "Cars of their own, after the game's in car select: turn each on or off.",
-                                              "New arenas, in every arena list: turn each on or off."};
+                                              "New arenas, in every arena list: turn each on or off.",
+                                              "Ready-made tournaments, in Local Play (Tournament, Mod Tournaments): turn each on or off."};
         add_choice("Use mods", "Off: no mods, and your choices are kept for when it's on again. Servers you join still use theirs.",
                    get_use_mods, set_use_mods, 0, onoff_values, 2);
         Row *rc = add_choice("Mod Cars in Random", "On: Random computer drivers can be mod cars, in Challenge Match, Custom "
@@ -5989,7 +6159,7 @@ static void build(PageId page)
         rc = add_choice("Skin Portraits", "On: car select shows a skin's own driver portrait. Off: its car's driver.",
                         get_skin_portraits, set_skin_portraits, 0, onoff_values, 2);
         rc->locked = !mods_used();
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < MOD_KINDS; k++) {
             int n = 0;
             for (int i = 0; i < mods_count(); i++) n += mods_get(i)->kind == kinds[k];
             snprintf(counts[k], sizeof counts[k], "%d", n);
@@ -6023,9 +6193,8 @@ static void build(PageId page)
                          "Custom Tournament, and Random.", m->author[0] ? ", by " : "", m->author, m->version[0] ? ", version " : "",
                          m->version);
             else
-                snprintf(descs[i], sizeof descs[i], "%s%s%s%s. Not playable yet: this game version only checks it.",
-                         m->author[0] ? "By " : "", m->author, m->author[0] && m->version[0] ? ", version " : m->version[0] ? "Version " : "",
-                         m->version);
+                snprintf(descs[i], sizeof descs[i], "A tournament%s%s%s%s. It is in Local Play: Tournament, Mod Tournaments.",
+                         m->author[0] ? ", by " : "", m->author, m->version[0] ? ", version " : "", m->version);
             Row *r = m->ok && !m->alt ? add_choice(m->name[0] ? m->name : m->id, descs[i], get_mod_on, set_mod_on, i, onoff_values, 2)
                            : add_choice(m->name[0] ? m->name : m->id, descs[i], get_zero, set_none, i, m->ok ? server_copy : unavailable, 1);
             r->small = 1;
@@ -6303,6 +6472,24 @@ static void build(PageId page)
         if (!vp_on(VP_PASSWORDS_OFF) && play_players == 1)
             add_page("Password", PAGE_PASSWORD, "Go on from a level with its password.");
         add_page("Custom Tournament", PAGE_CUSTOM_TOUR, "Your own tournament: its arenas, enemies, difficulty and lives.");
+        for (int i = 0; i < mods_count(); i++) /* (only with a tournament pack on: MODDING.md 7) */
+            if (mods_get(i)->kind == MOD_TOURNAMENT && mods_get(i)->ok && mod_on(mods_get(i))) {
+                add_page("Mod Tournaments", PAGE_MOD_TOURS, "Ready-made tournaments from your mods, with their own endings.");
+                break;
+            }
+        break;
+    case PAGE_MOD_TOURS: /* the tournament packs that are on */
+        for (int i = 0; i < mods_count(); i++) {
+            static char by[MODS_MAX][120];
+            const Mod *m = mods_get(i);
+            if (m->kind != MOD_TOURNAMENT || !m->ok || !mod_on(m)) continue;
+            snprintf(by[i], sizeof by[i], "A mod tournament%s%s.", m->author[0] ? " by " : "", m->author);
+            add_page(m->name[0] ? m->name : m->id, PAGE_TOUR_PACK, by[i]);
+            rows[row_count - 1].arg = i;
+        }
+        break;
+    case PAGE_TOUR_PACK:
+        add_pack_rows();
         break;
     case PAGE_PASSWORD: /* drawn as its six symbols (draw_password) */
         add_page("Password", PAGE_ACTION, "Up and Down: a symbol. Left and Right: the next one. X: go.");
@@ -9925,7 +10112,7 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                       : page == PAGE_AUDIO && bg_audio.px ? &bg_audio
                       : NET_PAGE(page) && bg_network.px ? &bg_network
                       : NET_PAGE(page) && bg_options.px ? &bg_options /* (PS1 only: no network picture; the user's pick) */
-                      : (page == PAGE_ONE_PLAYER || page == PAGE_TOURNAMENT) && bg_single.px ? &bg_single
+                      : (page == PAGE_ONE_PLAYER || page == PAGE_TOURNAMENT || page == PAGE_MOD_TOURS) && bg_single.px ? &bg_single
                                                           : &bg_glass;
     if (base_bg != bg || base_sides != settings_video.menu_sides || base.w != c->w || base.h != c->h) {
         if (!image_resize(&base, c->w, c->h))
@@ -9961,7 +10148,8 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                                         : page == PAGE_TWO_PLAYER && play_players == 4 ? "4 PLAYERS"
                                         : page == PAGE_NET_MODE && net_lan ? "LAN"
                                         : page == PAGE_CUSTOM_TOUR && net_hosting_versus() ? "VERSUS TOURNAMENT"
-                                        : page == PAGE_MOD_LIST ? (mod_list_kind == MOD_SKIN ? "SKINS" : mod_list_kind == MOD_CHARACTER ? "VEHICLES" : "ARENAS")
+                                        : page == PAGE_MOD_LIST ? (mod_list_kind == MOD_SKIN ? "SKINS" : mod_list_kind == MOD_CHARACTER ? "VEHICLES" : mod_list_kind == MOD_ARENA ? "ARENAS" : "TOURNAMENTS")
+                                        : page == PAGE_TOUR_PACK && mods_get(pack_mod) ? mods_get(pack_mod)->name
                                         : page_titles[page]);
     for (char *q = title; *q; q++) *q = (char)toupper((unsigned char)*q);
     if ((page == PAGE_NET_SERVER && (!naming.active || naming.game_type == 4)) || page == PAGE_LOBBY)
@@ -11360,6 +11548,14 @@ static int run(PageId start)
                     result = LOCAL_CUSTOM_TOUR;
                     closing_sound();
                     open = 0;
+                } else if (r->act == ACT_PACK_START) {
+                    result = LOCAL_PACK_TOUR;
+                    closing_sound();
+                    open = 0;
+                } else if (r->act == ACT_PACK_ENDING) { /* an ending earned, again */
+                    pack_ending_play(r->arg, 1);
+                    prev = 0xFFFF;
+                    Psyz_VideoSetDisplayRGB24Fill(1);
                 } else if (r->act == ACT_SURVIVAL_START) {
                     result = LOCAL_SURVIVAL;
                     closing_sound();
@@ -11609,6 +11805,7 @@ static int run(PageId start)
             } else if (r->kind == ROW_PAGE && (pressed & (B_CROSS | B_START)) && r->page >= 0) {
                 opened_from[r->page] = sel;
                 came_from[r->page] = (int)page;
+                if (r->page == PAGE_TOUR_PACK) pack_mod = r->arg; /* (Tournament: the pack chosen) */
                 if (r->page == PAGE_MOD_LIST) mod_list_kind = r->arg; /* (Options > Mods: the kind chosen) */
                 if (r->page == PAGE_REPLAY) rp_sel = r->arg, rp_from = 0; /* (Options > Replays: the one chosen, from its start) */
                 if (r->page == PAGE_CONTROLS && (page == PAGE_LOBBY_PLAYER || page == PAGE_NET_PLAYER)) { /* a lobby's: that
@@ -11700,7 +11897,7 @@ static int run(PageId start)
         if ((int)page != slide_page) { /* a Local Play menu opens: its items slide in, as the game's */
             slide_page = (int)page;
             slide_left = (page == PAGE_PLAYERS || page == PAGE_ONE_PLAYER || page == PAGE_TOURNAMENT ||
-                          page == PAGE_TWO_PLAYER) ? SLIDE_FRAMES : 0;
+                          page == PAGE_TWO_PLAYER || page == PAGE_MOD_TOURS) ? SLIDE_FRAMES : 0;
         }
         /* the animations by the clock (60 steps a second), not by the frames drawn: a slow frame (a 4K screen) skipped
          * ahead instead of stretching them out (the user's: the slide-ins and the arena turn slow and laggy) */
@@ -13102,6 +13299,8 @@ static struct {
     int versus;                        /* an online Versus Tournament: the players against each other, 1 life a stage,
                                         * points by place (vplus/fixes.c vp_versus_score), a player drives the boss */
     int car[16];                       /* (versus) each human's own car (a boss stage's driver gets the boss's) */
+    int pack;                          /* a tournament pack's (Local Play): its setup is battle_tour(), its opponents and
+                                        * endings the pack's */
 } trun;
 static int tour_running(void) { return trun.on; }
 static void carry_clear(void);
@@ -13166,8 +13365,21 @@ static void tour_end(void)
     results_items[0] = results_items[1] = NULL;
     results_title_tour[0] = 0;
     if (netplay_in_match()) { battle_tour_override(NULL); netplay_each_battle(0); } /* (online: the server's lobby next) */
-    else tour_returning = 1;
+    else {
+        if (trun.pack) battle_tour_override(NULL);
+        tour_returning = trun.pack ? 2 : 1;
+    }
+    trun.pack = 0;
     fprintf(stderr, "custom tournament: over\n");
+}
+static void pack_tour_begin(void)
+{
+    static CustomTour t; /* (battle_tour() while it runs) */
+    pack_tour_make(&t);
+    battle_tour_override(&t);
+    tour_begin();
+    trun.pack = 1;
+    fprintf(stderr, "tournament pack: %s\n", mods_get(pack_mod)->name);
 }
 int vp_lives_left(int p); /* fixes.c */
 /* a stage played out (the game's result r): its results screen, then the next stage, this one again, or out */
@@ -13266,6 +13478,10 @@ static void tour_stage_end(int r, int mode)
         static const char *const finish[1] = {"FINISH"};
         menu_keep_frame = 1;
         tournament_menu(results_title_tour, finish, 1);
+    }
+    if (last && trun.pack && !online) { /* the winner's ending (the final battle's, if one is left) */
+        int h = 0, ai = -1;
+        if (!trun.duel || (vp_duo_winner(&h, &ai) && h >= 0)) pack_tour_won(h);
     }
     script = saved_script;
     trun.next = TOUR_NEXT_NONE;
@@ -14166,7 +14382,7 @@ static uint32_t local_play_from(int two_menu)
     battle_live = 0;
     if (two_menu) {
         play_players = group_players;
-        if (back) run_open_on = tour_return ? PAGE_CUSTOM_TOUR : survival_on ? PAGE_SURVIVAL : PAGE_LOBBY;
+        if (back) run_open_on = tour_return ? (tour_return == 2 ? PAGE_TOUR_PACK : PAGE_CUSTOM_TOUR) : survival_on ? PAGE_SURVIVAL : PAGE_LOBBY;
         r = run(PAGE_TWO_PLAYER);
         if (r == LOCAL_BACK) r = LOCAL_TWO_PLAYERS; /* to the sign-in */
     } else if (local_from_title && !back) { /* from the title: the players sign in first (1-4, as Network Play) */
@@ -14174,7 +14390,7 @@ static uint32_t local_play_from(int two_menu)
         r = LOCAL_TWO_PLAYERS;
     } else { /* 1 player, back from a match (or its car select): the 1 Player menu, O to the sign-in */
         local_from_title = 0;
-        if (back) run_open_on = tour_return ? PAGE_CUSTOM_TOUR : survival_on ? PAGE_SURVIVAL : PAGE_LOBBY;
+        if (back) run_open_on = tour_return ? (tour_return == 2 ? PAGE_TOUR_PACK : PAGE_CUSTOM_TOUR) : survival_on ? PAGE_SURVIVAL : PAGE_LOBBY;
         r = run(PAGE_ONE_PLAYER);
         if (r == LOCAL_BACK) r = LOCAL_TWO_PLAYERS;
     }
@@ -14241,9 +14457,10 @@ static uint32_t local_play_from(int two_menu)
         four_setup(play_players, -1, -1);
         survival_pick = 1;
     }
-    if (r == LOCAL_CUSTOM_TOUR) { /* a custom tournament: its first stage, as a Challenge Match (the cars chosen once) */
+    if (r == LOCAL_CUSTOM_TOUR || r == LOCAL_PACK_TOUR) { /* a custom tournament: its first stage, as a Challenge Match (the cars chosen once) */
         if (play_players > 2) { four_setup(play_players, -1, -1); survival_pick = 1; }
-        tour_begin();
+        if (r == LOCAL_PACK_TOUR) pack_tour_begin();
+        else tour_begin();
         return battle_start(0);
     }
     if (r == LOCAL_BATTLE || r == LOCAL_SURVIVAL)
@@ -18507,6 +18724,7 @@ void ui_AiSelect(CPU *c)
         test_opps = strchr(test_opps, ',');
         test_opps = test_opps ? test_opps + 1 : NULL;
     }
+    if (trun.on && trun.pack) pack_opponents(battle_match()->opponent, mem_r8(&M.cpu, S + 5)); /* (a pack: its own drivers) */
     const MatchSetup *b = battle_match();
     unsigned drivers = trun.on ? battle_tour()->roster : battle_match_type()->drivers;
     if (!trun.on) /* Challenge Match: the bosses by their own rows (Minion in random, Dark Tooth in random) */
@@ -18679,22 +18897,22 @@ void ui_AiSelect(CPU *c)
     int first = n, nb = 0;
     for (int bi = 0; ts && bi < ts->bosses && bi < TOUR_BOSSES_MAX; bi++) {
         int car = ts->boss[bi];
-        if (car < 0 || car > TOUR_DARK_TOOTH) continue;
-        int dt = car == TOUR_DARK_TOOTH;
+        if (car < 0 || (car > TOUR_DARK_TOOTH && car < 0x20) || car >= 0x20 + 128) continue; /* (a pack's: a mod car too) */
+        int dt = car == TOUR_DARK_TOOTH, *seen = car >= 0x20 ? &used_mod[car - 0x20] : &used[car];
         if (dt && (!port_config_on() || (!cars_banks() && level < 13 && boss_room[level] <= everyone + nb))) {
             fprintf(stderr, "custom tournament: no room for Dark Tooth here\n");
             continue;
         }
-        if (everyone + nb >= CARS_MAX || n + nb >= cars_ai_max() || (!used[car] && !dt && types >= cars_arena_types(level))) {
-            fprintf(stderr, "custom tournament: no room for the boss %s\n", profile_character_name(car));
+        if (everyone + nb >= CARS_MAX || n + nb >= cars_ai_max() || (!*seen && !dt && types >= cars_arena_types(level))) {
+            fprintf(stderr, "custom tournament: no room for the boss %s\n", car_label(car));
             continue;
         }
         guest_call(GA(0x80137854u), S, (uint32_t)(n + nb), (uint32_t)car, 0);
-        types += !used[car];
-        used[car] = 1;
+        types += !*seen;
+        *seen = 1;
         tour_dt_boss |= dt;
         nb++;
-        fprintf(stderr, "custom tournament: the boss %s (opponent %d, parked)\n", profile_character_name(car), n + nb);
+        fprintf(stderr, "custom tournament: the boss %s (opponent %d, parked)\n", car_label(car), n + nb);
     }
     if (nb) {
         guest_call(GA(0x80137918u), S, (uint32_t)(n + nb), 0, 0);
@@ -21562,6 +21780,77 @@ static int video_skip(void) /* a press of X, Start or Circle half a second in (s
     uint16_t b = input_skip_buttons(), pressed = (uint16_t)(b & ~video_prev);
     video_prev = b;
     return !script && M.live_input && M.vblanks > video_start + 30 && (pressed & (B_CROSS | B_START | B_CIRCLE));
+}
+/* a tournament pack's ending: its video */
+static void ending_video(const char *path)
+{
+    video_start = M.vblanks;
+    video_prev = input_skip_buttons();
+    mod_video_play(path, video_skip);
+    Psyz_VideoSetDisplayRGB24(NULL, 0, 0);
+}
+/* its text, rolling up over its picture (as Twisted Metal's endings): the file's own lines; ends by itself, or with X,
+ * Start or Circle after 2 seconds (scripted tests: 3 seconds, a frame saved to TM2PC_ENDING_SHOT) */
+static void ending_scroll(const char *text_path, const char *pic_path)
+{
+    PsyzSize size = Psyz_VideoGetDisplaySize();
+    int w = size.w, h = size.h;
+    if (h > 1080) w = (int)((int64_t)w * 1080 / h), h = 1080; /* (a frame each VBlank: shown scaled) */
+    char *story = calloc(1, 64 * 1024 + 1);
+    FILE *f = fopen(text_path, "rb");
+    if (story && f) story[fread(story, 1, 64 * 1024, f)] = 0;
+    if (f) fclose(f);
+    static char lines[160][160];
+    Image back = {0}, black = {0}, white = {0}, canvas = {0};
+    float k = h / 480.0f;
+    if (w / 640.0f < k) k = w / 640.0f;
+    int bs = (int)(24 * k), line_h = (int)(31 * k), n = 0, wide = 0;
+    if (story && text_ready() && w > 0 && h > 0) wrap_lines(story, (int)(580 * k), bs, lines, 160, &n);
+    for (int i = 0; i < n; i++) if (text_width(lines[i], bs) > wide) wide = text_width(lines[i], bs);
+    int pad = (int)(10 * k), sw = wide + 2 * pad, sh = n * line_h + 2 * pad, sx = (w - sw) / 2;
+    if (n && image_resize(&back, w, h) && image_resize(&canvas, w, h) && image_resize(&black, sw, sh) && image_resize(&white, sw, sh)) {
+        memset(back.px, 0, (size_t)w * h * 3);
+        Image pic = image_load_bmp(pic_path);
+        if (pic.px) draw_contain(&back, &pic, 0, 0, w, h);
+        image_free(&pic);
+        draw_darken_x(&back, 0, 0, w, h, 80, 80);
+        /* the whole text once, on black and on white: each pixel's color and how much of the picture shows through */
+        memset(black.px, 0, (size_t)sw * sh * 3);
+        memset(white.px, 255, (size_t)sw * sh * 3);
+        for (int i = 0; i < n; i++) {
+            text_draw(&black, lines[i], pad, pad + i * line_h, bs, WHITE);
+            text_draw(&white, lines[i], pad, pad + i * line_h, bs, WHITE);
+        }
+        Psyz_VideoSetDisplayRGB24Fill(1);
+        uint64_t start = M.vblanks;
+        uint16_t prev = input_skip_buttons();
+        for (;;) {
+            int t = (int)(M.vblanks - start), at = (int)((440 - t * 0.6f) * k); /* (36 of 480 lines a second) */
+            if (at + sh < 0) break;
+            memcpy(canvas.px, back.px, (size_t)w * h * 3);
+            int fade = (int)(40 * k) + 1;
+            for (int y = at < 0 ? -at : 0; y < sh && at + y < h; y++) {
+                int dy = at + y, a = dy < fade ? dy * 256 / fade : h - 1 - dy < fade ? (h - 1 - dy) * 256 / fade : 256;
+                const uint8_t *b = black.px + (size_t)y * sw * 3, *wp = white.px + (size_t)y * sw * 3;
+                uint8_t *d = canvas.px + ((size_t)dy * w + (sx > 0 ? sx : 0)) * 3;
+                for (int x = 0; x < sw * 3 && x < w * 3; x++) {
+                    int through = wp[x] - b[x];
+                    if (through == 255) continue;
+                    int c = b[x] + d[x] * through / 255;
+                    d[x] = (uint8_t)(d[x] + (c - d[x]) * a / 256);
+                }
+            }
+            Psyz_VideoSetDisplayRGB24(canvas.px, canvas.w, canvas.h);
+            rt_vblank();
+            uint16_t b = input_skip_buttons(), pr = (uint16_t)(b & ~prev);
+            prev = b;
+            if (script || !M.live_input ? t > 400 : t > 120 && (pr & (B_CROSS | B_START | B_CIRCLE))) break;
+        }
+        if (getenv("TM2PC_ENDING_SHOT")) image_save_bmp(&canvas, getenv("TM2PC_ENDING_SHOT"));
+        display_to_game(&canvas);
+    }
+    free(story);
+    image_free(&back), image_free(&black), image_free(&white), image_free(&canvas);
 }
 void ui_mod_ending(int number)
 {

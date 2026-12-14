@@ -70,7 +70,7 @@ they travel online. Written to be reviewed with the user before anything is buil
 | **Character** | a new driver and car: stats, a special, art, sounds, an ending | yes |
 | **Skin** | another look for an existing car: same stats, special, sounds and hit box | yes |
 | **Arena** | a new map: geometry, textures, routes for computer cars, pickups, start points | yes |
-| **Tournament pack** | a ready-made tournament: arenas in order, roster, bosses, text between levels, endings | yes |
+| **Tournament pack** | a ready-made tournament: arenas in order, opponents, bosses, endings | yes |
 | Game type, textures of existing arenas, music packs | | later |
 
 **Mods are data only.** A mod holds pictures, models, sounds, movies and text files the game reads; never programs or
@@ -148,7 +148,7 @@ character's target panel name: its first 15). Keep the start of a long name mean
   - characters: every car select, the opponent pickers (Challenge Match, Survival, Custom Tournament), Random;
   - skins: a choice on the car's page in car select (the original look or the skins that are on);
   - arenas: every arena list (Challenge Match, Survival, Custom Tournament), Random;
-  - tournament packs: Local Play's Tournament menu (section 7).
+  - tournament packs: Local Play's Tournament menu, Mod Tournaments (section 7).
 - Two skins for the same car are fine (both choosable). Two folders of the same mod (the same `uid`): the first is
   used and the other is grayed with the reason (section 2).
 - The choice is kept in `tm2pc.ini` (`[mods]`), for every profile on the PC.
@@ -285,27 +285,41 @@ Local Play > Tournament gains two entries:
   of enemies per arena (or random), which arenas end with a boss and who it is (mod characters included), the
   difficulty and lives. Kept per profile, several saved. No endings unlocked (it shows the winner's portrait).
   Online's versus tournament will use the same settings.
-- **Tournament packs** (mods, `mods/tournaments/`): everything set by the pack: arena order, the roster (who can be
-  picked, mod characters included), enemies and bosses per level, text and pictures between levels, endings per
-  character (section 6). A pack shows up as its own entry once it is on. Progress (levels reached, endings earned) is
-  kept per profile and per pack.
+- **Mod Tournaments** (tournament packs, `mods/tournaments/`): shown once a pack is on, with each pack under its name.
+  Everything is set by the pack: the arenas in order, the enemies and bosses of each stage, the drivers the computer cars
+  are drawn from, and an ending per driver. It runs as a Custom Tournament does (1 to 4 players, lives carried, the
+  final battle between the players at the end); the player sets the difficulty. Endings earned are kept in player 1's
+  profile and can be watched again on the pack's page. Built 2026-12-14; Local Play only so far.
 
 `tournaments/<pack>/mod.ini`:
 
 ```
+[mod]
+...                                                 ; as every mod; requires = the arenas and bosses it needs
 [tournament]
-name = Twisted Metal 1
-drivers = tm1-crimson-fury, tm1-mr-grimm, ...       ; the roster (original cars by name, mods by id)
-levels = 6
+levels = 6                                          ; 1 to 8
+drivers = any                                       ; who the players may pick: every driver (a list: to come)
+opponents = tm1-sweet-tooth, Twister, ...           ; the computer cars are drawn from these, each once a stage, never a
+                                                    ; player's own car (none, or too few for a stage: the regular drivers)
 [level1]
-arena = tm1-suburbs
-enemies = 3
-boss =                                              ; or a driver
-text = level1.txt                                   ; shown before the level (optional picture: level1.bmp)
+arena = tm1-arena                                   ; an arena mod's id, or an arena's name (Los Angeles)
+enemies = 1                                         ; 1 to 15 (the arena's room caps it)
+boss = tm1-minion                                   ; optional, one or two: they arrive once the enemies are out
 ...
 [endings]
-tm1-crimson-fury = endings/crimson_fury/            ; a movie or pictures (section 6)
+Sweet Tooth = sweet-tooth                           ; <driver> = <name>: ending_<name>.txt, .mpg, .bmp
+tm1-darkside = darkside
+default = everyone                                  ; optional: every driver without one
 ```
+
+**Drivers** are written as a car mod's id, or a game car's name. A skin without an ending of its own gets its car's, so
+`Sweet Tooth = ...` is for Sweet Tooth and every skin of his.
+
+**An ending** is a video (`ending_<name>.mpg`, as section 6's), a text (`ending_<name>.txt`: its lines roll up over the
+picture as written), or both, the video first. The picture is `ending_<name>.bmp`, else the pack's `ending.bmp`
+(640 x 480). File names: lowercase letters, digits, `-`, and `_`, 31 letters at most.
+
+`tools/tm1/tournament.py` makes one from a player's own Twisted Metal 1 disc, after `arenas.py` and `characters.py`.
 
 ## 8. Arenas
 

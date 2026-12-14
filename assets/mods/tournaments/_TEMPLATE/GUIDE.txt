@@ -1,0 +1,49 @@
+Making a tournament
+===================
+
+A tournament is a list of stages: an arena, its enemies, and a boss if you want one. It can use the game's arenas and
+drivers, and mods. Players find it in Local Play: Tournament, Mod Tournaments. It plays with 1 to 4 players, with lives
+and weapons carried from stage to stage.
+
+1. Run in the game's folder:  OpenTM2.exe --new-mod tournament my-tournament
+2. Edit mods\tournaments\my-tournament\mod.ini (below).
+3. Check it:  OpenTM2.exe --check-mod mods\tournaments\my-tournament
+
+
+mod.ini
+-------
+    requires = my-arena, my-boss    ; the arena and car mods it can't do without (their ids)
+
+    [tournament]
+    levels = 3                      ; 1 to 8
+    drivers = any                   ; who the players may pick: every driver, the only choice for now
+    opponents = Roadkill, my-car    ; the enemies are drawn from these at random, each once a stage, and never a
+                                    ; player's own car. With none, or too few for a stage: the regular drivers
+
+    [level1]                        ; one of these for each stage
+    arena = Los Angeles             ; an arena's name, or an arena mod's id
+    enemies = 2                     ; 1 to 15 (an arena with less room has fewer)
+    boss = Minion                   ; optional, one or two (Minion, Dark Tooth): they arrive once the enemies are out
+
+A driver is a game car's name (Sweet Tooth, Mr. Grimm, Outlaw 2) or a car mod's id.
+
+
+Endings
+-------
+Optional. Each driver can have an ending, shown when a player wins the last stage with them:
+
+    [endings]
+    Sweet Tooth = sweet-tooth       ; a driver = the name of the ending's files
+    default = everyone              ; every driver without one
+
+For the name sweet-tooth, the files in your folder are:
+
+    ending_sweet-tooth.txt          the story: its lines roll up the screen as you wrote them (about 30 letters a line)
+    ending_sweet-tooth.mpg          a video, at most 2 minutes (characters/_TEMPLATE/GUIDE.txt, "The ending", says how
+                                    to make one). With a story too, the video plays first
+    ending_sweet-tooth.bmp          the picture behind the story, 640 x 480. Without it: ending.bmp, for every driver
+
+A driver with an ending needs the story or the video. A skin without an ending of its own gets its car's. The endings a
+player has earned can be watched again on the tournament's page.
+
+Use your own text, pictures, and videos, or ones you are allowed to share.

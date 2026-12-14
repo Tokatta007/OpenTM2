@@ -62,6 +62,11 @@ static const Mod *skin_of(int number) /* a car number's skin, else NULL */
     int m = number - FIRST;
     return m >= 0 && m < mod_cars_count() ? mods_get(skin_mod[m]) : NULL;
 }
+int mod_car_index(int number) /* its mod in the mods list, -1 */
+{
+    int m = number - FIRST;
+    return m >= 0 && m < mod_cars_count() ? skin_mod[m] : -1;
+}
 int vp_dt_player_offered(void); /* fixes.c: Dark Tooth in car select */
 int mod_car_base(int number) /* a car number's base: itself below 0x20 (LOOK_DT2: Dark Tooth), a skin's base, else -1 */
 {

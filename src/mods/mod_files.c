@@ -46,9 +46,9 @@ int mod_file_allowed(int kind, const char *name)
             if (!strcmp(list[i], name)) return 1;
         return 0;
     }
-    /* a tournament pack: mod.ini, and its texts and pictures between levels (level1.txt, level1.bmp, ending.bmp ...) */
+    /* a tournament pack: mod.ini, and its endings (ending_<driver>.txt, .bmp, .mpg; ending.bmp every driver's) */
     const char *dot = strrchr(name, '.');
-    return !strcmp(name, "mod.ini") || (dot && (!strcmp(dot, ".txt") || !strcmp(dot, ".bmp")));
+    return !strcmp(name, "mod.ini") || (dot && (!strcmp(dot, ".txt") || !strcmp(dot, ".bmp") || !strcmp(dot, ".mpg")));
 }
 static long file_limit(const char *name) /* bytes */
 {

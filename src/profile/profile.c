@@ -1383,6 +1383,14 @@ void profile_mod_tournament_won(const char *uid, const char *who, int difficulty
     profile_save();
     fprintf(stderr, "profile %s: earned %s's ending (a mod's)\n", name, who);
 }
+/* a tournament pack's ending (its key in [mod_endings]): no tournament win counted (that is the game's tournament) */
+void profile_mod_ending_earn(const char *key, const char *who)
+{
+    if (!profile_signed_in() || profile_mod_ending_earned(key)) return;
+    mod_ending_add(key);
+    profile_save();
+    fprintf(stderr, "profile %s: earned %s's ending (a tournament pack's)\n", name, who);
+}
 static void as_profile(const char *other, const char *uid, const char *who, int difficulty)
 {
     char me[sizeof name];

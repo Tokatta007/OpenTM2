@@ -76,6 +76,20 @@ int mods_new(const char *kind, const char *id);
 /* Options > Mods: each mod's switch, kept in tm2pc.ini's [mods] by its uid (a new mod is on). A mod is used when it
  * has no problem and is on. mods_generation changes with every switch (the users rebuild their lists). */
 int mod_on(const Mod *m);
+
+/* A tournament pack's setup ([tournament], [level1].., [endings] in its mod.ini, MODDING.md 7), as written: drivers are a
+ * game car's name ("Sweet Tooth") or a car mod's id, arenas an arena's name ("Los Angeles") or an arena mod's id (who
+ * plays it finds them: ui/options.c) */
+enum { TOUR_PACK_LEVELS = 8, TOUR_PACK_CARS = 32, TOUR_PACK_NAME = 48 };
+typedef struct {
+    int levels;
+    struct { char arena[TOUR_PACK_NAME]; int enemies; char boss[2][TOUR_PACK_NAME]; int bosses; } level[TOUR_PACK_LEVELS];
+    char opponents[TOUR_PACK_CARS][TOUR_PACK_NAME]; /* the computer cars are drawn from these (none: the regular drivers) */
+    int opponents_n;
+    struct { char driver[32], file[24]; } ending[TOUR_PACK_CARS]; /* a driver's ending: ending_<file>.txt / .bmp / .mpg */
+    int endings_n;
+} TourPack;
+int mods_tour_pack(int i, TourPack *out); /* mod i's: 1 if it is a tournament pack and could be read */
 void mod_set_on(int i, int on); /* (saves [mods]) */
 int mods_generation(void);
 /* Options > Mods: Random computer drivers include the characters that are on (Challenge Match, Custom Tournament and
