@@ -46,8 +46,10 @@ int mod_file_allowed(int kind, const char *name)
             if (!strcmp(list[i], name)) return 1;
         return 0;
     }
-    /* a tournament pack: mod.ini, and its endings (ending_<driver>.txt, .bmp, .mpg; ending.bmp every driver's) */
+    /* a tournament pack: mod.ini, and its endings (ending_<driver>.txt, .bmp, .mpg; ending.bmp every driver's), its credits (credits.txt, credits.bmp) and its song */
     const char *dot = strrchr(name, '.');
+    static const char *const songs[] = {"music.wav", "music.mp3", "music.flac", "music.ogg"}; /* (under its endings) */
+    for (int i = 0; i < 4; i++) if (!strcmp(name, songs[i])) return 1;
     return !strcmp(name, "mod.ini") || (dot && (!strcmp(dot, ".txt") || !strcmp(dot, ".bmp") || !strcmp(dot, ".mpg")));
 }
 static long file_limit(const char *name) /* bytes */

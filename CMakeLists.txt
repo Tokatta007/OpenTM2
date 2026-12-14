@@ -182,6 +182,7 @@ add_executable(tm2pc
     src/vplus/dt_flames.c
     src/music/music.c
     src/music/decoders.c
+    src/music/encode.c
     src/settings.c
     src/profile/profile.c
     src/profile/profile_hooks.c

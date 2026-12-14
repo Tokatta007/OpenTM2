@@ -43,7 +43,14 @@ For the name sweet-tooth, the files in your folder are:
                                     to make one). With a story too, the video plays first
     ending_sweet-tooth.bmp          the picture behind the story, 640 x 480. Without it: ending.bmp, for every driver
 
-A driver with an ending needs the story or the video. A skin without an ending of its own gets its car's. The endings a
-player has earned can be watched again on the tournament's page.
+A driver with an ending needs the story or the video. A skin without an ending of its own gets its car's. A driver with
+no ending at all gets the game's "you won" video. The endings a player has earned can be watched again on the
+tournament's page.
+
+After the ending, if they are in your folder:
+
+    credits.txt                     the credits: they roll up the screen, each line centered
+    credits.bmp                     the picture behind them, 640 x 480
+    music.wav (.mp3, .ogg, .flac)   the song under the story and the credits, at most 16 MB. Without it: the menus' song
 
 Use your own text, pictures, and videos, or ones you are allowed to share.

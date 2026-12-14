@@ -122,11 +122,13 @@ int music_podium_slot(void) /* the Versus podium's own song (its slot), or -1: t
             return *slots[i].setting && SDL_strcasecmp(slots[i].setting, "default") ? i : -1;
     return -1;
 }
+static char pack_song[700]; /* a tournament pack's song in the menus' loop's place (ui/options.c: its endings) */
+void music_pack_song(const char *path) { snprintf(pack_song, sizeof pack_song, "%s", path ? path : ""); }
 int music_menuloop_slot(void) /* the menus' loop's own song (its slot), or -1: the game's loop (default) */
 {
     for (int i = 0; i < SLOT_COUNT; i++)
         if (!SDL_strcasecmp(slots[i].da, "MENULOOP"))
-            return *slots[i].setting && SDL_strcasecmp(slots[i].setting, "default") ? i : -1;
+            return pack_song[0] || (*slots[i].setting && SDL_strcasecmp(slots[i].setting, "default")) ? i : -1;
     return -1;
 }
 void music_showdown_play(int on) { showdown_playing = on; }
@@ -452,6 +454,7 @@ static short *load_stepped(int slot, int step, size_t *frames)
         return NULL;
     const char *set = slots[slot].setting;
     char path[1024];
+    if (pack_song[0] && !step && !SDL_strcasecmp(slots[slot].da, "MENULOOP")) return decode(slot, pack_song, frames);
     if (step < 0 && history_at > 0) {          /* back through the songs played */
         snprintf(path, sizeof path, "%s", history[--history_at]);
         return decode(slot, path, frames);

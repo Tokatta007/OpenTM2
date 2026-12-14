@@ -1,15 +1,15 @@
-"""The team color kit for the Twisted Metal 1 cars: choose by painting which parts of a car take its team's color.
+"""The Twisted Metal 1 cars' team colors, painted by hand: a zip of pictures to paint on, and reading them back.
 
-  team_kit.py make      each car's texture, its mask, and its settings, from your own discs, into cars/<car>/
-  team_kit.py preview   each changed car in the four team colors (cars/<car>/preview.png)
-  team_kit.py send      your masks and settings in one zip (nothing from a disc goes in it)
+  team_kit.py export TM1_DISC TM2_DISC OUT.zip   paint_<car>.png (the texture, 6x, its paint now in magenta) and
+                                                 texture_<car>.png (the texture as it is) for each car
+  team_kit.py import ZIP_OR_FOLDER               its paint_<car>.png -> tools/tm1/team_masks/<car>/mask.png
+  team_kit.py preview TM1_DISC TM2_DISC FOLDER [car ...]   each car in the four team colors, FOLDER/preview_<car>.png
 
-make asks for the two discs the first time (Twisted Metal 1 and 2, USA). A mask is a picture the size of the texture:
-magenta where the paint is, anything else where the car keeps its own colors. With masks in tools/tm1/team_masks, the
-converter (characters.py) uses them in place of its rules (team_paint.py)."""
+Magenta (255, 0, 255) where the team's color goes, any other color where the car's stays. With masks in
+tools/tm1/team_masks, the converter (characters.py) uses them in place of its rules (team_paint.py). The export is
+made of TM1's textures: give it to whoever paints, and never put it in the repository or post it."""
 import math
 import os
-import shutil
 import struct
 import sys
 import tempfile
@@ -187,120 +187,126 @@ def painted_count(lines):
     return int(next(q for q in lines.splitlines() if q.startswith('team_paint')).split('-')[1])
 
 
-def make(root, discs):
-    src = characters.Source(*discs)
+README = """TM1 team colors: pictures to paint on
+
+Each car has two pictures, 6 times their real size:
+  paint_<car>.png     the one to paint. Magenta is where the team's color goes now.
+  texture_<car>.png   the same texture as it is, to look at or copy from
+
+Paint pure magenta (255, 0, 255) where the team's color should go. To take the color away from a part, copy that part
+back from texture_<car>.png. One pixel of the game is a 6 x 6 block here: use a hard brush (the pencil), keep the
+picture's size, and save as PNG with the same name.
+
+Then zip the paint_ pictures you changed and send them back. If a car's color should be stronger, weaker, brighter, or
+darker, just say which. "how they look now.png" shows every car in the four team colors.
+Please keep these private: the textures are from the Twisted Metal 1 disc.
+"""
+SCALE = 6
+
+
+def enlarged(path, w, h, at):
+    rows = []
+    for y in range(h):
+        rows.append(b''.join(bytes(at(x, y)) * SCALE for x in range(w)) * SCALE)
+    png_write(path, w * SCALE, h * SCALE, b''.join(rows))
+
+
+def export(tm1, tm2, out):
+    src = characters.Source(tm1, tm2)
+    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+        top = 'TM1 Team Colors/'
+        z.writestr(top + 'READ ME.txt', README.replace('\n', '\r\n'))
+        looks = []
+        for ident, name in CARS.items():
+            tms = convert(src, ident, os.path.join(tmp, ident))
+            _, w, h, px, pal = pictures_of(tms)[0]
+            split, lines = team_paint.apply(ident, tms)
+            px2, n = pictures_of(split)[0][3], painted_count(lines) if lines else 0
+            pics = {'texture': lambda x, y: rgb8(pal[px[y * w + x]]),
+                    'paint': lambda x, y: MAGENTA if 1 <= px2[y * w + x] <= n else rgb8(pal[px[y * w + x]])}
+            for kind, at in pics.items():
+                p = os.path.join(tmp, '%s_%s.png' % (kind, ident))
+                enlarged(p, w, h, at)
+                z.write(p, top + os.path.basename(p))
+            looks.append(preview_rows(os.path.join(tmp, ident), ident))
+            print('%-18s %d x %d' % (name, w, h))
+        p = os.path.join(tmp, 'look.png')
+        png_write(p, looks[0][0], sum(l[1] for l in looks), b''.join(l[2] for l in looks))
+        z.write(p, top + 'how they look now.png')
+    print(out)
+
+
+def import_masks(src):
+    if os.path.isdir(src):
+        files = {f: open(os.path.join(src, f), 'rb').read() for f in os.listdir(src) if f.lower().endswith('.png')}
+    else:
+        with zipfile.ZipFile(src) as z:
+            files = {os.path.basename(f): z.read(f) for f in z.namelist()
+                     if f.lower().endswith('.png') and not f.startswith('__MACOSX')}
     for ident, name in CARS.items():
-        out = os.path.join(root, 'cars', ident)
-        tms = convert(src, ident, out)
-        _, w, h, px, pal = pictures_of(tms)[0]
-        png_write(os.path.join(out, 'texture.png'), w, h, b''.join(bytes(rgb8(pal[i])) for i in px[:w * h]))
-        if os.path.exists(os.path.join(out, 'mask.png')):
-            print('%-18s its mask is there already: kept' % name)
+        data = files.get('paint_%s.png' % ident)
+        if not data:
             continue
-        split, lines = team_paint.apply(ident, tms)
-        _, _, _, px2, _ = pictures_of(split)[0]
-        n = painted_count(lines) if lines else 0
-        png_write(os.path.join(out, 'mask.png'), w, h, b''.join(bytes(MAGENTA if 1 <= i <= n else (0, 0, 0)) for i in px2[:w * h]))
-        look = team_paint.mask_of(ident)
-        look = look[0] if look else team_paint.RULES[ident][:3]
-        with open(os.path.join(out, 'colors.txt'), 'w', newline='\r\n') as f:
-            f.write('strength = %d\nbrightness = %d\nlift = %d\n' % look)
-        print('%-18s ready' % name)
-    print('\nThe pictures are in the "cars" folder. Next: paint a mask.png, then run Preview.')
-
-
-def preview(root, only):
-    done = 0
-    for ident, name in CARS.items():
-        d = os.path.join(root, 'cars', ident)
-        if (only and ident not in only) or not os.path.exists(os.path.join(d, 'model', 'car.tms')):
+        w, h, rows = team_paint.png_read(data)
+        if w % SCALE or h % SCALE:
+            print('%-18s is %d x %d: not %d times a texture (was it resized?): skipped' % (name, w, h, SCALE))
             continue
-        out = os.path.join(d, 'preview.png')
-        inputs = [os.path.join(d, n) for n in ('mask.png', 'colors.txt')]
-        if not only and os.path.exists(out) and all(os.path.getmtime(i) <= os.path.getmtime(out) for i in inputs if os.path.exists(i)):
-            continue
-        with open(os.path.join(d, 'model', 'car.dmd'), 'rb') as f:
-            tris = triangles(f.read())
-        with open(os.path.join(d, 'model', 'car.tms'), 'rb') as f:
-            tms = f.read()
-        try:
-            tms, lines = team_paint.apply(ident, tms, os.path.join(root, 'cars'))
-            look = team_paint.mask_of(ident, os.path.join(root, 'cars'))
-        except (ValueError, zlib.error, KeyError, UnboundLocalError) as e:
-            print('%-18s its mask.png could not be read: %s' % (name, e))
-            continue
-        if not look:
-            print('%-18s has no mask.png' % name)
-            continue
-        base, n = pictures_of(tms), painted_count(lines) if lines else 0
-        W, H, sheet = 300, 230, bytearray()
-        columns = []
-        for hue in [None] + [t[1] for t in TEAMS]:
-            pics = list(base)
-            if hue is not None:
-                pal = [recolor(e, hue, *look[0]) if 1 <= i <= n else e for i, e in enumerate(base[0][4])]
-                pics[0] = (*base[0][:4], pal)
-            columns.append([draw(tris, pics, W, H, yaw) for yaw in (215, 35)])
-        for row in range(2):
-            for y in range(H):
-                for c in columns:
-                    sheet += c[row][3 * W * y:3 * W * (y + 1)]
-        png_write(out, W * len(columns), H * 2, sheet)
-        print('%-18s preview.png ready' % name)
-        done += 1
-    print('\n%d preview%s made (cars/<car>/preview.png: the original, red, blue, green, and yellow).' % (done, '' if done == 1 else 's'))
+        mw, mh, mid, n, mask = w // SCALE, h // SCALE, SCALE // 2, 0, b''
+        for y in range(mh):
+            for x in range(mw):
+                r, g, b, a = rows[y * SCALE + mid][x * SCALE + mid]
+                on = a > 127 and r > 127 and b > 127 and g < 128 and abs(r - b) < 64
+                n += on
+                mask += bytes(MAGENTA if on else (0, 0, 0))
+        d = os.path.join(team_paint.MASKS, ident)
+        os.makedirs(d, exist_ok=True)
+        png_write(os.path.join(d, 'mask.png'), mw, mh, mask)
+        print('%-18s %d of %d pixels painted' % (name, n, mw * mh))
 
 
-def send(root):
-    out = os.path.join(root, 'team-colors.zip')
-    n = 0
-    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
-        for ident in CARS:
-            d = os.path.join(root, 'cars', ident)
-            if not os.path.exists(os.path.join(d, 'mask.png')):
-                continue
-            with open(os.path.join(d, 'mask.png'), 'rb') as f:  # (written again as magenta and black: never a texture)
-                w, h, rows = team_paint.png_read(f.read())
-            with tempfile.TemporaryDirectory() as tmp:
-                p = os.path.join(tmp, 'm.png')
-                png_write(p, w, h, b''.join(bytes(MAGENTA if a > 127 and r > 127 and b > 127 and g < 128 else (0, 0, 0))
-                                            for row in rows for r, g, b, a in row))
-                z.write(p, ident + '/mask.png')
-            if os.path.exists(os.path.join(d, 'colors.txt')):
-                z.write(os.path.join(d, 'colors.txt'), ident + '/colors.txt')
-            n += 1
-    print('%d cars in %s\nSend that file back.' % (n, out))
+def preview_rows(d, ident):
+    """(width, height, pixels): the car as it is, then red, blue, green, and yellow; front above back"""
+    with open(os.path.join(d, 'model', 'car.dmd'), 'rb') as f:
+        tris = triangles(f.read())
+    with open(os.path.join(d, 'model', 'car.tms'), 'rb') as f:
+        tms, lines = team_paint.apply(ident, f.read())
+    look = team_paint.mask_of(ident)
+    look = look[0] if look else team_paint.RULES[ident][:3]
+    base, n = pictures_of(tms), painted_count(lines) if lines else 0
+    W, H, sheet, columns = 300, 230, bytearray(), []
+    for hue in [None] + [t[1] for t in TEAMS]:
+        pics = list(base)
+        if hue is not None:
+            pics[0] = (*base[0][:4], [recolor(e, hue, *look) if 1 <= i <= n else e for i, e in enumerate(base[0][4])])
+        columns.append([draw(tris, pics, W, H, yaw) for yaw in (215, 35)])
+    for row in range(2):
+        for y in range(H):
+            for c in columns:
+                sheet += c[row][3 * W * y:3 * W * (y + 1)]
+    return W * len(columns), H * 2, bytes(sheet)
 
 
-def discs_of(root):
-    """the two discs: asked once, kept in discs.txt"""
-    path = os.path.join(root, 'discs.txt')
-    have = open(path, encoding='utf-8').read().splitlines() if os.path.exists(path) else []
-    if len(have) == 2 and all(os.path.exists(p) for p in have):
-        return have
-    have = []
-    for game in ('Twisted Metal 1', 'Twisted Metal 2'):
-        while True:
-            p = input('Drag your %s (USA) disc file here (.cue, .bin, or .zip), then press Enter: ' % game).strip().strip('"')
-            if os.path.isfile(p):
-                have.append(p)
-                break
-            print('There is no file there. Try again.')
-    with open(path, 'w', encoding='utf-8') as f:
-        f.write('\n'.join(have))
-    return have
+def preview(tm1, tm2, out, only):
+    src = characters.Source(tm1, tm2)
+    os.makedirs(out, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        for ident, name in CARS.items():
+            if not only or ident in only:
+                convert(src, ident, os.path.join(tmp, ident))
+                png_write(os.path.join(out, 'preview_%s.png' % ident), *preview_rows(os.path.join(tmp, ident), ident))
+                print(name)
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ('make', 'preview', 'send'):
-        sys.exit(__doc__)
-    root = os.environ.get('TEAM_KIT') or os.getcwd()
-    if sys.argv[1] == 'make':
-        make(root, discs_of(root))
-    elif sys.argv[1] == 'preview':
-        preview(root, set(sys.argv[2:]))
+    a = sys.argv[1:]
+    if a[:1] == ['export'] and len(a) == 4:
+        export(*a[1:])
+    elif a[:1] == ['import'] and len(a) == 2:
+        import_masks(a[1])
+    elif a[:1] == ['preview'] and len(a) >= 4:
+        preview(*a[1:4], set(a[4:]))
     else:
-        send(root)
+        sys.exit(__doc__)
 
 
 if __name__ == '__main__':

@@ -309,7 +309,7 @@ boss = tm1-minion                                   ; optional, one or two: they
 [endings]
 Sweet Tooth = sweet-tooth                           ; <driver> = <name>: ending_<name>.txt, .mpg, .bmp
 tm1-darkside = darkside
-default = everyone                                  ; optional: every driver without one
+default = everyone                                  ; optional: every driver without one (none: the game's "you won")
 ```
 
 **Drivers** are written as a car mod's id, or a game car's name. A skin without an ending of its own gets its car's, so
@@ -317,9 +317,14 @@ default = everyone                                  ; optional: every driver wit
 
 **An ending** is a video (`ending_<name>.mpg`, as section 6's), a text (`ending_<name>.txt`: its lines roll up over the
 picture as written), or both, the video first. The picture is `ending_<name>.bmp`, else the pack's `ending.bmp`
-(640 x 480). File names: lowercase letters, digits, `-`, and `_`, 31 letters at most.
+(640 x 480). File names: lowercase letters, digits, `-`, and `_`, 31 letters at most. A driver without one gets the
+game's "you won" video.
+
+**After it**, optional: `credits.txt` rolls up, each line centered, over `credits.bmp`, and `music.wav` (or `.mp3`,
+`.ogg`, `.flac`; 16 MB at most) plays under the texts. The credits are on the pack's page too.
 
 `tools/tm1/tournament.py` makes one from a player's own Twisted Metal 1 disc, after `arenas.py` and `characters.py`.
+Then `tools/tm1/music.py` puts Twisted Metal 1's songs next to its arenas and in the tournament.
 
 ## 8. Arenas
 

@@ -491,7 +491,9 @@ static const char *car_label(int number);
 static const Image *skin_pic(int number, int which); /* a mod car's pictures (its folder's) */
 int mod_characters(void), mod_character(int i); /* vplus/mod_cars.c: the characters that are on */
 static void ending_video(const char *path); /* (below) a tournament pack's ending */
-static void ending_scroll(const char *text_path, const char *pic_path);
+static void ending_scroll(const char *text_path, const char *pic_path, int centered);
+static void play_movie(int which);
+static void menu_loop_stop_all(int wait);
 static void movie_begin(void);
 static void movie_end(void);
 void ui_mod_ending(int number); /* (below) a mod character's ending page */
@@ -500,7 +502,7 @@ static const GameType *gt_of_arg(int arg) /* ACT_GT_PICK's arg: built in, the pr
 {
     return arg >= GT_GUEST ? battle_guest(arg - GT_GUEST) : arg >= GT_USER ? battle_user(arg - GT_USER) : battle_builtin(arg);
 }                         /* ACT_GT_PICK's arg: a built-in game type, or GT_USER + the profile's */
-enum { MOVIE_INTRO = -1, MOVIE_CREDITS = -2, MOVIE_MODS = -3 }; /* ACT_MOVIE's arg; else the ending's car (0x20 up: a mod
+enum { MOVIE_INTRO = -1, MOVIE_CREDITS = -2, MOVIE_MODS = -3, MOVIE_YOU_WON = 14 }; /* ACT_MOVIE's arg; else the ending's car (0x20 up: a mod
                                                                 * character's, its page: ui_mod_ending) */
 enum { PAGE_CREDITS = -4 };                    /* run's result: the game's credits screen */
 /* What the Local Play pages end with (run's result): the game goes on there */
@@ -2694,35 +2696,57 @@ static void pack_ending_key(int e, char key[33]) /* in the profile: the pack's u
     for (const char *p = m ? m->uid : ""; *p; p++) u = (u ^ (uint8_t)*p) * 16777619u;
     snprintf(key, 33, "%08x%08x%.16s", u, h, m && strlen(m->uid) == 32 ? m->uid + 16 : "0000000000000000");
 }
+static int pack_file(char *path, size_t size, const char *fmt, const char *name) /* a file of the pack's: 1 if it is there */
+{
+    char file[64];
+    SDL_PathInfo info;
+    snprintf(file, sizeof file, fmt, name);
+    snprintf(path, size, "%s%s", mods_get(pack_mod)->dir, file);
+    return SDL_GetPathInfo(path, &info) != 0;
+}
+/* the ending e: its video, its story rolling up, then the pack's credits, over its song; without one (-1), the game's
+ * "you won". PACK_CREDITS: the credits alone (the pack's page) */
+enum { PACK_YOU_WON = -1, PACK_CREDITS = -2 };
 static void pack_ending_play(int e, int from_menu)
 {
-    const Mod *m = mods_get(pack_mod);
-    if (!m || e < 0 || e >= pack.endings_n) return;
-    char video[720], text[720], pic[720];
-    SDL_PathInfo info;
-    snprintf(video, sizeof video, "%sending_%s.mpg", m->dir, pack.ending[e].file);
-    snprintf(text, sizeof text, "%sending_%s.txt", m->dir, pack.ending[e].file);
-    snprintf(pic, sizeof pic, "%sending_%s.bmp", m->dir, pack.ending[e].file);
-    if (!SDL_GetPathInfo(pic, &info)) snprintf(pic, sizeof pic, "%sending.bmp", m->dir);
-    int has_video = SDL_GetPathInfo(video, &info), has_text = SDL_GetPathInfo(text, &info);
-    fprintf(stderr, "tournament pack: the ending %s (%s%s)\n", pack.ending[e].file, has_video ? "video " : "", has_text ? "text" : "");
-    if (!from_menu && !has_video) menu_loop_start(); /* (after the last battle: the menus' music under the text) */
+    if (!mods_get(pack_mod) || e >= pack.endings_n) return;
+    char video[720], text[720], pic[720], song[720];
+    const char *file = e >= 0 ? pack.ending[e].file : "";
+    int has_video = e >= 0 && pack_file(video, sizeof video, "ending_%s.mpg", file);
+    int has_text = e >= 0 && pack_file(text, sizeof text, "ending_%s.txt", file);
+    fprintf(stderr, "tournament pack: the ending %s (%s%s)\n", e >= 0 ? file : e == PACK_CREDITS ? "credits" : "you won",
+            has_video ? "video " : "", has_text ? "text" : "");
+    if (e == PACK_YOU_WON) play_movie(MOVIE_YOU_WON);
     if (has_video) {
         movie_begin();
         ending_video(video);
         movie_end();
     }
-    if (has_text) ending_scroll(text, pic);
+    int own_song = pack_file(song, sizeof song, "music.%s", "wav") || pack_file(song, sizeof song, "music.%s", "ogg") ||
+                   pack_file(song, sizeof song, "music.%s", "mp3") || pack_file(song, sizeof song, "music.%s", "flac");
+    void cd_audio_game_off(int on); /* runtime/cd_audio.c */
+    cd_audio_game_off(1); /* (the last battle's song: the game starts it again after the movie) */
+    if (own_song) menu_loop_stop_all(1), music_pack_song(song);
+    if (own_song || !from_menu) menu_loop_start(); /* (after the last battle: its song, or the menus', under the text) */
+    if (has_text) {
+        if (!pack_file(pic, sizeof pic, "ending_%s.bmp", file)) pack_file(pic, sizeof pic, "ending%s.bmp", "");
+        ending_scroll(text, pic, 0);
+    }
+    if (pack_file(text, sizeof text, "credits%s.txt", "")) {
+        if (e < 0 || !pack_file(pic, sizeof pic, "credits_%s.bmp", file)) pack_file(pic, sizeof pic, "credits%s.bmp", "");
+        ending_scroll(text, pic, 1);
+    }
+    if (own_song) menu_loop_stop_all(1), music_pack_song(NULL), menu_loop_start();
+    cd_audio_game_off(0);
 }
 static void pack_tour_won(int h)
 {
     int car = mod_cars_human_car(h), e = pack_ending_of(car);
     fprintf(stderr, "tournament pack: won by player %d (%s), ending %s\n", h + 1, car_label(car), e < 0 ? "none" : pack.ending[e].file);
-    if (e < 0) return;
     char key[33];
-    pack_ending_key(e, key);
-    if (h == 0) profile_mod_ending_earn(key, pack.ending[e].driver); /* (player 1's profile, as the Custom Tournament's setup) */
-    pack_ending_play(e, 0);
+    if (e >= 0) pack_ending_key(e, key);
+    if (e >= 0 && h == 0) profile_mod_ending_earn(key, pack.ending[e].driver); /* (player 1's profile, as the Custom Tournament's setup) */
+    pack_ending_play(e < 0 ? PACK_YOU_WON : e, 0);
 }
 static void add_pack_rows(void)
 {
@@ -2757,6 +2781,13 @@ static void add_pack_rows(void)
         rows[row_count - 1].small = 1;
         rows[row_count - 1].act = ACT_PACK_ENDING;
         rows[row_count - 1].arg = e;
+    }
+    char credits[720];
+    if (pack_file(credits, sizeof credits, "credits%s.txt", "")) {
+        add_page("Credits", PAGE_ACTION, "Who made it.");
+        rows[row_count - 1].small = 1;
+        rows[row_count - 1].act = ACT_PACK_ENDING;
+        rows[row_count - 1].arg = PACK_CREDITS;
     }
 }
 static int net_hosting_versus(void); /* (below, with the server's settings) */
@@ -10651,6 +10682,13 @@ static void play_movie(int which)
         name = intro;
         frames = 0x4E5;
         wide = 1;
+    } else if (which >= MOVIE_YOU_WON) { /* Dark Tooth (the table ends at Minion), and a driver without an ending: "you won",
+                                          * as the game plays after every ending (screenEnding: its frames, wide) */
+        static uint32_t won;
+        if (!won) won = guest_string("\\MOVIES\\YOUWON.STR;1");
+        name = won;
+        frames = 0x76;
+        wide = 1;
     } else {
         uint32_t e = MOVIE_TABLE + (uint32_t)which * 12;
         name = mem_r32(&M.cpu, e);
@@ -10658,7 +10696,7 @@ static void play_movie(int which)
         wide = mem_r32(&M.cpu, e + 8);
     }
     if (!name) return;
-    fprintf(stderr, "movies: playing %s\n", which == MOVIE_INTRO ? "the intro" : profile_character_name(which));
+    fprintf(stderr, "movies: playing %s\n", which == MOVIE_INTRO ? "the intro" : which >= MOVIE_YOU_WON ? "you won" : profile_character_name(which));
     movie_begin();
     guest_call5(GA(0x8012B898u), GA(0x8016475Cu), name, frames, wide, GA(0x8012D024u)); /* skip: any button, as the intro */
     movie_end();
@@ -21791,7 +21829,7 @@ static void ending_video(const char *path)
 }
 /* its text, rolling up over its picture (as Twisted Metal's endings): the file's own lines; ends by itself, or with X,
  * Start or Circle after 2 seconds (scripted tests: 3 seconds, a frame saved to TM2PC_ENDING_SHOT) */
-static void ending_scroll(const char *text_path, const char *pic_path)
+static void ending_scroll(const char *text_path, const char *pic_path, int centered)
 {
     PsyzSize size = Psyz_VideoGetDisplaySize();
     int w = size.w, h = size.h;
@@ -21800,12 +21838,12 @@ static void ending_scroll(const char *text_path, const char *pic_path)
     FILE *f = fopen(text_path, "rb");
     if (story && f) story[fread(story, 1, 64 * 1024, f)] = 0;
     if (f) fclose(f);
-    static char lines[160][160];
+    static char lines[320][160];
     Image back = {0}, black = {0}, white = {0}, canvas = {0};
     float k = h / 480.0f;
     if (w / 640.0f < k) k = w / 640.0f;
     int bs = (int)(24 * k), line_h = (int)(31 * k), n = 0, wide = 0;
-    if (story && text_ready() && w > 0 && h > 0) wrap_lines(story, (int)(580 * k), bs, lines, 160, &n);
+    if (story && text_ready() && w > 0 && h > 0) wrap_lines(story, (int)(580 * k), bs, lines, 320, &n);
     for (int i = 0; i < n; i++) if (text_width(lines[i], bs) > wide) wide = text_width(lines[i], bs);
     int pad = (int)(10 * k), sw = wide + 2 * pad, sh = n * line_h + 2 * pad, sx = (w - sw) / 2;
     if (n && image_resize(&back, w, h) && image_resize(&canvas, w, h) && image_resize(&black, sw, sh) && image_resize(&white, sw, sh)) {
@@ -21818,8 +21856,9 @@ static void ending_scroll(const char *text_path, const char *pic_path)
         memset(black.px, 0, (size_t)sw * sh * 3);
         memset(white.px, 255, (size_t)sw * sh * 3);
         for (int i = 0; i < n; i++) {
-            text_draw(&black, lines[i], pad, pad + i * line_h, bs, WHITE);
-            text_draw(&white, lines[i], pad, pad + i * line_h, bs, WHITE);
+            int lx = pad + (centered ? (wide - text_width(lines[i], bs)) / 2 : 0);
+            text_draw(&black, lines[i], lx, pad + i * line_h, bs, WHITE);
+            text_draw(&white, lines[i], lx, pad + i * line_h, bs, WHITE);
         }
         Psyz_VideoSetDisplayRGB24Fill(1);
         uint64_t start = M.vblanks;

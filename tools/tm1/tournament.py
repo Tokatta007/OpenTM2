@@ -1,5 +1,5 @@
 """Twisted Metal 1's tournament as an OpenTM2 tournament pack (docs/MODDING.md 7), from the player's own USA disc: its
-six arenas in order, Minion at the end, and each driver's ending text over Calypso's picture.
+six arenas in order, Minion at the end, and each driver's ending text over Calypso's picture, then the game's credits.
 
     python tools/tm1/tournament.py "<TM1 disc .zip, .bin or .cue>" "<OpenTM2 folder>/mods"
 
@@ -25,9 +25,10 @@ LEVELS = [('tm1-arena', 1, None), ('tm1-warehouse', 3, None), ('tm1-freeway', 5,
 
 
 def ending_text(data):
-    """UATEXT/CARENDnn.TXT: a first line with the number of lines ("56 L"), then the lines as they roll up"""
+    """UATEXT/CARENDnn.TXT: a first line with the number of lines ("56 L"; the
+    credits, centered, "158 C"), then the lines as they roll up"""
     lines = [l.rstrip() for l in data.decode('ascii', 'replace').replace('\r', '').split('\n')]
-    if lines and lines[0].split()[1:] == ['L']:
+    if lines and lines[0].split()[1:] in (['L'], ['C']):
         lines = lines[1:]
     while lines and not lines[0]:
         lines.pop(0)
@@ -51,6 +52,11 @@ def make(disc, mods):
             f.write(text)
     picture = media.tim_picture(disc.find('UASCREEN/SCRNCALY.TIM'))
     characters.write(out, 'ending.bmp', media.bmp(media.scale(picture, 640, 480)))
+    credits = ending_text(disc.find('UATEXT/CREDITS.TXT')).replace(' <', '')
+    with open(os.path.join(out, 'credits.txt'), 'w', encoding='ascii', errors='replace', newline='\n') as f:
+        f.write(credits)
+    road = media.tim_picture(disc.find('UASCREEN/SCRNROAD.TIM'))
+    characters.write(out, 'credits.bmp', media.bmp(media.scale(road, 640, 480)))
     cars = ['tm1-' + s[0] for s in characters.SKINS if s[0] != 'minion'] + ['tm1-' + c[0] for c in characters.CHARACTERS]
     needs = [l[0] for l in LEVELS] + [l[2] for l in LEVELS if l[2]]
     ini = ['; Made by tools/tm1/tournament.py from your own Twisted Metal 1 disc. Keep it on this computer: the texts',

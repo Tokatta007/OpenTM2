@@ -734,6 +734,10 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(argv[i], "--check-mod") && i + 1 < argc) /* (modders: one mod folder's checks, docs/MODDING.md 9) */
             return mods_check_one(argv[i + 1]) ? 0 : 1;
+        else if (!strcmp(argv[i], "--encode-music") && i + 2 < argc) { /* (tools/tm1/music.py) */
+            int music_encode(const char *in_path, const char *out_path); /* music/encode.c */
+            return music_encode(argv[i + 1], argv[i + 2]) ? 0 : 1;
+        }
         else if (!strcmp(argv[i], "--new-mod") && i + 2 < argc) /* (modders: a new mod folder with a fresh uid) */
             return mods_new(argv[i + 1], argv[i + 2]) ? 0 : 1;
         else if (!strcmp(argv[i], "--test-mod-sound") && i + 2 < argc) { /* tests: a character's sounds through the SPU */

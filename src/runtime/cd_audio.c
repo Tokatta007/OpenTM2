@@ -173,9 +173,12 @@ static void play_vblank(void)
     free(j);
 }
 
+static int game_off; /* the game's own starts left out: its loop of the last battle's track, under an ending (ui/options.c) */
+void cd_audio_game_off(int on) { game_off = on; }
 /* Game thread. */
 void cd_audio_play(uint32_t lba)
 {
+    if (game_off) return;
     if (getenv("TM2PC_NO_CDDA")) /* debugging: sound effects only */
         return;
     int t = track_of(lba);
