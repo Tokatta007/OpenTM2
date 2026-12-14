@@ -256,7 +256,10 @@ void mod_cars_sync(int online)
         write_profiles();
         write_specials();
     }
-    mem_w32(&M.cpu, sel, online && !mods_online() ? 0u : (uint32_t)mod_cars_count()); /* (online: a server's mods only) */
+    /* (online: a server's mods only; in an online match none: car select's count, read by no step, but the machines compare
+     * it: a player whose mods the server used had 57 and the others 0, a desync at every check for the whole match) */
+    int netplay_in_match(void); /* net/game_tm2.c */
+    mem_w32(&M.cpu, sel, netplay_in_match() || (online && !mods_online()) ? 0u : (uint32_t)mod_cars_count());
     /* the carousel's mod children (the empty node until set): the base's car and labels, in all three copies */
     int count = (int)mem_r32(&M.cpu, sel + 4);
     static int shown = -1; /* tests: TM2PC_MODS_DEBUG, the carousel's children */
