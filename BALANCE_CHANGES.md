@@ -7,17 +7,6 @@ The newest update is at the top.
 
 ---
 
-## v1.1.22 (December 14, 2026)
-
-### Characters (V1.1.22)
-
-#### Dark Tooth
-
-- **Teleporters:** a player's Dark Tooth can use the same teleporters as everyone else, in both phases (none before).
-- **Second phase:** he leaves the ground off ramps like the other cars do (he stuck to the road before).
-
----
-
 ## v1.1.20 (December 11, 2026)
 
 ### Characters (V1.1.20)
