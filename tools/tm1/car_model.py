@@ -894,9 +894,38 @@ def add_ice(root, t16, ice, pack, converted):
     return node
 
 
+def texture_flat_green(root, body, u, v):
+    """plain green polygons (no picture) take the body picture's green at (u, v), their corners' colors scaled so they look
+    the same: the team's color then reaches them too (Hammerhead's bed)"""
+    clen = u32(body, 8)
+    e = u16(body, 20 + 2 * u8(body, 8 + clen + 12 + v * u16(body, 8 + clen + 8) * 2 + u))
+    texel = (e >> 5 & 31) * 255 // 31  # (its green)
+
+    def visit(n):
+        if n.op != 0:
+            return
+        for i, p in enumerate(n.mesh.prims):
+            T, C = p[0] & 0x7F, p[1]
+            if T or C != 4 or p[0] >> 7 or p[19] != 0x38:
+                continue
+            corners = [p[16 + 4 * k:19 + 4 * k] for k in range(4)]
+            if not any(c[1] > 2 * c[0] + 8 and c[1] > 2 * c[2] + 8 for c in corners):
+                continue
+            q = bytearray(p[:16])
+            q[0], q[2], q[3] = 4, p[2] + 4, 12
+            q[14] |= 0x40                 # (textured)
+            q[15] = p[15] + 4             # (the normals: after the four texture words)
+            for c in corners:
+                q += bytes([min(255, c[1] * 128 // max(1, texel))] * 3) + b'\x3C'  # (gray: a tint would show in a team's color)
+            uv = u | v << 8
+            q += struct.pack('<4I', uv, uv | 0x80 << 16, uv, uv)  # (picture 0, 8-bit)
+            n.mesh.prims[i] = q + p[32:]
+    root.walk(visit)
+
+
 def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, log=print, fit=False, shot=None,
               shot_size=1.0, flames_from=None, flames_at=None, ice=None, flames_shift=None, flames_red_up=False,
-              fit_middle=None, flames_move=None, beam=None):
+              fit_middle=None, flames_move=None, beam=None, flat_green=None):
     """(car.dmd bytes, car.tms bytes, notes) for TM2 car type tm2_type (0..14) with TM1 car tm1_kind's look"""
     r2 = Tm2Reader(tm2_dmd)
     r2.resolve_chains()
@@ -1088,6 +1117,8 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
                         w = u32(p, o)
                         struct.pack_into('<I', p, o, (w & ~(0x1F << 16)) | inv[(w >> 16) & 0x1F] << 16)
             root.walk(reindex)
+        if flat_green:
+            texture_flat_green(root, pack.entries[0][1], *flat_green)
     if len(pack.entries) > 32:
         raise ValueError(f'{len(pack.entries)} pictures: at most 32')
     notes.update(images=len(pack.entries), missing=pack.missing, dropped=conv.dropped,

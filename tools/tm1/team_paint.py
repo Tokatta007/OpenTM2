@@ -14,17 +14,19 @@ ALL = (0, 0, 999, 999)
 RULES = {
     # the red body; its orange and white lights, the glass, and the engine's parts keep theirs
     'crimson-fury': (60, 115, 0, [(335, 22, .50, 1, .06, 1, ALL)], []),
-    # the cab's black and blue-gray panels, brightened, and the chrome's blue reflections; the rest of the chrome, the red lights, and the wheels keep theirs
-    'darkside': (80, 100, 22, [(0, 360, 0, .45, .02, .30, (0, 0, 60, 26)), (0, 360, 0, .45, .02, .30, (28, 80, 86, 112)),
-                              (195, 280, .10, 1, .05, .50, (0, 0, 128, 60)), (195, 280, .10, 1, .05, .50, (28, 62, 128, 128)),
-                              (195, 280, .16, 1, .50, 1, ALL)],
-                 [(0, 360, 0, 1, 0, 1, (54, 78, 76, 94)), (0, 360, 0, 1, 0, 1, (88, 62, 128, 112))]),
+    # the big panels (the sides, the hood, the roof, the visor, and the sleeper's back), brightened from black; the chrome,
+    # the glass, the engine, the lights, and the wheels keep theirs
+    'darkside': (85, 100, 30, [(0, 360, 0, 1, 0, .30, (28, 64, 86, 113)), (0, 360, 0, 1, 0, .30, (86, 0, 128, 62)),
+                              (0, 360, 0, 1, 0, .30, (41, 2, 79, 13)), (0, 360, 0, 1, 0, .62, (3, 0, 37, 11))],
+                 [(335, 20, .50, 1, .10, 1, ALL), (0, 360, 0, 1, 0, 1, (54, 78, 75, 94)), (0, 360, 0, 1, 0, 1, (31, 108, 52, 128))]),
     # the sand camouflage; the snake, the frame, the shocks, and the wheels keep theirs
     'pit-viper': (60, 100, 0, [(12, 62, .07, 1, .18, 1, (32, 0, 128, 128))], [(0, 360, 0, 1, 0, 1, (32, 0, 66, 20))]),
     # the yellow paint; the checkers, the lights, and the wheels keep theirs
     'yellow-jacket': (60, 105, 0, [(30, 68, .35, 1, .08, 1, ALL)], [(0, 360, 0, 1, 0, 1, (100, 60, 128, 128))]),
-    # the green paint
-    'hammerhead': (60, 170, 0, [(80, 165, .30, 1, .05, 1, ALL)], []),
+    # the green paint (the bed too: characters.py gives it the body's picture); the wheel wells and the chassis keep theirs
+    'hammerhead': (60, 170, 0, [(80, 165, .30, 1, .05, 1, ALL)],
+                   [(0, 360, 0, 1, 0, .25, (8, 104, 33, 117)), (0, 360, 0, 1, 0, .25, (80, 104, 109, 117)),
+                    (0, 360, 0, 1, 0, 1, (73, 56, 128, 68))]),
     # the armor; the red lights, the missiles' row, and the cabin window keep theirs
     'minion': (75, 190, 0, [(0, 360, 0, .55, .05, 1, (0, 12, 256, 128))], [(335, 25, .50, 1, .10, 1, ALL)]),
     # the fairings and the tank; the wheels, the chrome, the skulls, and the seat keep theirs
@@ -33,11 +35,16 @@ RULES = {
     # the white panels, as TM2's Outlaw 2; the light bar and the lights keep theirs
     'outlaw': (85, 105, 0, [(0, 360, 0, .22, .30, 1, (40, 44, 100, 90)), (0, 360, 0, .22, .42, 1, (46, 92, 92, 120)),
                            (0, 360, 0, .22, .42, 1, (0, 90, 96, 102))], []),
-    # the gray sheet metal; the rust, the flames, the wheels, and the glass keep theirs
-    'roadkill': (65, 150, 0, [(0, 360, 0, .22, .16, 1, (0, 14, 128, 40)), (0, 360, 0, .22, .16, 1, (0, 48, 128, 108)),
-                           (0, 360, 0, .22, .16, 1, (0, 88, 64, 128))],
-                 [(0, 360, 0, 1, 0, 1, (22, 22, 42, 42)), (0, 360, 0, 1, 0, 1, (95, 22, 116, 42)),
-                  (0, 360, 0, 1, 0, 1, (80, 50, 116, 74)), (0, 360, 0, 1, 0, 1, (10, 50, 54, 64))]),
+    # the sheet metal, its rust spots, the doors, and the spoiler; the plates, the lights, the pipes, the wheels, and the
+    # glass keep theirs
+    'roadkill': (65, 150, 0, [(0, 360, 0, .50, .14, 1, (0, 14, 128, 34)), (0, 360, 0, .50, .14, 1, (0, 48, 64, 80)),
+                              (0, 360, 0, .50, .14, 1, (64, 50, 128, 107)), (0, 360, 0, .50, .14, 1, (0, 88, 64, 128))],
+                 [(0, 360, 0, 1, 0, 1, (0, 17, 8, 36)), (0, 360, 0, 1, 0, 1, (26, 16, 36, 21)), (0, 360, 0, 1, 0, 1, (115, 14, 128, 38)),
+                  (0, 360, 0, 1, 0, 1, (23, 26, 37, 42)), (0, 360, 0, 1, 0, 1, (97, 26, 112, 42)), (0, 360, 0, 1, 0, 1, (80, 24, 91, 32)),
+                  (0, 360, 0, 1, 0, 1, (8, 54, 56, 63)), (0, 360, 0, 1, 0, 1, (0, 74, 14, 78)), (0, 360, 0, 1, 0, 1, (49, 74, 64, 78)),
+                  (0, 360, 0, 1, 0, 1, (64, 50, 79, 70)), (0, 360, 0, 1, 0, 1, (79, 53, 116, 71)), (0, 360, 0, 1, 0, 1, (75, 97, 92, 107)),
+                  (0, 360, 0, 1, 0, 1, (17, 113, 24, 127)), (0, 360, 0, 1, 0, 1, (27, 116, 50, 126)), (0, 360, 0, 1, 0, 1, (0, 98, 5, 118)),
+                  (0, 360, 0, 1, 0, 1, (49, 81, 63, 91))]),
     # the white body; the lights, the glass, and the wheels keep theirs
     'spectre': (75, 100, 0, [(0, 360, 0, .25, .25, 1, (0, 11, 128, 42)), (0, 360, 0, .25, .25, 1, (0, 48, 64, 74)),
                          (0, 360, 0, .25, .25, 1, (64, 50, 128, 108)), (0, 360, 0, .25, .25, 1, (0, 84, 64, 128))],
