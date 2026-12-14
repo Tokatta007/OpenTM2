@@ -146,6 +146,8 @@
   "800D1C70": "wrap:vp_WorldLoadStartObjects",
   "801378A4": "wrap:vp_SettingsSetHumanCar",
   "80115310": "wrap:ma_WorldWarpsSetup",
+  "800E06CC": "wrap:vp_CarContactApplyObject",
+  "800EDBA8": "wrap:vp_CarWheelProbe",
   "8011EC0C": "wrap:ma_WorldFallLimitZ",
   "80128DB4": "wrap:ma_RoundStartMusic",
   "8011ECC4": "wrap:ma_WorldFallDeathZ",

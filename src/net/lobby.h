@@ -127,6 +127,8 @@ int lobby_host_node(const Lobby *l);     /* the host's node (it changes when the
 uint32_t lobby_migrated_at(const Lobby *l, int *new_host);
 const LobbyView *lobby_view(const Lobby *l);
 /* this machine's players' choices (the host's go straight into the lobby) */
+enum { LOBBY_TEAM_KEEP = -2 }; /* lobby_set_player's team: as the host's lobby has it (the host's is the only one; a
+                                * machine sends a team only as its player chooses one) */
 void lobby_set_player(Lobby *l, int local, int car, int team, int ready);
 void lobby_set_skin(Lobby *l, int local, int skin); /* their car's skin (the server's mod list's index, -1 none) */
 /* A dedicated server (docs/DEDICATED.md): one of the players is in charge of it, its owner, and runs it from their own

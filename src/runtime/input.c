@@ -79,15 +79,18 @@ static int pad_taken(SDL_Gamepad *g, int except) /* another player has it */
 static void mark_players(void)
 {
     static const Uint8 color[4][3] = {{255, 0, 0}, {0, 0, 255}, {0, 255, 0}, {255, 200, 0}};
+    /* the player lights: only a number that changes is sent (this runs each second, open_gamepads). A Switch controller
+     * answers each one, and SDL waits for it (30 ms, up to 100 a try): sent off and on again every second, the game stood
+     * still 120 ms a second and the lights blinked (DerpSchnitzel's report) */
     for (int i = 0; i < all_count; i++)
-        SDL_SetGamepadPlayerIndex(all[i], -1);
+        if (!pad_taken(all[i], -1) && SDL_GetGamepadPlayerIndex(all[i]) >= 0) SDL_SetGamepadPlayerIndex(all[i], -1);
     /* the light bar: as a controller becomes a player's only. Each second (open_gamepads) put the player's color back over
      * the health's, which vplus/rumble.c sends once as it changes (Joodeh's DualShock 4, its light always the player's) */
     void rumble_light_again(int player); /* vplus/rumble.c */
     static SDL_JoystickID lit[PLAYERS];
     for (int p = 0; p < PLAYERS; p++) {
         SDL_JoystickID id = pads[p] ? SDL_GetGamepadID(pads[p]) : 0;
-        if (pads[p]) SDL_SetGamepadPlayerIndex(pads[p], p);
+        if (pads[p] && SDL_GetGamepadPlayerIndex(pads[p]) != p) SDL_SetGamepadPlayerIndex(pads[p], p);
         if (id && id != lit[p]) {
             int off = bind_light_bar(p) == 2;
             SDL_SetGamepadLED(pads[p], off ? 0 : color[p][0], off ? 0 : color[p][1], off ? 0 : color[p][2]);

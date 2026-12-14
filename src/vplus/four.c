@@ -699,6 +699,18 @@ static double camera_tight(uint32_t car, int i, const int32_t *far, const int32_
 
 void F_80102BE8_orig(CPU *c);
 static void camera_update(CPU *c);
+/* The chase's distances, the one rule for every player count and layout. A car has five offsets: one view's 2, 3 and 4
+ * (the distances Select + Up picks), and one a split of the PS1's, side by side and top/bottom. Which a view uses is by
+ * its own shape, not by "split screen": a quarter's is one view's. Anything that reads or changes a view's distance
+ * asks here (the tunnel zoom once asked only "is it split", and did nothing with 3-4 players). */
+static int chase_shape(int i) /* player i's view: 0 as one view, 1 side by side, 2 top/bottom */
+{
+    return four_views() && i >= 0 && i < 4 ? view_shape[i] : (int)mem_r32(&M.cpu, VIEW_SPLIT);
+}
+static uint32_t chase_offset(uint32_t car, uint32_t view, int shape) /* the offset (x, y, z) that view reads */
+{
+    return car + (shape == 1 ? 0x68u : shape == 2 ? 0x74u : view == 3 ? 0x50u : view == 4 ? 0x5Cu : 0x44u);
+}
 void vp_watch_view(int i, int enter); /* fixes.c: the game's watched car, player i's while their camera runs */
 void vp_CarCameraUpdate(CPU *c) /* viewCarCameraUpdate(car, i): the chase offsets of its view's shape */
 {
@@ -710,69 +722,33 @@ void vp_CarCameraUpdate(CPU *c) /* viewCarCameraUpdate(car, i): the chase offset
 static void camera_update(CPU *c)
 {
     int i = (int)c->r[5];
-    /* split screen: the game's chase has one distance there (its split's: +0x68 side by side, +0x74 top and bottom),
-     * whatever the view. A player's view 3 or 4 (vp_CarViewHotkeys): that offset, each axis grown as one view's 3 or 4
-     * (+0x50, +0x5C) is from its 2 (+0x44), for the call; the split's own aim kept, the car in its frame (one view's
-     * aim, tried first, put it below a half-height view; the user's 2026-12-09) */
     uint32_t car = c->r[4], v = mem_r32(c, car + 0x10C);
-    int split = (int)mem_r32(c, VIEW_SPLIT);
-    uint32_t keep[6], own = 0;
-    if ((v == 3 || v == 4) && split) {
-        own = 1;
-        for (int k = 0; k < 6; k++) keep[k] = mem_r32(c, car + 0x68 + 4u * (uint32_t)k);
-        for (int k = 0; k < 3; k++) {
-            int32_t base = (int32_t)mem_r32(c, car + 0x44 + 4u * (uint32_t)k);
-            int32_t far = (int32_t)mem_r32(c, car + (v == 3 ? 0x50u : 0x5Cu) + 4u * (uint32_t)k);
-            for (int s = 0; s < 2; s++) {
-                int32_t o = (int32_t)keep[3 * s + k];
-                if (base) o = (int32_t)((int64_t)o * far / base);
-                mem_w32(c, car + 0x68 + 12u * (uint32_t)s + 4u * (uint32_t)k, (uint32_t)o);
-            }
+    if (i >= 2 && !mem_r32(c, RB_viewCameraObjects + 4u * (uint32_t)(i & 3))) return; /* no view (viewSetRotation has no guard) */
+    int shape = chase_shape(i);
+    uint32_t at = chase_offset(car, v, shape), split = mem_r32(c, VIEW_SPLIT);
+    int32_t own[3], far[3], near[3];
+    int moved = v == 3 || v == 4;
+    if (moved) {
+        /* a split has one distance, whatever the view: its view 3 or 4 is that offset, each axis grown as one view's 3
+         * or 4 is from its 2; the split's own aim kept, the car in its frame (one view's aim, tried first, put it below
+         * a half-height view; the user's 2026-12-09) */
+        uint32_t two = chase_offset(car, 2, 0), one = chase_offset(car, v, 0);
+        for (uint32_t k = 0; k < 3; k++) {
+            int32_t base = (int32_t)mem_r32(c, two + 4 * k);
+            own[k] = far[k] = (int32_t)mem_r32(c, at + 4 * k);
+            near[k] = shape ? own[k] : base;
+            if (shape && base) far[k] = (int32_t)((int64_t)own[k] * (int32_t)mem_r32(c, one + 4 * k) / base);
         }
+        /* tight spaces: from there toward the normal view's */
+        double z = i >= 0 && i < 4 && vp_on(VP_CAM_TIGHT) ? camera_tight(car, i, far, near) : 0;
+        for (uint32_t k = 0; k < 3; k++) mem_w32(c, at + 4 * k, (uint32_t)(int32_t)lround(far[k] + (near[k] - far[k]) * z));
     }
-    /* tight spaces: the view's offset nearer for the call (the split's own above, or one view's 3 or 4) */
-    uint32_t view_off = 0, off_keep[3] = {0};
-    int shape = split;
-    if ((v == 3 || v == 4) && i >= 0 && i < 4 && vp_on(VP_CAM_TIGHT)) {
-        /* the offset read: one view's, or the split's (+0x68 side by side, +0x74 top and bottom); with 3-4 players each
-         * view's by its shape, a quarter's as one view's */
-        shape = four_views() ? view_shape[i] : split;
-        int s = shape == 2;
-        view_off = shape ? car + 0x68 + 12u * (uint32_t)s : car + (v == 3 ? 0x50u : 0x5Cu);
-        int32_t far[3], near[3];
-        for (int k = 0; k < 3; k++) {
-            off_keep[k] = mem_r32(c, view_off + 4u * (uint32_t)k), far[k] = (int32_t)off_keep[k];
-            near[k] = shape ? (int32_t)keep[3 * s + k] : (int32_t)mem_r32(c, car + 0x44 + 4u * (uint32_t)k);
-        }
-        double z = camera_tight(car, i, far, near);
-        for (int q = 0; q < (shape ? 2 : 1); q++)
-            for (int k = 0; k < 3; k++) {
-                uint32_t a = (shape ? car + 0x68 + 12u * (uint32_t)q : view_off) + 4u * (uint32_t)k;
-                int32_t f = (int32_t)mem_r32(c, a), nr = shape ? (int32_t)keep[3 * q + k] : near[k];
-                if (z > 0) mem_w32(c, a, (uint32_t)(int32_t)lround(f + (nr - f) * z));
-            }
-        c->r[4] = car, c->r[5] = (uint32_t)i;
-    }
-    if (port_config_on()) { /* the port's C does the guard and the shapes (decomp/ overlay): the watching here */
-        /* (3 players a quarter each: the C gives player 1 of 3 a half's chase; as 4 players for the call) */
-        int as_four = four_quarters && i == 0 && four_views() == 3;
-        if (as_four) mem_w8(c, rc_port_config + PCFG_HUMANS, 4);
-        F_80102BE8_orig(c);
-        if (as_four) mem_w8(c, rc_port_config + PCFG_HUMANS, 3);
-    } else if (i >= 2 && !mem_r32(c, RB_viewCameraObjects + 4u * (uint32_t)(i & 3))) {
-        /* no view (viewSetRotation has no guard) */
-    } else if (!four_views() || i < 0 || i > 3) {
-        F_80102BE8_orig(c);
-    } else {
-        uint32_t saved = mem_r32(c, VIEW_SPLIT);
-        mem_w32(c, VIEW_SPLIT, (uint32_t)view_shape[i]);
-        F_80102BE8_orig(c);
-        mem_w32(c, VIEW_SPLIT, saved);
-    }
-    if (view_off && !shape)
-        for (int k = 0; k < 3; k++) mem_w32(c, view_off + 4u * (uint32_t)k, off_keep[k]);
-    if (own)
-        for (int k = 0; k < 6; k++) mem_w32(c, car + 0x68 + 4u * (uint32_t)k, keep[k]);
+    c->r[4] = car, c->r[5] = (uint32_t)i;
+    mem_w32(c, VIEW_SPLIT, (uint32_t)shape); /* (the game picks its offset and aim by this) */
+    F_80102BE8_orig(c);
+    mem_w32(c, VIEW_SPLIT, split);
+    if (moved)
+        for (uint32_t k = 0; k < 3; k++) mem_w32(c, at + 4 * k, (uint32_t)own[k]);
 }
 
 void F_8011C530_orig(CPU *c);

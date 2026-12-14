@@ -15,6 +15,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -348,6 +349,14 @@ def profiles(extra):
                     out += lines
             text = '\n'.join(out) + '\n'
         (DEV / 'profiles' / (name + '.ini')).write_text(text, encoding='utf-8')
+    # players 3 and 4 sign in with the folder's own profiles: their saved camera view back to the first (a test that had
+    # pressed Select + Up left theirs on the far one, and 3 scenarios' pictures differed)
+    for f in (DEV / 'profiles').glob('*.ini'):
+        if f.stem not in ('CBTest', 'Caesar'):
+            text = f.read_bytes()
+            new = re.sub(rb'(?m)^hud_camera = \d', b'hud_camera = 1', text)
+            if new != text:
+                f.write_bytes(new)
 
 
 def restore():
@@ -436,10 +445,13 @@ def baseline_check(name, got):
     shots = [k for k in sorted(set(want['shots']) | set(got['shots'])) if want['shots'].get(k) != got['shots'].get(k)]
     # (the frames both runs have: a run's length follows the machine's speed; but under half the baseline's is a run
     # that died: a boot crash once passed as "equal" with 0 frames)
-    short = len(fb) < len(fa) // 2
+    # (and a baseline of nothing proves nothing: sixteen_teams' was recorded from a run that died, 2026-12-09, and passed
+    # as 0/0 for four days)
+    empty = not fa  # (no shots is fine: jugg_end's match is over before its shot)
+    short = empty or len(fb) < len(fa) // 2
     ok = diff is None and not shots and not short
     print('%-14s %s  frames %d/%d, %s, %s' % (name, 'OK  ' if ok else 'FAIL', len(fa), len(fb),
-          'TOO FEW FRAMES' if short else 'equal' if diff is None else 'differ from frame %d' % diff,
+          'EMPTY BASELINE' if empty else 'TOO FEW FRAMES' if short else 'equal' if diff is None else 'differ from frame %d' % diff,
           'shots equal' if not shots else 'SHOTS DIFFER: ' + ', '.join(shots)))
     return ok
 
@@ -470,6 +482,14 @@ def sync_dev(dst, exe):
         copy(f, dst / f.name)
     copy(DEV / exe, dst / exe)
     (dst / 'profiles').mkdir(exist_ok=True)
+    # the same list of profiles: the sign-in scripts count down it (without Server.ini players 3 and 4 were signed in
+    # wrong and the battle never started: surv4's "flake" in jobs 3 and 4)
+    names = {f.name for f in (DEV / 'profiles').glob('*.ini')}
+    for f in (dst / 'profiles').glob('*.ini'):
+        if f.name not in names:
+            f.unlink()
+    for n in names:
+        copy(DEV / 'profiles' / n, dst / 'profiles' / n)
     for p in ('CBTest', 'Caesar', 'Fresh', 'Player'):
         if (FIX / (p + '.ini')).exists():
             shutil.copyfile(FIX / (p + '.ini'), dst / 'profiles' / (p + '.ini'))
@@ -555,7 +575,10 @@ def main():
         if args.record or args.check:
             b = run(args.b, name, 'b', seconds, shot, env, extra)
             got = result_of(b)
-            if args.record:
+            if args.record and not got['frames']:
+                bad += 1
+                print('%-14s NOT recorded: the run died (%d frames, %d shots)' % (name, len(got['frames']), len(got['shots'])))
+            elif args.record:
                 BASELINES.mkdir(parents=True, exist_ok=True)
                 (BASELINES / (name + '.json')).write_text(json.dumps(got, indent=0) + '\n', encoding='utf-8')
                 print('%-14s recorded (%d frames, %d shots)' % (name, len(got['frames']), len(got['shots'])))

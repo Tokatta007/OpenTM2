@@ -516,11 +516,16 @@ static void on_app(void *ctx, int from, const uint8_t *d, int len)
         int count = d[1] > LOBBY_LOCAL_MAX ? LOBBY_LOCAL_MAX : d[1];
         if (len < 2 + count * PLAYER_BYTES) return;
         LobbyMachine *mc = &l->view.m[from];
+        int8_t team[LOBBY_LOCAL_MAX]; /* (in already, its spectate or assist changed: the teams stay the host's; its own may
+                                       * be from before a Scramble) */
+        int had = mc->present ? mc->count : 0;
+        for (int i = 0; i < had && i < LOBBY_LOCAL_MAX; i++) team[i] = mc->p[i].team;
         memset(mc, 0, sizeof *mc);
         mc->present = 1;
         mc->count = (uint8_t)count;
         r = d + 2;
         for (int i = 0; i < count; i++) r = get_player(r, &mc->p[i]);
+        for (int i = 0; i < count && i < had; i++) mc->p[i].team = team[i];
         if (len >= 2 + count * PLAYER_BYTES + 5) get_where(r, mc);
         if (len >= 2 + count * PLAYER_BYTES + 6) mc->spectate = r[5];
         if (len >= 2 + count * PLAYER_BYTES + 7) mc->assist = r[6];
@@ -536,7 +541,7 @@ static void on_app(void *ctx, int from, const uint8_t *d, int len)
         int i = d[1];
         if (i >= mc->count) return;
         mc->p[i].car = (int8_t)d[2];
-        mc->p[i].team = (int8_t)d[3];
+        if ((int8_t)d[3] != LOBBY_TEAM_KEEP) mc->p[i].team = (int8_t)d[3];
         mc->p[i].ready = d[4] != 0;
         l->dirty = 1;
     } else if (l->host && d[0] == L_SKIN && len >= 3 && from != l->node && from < SES_MAX_NODES) {
@@ -1306,7 +1311,8 @@ void lobby_set_player(Lobby *l, int i, int car, int team, int ready)
     if (i < 0 || i >= l->count) return;
     LobbyPlayer *p = &l->mine[i];
     p->car = (int8_t)car;
-    p->team = (int8_t)team;
+    if (team != LOBBY_TEAM_KEEP) p->team = (int8_t)team;
+    else if (l->node >= 0 && l->node < SES_MAX_NODES) p->team = l->view.m[l->node].p[i].team;
     p->ready = ready != 0;
     if (l->host) {
         l->view.m[l->node].p[i] = *p;

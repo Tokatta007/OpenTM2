@@ -99,6 +99,19 @@ static int choices_in(void)
     return h->m[1].p[1].car == 5 && h->m[1].p[1].team == 1 && h->m[1].p[1].ready && h->m[2].p[0].car == 7 &&
            h->settings_len == 7 && everyone_same();
 }
+static int teams_are(int a0, int a1, int b) /* (everywhere, each machine's own view of its own players too) */
+{
+    for (int i = 0; i < 3; i++) {
+        const LobbyView *v = lobby_view(lb[i]);
+        if (v->m[1].p[0].team != a0 || v->m[1].p[1].team != a1 || v->m[2].p[0].team != b) return 0;
+    }
+    return 1;
+}
+static int scrambled(void) { return teams_are(2, 3, 1); }
+static int scrambled_ready(void) { return teams_are(2, 3, 1) && lobby_view(lb[0])->m[1].p[1].ready == 0 && lobby_view(lb[0])->m[2].p[0].car == 9; }
+static int scrambled_watch(void) { return teams_are(2, 3, 1) && lobby_view(lb[0])->m[2].spectate; }
+static int scrambled_back(void) { return teams_are(2, 3, 1) && !lobby_view(lb[0])->m[2].spectate; }
+static int chosen(void) { return teams_are(2, 0, 1); }
 static int chat_everywhere(void)
 {
     for (int i = 0; i < 3; i++) {
@@ -202,6 +215,19 @@ int main(void)
     lobby_set_player(lb[2], 0, 7, 0, 0);
     lobby_set_settings(lb[0], "arena=8", 7);
     check("cars, teams, ready and the host's settings everywhere", wait_for(choices_in, 3000));
+
+    /* the host deals the teams again (Scramble): everyone sees them, and a machine's next Ready, car, or Spectate does not
+     * bring its old team back (Darkside's report); a team its player chooses does go to the host */
+    lobby_set_team(lb[0], 1, 0, 2), lobby_set_team(lb[0], 1, 1, 3), lobby_set_team(lb[0], 2, 0, 1);
+    check("the host's new teams on every machine", wait_for(scrambled, 3000));
+    lobby_set_player(lb[1], 1, 5, LOBBY_TEAM_KEEP, 0), lobby_set_player(lb[2], 0, 9, LOBBY_TEAM_KEEP, 0);
+    check("a new Ready and a new car keep them", wait_for(scrambled_ready, 3000));
+    lobby_set_spectate(lb[2], 1);
+    check("Spectate on keeps them", wait_for(scrambled_watch, 3000));
+    lobby_set_spectate(lb[2], 0);
+    check("Spectate off keeps them", wait_for(scrambled_back, 3000));
+    lobby_set_player(lb[1], 1, 5, 0, 1);
+    check("a team a player chooses reaches everyone", wait_for(chosen, 3000));
 
     lobby_chat(lb[2], "hello from B");
     check("a chat line reaches every machine", wait_for(chat_everywhere, 3000));
