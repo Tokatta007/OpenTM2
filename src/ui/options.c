@@ -562,7 +562,7 @@ static const char *const keypad_values[] = {"STANDARD", "RUN 'N GUN", "CONTROL F
 static const char *const soon_values[] = {"SOON"};
 static int get_zero(int a) { (void)a; return 0; }
 static void set_none(int a, int v) { (void)a; (void)v; }
-#define MUSIC_COUNT_MAX 16
+#define MUSIC_COUNT_MAX 96
 
 /* Vanilla Plus changes that are decided but not made yet: listed under
  * their category, gray, so the plan is visible. */
@@ -2598,13 +2598,35 @@ static void set_tour(int a, int v)
     changed |= SAVE_BATTLE;
 }
 static void menu_loop_start(void);
-int mod_car_base(int number);
+int mod_car_base(int number), mod_next_look(int number), mod_is_look(int number), mod_car_is_character(int number); /* vplus/mod_cars.c */
 /* ---- tournament packs (mods/tournaments, docs/MODDING.md 7): a Custom Tournament set by a mod: its stages, its
  * computer cars, its bosses (mod cars too) and an ending for each driver that has one ---- */
 static TourPack pack;             /* pack_mod's, read as its page is built */
 static int pack_difficulty = 1;
 static int get_pack_difficulty(int a) { (void)a; return pack_difficulty; }
 static void set_pack_difficulty(int a, int v) { (void)a; pack_difficulty = v; }
+/* who drives in it: 0 the pack's own cars, 1 those and every other one (its players, its computer cars) */
+static int pack_cars_all[2];
+static const char *const pack_cars_values[2] = {"TOURNAMENT CARS", "ALL CARS"};
+static int get_pack_cars(int a) { return pack_cars_all[a]; }
+static void set_pack_cars(int a, int v) { pack_cars_all[a] = v; }
+static int pack_only[TOUR_PACK_CARS], pack_only_n; /* the cars its players choose from while it runs (0: any) */
+/* the look a car number has in car select: itself; with the pack's own cars only, the pack's look of that car, -1 none */
+int ui_pack_look(int number)
+{
+    if (!pack_only_n || number < 0) return number;
+    for (int i = 0; i < pack_only_n; i++) if (pack_only[i] == number) return number;
+    if (number < 0x20 && !mod_is_look(number))
+        for (int i = 0; i < pack_only_n; i++)
+            if (!mod_car_is_character(pack_only[i]) && mod_car_base(pack_only[i]) == number) return pack_only[i];
+    return -1;
+}
+int ui_next_look(int number) /* Select: the car's next look that may be chosen */
+{
+    int k = mod_next_look(number);
+    for (int guard = 0; k != number && ui_pack_look(k) != k && guard < 130; guard++) k = mod_next_look(k);
+    return k;
+}
 static int pack_car(const char *name) /* a driver's car number: a game car's name, or a car mod's id (on); -1 */
 {
     for (int c = 0; c <= TOUR_DARK_TOOTH; c++)
@@ -2653,12 +2675,26 @@ static void pack_tour_make(CustomTour *t)
 }
 int mod_cars_human_car(int h); /* vplus/mod_cars.c */
 int mod_car_is_character(int number);
+static void pack_players_cars(void) /* (as it starts) */
+{
+    pack_only_n = 0;
+    if (pack_cars_all[0]) return;
+    int open = 0;
+    for (int i = 0; i < pack.opponents_n; i++) {
+        int car = pack_car(pack.opponents[i]), base = car < 0 || mod_car_is_character(car) ? 0 : mod_car_base(car);
+        if (car < 0) continue;
+        pack_only[pack_only_n++] = car;
+        open += base < 12 || (base == 12 && profile_sweet_tooth_unlocked()) || (base == 13 && profile_minion_unlocked());
+    }
+    if (open < (play_players > 1 ? play_players : 1)) pack_only_n = 0; /* (too few to choose from: any) */
+}
 /* a stage's n computer cars: the pack's drivers at random, each once, never a player's car or its other look */
 static void pack_opponents(int *out, int n)
 {
-    int pool[TOUR_PACK_CARS], k = 0, humans = play_players > 1 ? play_players : 1;
-    for (int i = 0; i < pack.opponents_n; i++) {
-        int car = pack_car(pack.opponents[i]), taken = car < 0;
+    int pool[TOUR_PACK_CARS + 12], k = 0, humans = play_players > 1 ? play_players : 1;
+    for (int i = 0; i < pack.opponents_n + (pack_cars_all[1] ? 12 : 0); i++) { /* (all cars: the regular 12 too) */
+        int car = i < pack.opponents_n ? pack_car(pack.opponents[i]) : i - pack.opponents_n, taken = car < 0;
+        for (int q = 0; q < k; q++) taken |= pool[q] == car;
         for (int h = 0; h < humans; h++) {
             int mine = mod_cars_human_car(h);
             taken |= mine == car || (!mod_car_is_character(mine) && !mod_car_is_character(car) && mod_car_base(mine) == mod_car_base(car));
@@ -2670,7 +2706,11 @@ static void pack_opponents(int *out, int n)
         if (i >= n || !k) continue;
         int p = (int)SDL_rand(k);
         out[i] = pool[p];
-        pool[p] = pool[--k];
+        int left = 0;
+        for (int q = 0; q < k; q++) /* (and not the same car in its other look) */
+            if (q != p && (mod_car_is_character(pool[q]) || mod_car_is_character(out[i]) || mod_car_base(pool[q]) != mod_car_base(out[i])))
+                pool[left++] = pool[q];
+        k = left;
     }
 }
 /* the ending of a driver (by car number): its own name's; a skin's: its car's; else the pack's "default"; -1 none */
@@ -2758,6 +2798,10 @@ static void add_pack_rows(void)
     rows[row_count - 1].small = 1;
     rows[row_count - 1].act = ACT_PACK_START;
     add_choice("Difficulty", "How the computer cars fight.", get_pack_difficulty, set_pack_difficulty, 0, difficulty_values, 3)->small = 1;
+    if (pack.opponents_n) {
+        add_choice("Player cars", "The cars you can pick.", get_pack_cars, set_pack_cars, 0, pack_cars_values, 2)->small = 1;
+        add_choice("Enemy cars", "The cars you fight.", get_pack_cars, set_pack_cars, 1, pack_cars_values, 2)->small = 1;
+    }
     add(ROW_HEADER, "Stages", NULL);
     for (int s = 0; s < pack.levels; s++) {
         int a = pack_arena(pack.level[s].arena), b = pack.level[s].bosses ? pack_car(pack.level[s].boss[0]) : -1;
@@ -3503,6 +3547,7 @@ static int net_driver_ok(int car)
  * lobby's car select of a Versus Tournament its Player Drivers page (before: the host's Challenge Match's rows) */
 int ui_carsel_driver_ok(int car)
 {
+    if (ui_pack_look(car) < 0 && car >= 0) return 0; /* (a Mod Tournament's own cars only) */
     if (car < 0 || car > TOUR_DARK_TOOTH) return 1;
     const CustomTour *vt = net_carsel ? net_versus_setup() : NULL;
     if (vt) return versus_driver_ok(vt, car);
@@ -6910,6 +6955,8 @@ static void build(PageId page)
                                 : !strcmp(music_page_name(i), "Versus podium")
                                 ? "A Versus Tournament's podium and final standings. Default: the menus' music; or Random, "
                                   "In order, a song."
+                                : !strcmp(music_page_name(i), "Mod arenas")
+                                ? "Every mod arena set to Default below. Default: the arena's own song."
                                 : "How each track plays: Default, Random, In order, Folder Random (an arena's own folder), Folder In Order, or the song you choose.",
                                 get_zero, set_none, i, playback_values, 1);
             r->small = 1;
@@ -10919,8 +10966,9 @@ static int run(PageId start)
     }
     PageId page = start;
     if (run_open_on >= 0) { page = (PageId)run_open_on; run_open_on = -1; }
-    static int test_page; /* tests: TM2PC_OPEN_PAGE=<a page's title>, the first menu opened there (its pictures) */
-    for (int pg = 0; !test_page && getenv("TM2PC_OPEN_PAGE") && pg < PAGE_COUNT; pg++)
+    static int test_page; /* tests: TM2PC_OPEN_PAGE=<a page's title>, the first menu opened there (its pictures);
+                           * TM2PC_OPEN_PAGE_LATER=1: the first after the sign-in (Back closes it, and it is saved) */
+    for (int pg = 0; !test_page && getenv("TM2PC_OPEN_PAGE") && !(getenv("TM2PC_OPEN_PAGE_LATER") && page == PAGE_PROFILES) && pg < PAGE_COUNT; pg++)
         if (!SDL_strcasecmp(getenv("TM2PC_OPEN_PAGE"), page_titles[pg])) {
             page = (PageId)pg;
             test_page = 1;
@@ -12090,6 +12138,8 @@ static void carsel_start_frame(void)
     int car = -1;
     if (lobby_pick) car = net_carsel ? net_car[p] : (lobby_car[p] >= 0 ? (int)lobby_number(p) : -1);
     if (car < 0) car = grid_car(p);
+    for (int i = 0; i < roster_n() && ui_pack_look(car) < 0; i++) car = grid_car((p + i) % roster_n());
+    car = ui_pack_look(car);
     if (vp_carousel_start(car)) {
         carsel_start_turn = p;
         fprintf(stderr, "car select: player %d starts on %s\n", p + 1, profile_character_name(car >= 0x20 ? mod_car_base(car) : car));
@@ -13407,7 +13457,7 @@ static void tour_end(void)
         if (trun.pack) battle_tour_override(NULL);
         tour_returning = trun.pack ? 2 : 1;
     }
-    trun.pack = 0;
+    trun.pack = pack_only_n = 0;
     fprintf(stderr, "custom tournament: over\n");
 }
 static void pack_tour_begin(void)
@@ -13417,6 +13467,7 @@ static void pack_tour_begin(void)
     battle_tour_override(&t);
     tour_begin();
     trun.pack = 1;
+    pack_players_cars();
     fprintf(stderr, "tournament pack: %s\n", mods_get(pack_mod)->name);
 }
 int vp_lives_left(int p); /* fixes.c */
@@ -15205,7 +15256,7 @@ static int carsel_live_car(int p);
 /* tools: TM2PC_TURNTABLE=dir, 1-player car select's cars, each turned a whole turn, a picture per step
  * (dir/turn_NN_SSS.bmp, NN its car number), with no name, portraits' row or legend: the first car, then Right to
  * the next, until the carousel comes back to the first (or TM2PC_TURNTABLE_CARS cars); then the game closes
- * (tools/art/turntable.py) */
+ * (tools/art/turntable.py). TM2PC_TURNTABLE_NUMBERS=32,33,...: these car numbers instead (skins too) */
 static int turntable_heading = -1;
 static int turntable_on(void) { return getenv("TM2PC_TURNTABLE") != NULL; }
 static void turntable_vblank(void)
@@ -15224,10 +15275,19 @@ static void turntable_vblank(void)
      * smoothing it rocked a pixel, the user's 2026-11-08), a picture every PER VBlanks (a multiple of the game's 3) */
     enum { PER = 6, PRE = 36 };
     static int t;
+    const char *list = getenv("TM2PC_TURNTABLE_NUMBERS");
+    if (list && step < 0 && !wait) { /* (the next of the list) */
+        int vp_carousel_start(int number); /* vplus/fixes.c */
+        for (int i = 0; i < done && list; i++) list = strchr(list, ',') ? strchr(list, ',') + 1 : NULL;
+        if (!list) exit(0);
+        if (vp_carousel_number() < 0) return;
+        vp_carousel_start(atoi(list));
+        carsel_start_turn = 0;
+    }
     if (step < 0) { /* (the titles slid in, the car loaded and settled) */
         if (++wait < (done ? 180 : 300)) return;
         int car = vp_carousel_number();
-        if (done && car == first) { fprintf(stderr, "turntable: %d cars\n", done); exit(0); }
+        if (done && car == first && !list) { fprintf(stderr, "turntable: %d cars\n", done); exit(0); }
         if (first < 0) first = car;
         step = 0, t = -PRE; /* (a turn's start before the first picture: the smoothing's history) */
     }
@@ -15248,7 +15308,7 @@ static void turntable_vblank(void)
         fprintf(stderr, "turntable: car %d, %d pictures\n", vp_carousel_number(), steps);
         if (++done >= most) exit(0);
         step = -1, wait = 0, turntable_heading = -1;
-        press = 10; /* (6 held, 4 released) */
+        press = list ? 0 : 10; /* (6 held, 4 released) */
     }
 }
 
@@ -15427,6 +15487,7 @@ static int bar_count(void)
         n += bar_shows(grid_car(col));
     return n;
 }
+static int bar_look(int car) { return ui_pack_look(car) >= 0 ? ui_pack_look(car) : car; } /* (a Mod Tournament's look) */
 static int bar_car(int i)
 {
     for (int col = 0; col < roster_n(); col++) {
@@ -15524,7 +15585,7 @@ static void carsel_art(const View *vp, Image *ovp, int car, int item)
         int t = chosen ? S(&v, 3) : (S(&v, 1) > 1 ? S(&v, 1) : 1);
         draw_fill(ovp, x - t, y - t, w + 2 * t, h + 2 * t, chosen ? copper : frame, 255);
         draw_fill(ovp, x, y, w, h, black, 255);
-        draw_car_portrait(&v, c, chosen && carsel_second, x, y, w, h); /* a locked secret driver: "?" */
+        draw_car_portrait(&v, bar_look(c), chosen && carsel_second, x, y, w, h); /* a locked secret driver: "?" */
         if (chosen && carsel_second) draw_fill(ovp, x, y, w, h, black, 110); /* chosen: the second portrait, dimmed */
     }
 }
@@ -15750,12 +15811,14 @@ int mod_car_base(int number), mod_car_on(int number), mod_next_look(int number),
 static int cs_look(int p) /* the player's car number: their skin (Select), else the car */
 {
     int l = cs2[p & 3].look;
-    return mod_is_look(l) && mod_car_base(l) == cs2[p & 3].car && mod_car_on(l) ? l : cs2[p & 3].car; /* (a character: its car) */
+    l = mod_is_look(l) && mod_car_base(l) == cs2[p & 3].car && mod_car_on(l) ? l : cs2[p & 3].car; /* (a character: its car) */
+    return ui_pack_look(l) >= 0 ? ui_pack_look(l) : l;
 }
 static int cs_cycle_look(int p) /* Select: the car's next look; 0 if the car has no skins on */
 {
-    if (!mod_car_has_looks(cs2[p].car)) return 0;
-    cs2[p].look = mod_next_look(cs_look(p));
+    int now = cs_look(p), next = ui_next_look(now);
+    if (next == now) return 0;
+    cs2[p].look = next;
     return 1;
 }
 static int cs_node_car(CPU *c, uint32_t node, int p) /* the look the carousel can show (its children: skins once extended) */
@@ -16098,7 +16161,7 @@ static void carsel_live_begin(int split, int n)
     cl.n = cs_players = n < 2 ? 2 : n > 4 ? 4 : n;
     for (int p = 0; p < cl.n; p++) { /* Roadkill, as the game's carousel starts; the others on the next ones */
         cs2[p].car = p ? cs2[p - 1].car : 7;
-        if (p) cs_step(p, 1);
+        if (p || !cs_available(cs2[p].car)) cs_step(p, 1);
         /* from the lobby: the car chosen there (the user's 2026-11-17: each player on their own car) */
         if (lobby_pick && !script && p < 4 && lobby_car[p] >= 0 && lobby_car[p] < 0x20 && cs_available(lobby_car[p]))
             cs2[p].car = lobby_car[p];
@@ -16597,7 +16660,7 @@ static void compose_split(void)
         int t = first >= 0 ? S(&v, 3) : (S(&v, 1) > 1 ? S(&v, 1) : 1);
         strip_frame(c, x, y, w, h, t, on, first, second, frame);
         draw_fill(c, x, y, w, h, black, 255);
-        draw_car_portrait(&v, car, chosen, x, y, w, h);
+        draw_car_portrait(&v, bar_look(car), chosen, x, y, w, h);
         if (chosen) draw_fill(c, x, y, w, h, black, 110);
         int tag = S(&v, 11);
         for (int q = 0; q < cl.n; q++)
@@ -17342,7 +17405,7 @@ static void carsel_compose2_art(const View *vp, Image *ovp, int item, int rects[
         int t = first >= 0 ? S(&v, 3) : (S(&v, 1) > 1 ? S(&v, 1) : 1);
         strip_frame(ovp, x, y, w, h, t, on, first, second, frame);
         draw_fill(ovp, x, y, w, h, black, 255);
-        draw_car_portrait(&v, car, chosen, x, y, w, h);
+        draw_car_portrait(&v, bar_look(car), chosen, x, y, w, h);
         if (chosen) draw_fill(ovp, x, y, w, h, black, 110);
         int tag = S(&v, 11), slot = 0;
         for (int p = 0; p < n; p++)

@@ -202,6 +202,10 @@ darker, just say which. "how they look now.png" shows every car in the four team
 Please keep these private: the textures are from the Twisted Metal 1 disc.
 """
 SCALE = 6
+# a vehicle's name in place of paint_<car> (Gibbers's, 2026-12-14); SEMI1 has only a few of Darkside's parts, SEMI2 the body
+VEHICLES = {'CAB': 'yellow-jacket', 'COP': 'outlaw', 'DUNEB': 'pit-viper', 'HARLEY': 'mr-grimm', 'HUMVEE': 'warthog',
+            'ICE': 'sweet-tooth', 'LAMBO': 'crimson-fury', 'LOWRIDER': 'thumper', 'MADMAX': 'roadkill',
+            'MONSTERT': 'hammerhead', 'SEMI2': 'darkside', 'VETTE': 'spectre'}
 
 
 def enlarged(path, w, h, at):
@@ -243,6 +247,9 @@ def import_masks(src):
         with zipfile.ZipFile(src) as z:
             files = {os.path.basename(f): z.read(f) for f in z.namelist()
                      if f.lower().endswith('.png') and not f.startswith('__MACOSX')}
+    for v, ident in VEHICLES.items():
+        if v + '.png' in files:
+            files.setdefault('paint_%s.png' % ident, files[v + '.png'])
     for ident, name in CARS.items():
         data = files.get('paint_%s.png' % ident)
         if not data:
@@ -255,7 +262,7 @@ def import_masks(src):
         for y in range(mh):
             for x in range(mw):
                 r, g, b, a = rows[y * SCALE + mid][x * SCALE + mid]
-                on = a > 127 and r > 127 and b > 127 and g < 128 and abs(r - b) < 64
+                on = a > 127 and r >= 250 and b >= 250 and g <= 5  # (Thumper's own pink is near it)
                 n += on
                 mask += bytes(MAGENTA if on else (0, 0, 0))
         d = os.path.join(team_paint.MASKS, ident)

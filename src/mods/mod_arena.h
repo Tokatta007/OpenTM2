@@ -10,6 +10,7 @@ struct CPU;
 int mod_arena_choose(const char *id);   /* by id or uid: 1 if found and read */
 int mod_arena_on(void);                 /* the session's level is the chosen mod arena */
 const char *mod_arena_name(void);
+const char *mod_arena_id(void);         /* its mod's id, "" none */
 const char *mod_arena_music(void);      /* its own music file, "" none */
 const char *mod_arena_dir(void);        /* its folder (a slash at the end), "" none */
 const char *mod_arena_uid(void);        /* its mod's uid, "" none */

@@ -303,7 +303,7 @@ void vp_CarAccept(CPU *c)
         for (int h = 2; h < four_humans(); h++) if ((int)car == four_car_of(h)) c->r[2] = 0;
     /* a Challenge Match: only the drivers its game type allows (a Versus Tournament's lobby: its Player Drivers page) */
     int ui_carsel_driver_ok(int car); /* ui/options.c */
-    if (!drawing && car <= TOUR_DARK_TOOTH && !ui_carsel_driver_ok((int)car)) c->r[2] = 0;
+    if (!drawing && car < 0x20 + 160 && !ui_carsel_driver_ok((int)car)) c->r[2] = 0;
 }
 
 /* settingsSetHumanCar(settings, human, number) (801378A4): every human 0-1's car handed to the game, by the game's car
@@ -1276,8 +1276,8 @@ int vp_carousel_look(void) /* the look shown: a skin's number, LOOK_DT2, else th
 /* Select in car select: the highlighted car's next look (its own, then its skins that are on); 1 if it changed */
 int vp_carousel_select(void)
 {
-    int mod_next_look(int number);
-    int now = vp_carousel_look(), next = now >= 0 ? mod_next_look(now) : now;
+    int ui_next_look(int number); /* ui/options.c */
+    int now = vp_carousel_look(), next = now >= 0 ? ui_next_look(now) : now;
     if (next == now || !carousel) return 0;
     if (next == LOOK_DT2 || next == 14) { /* (on and off his second phase: the same child) */
         carousel_dt2 = next == LOOK_DT2;
@@ -1434,6 +1434,8 @@ void vp_FourWayRun(CPU *c)
                 if (!accept || guest_call(accept, order[p], 0, 0, 0))
                     break;
             }
+            int ui_pack_look(int number), look = ui_pack_look(order[p]); /* (ui/options.c: a Mod Tournament's look of it) */
+            if (look >= 0 && look < mem_r8(c, choice + 6)) order[p] = (uint8_t)look;
             mem_w8(c, choice + 7, order[p]);
             if (getenv("TM2PC_MODS_DEBUG")) fprintf(stderr, "car select: stepped to %d (%d in its order)\n", order[p], n);
             return;

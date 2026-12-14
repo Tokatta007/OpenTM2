@@ -54,6 +54,7 @@ static struct {
     char music[700]; /* its own music file ("": none) */
 } ma;
 static int chosen; /* a mod arena is chosen (ma filled) */
+static char chosen_id[48];
 static char chosen_uid[40]; /* its mod's uid (a replay's battle names it) */
 
 static void trim(char *s)
@@ -154,6 +155,7 @@ int mod_arena_choose(const char *id)
             if (f) fclose(f), snprintf(ma.music, sizeof ma.music, "%s", path);
         }
         chosen = 1;
+        snprintf(chosen_id, sizeof chosen_id, "%s", m->id);
         snprintf(chosen_uid, sizeof chosen_uid, "%s", m->uid);
         fprintf(stderr, "mod arena: %s (%s): %d route points, %d starts, %d sections, %d surfaces, %d teleporters\n", ma.name, m->id,
                 ma.points, ma.nstarts, ma.sections, ma.surfaces, ma.warps);
@@ -163,6 +165,7 @@ int mod_arena_choose(const char *id)
     return 0;
 }
 const char *mod_arena_name(void) { return chosen ? ma.name : ""; }
+const char *mod_arena_id(void) { return chosen ? chosen_id : ""; }
 const char *mod_arena_music(void) { return chosen ? ma.music : ""; }
 int mod_arena_on(void) { return chosen && mem_r8(&M.cpu, SETTINGS + 24) == MOD_ARENA_LEVEL; }
 

@@ -320,6 +320,9 @@ picture as written), or both, the video first. The picture is `ending_<name>.bmp
 (640 x 480). File names: lowercase letters, digits, `-`, and `_`, 31 letters at most. A driver without one gets the
 game's "you won" video.
 
+**The cars.** With `opponents` in the pack, its page has two rows: Player cars and Enemy cars, each Tournament Cars (the
+pack's own, as it starts) or All Cars (the game's too).
+
 **After it**, optional: `credits.txt` rolls up, each line centered, over `credits.bmp`, and `music.wav` (or `.mp3`,
 `.ogg`, `.flac`; 16 MB at most) plays under the texts. The credits are on the pack's page too.
 
@@ -337,7 +340,7 @@ Then `tools/tm1/music.py` puts Twisted Metal 1's songs next to its arenas and in
 | `arena.pts` | **route points for computer cars**: at most 140 points and 35 sections | without them computer cars cannot drive it; `tools/routes/` shows how ours were made |
 | `arena.ini` | name, start points (up to 15 route points), sky color and lighting, fall height, music track, cars it holds, King of the Hill hills (5-8), boss room | the game sets these per arena in code today: the mod's file replaces that |
 | `card.bmp` (required), `wide.bmp`, `lineup.bmp`, `radar.bmp` | its level-select card (344 x 260, 4:3, its name on it, as the game's `SC-*` cards: the browser, the lobbies), a 2:1 picture in the brick frame (Survival; made from the card if missing), the line-up's background, its radar map | a mod arena without a card is listed with the reason and cannot be turned on |
-| `music.*` (optional) | its music (MP3, FLAC, OGG or WAV, as Custom Music) | each mod arena gets a row in Options > Custom Music (default: its own music, or a game track it names); the page scrolls |
+| `music.*` (optional) | its music (MP3, FLAC, OGG or WAV, as Custom Music) | each mod arena that is on gets a row in Options > Custom Music (default: the "Mod arenas" row's choice, and with that on default too, its own music); saved as `arena.<its id>` in `[music]`, its own song folder is `music/<its id>` |
 
 **Picture templates:** `mods/arenas/_TEMPLATE/` holds `card_template.png` (a card's stone border, 344 x 260, the inside
 transparent) and `wide_template.png` (the 2:1 pictures' brick frame, 512 x 256, its opening x 15..496, y 8..248
