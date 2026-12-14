@@ -3015,6 +3015,44 @@ static void test_handover(void) /* tests: TM2PC_TEST_HANDOVER="H@V": from VBlank
         if (vp_gv() >= at) step = 9;
     }
 }
+/* A player's Dark Tooth (both phases) takes the teleporters (shuriken8147's report). The game has him only as Hong Kong's
+ * boss: worldWarpStart turns his type (0xF0) away from an arena's first teleporter, and any other wants all four of a
+ * player's wheels on its pad at once, and his are too far apart (his axles 485 units, Minion's 252, Sweet Tooth's 89).
+ * Minion (0xE0) has the game's own pass from the second rule: a player's Dark Tooth is him for this one contact. */
+void F_800E06CC_orig(CPU *c);
+void vp_CarContactApplyObject(CPU *c) /* carContactApplyObject(slot, car, human, apply) */
+{
+    uint32_t car = c->r[5], probe = car + 0x234 + 0x1C + 32u * (c->r[4] & 15); /* (its material: +0x1E) */
+    int as_minion = 0;
+    if ((c->r[6] & 0xFF) && (c->r[7] & 0xFF) && mem_r32(c, car + 0x90) == 0xF0 && mem_r32(c, probe)) {
+        int m = (int16_t)mem_r16(c, probe + 0x1E);
+        as_minion = m >= 694 && m < 698;
+    }
+    if (as_minion) mem_w32(c, car + 0x90, 0xE0);
+    F_800E06CC_orig(c);
+    if (as_minion) mem_w32(c, car + 0x90, 0xF0);
+}
+/* A player's Dark Tooth in his second phase comes off a ramp in the air, as every other car (shuriken8147's report, Paris's
+ * water). At a ramp's end the game lets a wheel fly on only where its height by the body (wheel +0x1C) is within 10 of the
+ * ground after it, and that height is the step before's. A car's length makes up for it (Minion's wheelbase 252), but the
+ * second phase's is 80: at full speed up Paris's slopes his wheels counted as 40 too low, and he never left the road. For
+ * his wheels climbing a ramp: at least where the climb takes them this step. The game's own boss never drives up one. */
+void F_800EDBA8_orig(CPU *c);
+void vp_CarWheelProbe(CPU *c) /* carWheelProbe(the car's wheel block, a wheel) */
+{
+    static uint32_t dtp = 1;
+    if (dtp == 1) dtp = port_sym("portDtPlayer");
+    uint32_t car = c->r[4] - 0x5A4, w = c->r[5], phase2 = dtp ? mem_r32(c, dtp + 0x28) : 0;
+    if (phase2 && mem_r8(c, w) && !mem_r8(c, w + 1) && (int16_t)mem_r16(c, w + 0x14) > 0) /* (on a surface, on the ground, rising) */
+        for (int h = 0; h < CARS_HUMANS_MAX; h++)
+            if ((phase2 >> h & 1) && HUMAN_REC(h) == car) {
+                int ticks = (int16_t)guest_call(GA(0x8015531Cu), 0, 0, 0, 0); /* timerGetFrameTicks */
+                int z = (int16_t)mem_r16(c, w + 0x16) + (int16_t)mem_r16(c, w + 0x14) * ticks / 32;
+                if (z > (int16_t)mem_r16(c, w + 0x1C)) mem_w16(c, w + 0x1C, (uint16_t)z);
+                break;
+            }
+    F_800EDBA8_orig(c);
+}
 static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys player P at VBlank V */
 {
     test_handover();
@@ -3027,6 +3065,45 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
     if (warp_at >= 0 && vp_round_frames() == warp_at) {
         guest_call(GA(0x8011566Cu), (uint32_t)warp_idx, HUMAN_REC(warp_h), 1, 0); /* worldWarpStart */
         fprintf(stderr, "test: human %d into teleporter %d (round frame %d)\n", warp_h + 1, warp_idx, vp_round_frames());
+    }
+    static int warp_tour = -1; /* tests: TM2PC_TEST_WARP_TOUR=1, player 1 moved forward over each of the arena's teleporters in turn, 240
+                                * frames each from round frame 120 (2: set down on it, 3: from the
+                                * side); its place and whether the teleporter ran, logged */
+    if (warp_tour < 0) warp_tour = getenv("TM2PC_TEST_WARP_TOUR") ? atoi(getenv("TM2PC_TEST_WARP_TOUR")) : 0;
+    if (warp_tour && vp_round_frames() >= 120 && vp_round_frames() < 120 + 3 * 240) {
+        static int ran;
+        int f = (vp_round_frames() - 120) % 240, k = (vp_round_frames() - 120) / 240;
+        uint32_t w = GA(0x80187934u) + 40u * (uint32_t)k, h = HUMAN_REC(0); /* (worldWarps) */
+        int32_t at[3], to[3], pos[3];
+        for (int i = 0; i < 3; i++) {
+            at[i] = (int32_t)mem_r32(&M.cpu, w + 8 + 4u * (uint32_t)i), to[i] = (int32_t)mem_r32(&M.cpu, w + 20 + 4u * (uint32_t)i);
+            pos[i] = (int32_t)mem_r32(&M.cpu, h + 0x6FC + 4u * (uint32_t)i);
+        }
+        if (at[0] || at[1] || at[2]) {
+            if (f == 0) ran = 0;
+            if (f == 0 || (warp_tour != 2 && f < 100 && !ran)) {
+                if (f == 0) mem_w32(&M.cpu, h + 0x710, warp_tour == 3 ? 3072 : 0); /* (facing x, y) */
+                if (warp_tour != 2) at[warp_tour == 1] += f * 10 - 500;
+                if (f == 0) at[2] += 120; /* (its own ride height after that) */
+                for (int i = 0; i < (f ? 2 : 3); i++) mem_w32(&M.cpu, h + 0x6FC + 4u * (uint32_t)i, (uint32_t)at[i]);
+            }
+            if (!ran && (mem_r8(&M.cpu, w) | mem_r8(&M.cpu, w + 1)))
+                fprintf(stderr, "test: teleporter %d took the car at %d %d %d\n", k, pos[0], pos[1], pos[2]);
+            ran |= mem_r8(&M.cpu, w) | mem_r8(&M.cpu, w + 1);
+            if (f == 1 || f == 60 || f == 120 || f == 239)
+                fprintf(stderr, "test: teleporter %d (%d %d %d to %d %d %d) type %X frame %d: car at %d %d %d, %s\n", k, at[0], at[1], at[2], to[0],
+                        to[1], to[2], (unsigned)mem_r32(&M.cpu, h + 0x90), f, pos[0], pos[1], pos[2], ran ? "ran" : "not yet");
+        }
+    }
+    static int car_log[2] = {-2}; /* tests: TM2PC_TEST_CAR_LOG=A,B, player 1's place and speed in round frames A to B */
+    if (car_log[0] == -2) {
+        car_log[0] = -1;
+        if (getenv("TM2PC_TEST_CAR_LOG")) sscanf(getenv("TM2PC_TEST_CAR_LOG"), "%d,%d", &car_log[0], &car_log[1]);
+    }
+    if (car_log[0] >= 0 && vp_round_frames() >= car_log[0] && vp_round_frames() <= car_log[1]) {
+        uint32_t h = HUMAN_REC(0);
+        fprintf(stderr, "test: car log %d: at %d %d %d, speed %d\n", vp_round_frames(), (int)mem_r32(&M.cpu, h + 0x6FC), (int)mem_r32(&M.cpu, h + 0x700),
+                (int)mem_r32(&M.cpu, h + 0x704), (int16_t)mem_r16(&M.cpu, h + 0x6DC + 0x0A));
     }
     static int barns = -1; /* tests: TM2PC_TEST_BARNS=1 (Holland): at round frame 100 the barns gone (2: standing), player 1's
                             * view 4, its car moved over each barn's ground; the view logged */
