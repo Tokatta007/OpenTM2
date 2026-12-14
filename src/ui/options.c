@@ -2789,7 +2789,7 @@ static char net_type_name[BATTLE_NAME_MAX + 1]; /* a joined server's game type's
 static uint32_t net_seq_seen;       /* the lobby's last update shown */
 static int net_chat_seen, net_status_seen = -1;
 static int net_goto = -1;           /* a page the network opens (joined, or the server lost) */
-static int net_sent[4][3];          /* the local players' car, team, ready as last sent */
+static int net_sent[4][2];          /* the local players' car and ready as last sent */
 static int net_skin[4] = {-1, -1, -1, -1}, net_skin_sent[4] = {-1, -1, -1, -1}; /* their skins (local car numbers), as sent */
 static uint32_t net_starts_seen;    /* the server's matches started, as seen here */
 static int net_chat_n;
@@ -2813,6 +2813,7 @@ int ui_net_carsel(void) { return net_carsel; } /* (vplus/mod_cars.c: no skins on
  * unlocked there, the same for everyone; the title's Network Play exit clears both flags) */
 int ui_online(void) { return net_hosting || net_in_server || netplay_lobby() != NULL; }
 static int net_carsel_host_game;    /* (a joiner) car select under the host's game */
+static int net_carsel_team[4];      /* car select: the players' teams as it began */
 static int net_return;              /* the title: straight back to the lobby (after car select) */
 static int net_ready[4];            /* the local players marked ready (their cells solid): only by Ready itself, never by a
                                      * car chosen; not ready on joining and after each match (the user's 2026-12-06) */
@@ -3094,7 +3095,7 @@ static void net_names(char (*names)[LOBBY_NAME]) /* this PC's players' names, fo
 {
     for (int p = 0; p < 4; p++) snprintf(names[p], LOBBY_NAME, "%s", p < play_players ? player_name(p) : "");
 }
-static int net_team[4]; /* (below) */
+static int net_team_pick[4]; /* (below) */
 static void net_entered(void) /* on a server: its chat and our choices start over */
 {
     memset(net_chat, 0, sizeof net_chat);
@@ -3107,7 +3108,7 @@ static void net_entered(void) /* on a server: its chat and our choices start ove
     memset(net_sent, 0xFF, sizeof net_sent);
     for (int p = 0; p < 4; p++) net_ready[p] = 0;
     net_starts_seen = 0;
-    for (int p = 0; p < 4; p++) net_team[p] = -1;
+    for (int p = 0; p < 4; p++) net_team_pick[p] = -1;
     net_in_server = 1;
 }
 static void net_named(int kind, const char *text) /* the name grid's: 4 a chat line, 5 the server's name, 6 its address,
@@ -3177,7 +3178,7 @@ static void net_named(int kind, const char *text) /* the name grid's: 4 a chat l
         net_goto = PAGE_NET_SERVER;
     }
 }
-static int get_net_team(int p); static int net_teams(void); static int net_launch(void); static int roster_n(void);
+static int net_too_many(Lobby *l); static int get_net_team(int p); static int net_teams(void); static int net_launch(void); static int roster_n(void);
 static int random_car_ok(int car);
 static int net_room(void); static void net_balance_teams(Lobby *l); /* (below) */
 typedef struct {
@@ -3408,6 +3409,14 @@ static void net_ranked_line(char *out, size_t n)
         static int done;
         const char *e = getenv("TM2PC_TEST_SCRAMBLE");
         if (e && !done && lobby_is_host(netplay_lobby()) && r.machines >= atoi(e)) { done = 1; net_scramble_teams(netplay_lobby(), 0); }
+        static int changed_game; /* tests: TM2PC_TEST_GAME_AT=N,G, the host changes the server's game to G once N machines are in */
+        int at_n, at_game;
+        e = getenv("TM2PC_TEST_GAME_AT");
+        if (e && !changed_game && lobby_is_host(netplay_lobby()) && sscanf(e, "%d,%d", &at_n, &at_game) == 2 && r.machines >= at_n) {
+            changed_game = 1;
+            net_server.game = at_game;
+            fprintf(stderr, "network: (test) the server's game is now %d\n", at_game);
+        }
     }
     static const char *const tables[] = {"", "RANKED", "RANKED: JUGGERNAUT", "RANKED: HUNTED", "RANKED: KING OF THE HILL",
                                          "RANKED"};
@@ -3724,6 +3733,7 @@ static void ded_owner_frame(Lobby *l)
                     owned->pl_on ? "on" : "off", net_pl.n);
             net_send_settings();
         } else if (kind == LOBBY_OWN_START && !netplay_in_match()) { /* (as the host's Start: again stops it) */
+            if (net_countdown <= 0 && net_too_many(l)) continue;
             net_countdown = net_countdown > 0 ? -1 : NET_COUNTDOWN > 0 ? NET_COUNTDOWN : 1;
             net_countdown_at = SDL_GetTicks();
             net_send_settings();
@@ -4044,9 +4054,6 @@ static int net_sync(void)
         return net_host_start();
     }
     if (!lobby_is_host(l) && v->starts != net_starts_seen) { net_vote_n = 0; return net_launch(); }
-    if (!lobby_is_host(l) && me >= 0 && me < SES_MAX_NODES) /* a joiner: the team the host put each player on (until one is chosen) */
-        for (int p = 0; p < play_players && p < 4 && p < v->m[me].count; p++)
-            if (net_team[p] < 0 && v->m[me].p[p].team >= 0) net_team[p] = v->m[me].p[p].team;
     if (lobby_is_host(l)) net_balance_teams(l);
     static int table_tick; /* (each player's button table: every machine plays them with it; now and then, it may change) */
     if (table_tick++ % 120 == 0)
@@ -4077,17 +4084,17 @@ static int net_sync(void)
             }
     }
     for (int p = 0; p < play_players && p < 4; p++) { /* this PC's players' choices */
-        int car = net_car[p], team = net_teams() ? get_net_team(p) : -1, ready = net_ready[p];
+        int car = net_car[p], team = net_teams() && net_team_pick[p] >= 0 ? net_team_pick[p] : LOBBY_TEAM_KEEP, ready = net_ready[p];
+        net_team_pick[p] = -1; /* (sent once) */
         static int test_dt2 = -1; /* tests: TM2PC_TEST_NET_DT2, a player on Dark Tooth sends his second phase */
         if (test_dt2 < 0) test_dt2 = getenv("TM2PC_TEST_NET_DT2") != NULL;
         if (test_dt2 && car == 14 && net_skin[p] < 0) net_skin[p] = LOOK_DT2;
         int skin = mod_is_look(net_skin[p]) && mod_car_base(net_skin[p]) == car ? lobby_mods_skin_index(net_skin[p]) : -1;
         if (skin != net_skin_sent[p]) { lobby_set_skin(l, p, skin); net_skin_sent[p] = skin; } /* (the server's list's index) */
-        if (car != net_sent[p][0] || team != net_sent[p][1] || ready != net_sent[p][2]) {
+        if (car != net_sent[p][0] || team != LOBBY_TEAM_KEEP || ready != net_sent[p][1]) {
             lobby_set_player(l, p, car, team, ready);
             net_sent[p][0] = car;
-            net_sent[p][1] = team;
-            net_sent[p][2] = ready;
+            net_sent[p][1] = ready;
         }
     }
     if (lobby_is_host(l)) net_send_settings();
@@ -4131,6 +4138,8 @@ static int net_sync(void)
                     at += snprintf(line + at, sizeof line - (size_t)at, " [%d] %s car %d team %d%s", n, v->m[n].p[i].name,
                                    v->m[n].p[i].car, v->m[n].p[i].team, v->m[n].p[i].ready ? " ready" : "");
             fprintf(stderr, "%s\n", line);
+            if (net_teams()) /* (and the team this PC shows for its own) */
+                for (int p = 0; p < play_players && p < 4; p++) fprintf(stderr, "network: %s shown here on team %d\n", player_name(p), get_net_team(p));
         }
         if (!lobby_is_host(l) && !lobby_is_owner(l) && v->settings_len == (int)sizeof(NetSettings)) { /* the host's game
                                                          * (the owner's: its own, net_owner_frame) */
@@ -4148,6 +4157,7 @@ static int net_sync(void)
             net_server.mode = s->type.mode;
             snprintf(net_type_name, sizeof net_type_name, "%s", s->type.name);
             net_server.type = net_type_name;
+            net_team_used = 0; /* (the host's count: not the teams players still have from an earlier team game) */
             for (int k = 0; k < s->teams && k < BATTLE_TEAM_COLORS; k++) net_team_used |= 1u << k;
             net_pl.on = s->pl_on; /* (the lobby's "PLAYLIST") */
             if (getenv("TM2PC_NET_DEBUG")) fprintf(stderr, "network: settings seq %u: vote round %d n %d winner %d\n", (unsigned)v->seq,
@@ -4690,10 +4700,16 @@ static int player_picture(int p)
     for (int i = 0; who[0] && i < profile_count(); i++) if (!SDL_strcasecmp(profile_list_name(i), who)) return profile_list_picture(i);
     return 0;
 }
-static int net_team[4];             /* a joined server: this PC's players' teams (chosen in car select, the host's teams) */
+/* A player's team on a server: the host's lobby has the only one, for every player on every PC (Darkside's report: a joined
+ * PC kept its own copy, taken once, so after a Scramble, or the host moving someone, it showed the old team, and sent it back
+ * with the next car or Ready: two PCs with different teams). A team chosen here (car select) goes to the host once. */
+static int net_team_pick[4]; /* (this PC's players: the team just chosen, not sent yet; -1 none) */
 static int get_net_team(int p) /* (-1: not on a team yet: a joiner until the host puts it on one) */
 {
-    int t = netplay_lobby() && !net_server.host ? net_team[p & 3] : battle_match()->player_team[p & 3];
+    Lobby *l = netplay_lobby();
+    int me = l ? lobby_node(l) : -1;
+    int t = !l ? battle_match()->player_team[p & 3] : net_team_pick[p & 3] >= 0 ? net_team_pick[p & 3]
+          : me >= 0 && me < SES_MAX_NODES ? lobby_view(l)->m[me].p[p & 3].team : -1;
     return t < 0 ? -1 : t % BATTLE_TEAM_COLORS;
 }
 /* (host) a team game: each player not on one of its teams (a joiner, or the teams' count lowered) onto the smallest
@@ -4715,7 +4731,6 @@ static void net_balance_teams(Lobby *l)
             int best = 0;
             for (int k = 1; k < teams; k++) if (size[k] < size[best]) best = k;
             size[best]++;
-            if (n == 0) battle_match()->player_team[i & 3] = best; /* (the host's own: its match) */
             lobby_set_team(l, n, i, best);
             fprintf(stderr, "network: %s on team %d\n", v->m[n].p[i].name, best + 1);
         }
@@ -4744,7 +4759,6 @@ static void net_scramble_teams(Lobby *l, int quiet)
         if (!same) break;
     }
     for (int k = 0; k < n; k++) {
-        if (node[k] == 0) battle_match()->player_team[idx[k] & 3] = team[k]; /* (the host's own: its match) */
         lobby_set_team(l, node[k], idx[k], team[k]);
         fprintf(stderr, "network: %s on team %d (scrambled)\n", v->m[node[k]].p[idx[k]].name, team[k] + 1);
     }
@@ -4758,7 +4772,7 @@ static int net_room(void) /* the players' room: the co-op games 4; else the most
 }
 static int net_teams(void) /* the teams' count (a joined server: up to its highest team in use) */
 {
-    if (!net_server.host) {
+    if (!net_in_charge()) {
         int n = 0;
         for (int k = 0; k < BATTLE_TEAM_COLORS; k++) if ((net_team_used >> k) & 1) n = k + 1;
         return n;
@@ -4767,7 +4781,7 @@ static int net_teams(void) /* the teams' count (a joined server: up to its highe
 }
 static int net_team_shown(int k) /* a team in use (the host's: all of its count; a joined server's: those with players) */
 {
-    return net_server.host ? k < net_teams() : (int)((net_team_used >> k) & 1);
+    return net_in_charge() ? k < net_teams() : (int)((net_team_used >> k) & 1);
 }
 static int net_join_team(int p) /* a joined server: this PC's player on its smallest team (as the server would) */
 {
@@ -5146,6 +5160,24 @@ static void net_playlist_rows(void)
     }
     for (int i = 0; i < row_count; i++) rows[i].small = 1;
 }
+/* (host) the co-op games are for 4 (net_room): no one more gets in, but a lobby of 6 in a Challenge Match, changed to
+ * Survival, started with 6 (Joodeh's report). The Start says so and waits; spectators do not count. */
+static int net_too_many(Lobby *l)
+{
+    if (NET_CPU_GAME(net_server.game)) return 0;
+    const LobbyView *v = lobby_view(l);
+    int players = 0;
+    for (int n = 0; n < SES_MAX_NODES; n++)
+        for (int i = 0; v->m[n].present && i < v->m[n].count; i++) players += !lobby_player_spectates(&v->m[n], i);
+    if (players <= 4) return 0;
+    char line[160];
+    snprintf(line, sizeof line, "%s is for 4 players at most, and there are %d. Choose Spectate to watch.",
+             net_server.game == NET_GAME_SURVIVAL ? "Survival" : "The Co-op Tournament", players);
+    fprintf(stderr, "network: no start: %s\n", line);
+    if (main_dedicated) lobby_chat(l, line); /* (no screen of its own: to everyone) */
+    else net_chat_add("SERVER", line);
+    return 1;
+}
 /* (host) the match starts: a car for anyone without one (the host's pick), the start to every machine, then here too */
 static int net_host_start(void)
 {
@@ -5169,6 +5201,7 @@ static int net_host_start(void)
         return NET_REBUILD;
     }
     if (humans > 16) { net_chat_add("SERVER", "A match takes 16 players at most."); return NET_REBUILD; }
+    if (net_too_many(l)) return NET_REBUILD;
     for (int h = 0; h < humans; h++) { /* a player without a vehicle: one at random, not another's (the host's pick) */
         for (int tries = 0; tries < 64 && cars[h] < 0; tries++) {
             int car = (int)SDL_rand(roster_n()), taken = 0;
@@ -5517,6 +5550,7 @@ static int net_action(int act, int arg)
             fprintf(stderr, "network: the owner's Start sent\n");
             return NET_REBUILD;
         }
+        if (net_countdown <= 0 && net_too_many(l)) return NET_REBUILD;
         net_countdown = net_countdown > 0 ? -1 : NET_COUNTDOWN > 0 ? NET_COUNTDOWN : 1; /* (running: Start again stops it) */
         net_countdown_at = SDL_GetTicks();
         net_send_settings();
@@ -14676,7 +14710,6 @@ static void net_play(CPU *c, int resume)
                                                                                    * game in car select (its teams), ours after */
                 static NetSettings cs;
                 cs = *(const NetSettings *)lobby_view(l)->settings;
-                for (int p = 0; p < 4; p++) cs.match.player_team[p] = net_team[p];
                 battle_match_override(&cs.match);
                 battle_type_override(&cs.type);
                 net_carsel_host_game = 1;
@@ -14684,10 +14717,13 @@ static void net_play(CPU *c, int resume)
                 /* the host with a playlist: car select by the match Start plays (its first), its Drivers rows */
                 static NetPlEntry hc; /* (a copy: car select's teams go back to the lobby's, not into the playlist) */
                 hc = net_pl.e[net_pl.first < net_pl.n ? net_pl.first : 0];
-                for (int p = 0; p < 4; p++) hc.match.player_team[p] = net_team[p];
                 battle_match_override(&hc.match);
                 battle_type_override(&hc.type);
                 net_carsel_host_game = 1;
+            }
+            for (int p = 0; p < 4; p++) { /* (car select on the lobby's teams) */
+                int t = get_net_team(p);
+                net_carsel_team[p] = battle_match()->player_team[p] = t < 0 ? 0 : t;
             }
             four_setup(0, -1, -1);
             net_carsel = lobby_pick = 1;
@@ -15359,8 +15395,9 @@ void ui_CarSelect(CPU *c)
         }
         if (net_carsel) { /* Network Play's lobby: the cars there, back to it (through the title: net_return) */
             net_carsel = 0;
-            if (net_carsel_host_game) { /* (a joiner: the teams chosen, the host's game off again) */
-                for (int p = 0; p < 4; p++) net_team[p] = battle_match()->player_team[p];
+            for (int p = 0; p < play_players && p < 4 && !net_carsel_abort; p++) /* (a team chosen there: to the host) */
+                if (battle_match()->player_team[p] != net_carsel_team[p]) net_team_pick[p] = battle_match()->player_team[p];
+            if (net_carsel_host_game) { /* (a joiner: the host's game off again) */
                 battle_match_override(NULL);
                 battle_type_override(NULL);
                 net_carsel_host_game = 0;
@@ -20314,9 +20351,8 @@ static void net_vote_overlay(void)
                 fprintf(stderr, "network: player %d's car %s is off in the next match: random\n", p + 1, profile_character_name(net_car[p]));
                 net_car[p] = -1;
                 if (net_skin[p] >= 0) { net_skin[p] = -1; lobby_set_skin(l, p, -1); net_skin_sent[p] = -1; }
-                int team = net_teams() ? get_net_team(p) : -1;
-                lobby_set_player(l, p, -1, team, net_ready[p]);
-                net_sent[p][0] = -1, net_sent[p][1] = team, net_sent[p][2] = net_ready[p];
+                lobby_set_player(l, p, -1, LOBBY_TEAM_KEEP, net_ready[p]);
+                net_sent[p][0] = -1, net_sent[p][1] = net_ready[p];
                 if (net_vote_lock[p]) { net_vote_lock[p] = 0; lobby_set_vote(l, p, net_vote_round & 0xFF, vote_enc(net_vote_mine[p], 0)); }
             }
             int car = get_net_spectate(p) ? VOTE_SPECTATE : net_car[p], was = net_vote_lock[p];
@@ -20358,9 +20394,8 @@ static void net_vote_overlay(void)
             if (car != VOTE_SPECTATE && car != net_car[p]) { /* (the lobby has it: the host's next start takes it; its own look) */
                 net_car[p] = car;
                 if (net_skin[p] >= 0) { net_skin[p] = -1; lobby_set_skin(l, p, -1); net_skin_sent[p] = -1; }
-                int team = net_teams() ? get_net_team(p) : -1;
-                lobby_set_player(l, p, car, team, net_ready[p]);
-                net_sent[p][0] = car, net_sent[p][1] = team, net_sent[p][2] = net_ready[p];
+                lobby_set_player(l, p, car, LOBBY_TEAM_KEEP, net_ready[p]);
+                net_sent[p][0] = car, net_sent[p][1] = net_ready[p];
             }
             if (net_vote_lock[p] != was) {
                 lobby_set_vote(l, p, net_vote_round & 0xFF, vote_enc(net_vote_mine[p], net_vote_lock[p]));
