@@ -139,8 +139,55 @@ static void assign(void)
     mark_players();
 }
 
+/* Controllers SDL has no gamepad mapping for on this system: a PlayStation Classic controller (Sony 054C:0CDA, SDL's
+ * mapping is Linux's only: on Windows a 10-button "Controller", Kusanagi765's 2026-12-14), and any listed in
+ * gamecontrollerdb.txt next to the game (SDL's format, e.g. from github.com/mdqinc/SDL_GameControllerDB). The others
+ * are named in the log so a line can be found for them. */
+static void add_mappings(void)
+{
+    static int file_done;
+    if (!file_done) {
+        file_done = 1;
+        const char *base = SDL_GetBasePath();
+        char path[1024];
+        snprintf(path, sizeof path, "%sgamecontrollerdb.txt", base ? base : "");
+        SDL_PathInfo info;
+        if (SDL_GetPathInfo(path, &info)) {
+            int n = SDL_AddGamepadMappingsFromFile(path);
+            fprintf(stderr, "controllers: %d mappings from %s\n", n < 0 ? 0 : n, path);
+        }
+    }
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetJoysticks(&n);
+    for (int i = 0; ids && i < n; i++) {
+        if (SDL_IsGamepad(ids[i])) continue;
+        Uint16 vendor = SDL_GetJoystickVendorForID(ids[i]), product = SDL_GetJoystickProductForID(ids[i]);
+        char guid[64], map[512];
+        SDL_GUIDToString(SDL_GetJoystickGUIDForID(ids[i]), guid, (int)sizeof guid);
+        if (vendor == 0x054C && product == 0x0CDA) {
+            snprintf(map, sizeof map, "%s,PlayStation Classic Controller,a:b2,b:b1,x:b3,y:b0,back:b8,start:b9,leftshoulder:b6,"
+                     "rightshoulder:b7,lefttrigger:b4,righttrigger:b5,dpleft:-a0,dpright:+a0,dpup:-a1,dpdown:+a1,", guid);
+            if (SDL_AddGamepadMapping(map) >= 0) {
+                fprintf(stderr, "controllers: a PlayStation Classic controller (mapped)\n");
+                continue;
+            }
+        }
+        static SDL_JoystickID told[16];
+        static int told_n;
+        int seen = 0;
+        for (int k = 0; k < told_n; k++) seen |= told[k] == ids[i];
+        if (seen) continue;
+        if (told_n < 16) told[told_n++] = ids[i];
+        const char *name = SDL_GetJoystickNameForID(ids[i]);
+        fprintf(stderr, "controllers: not a known gamepad: %s (vendor %04X product %04X, %s): a gamecontrollerdb.txt line "
+                "next to the game can map it\n", name ? name : "?", vendor, product, guid);
+    }
+    SDL_free(ids);
+}
+
 static void open_gamepads(void)
 {
+    add_mappings();
     int n = 0;
     SDL_JoystickID *ids = SDL_GetGamepads(&n);
     for (int i = 0; i < all_count;) /* drop the unplugged */
