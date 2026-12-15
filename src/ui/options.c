@@ -7659,10 +7659,35 @@ static void draw_legend(const View *v, const char *const *parts, int n)
 static void lettering(void) { text_set_style(0.02f, 1.12f, 0.045f); }
 static void plain_text(void) { text_set_style(0, 1, 0); }
 
+/* a text's PlayStation button names as the Xbox layout's when it is in use (X A, Square X, Triangle Y, Circle B; SG's
+ * "Square: refresh" in the server browser, 2026-12-14); the text as it is otherwise */
+static const char *pad_words(const char *s)
+{
+    static char out[2][512];
+    static int which;
+    if (!s || glyph_kind != 2) return s;
+    static const struct { const char *ps, *xbox; } w[] = {{"Square", "X"}, {"Triangle", "Y"}, {"Circle", "B"}, {"X", "A"}};
+    char *o = out[which ^= 1];
+    size_t n = 0;
+    for (const char *p = s; *p && n + 16 < sizeof out[0];) {
+        int at_word = p == s || !isalnum((unsigned char)p[-1]), done = 0;
+        for (unsigned i = 0; at_word && !done && i < sizeof w / sizeof w[0]; i++) {
+            size_t k = strlen(w[i].ps);
+            if (!strncmp(p, w[i].ps, k) && !isalnum((unsigned char)p[k])) {
+                n += (size_t)snprintf(o + n, sizeof out[0] - n, "%s", w[i].xbox);
+                p += k, done = 1;
+            }
+        }
+        if (!done) o[n++] = *p++;
+    }
+    o[n] = 0;
+    return o;
+}
 static void draw_description(const View *v, const char *desc)
 {
     if (!desc)
         return;
+    desc = pad_words(desc);
     plain_text();
     int size = S(v, DESC_SIZE), max_w = S(v, DESC_W), line = 0;
     char buf[256], lines[DESC_LINES][256];
@@ -8044,7 +8069,7 @@ static void draw_delete_hold(const View *v)
     draw_fill(v->c, bx - t, by - t, bw + 2 * t, bh + 2 * t, line, 255);
     draw_fill(v->c, bx, by, bw, bh, black, 255);
     draw_fill(v->c, bx, by, bw * (delhold.frames < DELETE_HOLD ? delhold.frames : DELETE_HOLD) / DELETE_HOLD, bh, red, 255);
-    const char *hint = delhold.frames ? "Keep holding X." : "Hold X to delete.";
+    const char *hint = pad_words(delhold.frames ? "Keep holding X." : "Hold X to delete.");
     text_draw(v->c, hint, X(v, 320) - text_width(hint, ss) / 2, Y(v, 282), ss, ORANGE);
     static const char *const legend[] = {CROSS " HOLD = DELETE", CIRCLE " = BACK"};
     draw_legend(v, legend, 2);
@@ -9221,7 +9246,7 @@ static void draw_server_browser(const View *v, int sel)
     }
     if (!n) {
         const char *a = net_totals[0] ? "NO SERVERS MATCH THE FILTERS" : "NO SERVERS FOUND";
-        const char *b = net_totals[0] ? "Triangle: change the filters." : "Square: refresh. Or host a server of your own.";
+        const char *b = pad_words(net_totals[0] ? "Triangle: change the filters." : "Square: refresh. Or host a server of your own.");
         int as = S(v, 16), bs = S(v, 12);
         text_draw(v->c, a, X(v, 320) - text_width(a, as) / 2, Y(v, SB_TY + 90), as, WHITE);
         text_draw(v->c, b, X(v, 320) - text_width(b, bs) / 2, Y(v, SB_TY + 120), bs, PALE);
@@ -17132,12 +17157,51 @@ static int carsel_far(int car)
  * The bases whose carousel model is the in-game one moved up (the same size: CARSEL.DMD against the cars' DMDs);
  * the others as they are */
 int vp_carousel_look(void); /* vplus/fixes.c */
+/* and how much further back (% of the usual, 0 = as its base car): the carousel's own models of the bigger cars are
+ * smaller than their in-game ones, so a mod car (made at the in-game size) stood bigger and lower than its base car
+ * (Joodeh's Mr. Slam and Sweet Tooth skins, TM1 Minion: the user's 2026-12-14). Every skin and character on a base car
+ * gets that car's, measured in car select against a mod made of the base car's own in-game model.
+ * along: the carousel's models of some cars sit forward of their middle (CARSEL.DMD's offsets: Shadow's 23), the
+ * in-game ones not, so a mod car stood back along its length (the side views showed it to one side).
+ * TM2PC_CARSEL_FIT=base:far:lift:along,... (tests: measuring) */
+static struct { int16_t far, lift, along; } carsel_fit_of[15] = {
+    {0, 50, 0}, {0, 0, 0}, {0, 10, 0}, {0, 1, 0}, {0, 1, 10}, {0, -2, 8}, /* Hammerhead, Outlaw 2, Warthog, Mr. Grimm, Grasshopper, Thumper */
+    {0, 0, 7}, {0, 0, 6}, {0, -4, 0}, {0, 0, 0}, {0, 12, 0}, {0, 0, 23}, /* Spectre, Roadkill, Twister, Axel, Mr. Slam, Shadow */
+    {0, 12, 13}, {0, 0, 0}, {0, 0, 0}, /* Sweet Tooth, Minion, Dark Tooth */
+};
+static void carsel_fit_load(void)
+{
+    static int done;
+    if (done) return;
+    done = 1;
+    const char *e = getenv("TM2PC_CARSEL_FIT");
+    for (int b, f, l, a, n; e && sscanf(e, "%d:%d:%d:%d%n", &b, &f, &l, &a, &n) == 4; e += n + (e[n] == ',')) {
+        if (b >= 0 && b < 15) carsel_fit_of[b].far = (int16_t)f, carsel_fit_of[b].lift = (int16_t)l, carsel_fit_of[b].along = (int16_t)a;
+        if (!e[n]) break;
+    }
+}
 static int carsel_lift(int number)
 {
-    static const int8_t lift[6] = {50, 0, 10, 1, 1, -2}; /* Hammerhead, Outlaw 2, Warthog, Mr. Grimm, Grasshopper, Thumper */
+    carsel_fit_load();
     if (number < 0x20) return 0;
     int base = mod_car_base(number);
-    return base >= 0 && base < 6 ? lift[base] : 0;
+    return base >= 0 && base < 15 ? carsel_fit_of[base].lift : 0;
+}
+static void carsel_along(int number, int heading, int *x, int *y) /* a mod car moved along its length (its base's) */
+{
+    carsel_fit_load();
+    int base = number >= 0x20 ? mod_car_base(number) : -1;
+    if (base < 0 || base >= 15 || !carsel_fit_of[base].along) return;
+    double a = heading * (6.283185307179586 / 4096.0);
+    *x += (int)lround(sin(a) * carsel_fit_of[base].along);
+    *y += (int)lround(cos(a) * carsel_fit_of[base].along);
+}
+static int carsel_mod_far(int number) /* a mod car's own distance, or 0 (its base car's) */
+{
+    carsel_fit_load();
+    if (number < 0x20) return 0;
+    int base = mod_car_base(number);
+    return base >= 0 && base < 15 ? carsel_fit_of[base].far : 0;
 }
 void gte_tr_smooth_begin(int slot, double between); /* runtime/gte.c */
 extern int vp_emit_fine; /* vplus/precise.c: the car select's car sorted over more order-table slots */
@@ -17174,6 +17238,8 @@ void ui_SceneDraw(CPU *c)
             if (id == CAROUSEL_OBJ) vp_emit_fine = 2;
             uint32_t place[3];
             int far = id == CAROUSEL_OBJ && mem_r32(c, obj + 4) ? carsel_far(mem_r8(c, mem_r32(c, obj + 4) + 7)) : 0;
+            if (id == CAROUSEL_OBJ && mem_r32(c, obj + 4) && carsel_mod_far(vp_carousel_look()))
+                far = carsel_mod_far(vp_carousel_look());
             for (int i = 0; far && i < 3; i++) place[i] = mem_r32(c, obj + 24 + 4u * (uint32_t)i);
             if (far) { /* (a big in-game model: further back, its middle where the cars' is) */
                 mem_w32(c, obj + 24, (uint32_t)((int32_t)place[0] * far / 100));
@@ -17181,10 +17247,16 @@ void ui_SceneDraw(CPU *c)
                 mem_w32(c, obj + 32, (uint32_t)(80 + ((int32_t)place[2] - 80) * far / 100));
             }
             int lift = id == CAROUSEL_OBJ && mem_r32(c, obj + 4) ? carsel_lift(vp_carousel_look()) : 0;
-            uint32_t zat = mem_r32(c, obj + 32);
+            uint32_t zat = mem_r32(c, obj + 32), xat = mem_r32(c, obj + 24), yat = mem_r32(c, obj + 28);
             if (lift) mem_w32(c, obj + 32, zat + (uint32_t)lift);
+            if (id == CAROUSEL_OBJ && mem_r32(c, obj + 4)) {
+                int ax = (int32_t)xat, ay = (int32_t)yat;
+                carsel_along(vp_carousel_look(), (int)mem_r32(c, obj + 36), &ax, &ay);
+                mem_w32(c, obj + 24, (uint32_t)ax), mem_w32(c, obj + 28, (uint32_t)ay);
+            }
             F_80122124_orig(c);
             if (lift) mem_w32(c, obj + 32, zat);
+            mem_w32(c, obj + 24, xat), mem_w32(c, obj + 28, yat);
             for (int i = 0; far && i < 3; i++) mem_w32(c, obj + 24 + 4u * (uint32_t)i, place[i]);
             vp_emit_fine = 0;
             gte_tr_smooth_end();
@@ -17240,7 +17312,7 @@ void ui_SceneDraw(CPU *c)
         /* further back, lowered in proportion (the camera at y -1200, z 80): its base where the others' are */
         int z = 80 + (int)((CL_Z - 80) * (float)(depth + 1200) / (float)(CL_Y + 1200));
         if (cl.split) { depth = CL1_Y; z = CL1_Z; } /* split: where the one-player screen has its car (its size on the art) */
-        int far = carsel_far(cs2[p].car);
+        int far = carsel_mod_far(cs_look(p)) ? carsel_mod_far(cs_look(p)) : carsel_far(cs2[p].car);
         if (far) { /* (a big in-game model: further back) */
             depth = -1200 + (depth + 1200) * far / 100;
             z = 80 + (z - 80) * far / 100;
@@ -17265,6 +17337,7 @@ void ui_SceneDraw(CPU *c)
         if (st >= 0 && getenv("TM2PC_INTERP_DEBUG")) fprintf(stderr, "carsel: player %d at t %.2f heading %d (%d..%d)\n", p + 1, st, ph, cl_prev[p].heading, cl.p[p].heading);
         if (getenv("TM2PC_CARSEL_HEADING")) ph = atoi(getenv("TM2PC_CARSEL_HEADING")) & 4095; /* tests: the cars held at a heading (pictures) */
         mem_w8(c, node + 7, (uint8_t)cs_node_car(c, node, p));
+        { int ax = px, ay = py; carsel_along(cs_look(p), ph, &ax, &ay); px = ax, py = ay; }
         mem_w32(c, obj + 24, (uint32_t)px);
         mem_w32(c, obj + 28, (uint32_t)(depth + py));
         mem_w32(c, obj + 32, (uint32_t)(z + pz + carsel_lift(cs_look(p)))); /* lower, as further; a mod car on its wheels */

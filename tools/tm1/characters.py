@@ -95,6 +95,9 @@ FLAMES_AT = {'darkside': (36, -8, 92)}
 # his two flames (TM2's x -15 and -5, left of TM2's bike) moved to either side of its rear wheel
 SKIN_MIDDLE = {'mr-grimm': 0}
 SKIN_FLAMES_MOVE = {'mr-grimm': (10, 0, 0)}
+# Minion TM1 not raised to TM2 Minion's lowest point: its own lowest is 9 under its wheels, and raised it stood 9 over
+# the floor, high and big on car select (the user's 2026-12-14)
+SKIN_KEEP_HEIGHT = {'minion'}
 
 # the base cars' track width, front and rear axle, and roof height (the decomp's docs/CAR_STATS.md)
 BASE_SIZE = {'Hammerhead': (86, 64, 76, 33), 'Outlaw 2': (52, 58, 62, 32), 'Thumper': (52, 59, 75, 32), 'Spectre': (52, 48, 62, 32),
@@ -162,7 +165,8 @@ def pictures(src, out, card, bio, portrait):
 
 
 def model(src, out, car, kind, level, key_base, fit=False, shot=None, flames_from=None, flames_at=None, ice=None,
-          flames_shift=None, flames_red_up=False, fit_middle=None, flames_move=None, beam=None, flat_green=None):
+          flames_shift=None, flames_red_up=False, fit_middle=None, flames_move=None, beam=None, flat_green=None,
+          keep_height=False):
     code = TM2_CODE[car]
     if flames_from:
         f = TM2_CODE[flames_from]
@@ -176,7 +180,7 @@ def model(src, out, car, kind, level, key_base, fit=False, shot=None, flames_fro
                                           fit=fit, shot=shot and shot[0], shot_size=shot[1] if shot else 1.0,
                                           flames_from=flames_from, flames_at=flames_at, ice=ice,
                                           flames_shift=flames_shift, flames_red_up=flames_red_up, fit_middle=fit_middle,
-                                          flames_move=flames_move, beam=beam, flat_green=flat_green)
+                                          flames_move=flames_move, beam=beam, flat_green=flat_green, keep_height=keep_height)
     write(out, 'car.dmd', dmd)
     tms, notes['team_paint'] = team_paint.apply(os.path.basename(out)[4:], tms)  # (tm1-...)
     write(out, 'car.tms', tms)
@@ -215,7 +219,8 @@ def make_skin(src, mods, s):
     out = os.path.join(mods, 'skins', 'tm1-' + ident)
     os.makedirs(out, exist_ok=True)
     notes = model(src, out, car, kind, level, 0x54000000 | (kind << 16), fit=True, fit_middle=SKIN_MIDDLE.get(ident),
-                  flames_move=SKIN_FLAMES_MOVE.get(ident), flat_green=SKIN_FLAT_GREEN.get(ident))
+                  flames_move=SKIN_FLAMES_MOVE.get(ident), flat_green=SKIN_FLAT_GREEN.get(ident),
+                  keep_height=ident in SKIN_KEEP_HEIGHT)
     if card:
         pictures(src, out, card, bio, portrait)
     text = HEAD.format(id='tm1-' + ident, uid=uid(ident), name=name, kind='skin', sound='')

@@ -925,7 +925,7 @@ def texture_flat_green(root, body, u, v):
 
 def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, log=print, fit=False, shot=None,
               shot_size=1.0, flames_from=None, flames_at=None, ice=None, flames_shift=None, flames_red_up=False,
-              fit_middle=None, flames_move=None, beam=None, flat_green=None):
+              fit_middle=None, flames_move=None, beam=None, flat_green=None, keep_height=False):
     """(car.dmd bytes, car.tms bytes, notes) for TM2 car type tm2_type (0..14) with TM1 car tm1_kind's look"""
     r2 = Tm2Reader(tm2_dmd)
     r2.resolve_chains()
@@ -981,7 +981,7 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
         notes['scale'] = [round(v, 2) for v in sc]
     else:
         shadow_scale = (1, 1, 1)
-    dz = lo2[2] - lo1[2]
+    dz = 0 if keep_height else lo2[2] - lo1[2]
     notes['dz'] = dz
     converted = set()
     if fit and flames_move:  # a skin's own flame places (Mr. Grimm TM1's: the middle of its back, not TM2's left side)
