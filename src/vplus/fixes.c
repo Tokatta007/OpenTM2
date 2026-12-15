@@ -1347,6 +1347,8 @@ static void carsel_commit(void)
 void vp_carsel_sound(int car)
 {
     if (carsel_playing) {
+        void mod_sound_unkeep(uint64_t voices); /* vplus/mod_sounds.c: a mod's special keyed off too */
+        mod_sound_unkeep(carsel_voices);
         guest_call(GA(0x800D3464u), (uint32_t)carsel_playing, 0, 0, 0); /* soundStop */
         carsel_commit();
         if (carsel_voices & 0xFFFF) rc_io_write(&M.cpu, SPU_KEY_ON + 4, (uint32_t)(carsel_voices & 0xFFFF), 2);   /* key off */
