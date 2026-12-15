@@ -3,6 +3,8 @@
   "800E8F38": "wrap:vp_AiMovementUpdate",
   "800EBB74": "wrap:vp_AiShouldChaseDirect",
   "800F02D0": "wrap:vp_AiNearSectionEdge",
+  "800F4CC0": "wrap:vp_SlamGrabUpdate",
+  "800F5D20": "wrap:vp_CarSpinOutById",
   "8014510C": "hle_VSync",
   "80155214": "wrap:hle_SetFrameStart",
   "8014A31C": "wrap:hle_PadDecode",

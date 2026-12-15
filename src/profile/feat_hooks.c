@@ -693,6 +693,7 @@ void feats_frame(void)
             uint32_t h2 = human_rec(t2[0]);
             for (int i = 0; i < 3; i++) mem_w32(&M.cpu, h2 + 0x6FC + 4u * (uint32_t)i, (uint32_t)t2[1 + i]);
             mem_w32(&M.cpu, h2 + 0x710, (uint32_t)t2[4]);
+            fprintf(stderr, "test: player %d placed at VBlank %llu\n", t2[0] + 1, (unsigned long long)M.vblanks);
         }
         static int fov_h = -2; /* tests: TM2PC_TEST_FOV_H=N, view mode 1's projection distance (H; 228 the game's) from frame 30 */
         if (fov_h == -2) fov_h = getenv("TM2PC_TEST_FOV_H") ? atoi(getenv("TM2PC_TEST_FOV_H")) : -1;
