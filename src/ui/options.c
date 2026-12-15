@@ -3400,6 +3400,7 @@ static int net_ranked_rules(RankedRules *r)
     return 1;
 }
 static void net_scramble_teams(Lobby *l, int quiet); /* (below) */
+static int net_action(int act, int arg); /* (below) */
 /* the lobby's line: RANKED (Co-op and Survival: their records, the host's Ranked on), RANKED: <ITS TABLE>, UNRANKED:
  * <WHY>, or nothing (Co-op or Survival with Ranked off) */
 static void net_ranked_line(char *out, size_t n)
@@ -3407,10 +3408,11 @@ static void net_ranked_line(char *out, size_t n)
     RankedRules r;
     if (!net_ranked_rules(&r)) { out[0] = 0; return; }
     RankedVerdict v = ranked_judge(&r);
-    { /* tests: TM2PC_TEST_SCRAMBLE=N, the host presses Scramble teams once N machines are in */
+    { /* tests: TM2PC_TEST_SCRAMBLE=N, the host (or a dedicated server's owner) presses Scramble teams once N machines are in */
         static int done;
         const char *e = getenv("TM2PC_TEST_SCRAMBLE");
         if (e && !done && lobby_is_host(netplay_lobby()) && r.machines >= atoi(e)) { done = 1; net_scramble_teams(netplay_lobby(), 0); }
+        if (e && !done && lobby_is_owner(netplay_lobby()) && r.machines >= atoi(e) && net_teams() >= 2) { done = 1; net_action(ACT_NET_SCRAMBLE, 0); }
         static int changed_game; /* tests: TM2PC_TEST_GAME_AT=N,G, the host changes the server's game to G once N machines are in */
         int at_n, at_game;
         e = getenv("TM2PC_TEST_GAME_AT");
@@ -3580,7 +3582,34 @@ static int ded_pool(void);           /* (below: one of the shared pool) */
 static int ded_lobby_minutes(void);  /* (below: the pool's lobby time, 0 none) */
 static void ded_claim_write(Lobby *l); /* (below: its host's address, for the other servers on this machine) */
 static int ded_claims(const char *addr); /* (below: that address hosts another one) */
-static void net_owner_send(void) { net_owner_sending = 1; net_send_settings(); net_owner_sending = 0; }
+/* (the owner) what its pages set of the server's game, as one number: a change sent as it is made (the players' report,
+ * 2026-12-15: an arena or Teams changed, then left by another way than Back to server, and the match started with the old;
+ * a host sends its game every lobby frame) */
+static uint32_t net_owner_hash_sent;
+static uint32_t net_owner_hash(void)
+{
+    uint32_t h = 2166136261u;
+#define OH(p, n) for (size_t b_ = 0; b_ < (n); b_++) h = (h ^ ((const uint8_t *)(p))[b_]) * 16777619u
+    OH(battle_match(), sizeof(MatchSetup));
+    OH(battle_match_type(), sizeof(GameType));
+    OH(net_server.name, sizeof net_server.name);
+    OH(net_server.password, sizeof net_server.password);
+    int w[] = {net_server.game, net_server.max_players, net_server.bots, net_server.visibility, net_server.voice,
+               net_server.tour_difficulty, net_server.fixed_cpus, net_server.team_mode, net_server.lag_wait,
+               net_server.coop_ranked, net_owner_kept.kill_cam, survival_arena, survival_boss_pick, net_tour_custom,
+               net_pl.on, net_pl.vote, net_pl.n, net_pl.first};
+    OH(w, sizeof w);
+    for (int i = 0; i < net_pl.n && i < NET_PLAYLIST_MAX; i++) { OH(&net_pl.e[i].match, sizeof(MatchSetup)); OH(&net_pl.e[i].type, sizeof(GameType)); }
+#undef OH
+    return h;
+}
+static void net_owner_send(void)
+{
+    net_owner_sending = 1;
+    net_send_settings();
+    net_owner_sending = 0;
+    net_owner_hash_sent = net_owner_hash();
+}
 static void net_take_settings(const NetSettings *s) /* the game of these settings this machine's (the overrides: its own copy) */
 {
     net_server.game = s->game;
@@ -3734,6 +3763,10 @@ static void ded_owner_frame(Lobby *l)
                     net_server.visibility ? "private" : "public", ded_kill_cam ? ded_kill_cam - 1 : -1,
                     owned->pl_on ? "on" : "off", net_pl.n);
             net_send_settings();
+        } else if (kind == LOBBY_OWN_SCRAMBLE && !netplay_in_match()) { /* (its host's Scramble teams: dealt here, the
+                                                                        * server's lobby the only one) */
+            net_scramble_teams(l, 0);
+            fprintf(stderr, "dedicated: its host's Scramble teams\n");
         } else if (kind == LOBBY_OWN_START && !netplay_in_match()) { /* (as the host's Start: again stops it) */
             if (net_countdown <= 0 && net_too_many(l)) continue;
             net_countdown = net_countdown > 0 ? -1 : NET_COUNTDOWN > 0 ? NET_COUNTDOWN : 1;
@@ -3811,6 +3844,7 @@ static void net_owner_frame(Lobby *l)
         net_server.max_players = kp->max_players;
         battle_match_override(&kp->match);
         battle_type_override(&kp->type);
+        was = 0; /* (the server's game in the pages: nothing of this machine's to send, below) */
         if (!told) {
             told = 1;
             net_chat_add("SERVER", "You host this server now: Select edits the game.");
@@ -3828,9 +3862,10 @@ static void net_owner_frame(Lobby *l)
     }
     if (am && test_arena >= 0 && SDL_GetTicks() >= test_arena_at && !netplay_in_match()) {
         battle_match()->arena = test_arena;
+        if (getenv("TM2PC_NET_TEST_OWNER_TEAMS")) battle_match()->teams = atoi(getenv("TM2PC_NET_TEST_OWNER_TEAMS")); /* (and Teams) */
         test_arena = -1;
         fprintf(stderr, "network: (test) the owner's arena %d\n", battle_match()->arena);
-        net_owner_send();
+        if (!getenv("TM2PC_NET_TEST_OWNER_QUIET")) net_owner_send(); /* (QUIET: left to the change check, as a page's change) */
     }
     static uint64_t test_game_at;
     if (test_read == 1) { /* tests: TM2PC_NET_TEST_OWNER_GAME=MS (the host's: name TEST SERVER, private with the password
@@ -3864,6 +3899,14 @@ static void net_owner_frame(Lobby *l)
             test_hand_at = 0;
             lobby_owner_ask(l, LOBBY_OWN_HAND, &node, 1);
             fprintf(stderr, "network: (test) the owner hands the server to machine %d\n", last);
+        }
+    }
+    if (am && !netplay_in_match() && net_pl_editing < 0) { /* (the owner's own change: to the server at once) */
+        uint32_t h = net_owner_hash();
+        if (!was) net_owner_hash_sent = h; /* (the server's game just taken: the start) */
+        else if (h != net_owner_hash_sent) {
+            net_owner_send();
+            fprintf(stderr, "network: the owner's change sent (arena %d, %d teams)\n", battle_match()->arena, net_teams());
         }
     }
     if (!am && was) { /* (not the owner any more: the pages this profile's own again; a match on: after it) */
@@ -4274,6 +4317,8 @@ static int net_launch(void)
     stats_online(1);
     net_send_settings(); /* (host: "a match on", for the machines joining meanwhile) */
     fprintf(stderr, "network: the match starts (%d players, %s, arena %d)\n", s->humans, ns.type.name, ns.match.arena);
+    net_owner_match = 1; /* (a dedicated server's owner: the server's game in its pages again after it, net_owner_frame;
+                          * its lobby frames do not run in a match, so it was never seen, and the pages kept the match's own) */
     if (ns.game == NET_GAME_CHALLENGE) log_game_type("network", &ns.type);
     return NET_LAUNCH;
 }
@@ -4675,7 +4720,8 @@ static void net_host_rows(void)
     add_choice("Teams", net_server.game == NET_GAME_CHALLENGE ? "Team games: the players pick their team, or the server balances them."
                : "Teams: Challenge Match only.", get_net_server, set_net_server, NS_TEAM_MODE, team_mode_values, 2)->locked =
         net_server.game != NET_GAME_CHALLENGE;
-    if (net_in_server && net_server.host && net_server.game == NET_GAME_CHALLENGE && net_teams() >= 2) {
+    if (net_in_server && net_in_charge() && net_server.game == NET_GAME_CHALLENGE && net_teams() >= 2) { /* (a dedicated
+                                * server's owner too: its server deals them; the players' report, 2026-12-15: not there) */
         add_page("Scramble teams", PAGE_ACTION, "The same number of teams, the players shuffled across them as evenly as they go: "
                  "new teammates, the same setup.");
         rows[row_count - 1].act = ACT_NET_SCRAMBLE;
@@ -5580,7 +5626,14 @@ static int net_action(int act, int arg)
         fprintf(stderr, "lobby: player %d's car random\n", arg + 1);
         return NET_BACK;
     case ACT_NET_SCRAMBLE: /* (host) the players shuffled across the teams (net_scramble_teams) */
-        if (netplay_lobby() && !netplay_in_match()) net_scramble_teams(netplay_lobby(), 0);
+        if (netplay_lobby() && !netplay_in_match()) {
+            if (lobby_is_owner(netplay_lobby())) { /* (a dedicated server's owner: the server deals them; its settings first,
+                                                    * so the teams' count is the one on this page) */
+                net_owner_send();
+                lobby_owner_ask(netplay_lobby(), LOBBY_OWN_SCRAMBLE, NULL, 0);
+                fprintf(stderr, "network: the owner's Scramble teams sent\n");
+            } else net_scramble_teams(netplay_lobby(), 0);
+        }
         return NET_BACK;
     case ACT_NET_MAKE_HOST: { /* the server to that machine: every machine told, then this one leaves and joins it again
                                * (net_sync, lobby_handover_ready); the others carry on as after a host leaving */
