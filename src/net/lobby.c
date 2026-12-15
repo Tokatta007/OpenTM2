@@ -85,6 +85,7 @@ struct Lobby {
                                                  * host's reply (0: none) */
     uint8_t own_settings[LOBBY_OWN_MAX];
     int own_starts;                             /* (host) the owner's Starts not taken yet */
+    int own_scrambles;                          /* (host) the owner's Scramble teams not taken yet */
 };
 static uint16_t lan_port(void) { return getenv("TM2PC_NET_LAN_PORT") ? (uint16_t)atoi(getenv("TM2PC_NET_LAN_PORT")) : UDP_LAN_PORT; }
 static const uint8_t ASK[4] = {'T', 'M', '2', 'Q'}, ANSWER[4] = {'T', 'M', '2', 'A'};
@@ -460,6 +461,7 @@ static void owner_asked(Lobby *l, int from, int kind, const uint8_t *d, int len)
 {
     if (kind == LOBBY_OWN_SETTINGS && len > 0 && len <= LOBBY_OWN_MAX) memcpy(l->own_settings, d, (size_t)len), l->own_len = len;
     else if (kind == LOBBY_OWN_START) l->own_starts++;
+    else if (kind == LOBBY_OWN_SCRAMBLE) l->own_scrambles++;
     else if ((kind == LOBBY_OWN_KICK || kind == LOBBY_OWN_BAN) && len >= 1 && d[0] != from && d[0] != l->node) {
         fprintf(stderr, "lobby: the owner (machine %d) %s machine %d\n", from, kind == LOBBY_OWN_BAN ? "bans" : "kicks", d[0]);
         if (kind == LOBBY_OWN_BAN) lobby_ban(l, d[0]);
@@ -504,6 +506,7 @@ int lobby_owner_take(Lobby *l, int *kind, void *data, int max)
         *kind = LOBBY_OWN_SETTINGS;
         return n;
     }
+    if (l->own_scrambles) { l->own_scrambles--; *kind = LOBBY_OWN_SCRAMBLE; return 1; } /* (before a Start: the teams as asked) */
     if (l->own_starts) { l->own_starts--; *kind = LOBBY_OWN_START; return 1; }
     return 0;
 }
