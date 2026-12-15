@@ -14,11 +14,11 @@ import sys
 import tempfile
 import zipfile
 
-# the CD track each level plays (TM1's program, 0x80155570: level -> track). The Warehouse: TM1's second song there (track
-# 7, which its program switches to with the flag at 0x8018E828), from the start: the one players remember from it (the
-# user's 2026-12-15); its first (4) is River Park's too
+# the CD track each level plays (TM1's program, 0x80155570: level -> track). The Warehouse and Suburbs have two there:
+# 4 and 6, and in a two-player game (the flag at 0x8018E828) track 7. Both get 7, the one players remember (the user's
+# 2026-12-15); the Warehouse's 4 is River Park's too
 TRACKS = [('arenas/tm1-arena', 3), ('arenas/tm1-warehouse', 7), ('arenas/tm1-freeway', 2), ('arenas/tm1-park', 4),
-          ('arenas/tm1-suburbs', 6), ('arenas/tm1-rooftops', 8), ('tournaments/tm1-tournament', 2)]
+          ('arenas/tm1-suburbs', 7), ('arenas/tm1-rooftops', 8), ('tournaments/tm1-tournament', 2)]
 
 
 def track_of(name):

@@ -306,7 +306,9 @@ opponents = tm1-sweet-tooth, Twister, ...           ; the computer cars are draw
 [level1]
 arena = tm1-arena                                   ; an arena mod's id, or an arena's name (Los Angeles)
 enemies = 1                                         ; 1 to 15 (the arena's room caps it)
-boss = tm1-minion                                   ; optional, one or two: they arrive once the enemies are out
+boss = tm1-minion                                   ; optional, one or two: a battle of their own once the enemies are out
+boss_text = You have made it | to the final round.  ; optional: the screen before it, up to 4 lines (none: "Prepare to
+                                                    ; battle" and the name)
 ...
 [endings]
 Sweet Tooth = sweet-tooth                           ; <driver> = <name>: ending_<name>.txt, .mpg, .bmp

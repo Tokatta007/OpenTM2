@@ -3428,6 +3428,7 @@ static void round_test_kills(void)
         p = end + 1;
     }
 }
+static int boss_first = -1, boss_state; /* (a custom tournament's bosses, below) */
 /* trailer footage: TM2PC_TEST_STAGE_CLEAR="S" (or "S:cpu", co-op: the computer cars only): each stage, S seconds after its
  * start, the other cars destroyed one at a time (every 0.7 s, the next one alive: a car back from a life goes again;
  * each stage starting at another car), player 1's kills, until the stage ends. Player 1 (the recorded copy's, the user)
@@ -3465,7 +3466,10 @@ static void stage_clear_test(void)
                                                                    * a quiet wreck, no explosion: the user's 16-player take 2026-11-17) */
             return;
         }
-        if (k < 0 || !ai_alive(k) || !mem_r8(&M.cpu, AI_REC(k) + 0x34)) continue; /* (not active: a boss waiting hidden, its
+        static int all = -1; /* (TM2PC_TEST_STAGE_CLEAR_ALL: cars far away (not active) too, but a waiting boss) */
+        if (all < 0) all = getenv("TM2PC_TEST_STAGE_CLEAR_ALL") != NULL;
+        int waiting = all ? boss_first >= 0 && k >= boss_first && boss_state != 3 : k >= 0 && !mem_r8(&M.cpu, AI_REC(k) + 0x34);
+        if (k < 0 || !ai_alive(k) || waiting) continue; /* (not active: a boss waiting hidden, its
                                                                                  * turn later; the next one instead) */
         if (!rbs_resimulating) fprintf(stderr, "test: stage clear: computer car %d at %llu\n", k + 1, (unsigned long long)vp_gv());
         if (by != (uint32_t)-1) guest_call5(GA(0x800E5628u), (uint32_t)(50 + k), 1000, 0, 1, by); /* (its id 50 + k; a weapon's death) */
@@ -4510,9 +4514,9 @@ void vp_survival_frame(void)
     for (int k = 0; k < count && k < m; k++) ai_respawn(pick[k]);
     guest_call(GA(0x800FBB6Cu), 0, 0, 0, 0); /* hudMessageReset: "Enemies: N" */
 }
-/* A custom tournament's bosses (ui/options.c): the opponents from boss_first on wait out of play until the others are
+/* A custom tournament's bosses (ui/options.c; boss_first -1 none, set above): the opponents from boss_first on wait out of play until the others are
  * out; then, 2 seconds later, they come in (as Survival's waves, ai_respawn) and the stage is won once they are out too */
-static int boss_first = -1, boss_state; /* state: 0 none, 1 waiting, 2 coming (boss_until), 3 in */
+/* boss_state: 0 none, 1 waiting, 2 coming (boss_until), 3 in */
 static uint64_t boss_until;
 void vp_boss_wave(int first) { boss_first = first; } /* ui: -1 none */
 static void boss_round_start(void)

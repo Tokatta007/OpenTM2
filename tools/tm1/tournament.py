@@ -37,6 +37,13 @@ def ending_text(data):
     return '\n'.join(lines) + '\n'
 
 
+def boss_text(disc):
+    """TM1's screen before Minion: four strings in a row in its program, from "You have made it to the" on"""
+    exe = disc.find('SCUS_943.04')
+    at = exe.index(b'You have made it to the\0')
+    return [' '.join(s.decode('ascii').split()) for s in exe[at:at + 200].split(b'\0') if s][:4]
+
+
 def make(disc, mods):
     out = os.path.join(mods, 'tournaments', IDENT)
     os.makedirs(out, exist_ok=True)
@@ -65,7 +72,10 @@ def make(disc, mods):
            'author = SingleTrac', 'game_version = 1', 'requires = ' + ', '.join(needs), '', '[tournament]',
            'levels = %d' % len(LEVELS), 'drivers = any', 'opponents = ' + ', '.join(cars), '']
     for k, (arena, enemies, boss) in enumerate(LEVELS, 1):
-        ini += ['[level%d]' % k, 'arena = ' + arena, 'enemies = %d' % enemies] + (['boss = ' + boss] if boss else []) + ['']
+        ini += ['[level%d]' % k, 'arena = ' + arena, 'enemies = %d' % enemies]
+        if boss:  # (TM1's own words before the battle with him)
+            ini += ['boss = ' + boss, 'boss_text = ' + ' | '.join(boss_text(disc))]
+        ini.append('')
     ini += ['[endings]'] + ['%s = %s' % (driver, name) for driver, name, _ in endings]
     with open(os.path.join(out, 'mod.ini'), 'w', encoding='ascii', newline='\n') as f:
         f.write('\n'.join(ini) + '\n')

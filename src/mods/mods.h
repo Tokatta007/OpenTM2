@@ -85,7 +85,8 @@ int mod_on(const Mod *m);
 enum { TOUR_PACK_LEVELS = 8, TOUR_PACK_CARS = 32, TOUR_PACK_NAME = 48 };
 typedef struct {
     int levels;
-    struct { char arena[TOUR_PACK_NAME]; int enemies; char boss[2][TOUR_PACK_NAME]; int bosses; } level[TOUR_PACK_LEVELS];
+    struct { char arena[TOUR_PACK_NAME]; int enemies; char boss[2][TOUR_PACK_NAME]; int bosses;
+             char boss_text[4][TOUR_PACK_NAME]; int boss_lines; /* the screen before the boss battle */ } level[TOUR_PACK_LEVELS];
     char opponents[TOUR_PACK_CARS][TOUR_PACK_NAME]; /* the computer cars are drawn from these (none: the regular drivers) */
     int opponents_n;
     struct { char driver[32], file[24]; } ending[TOUR_PACK_CARS]; /* a driver's ending: ending_<file>.txt / .bmp / .mpg */

@@ -385,20 +385,21 @@ static void check_arena(Mod *m)
     }
     free(ini);
 }
-/* a tournament pack's lists: names between commas */
-static int tour_names(const char *v, char (*out)[TOUR_PACK_NAME], int max)
+/* a tournament pack's lists: names between commas (a text's lines: between |) */
+static int tour_list(const char *v, const char *sep, char (*out)[TOUR_PACK_NAME], int max)
 {
     int n = 0;
     while (v && *v && n < max) {
-        size_t len = strcspn(v, ",");
+        size_t len = strcspn(v, sep);
         snprintf(out[n], TOUR_PACK_NAME, "%.*s", (int)(len < TOUR_PACK_NAME ? len : TOUR_PACK_NAME - 1), v);
         trim(out[n]);
         n += out[n][0] != 0;
         v += len;
-        if (*v == ',') v++;
+        if (*v == sep[0]) v++;
     }
     return n;
 }
+static int tour_names(const char *v, char (*out)[TOUR_PACK_NAME], int max) { return tour_list(v, ",", out, max); }
 static void tour_pack_parse(const Ini *ini, TourPack *t)
 {
     memset(t, 0, sizeof *t);
@@ -412,6 +413,7 @@ static void tour_pack_parse(const Ini *ini, TourPack *t)
         snprintf(t->level[k].arena, sizeof t->level[k].arena, "%s", (v = ini_get(ini, sec, "arena")) ? v : "");
         t->level[k].enemies = (v = ini_get(ini, sec, "enemies")) ? atoi(v) : 0;
         t->level[k].bosses = tour_names(ini_get(ini, sec, "boss"), t->level[k].boss, 2);
+        t->level[k].boss_lines = tour_list(ini_get(ini, sec, "boss_text"), "|", t->level[k].boss_text, 4);
     }
     for (int i = 0; i < ini->n && t->endings_n < TOUR_PACK_CARS; i++) {
         if (SDL_strcasecmp(ini->line[i].section, "endings")) continue;

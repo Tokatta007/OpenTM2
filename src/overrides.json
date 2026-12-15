@@ -107,6 +107,8 @@
   "80122124": "wrap:ui_SceneDraw",
   "800CDC54": "wrap:vp_ModelEmit",
   "801526CC": "wrap:vp_WalkModel",
+  "8014EA60": "wrap:vp_HitWalk",
+  "8014EF3C": "wrap:vp_HitWalkPush",
   "80123430": "wrap:ui_InputWatch",
   "8012201C": "wrap:ui_SceneBackground",
   "80121C8C": "wrap:ui_DisplayImage",

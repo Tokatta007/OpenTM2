@@ -1244,11 +1244,13 @@ class Converter:
                     kids = kids + boxes
                 a = out.add(b + b''.join(struct.pack('<I', k) for k in kids))
             elif op == 2:
-                child = node(self.lv.nearest(o))
+                # (a nearest model with nothing left of it: an empty group. An empty address made the game's hit test
+                # read memory's first bytes as a model, and could freeze it: Rooftops, the user's 2026-12-15)
+                child = node(self.lv.nearest(o)) or out.add(struct.pack('<BBH3iiBBH', 1, 0, 0, 0, 0, 0, 0, 0, 2, 0))
                 rec = out.add(struct.pack('<III', 0xFFFFFFFF, 0, child))
                 a = out.add(struct.pack('<BBH3iiI', 2, 0, kid, *struct.unpack_from('<3i', m1.d, o + 4), 1, rec))
             elif op == 3:
-                kids = [node(c) for c in m1.children(o)]
+                kids = [node(c) or out.add(struct.pack('<BBH3iiBBH', 1, 0, 0, 0, 0, 0, 0, 0, 2, 0)) for c in m1.children(o)]
                 b = struct.pack('<BBHBBHBBBBBBHHBB', 3, 0, kid, m1.u16(o + 4) & 0xFF, 0, m1.u16(o + 6), m1.u8(o + 8),
                                 m1.u8(o + 9), m1.u8(o + 0x0A), len(kids), min(m1.u8(o + 0x0C), max(0, len(kids) - 1)),
                                 m1.u8(o + 0x0D), m1.u16(o + 0x0E), 0, 0, 0)

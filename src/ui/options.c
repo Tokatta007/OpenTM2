@@ -2659,21 +2659,40 @@ static const char *pack_missing(void) /* the first arena or boss of the pack's t
     }
     return NULL;
 }
+/* A pack's boss (the user's 2026-12-15, as the game's own Minion battle): a stage of its own after its level's, on the
+ * same arena, with the boss its one opponent (or two), after a text (pack_boss_message). pack_boss_level: the stage's
+ * level + 1, 0 a level's own stage. Only while the stages hold it (TOUR_STAGES_MAX); else he comes once the enemies
+ * are out, as a Custom Tournament's */
+static int pack_boss_level[TOUR_STAGES_MAX];
 static void pack_tour_make(CustomTour *t)
 {
+    int room = TOUR_STAGES_MAX - pack.levels, n = 0;
+    memset(pack_boss_level, 0, sizeof pack_boss_level);
     *t = *battle_tour(); /* (the Versus rows: not read) */
     memset(t->stage, 0, sizeof t->stage);
-    t->stages = pack.levels;
     t->difficulty = pack_difficulty;
     t->roster = 0xFFFu; /* (past the pack's own drivers: the regular ones) */
     t->player_lives = t->cpu_lives = 0;
     for (int s = 0; s < pack.levels && s < TOUR_STAGES_MAX; s++) {
-        int a = pack_arena(pack.level[s].arena);
-        t->stage[s].arena = a > 0 ? a : 0;
-        t->stage[s].enemies = pack.level[s].enemies;
-        t->stage[s].bosses = pack.level[s].bosses;
-        for (int b = 0; b < TOUR_BOSSES_MAX; b++) t->stage[s].boss[b] = b < pack.level[s].bosses ? pack_car(pack.level[s].boss[b]) : -1;
+        int a = pack_arena(pack.level[s].arena), bosses = 0, own;
+        TourStage *st = &t->stage[n++];
+        st->arena = a > 0 ? a : 0;
+        st->enemies = pack.level[s].enemies;
+        for (int b = 0; b < TOUR_BOSSES_MAX; b++) {
+            st->boss[b] = b < pack.level[s].bosses ? pack_car(pack.level[s].boss[b]) : -1;
+            bosses += st->boss[b] >= 0;
+        }
+        own = bosses && room > 0 && st->boss[0] != TOUR_DARK_TOOTH && st->boss[1] != TOUR_DARK_TOOTH; /* (his two phases
+                                                     * are a boss's, not an opponent's) */
+        st->bosses = own ? 0 : pack.level[s].bosses;
+        if (!own) continue;
+        room--;
+        TourStage *bs = &t->stage[n];
+        *bs = *st;
+        bs->enemies = bosses;
+        pack_boss_level[n++] = s + 1;
     }
+    t->stages = n;
 }
 int mod_cars_human_car(int h); /* vplus/mod_cars.c */
 int mod_car_is_character(int number);
@@ -2690,9 +2709,18 @@ static void pack_players_cars(void) /* (as it starts) */
     }
     if (open < (play_players > 1 ? play_players : 1)) pack_only_n = 0; /* (too few to choose from: any) */
 }
+static int pack_stage_now(void); /* (below) the stage of the tournament being played */
 /* a stage's n computer cars: the pack's drivers at random, each once, never a player's car or its other look */
 static void pack_opponents(int *out, int n)
 {
+    if (pack_boss_level[pack_stage_now()]) { /* (the boss's own stage) */
+        const TourStage *st = &battle_tour()->stage[pack_stage_now()];
+        for (int i = 0, b = 0; i < BATTLE_OPPONENT_SLOTS; i++) {
+            while (b < TOUR_BOSSES_MAX && st->boss[b] < 0) b++;
+            out[i] = b < TOUR_BOSSES_MAX ? st->boss[b++] : -1;
+        }
+        return;
+    }
     int pool[TOUR_PACK_CARS + 12], k = 0, humans = play_players > 1 ? play_players : 1;
     for (int i = 0; i < pack.opponents_n + (pack_cars_all[1] ? 12 : 0); i++) { /* (all cars: the regular 12 too) */
         int car = i < pack.opponents_n ? pack_car(pack.opponents[i]) : i - pack.opponents_n, taken = car < 0;
@@ -13477,6 +13505,7 @@ static struct {
 } trun;
 static int tour_running(void) { return trun.on; }
 static void carry_clear(void);
+static int pack_stage_now(void) { return trun.stage >= 0 && trun.stage < TOUR_STAGES_MAX && !trun.duel ? trun.stage : 0; }
 static CustomTour versus_tour;         /* (versus) the host's setup */
 static int versus_cpu[BATTLE_OPPONENT_SLOTS], versus_cpu_n; /* (versus) the first stage's computer cars, the same in
                                        * every stage after it (from the host's state: every machine the same) */
@@ -13516,6 +13545,7 @@ static void tour_stage_setup(void)
      * players one side), no team colors */
     battle_match_override(&tour_match);
 }
+static int pack_tour_starting; /* (pack_tour_begin) */
 static void tour_begin(void)
 {
     const CustomTour *t = battle_tour();
@@ -13528,6 +13558,8 @@ static void tour_begin(void)
         trun.enemies[i] = t->stage[i].enemies ? t->stage[i].enemies : 3 + (int)SDL_rand(5); /* random: 3..7 */
     }
     for (int p = 0; p < 4; p++) trun.lives[p] = tour_start_lives();
+    if (pack_tour_starting)
+        for (int i = 1; i < trun.n; i++) if (pack_boss_level[i]) trun.arena[i] = trun.arena[i - 1]; /* (a random one: the same) */
     tour_stage_setup();
     fprintf(stderr, "custom tournament: %d stages, %s, %d lives\n", trun.n, difficulty_values[t->difficulty], tour_start_lives());
 }
@@ -13551,7 +13583,9 @@ static void pack_tour_begin(void)
     static CustomTour t; /* (battle_tour() while it runs) */
     pack_tour_make(&t);
     battle_tour_override(&t);
+    pack_tour_starting = 1;
     tour_begin();
+    pack_tour_starting = 0;
     trun.pack = 1;
     pack_players_cars();
     fprintf(stderr, "tournament pack: %s\n", mods_get(pack_mod)->name);
@@ -13608,6 +13642,8 @@ void tour_carry_round(void) /* a round's start (ui_MainLoop): a new stage's firs
                 carry.ammo[h][8], carry.ammo[h][9]);
     }
 }
+static void pack_boss_message(int level);      /* (below) the text before a boss battle */
+static void tour_quiet(void);                  /* (below) the battle's music and sounds off */
 static void pack_stage_message(int arena); /* (below, with the game's message screens) */
 static int pack_msg_shown;                     /* (a stage's CONGRATULATIONS screen shown: its picture held) */
 static void pack_stage_hold(int msg);          /* (below) */
@@ -13638,6 +13674,7 @@ static void tour_stage_end(int r, int mode)
     const char *saved_script = script; /* tests: TM2PC_TMENU_SCRIPT answers the menus */
     if (getenv("TM2PC_TMENU_SCRIPT")) { script = getenv("TM2PC_TMENU_SCRIPT"); script_tick = 600 - 24; }
     int online = net_custom_coop(), chosen = 0;
+    if (trun.pack) tour_quiet(); /* (as the game's tournament after each battle, the user's 2026-12-15) */
     results_skip = 1;
     battle_results(r, mode);
     results_skip = 0;
@@ -13653,7 +13690,10 @@ static void tour_stage_end(int r, int mode)
         static const char *const lost_items[2] = {"RESTART", "QUIT"};
         menu_keep_frame = 1;
         chosen = tournament_menu("GAME OVER", lost_items, 2) != 0;
-    } else if (won && trun.pack && !duel_next && !replay_playing()) { /* a Mod Tournament's stage won (a replay: straight on, as recorded): the game's own CONGRATULATIONS! / Prepare
+    } else if (won && trun.pack && !last && !duel_next && !replay_playing() && pack_boss_level[trun.stage + 1]) {
+        pack_boss_message(pack_boss_level[trun.stage + 1] - 1); /* (the game's own before Minion: the text, a press, the battle) */
+        pack_msg_shown = 1;
+    } else if (won && trun.pack && !last && !duel_next && !replay_playing()) { /* a Mod Tournament's stage won (a replay: straight on, as recorded): the game's own CONGRATULATIONS! / Prepare
                                        * for / the next arena, then CONTINUE or EXIT (the user's 2026-12-14: the progression
                                        * in the player's hands, as the game's tournament) */
         static const char *const items[2] = {"CONTINUE", "EXIT"}; /* (as the game's tournament's, without SAVE) */
@@ -18060,7 +18100,7 @@ static int prepare_text; /* "Prepare for" or GAME OVER: the level's menu comes n
 static char story_wait_text[48]; /* (online, a machine) WAITING FOR <host>, where the host's PRESS X TO CONTINUE is */
 static int msg_on, msg_menu, msg_inner, msg_n;
 static Image msg_frame, msg_canvas;
-static struct { int font, x, y; char text[64]; } msg_line[3];
+static struct { int font, x, y; char text[64]; } msg_line[4]; /* (the game's: 3; a pack's boss text: 4) */
 static void msg_compose(int lines, int press)
 {
     /* every line red-orange, as the game: sessionRun sets fonts 6, 2 and 0 to (115, 25, 8) right after the battle
@@ -18080,7 +18120,7 @@ static void msg_compose(int lines, int press)
         draw_image(c, &msg_frame, 0, 0, (float)msg_frame.w, (float)msg_frame.h, (c->w - w) / 2, (c->h - h) / 2, w, h, 0);
         draw_fill(c, 0, 0, c->w, c->h, black, 128);
     }
-    for (int i = 0; i < lines && i < 3; i++) {
+    for (int i = 0; i < lines && i < 4; i++) {
         int f = msg_line[i].font >= 0 && msg_line[i].font < 7 && gfont_ready(msg_line[i].font) ? msg_line[i].font : 2;
         if (!gfont_ready(f) || !msg_line[i].text[0]) continue;
         gfont_draw(c, f, msg_line[i].text, ox + (msg_line[i].x - (gfont_width(f, msg_line[i].text) >> 1)) * sc, oy + msg_line[i].y * sc, sc,
@@ -18230,6 +18270,47 @@ static void story_wait(void (*draw)(int mode))
     }
 }
 static void story_msg_draw(int mode) { msg_compose(msg_n, mode); }
+/* The battle's music and sounds off, as the game's session does after each battle (its music object's stop, the CD
+ * volume 0, the sounds stopped: session_runner.cpp after rtMainLoop), for the port's own end-of-stage screens, which come
+ * before that */
+static void tour_quiet(void)
+{
+    music_call(3, 2);
+    set_serial_volume(0);
+    void port_sounds_stop(void); /* vplus/killcam.c */
+    port_sounds_stop();
+}
+/* A pack's boss battle next: its text (boss_text, up to 4 lines) line by line over the battle's last frame, as the
+ * game's before its Minion and Dark Tooth battles (font 2), then PRESS X TO CONTINUE */
+static void pack_boss_message(int level)
+{
+    int w = 0, h = 0;
+    unsigned char *shot = ui_capture_clean(&w, &h);
+    image_free(&msg_frame);
+    if (shot) { msg_frame.w = w; msg_frame.h = h; msg_frame.px = shot; }
+    char text[4][64] = {"Prepare to battle"};
+    int n = pack.level[level].boss_lines;
+    for (int i = 0; i < n; i++) snprintf(text[i], sizeof text[i], "%s", pack.level[level].boss_text[i]);
+    if (!n) { /* (none written: the bosses' names) */
+        for (n = 1; n <= pack.level[level].bosses; n++) snprintf(text[n], sizeof text[n], "%s", car_label(pack_car(pack.level[level].boss[n - 1])));
+    }
+    for (int i = 0; i < n; i++) {
+        msg_line[i].font = 2;
+        msg_line[i].x = 0x9F;
+        msg_line[i].y = 120 - 10 * (n - 1) + 20 * i; /* (the game's 3: 100, 120, 140) */
+        snprintf(msg_line[i].text, sizeof msg_line[i].text, "%s", text[i]);
+        for (int f = 0; i && f < 30; f++) rt_vblank();
+        msg_compose(i + 1, 0);
+        guest_call(GA(0x800D3334u), 28, 0, 0, 99);
+        guest_call(GA(0x800D34C0u), 0, 0, 0, 0);
+        guest_call(GA(0x800D34E8u), 0, 0, 0, 0);
+    }
+    msg_n = n;
+    story_wait(story_msg_draw);
+    if (getenv("TM2PC_MSG_SHOT") && msg_canvas.px) image_save_bmp(&msg_canvas, getenv("TM2PC_MSG_SHOT")); /* tests: the picture */
+    msg_compose(n, 0); /* (the text without the prompt, held until the line-up) */
+    display_to_game(&msg_canvas);
+}
 /* the co-op win's duel screen (its picture, DUEL_TEXT), drawn by the port as the story texts are: one 4:3 picture in
  * the middle (the game's own showed the last message's widescreen picture over it, then itself for a moment with
  * LOADING: a flash, 4:3 and widescreen), the prompt under its text */
@@ -19028,6 +19109,12 @@ void ui_AiSelect(CPU *c)
         test_opps = test_opps ? test_opps + 1 : NULL;
     }
     if (trun.on && trun.pack) pack_opponents(battle_match()->opponent, mem_r8(&M.cpu, S + 5)); /* (a pack: its own drivers) */
+    const char *pack_test = trun.on && trun.pack ? getenv("TM2PC_TEST_PACK_OPPONENTS") : NULL; /* tests: "STAGE:car,car,.." */
+    if (pack_test && atoi(pack_test) == trun.stage + 1 && (pack_test = strchr(pack_test, ':')) != NULL)
+        for (int i = 0; pack_test && i < BATTLE_OPPONENT_SLOTS; i++) {
+            battle_match()->opponent[i] = atoi(pack_test + 1);
+            pack_test = strchr(pack_test + 1, ',');
+        }
     const MatchSetup *b = battle_match();
     unsigned drivers = trun.on ? battle_tour()->roster : battle_match_type()->drivers;
     if (!trun.on) /* Challenge Match: the bosses by their own rows (Minion in random, Dark Tooth in random) */
