@@ -146,8 +146,11 @@ void feat_Special(CPU *c) /* sub_80105A7C(car, human): the car's special */
         return;
     }
     int rear = rear_flag(c->r[4]);
+    int vp_slam_active(uint32_t car); void vp_slam_started(uint32_t car); /* vplus/fixes.c: his toss behind */
+    int slam_was = human && vp_slam_active(car);
     tag_before();
     F_80105A7C_orig(c);
+    if (human && !slam_was && vp_slam_active(car)) vp_slam_started(car);
     tag_after(rear, 1);
     void mod_specials_shot(uint32_t car, int human, int idx); /* vplus/mod_specials.c: a venom shot's look */
     for (int i = 0; i < PROJ_N; i++) {

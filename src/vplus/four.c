@@ -287,12 +287,14 @@ void vp_HumanCarReadInput(CPU *c) /* humanCarReadInput(car) */
 {
     uint32_t rec = c->r[4];
     int p = (int16_t)mem_r16(c, rec), token = mod_specials_input_begin(rec);
+    void vp_slam_hold_input(uint32_t rec); /* vplus/fixes.c: the rear fire button holds Mr. Slam's arm up */
     void mod_specials_test_input(uint32_t rec); /* (tests: TM2PC_TEST_SPECIAL_FIRE) */
-    if (!four_n || p < 2 || p > 3) { F_800DE5F8_orig(c); mod_specials_input_end(rec, token); mod_specials_test_input(rec); return; }
+    if (!four_n || p < 2 || p > 3) { F_800DE5F8_orig(c); mod_specials_input_end(rec, token); mod_specials_test_input(rec); vp_slam_hold_input(rec); return; }
     pad_as = p;
     F_800DE5F8_orig(c);
     pad_as = -1;
     mod_specials_input_end(rec, token);
+    vp_slam_hold_input(rec);
 }
 void F_800EC180_orig(CPU *c);
 void vp_AiInputFinalize(CPU *c) /* aiInputFinalize(ai): its turbo wish, flame and fire button */
