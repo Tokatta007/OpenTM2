@@ -101,6 +101,13 @@ static void keep_init(void)
      * batch, not the loaded state's (vplus/four.c, mirrors_rear_pair) */
     rbs_live(mem_direct(&M.cpu, GA(0x801809DCu), 4), 4); /* rtRearViewActive */
     rbs_live(mem_direct(&M.cpu, GA(0x801809E0u), 4), 4); /* rtRearViewAllowed */
+    /* the sound repeat throttle (soundThrottleLastTime, soundThrottleLastGap), not in the table's
+     * snapshot ("the sound side"), but it is the state: Paris's sink zones (the fountain, carParisSinkZonesUpdate) call it
+     * once, and a second time (a second rand()) when its first answer is no, so its words decide the game's seed. Left out,
+     * a machine that rolled back, or one sent the host's state, drew another number than the host there (the Paris
+     * desync, the fountain: the players' 2026-12-15) */
+    rbs_keep(mem_direct(&M.cpu, GA(0x801809FCu), 4), 4);
+    rbs_keep(mem_direct(&M.cpu, GA(0x80180A00u), 4), 4);
 }
 static int keep_block(int i, void **p, size_t *n) /* the kill cam's blocks, then rollback's own */
 {

@@ -620,6 +620,65 @@ def clone(n, memo=None):
     return c
 
 
+def wreck_pieces(content, n=2):
+    """the wreck (+5) in n x n pieces, as TM2's in its chunks (each an offset child the game throws off at death): the
+    nearest detail's polygons by where they are (front and back, left and right), each piece about its own middle (the
+    user's 2026-12-14: Pit Viper flew off in one piece)"""
+    items = []  # (op 0 node, its place)
+
+    def go(node, t, seen):
+        if id(node) in seen:
+            return
+        seen.add(id(node))
+        if node.op == 0:
+            items.append((node, t))
+            return
+        if node.op in (4, 5):
+            d = struct.unpack_from('<3i', node.hdr, 4 if node.op == 4 else 0x18)
+            t = tuple(a + b for a, b in zip(t, d))
+        kids = node.kids
+        if node.op == 2:
+            kids = [k for k, r in zip(node.kids, node.recs) if r[1] == 0] if node.recs else node.kids[:1]
+        elif node.op == 9:
+            kids = node.kids[:1]
+        for k in kids:
+            go(k, t, seen)
+    seen = set()
+    for c in content:
+        go(c, (0, 0, 0), seen)
+    polys = []  # (piece, node, prim, centroid)
+    for node, t in items:
+        for p in node.mesh.prims:
+            vs = prim_fields(p)[0]
+            pts = [node.mesh.verts[i] for i in vs if 0 <= i < len(node.mesh.verts)]
+            if not pts:
+                continue
+            polys.append((node, t, p, [sum(v[a] for v in pts) / len(pts) + t[a] for a in range(3)]))
+    if not polys:
+        return None
+    mid = [(min(q[3][a] for q in polys) + max(q[3][a] for q in polys)) / 2 for a in range(2)]
+    pieces = []
+    for px in range(n):
+        for py in range(n):
+            mine = [q for q in polys if (q[3][0] >= mid[0]) == (px == 1) and (q[3][1] >= mid[1]) == (py == 1)]
+            if not mine:
+                continue
+            c = [round(sum(q[3][a] for q in mine) / len(mine)) for a in range(3)]
+            meshes = []
+            for node, t in items:
+                prims = [bytearray(q[2]) for q in mine if q[0] is node]
+                if not prims:
+                    continue
+                m = Node(0, node.hdr)
+                sh = [t[a] - c[a] for a in range(3)]
+                m.mesh = Mesh([(x + sh[0], y + sh[1], z + sh[2]) for x, y, z in node.mesh.verts], list(node.mesh.norms), prims)
+                struct.pack_into('<I', m.hdr, 0x10, len(prims))
+                struct.pack_into('<3i', m.hdr, 0x1C, *[s32(m.hdr, 0x1C + 4 * a) + sh[a] for a in range(3)])
+                meshes.append(m)
+            pieces.append(offset([group(meshes)], tuple(c)))
+    return pieces
+
+
 def flames_up(root, t16):
     """the turbo flames pointing up (Darkside's, out of his stacks: the user's 2026-12-11): each flame mesh's back
     (-y) turned to up (+z)"""
@@ -1029,11 +1088,12 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
                     first = next((p for p in tex if (u32(p, 16 + 4 * p[1] + 4) >> 16) & 0x1F == body), tex[0])
                     best.mesh.prims.remove(first)
                     best.mesh.prims.insert(0, first)
-        # groups the game finds by id: the wreck (+5: its offset children fly off as pieces at death; here one
-        # piece, the whole TM1 car) and a second root id (Minion's last stage)
+        # groups the game finds by id: the wreck (+5: its offset children fly off as pieces at death; here the TM1
+        # car in four, wreck_pieces) and a second root id (Minion's last stage)
         for ident, n in ids.items():
             if n.op == 1 and ident == t16 + 5:
-                content = [group([offset([group(content)], (0, 0, 0))], ident=ident, sub=u16(n.hdr, 0x16))]
+                pieces = wreck_pieces(content) or [offset([group(content)], (0, 0, 0))]
+                content = [group(pieces, ident=ident, sub=u16(n.hdr, 0x16))]
             elif n.op == 1 and ident == t16:
                 content = [group(content, ident=ident, sub=u16(n.hdr, 0x16))]
         top = Node(1, old.hdr)

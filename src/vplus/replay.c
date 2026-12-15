@@ -728,6 +728,27 @@ static void play_report(void)
             (unsigned long long)P.ndiff);
 }
 int replay_more_battles(void) { return P.on && P.cur >= 0 && P.cur + 1 < P.nb; } /* (ui/options.c: the results go on) */
+/* A tournament's next stage while a replay plays (ui/options.c, after it picks the stage's computer cars): the cars as
+ * they were recorded, from the next battle's keyframe. The stage's picks are random: picked again, other cars came (other
+ * models and handling), and the replay parted from the recording a few frames in (a Mod Tournament's stages 2 on). */
+void replay_next_cars(void)
+{
+    if (!P.on || P.cur < 0 || P.cur + 1 >= P.nb) return;
+    PBattle *bt = &P.b[P.cur + 1];
+    int net_state_whole_peek(const uint8_t *in, size_t len, uint32_t addr, void *out, size_t n); /* net/game_tm2.c */
+    static const char *const sym[2] = {"portSettingsOpponentCar", "sessionPortHumanCars"};
+    static const uint32_t len[2] = {2 * 16, 14};
+    uint8_t buf[64];
+    for (int i = 0; i < 2; i++) {
+        uint32_t a = port_sym(sym[i]);
+        if (!a || !bt->key || !net_state_whole_peek(bt->key, bt->key_n, a, buf, len[i])) continue;
+        for (uint32_t k = 0; k < len[i]; k++) mem_w8(&M.cpu, a + k, buf[k]);
+    }
+    uint32_t s = GA(0x8016475Cu); /* (sessionSettings: the opponents' bytes, 8.. after the players') */
+    if (bt->key && net_state_whole_peek(bt->key, bt->key_n, s, buf, 48))
+        for (uint32_t k = 0; k < 48; k++) mem_w8(&M.cpu, s + k, buf[k]);
+    fprintf(stderr, "replay: battle %d's computer cars as recorded\n", P.cur + 2);
+}
 
 /* Playback's start (ui/options.c's title screen): a battle of the file (launch_at: its first, or the next after a
  * Challenge Match's results) set up as it was loaded (its rules and game type over the player's, as an online joiner's;
