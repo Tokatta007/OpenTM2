@@ -283,11 +283,14 @@ static uint32_t player_latch(int p) /* the game's latch layout (padDecode): the 
 void F_800DE5F8_orig(CPU *c);
 void vp_HumanCarReadInput(CPU *c) /* humanCarReadInput(car) */
 {
-    int p = (int16_t)mem_r16(c, c->r[4]);
-    if (!four_n || p < 2 || p > 3) { F_800DE5F8_orig(c); return; }
+    uint32_t rec = c->r[4];
+    int p = (int16_t)mem_r16(c, rec);
+    void vp_slam_hold_input(uint32_t rec); /* vplus/fixes.c: the rear fire button holds Mr. Slam's arm up */
+    if (!four_n || p < 2 || p > 3) { F_800DE5F8_orig(c); vp_slam_hold_input(rec); return; }
     pad_as = p;
     F_800DE5F8_orig(c);
     pad_as = -1;
+    vp_slam_hold_input(rec);
 }
 
 /* Players 3-4's buttons per action: the game's table for port 0

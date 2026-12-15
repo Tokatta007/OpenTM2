@@ -612,18 +612,19 @@ int input_steer_amount_of(int p, int b) /* button b's amount for steering (0..40
 }
 uint16_t input_easy_buttons(int p) /* the D-pad of a player with energy attacks on it (PSX_UP.. bits; 0x100 invisibility, 0x1000 jump, 0x2000 napalm, 0x4000 volley) */
 {
-    /* tests: TM2PC_TEST_ENERGY=I:V, player 1's energy row I (bind_energy_names) held for 6 VBlanks from VBlank V */
+    /* tests: TM2PC_TEST_ENERGY=I:V, player 1's energy row I (bind_energy_names) held for 6 VBlanks from VBlank V
+     * (I:V:N, for N) */
     static const uint16_t as[BIND_ENERGY] = {PSX_UP, PSX_DOWN, PSX_LEFT, PSX_RIGHT, 0x100, 0x1000, 0x2000,
                                              0x4000, 0x8000, 0}; /* (0x1000 jump, 0x2000 napalm, 0x4000 volley, 0x8000 the
                                                                * freeze fired behind; weapons for health: no bit left here,
                                                                * input_easy_trade) */
     static int test_i = -2;
-    static long long test_v;
+    static long long test_v, test_n = 6;
     if (test_i == -2) {
         const char *e = getenv("TM2PC_TEST_ENERGY");
-        test_i = e && sscanf(e, "%d:%lld", &test_i, &test_v) == 2 && test_i >= 0 && test_i < BIND_ENERGY ? test_i : -1;
+        test_i = e && sscanf(e, "%d:%lld:%lld", &test_i, &test_v, &test_n) >= 2 && test_i >= 0 && test_i < BIND_ENERGY ? test_i : -1;
     }
-    if (test_i >= 0 && p == 0 && M.vblanks >= (uint64_t)test_v && M.vblanks < (uint64_t)test_v + 6) return as[test_i];
+    if (test_i >= 0 && p == 0 && M.vblanks >= (uint64_t)test_v && M.vblanks < (uint64_t)(test_v + test_n)) return as[test_i];
     if (p < 0 || p > 3 || !bind_easy_energy(p) || input_pads_off) return 0;
     uint16_t pad = pads[p] ? gamepad_bits(pads[p]) : 0;
     if (pad & PSX_SELECT) return 0; /* Select held: the D-pad is for Select's buttons */
