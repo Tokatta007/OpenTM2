@@ -368,6 +368,11 @@ const unsigned char *mod_car_team_paint(int number)
     const Mod *m = skin_of(number);
     return m && m->stats.has_team ? m->stats.team_paint : NULL;
 }
+int mod_car_carsel_middle(int number) /* car select: its model's middle from its base car's, along its length (0: the same) */
+{
+    const Mod *m = skin_of(number);
+    return m ? m->stats.carsel_middle : 0;
+}
 void mod_car_team_look(int number, int *strength, int *brightness, int *lift) /* how its paint takes the color (percent) */
 {
     const Mod *m = skin_of(number);

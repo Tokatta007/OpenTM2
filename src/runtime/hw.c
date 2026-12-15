@@ -118,6 +118,16 @@ static void spu_banks_set(const SpuBanks *k) /* (the audio lock held) */
     for (int i = 0; i < k->n; i++) Psyz_SpuSetVoiceBank(k->voice[i], k->ram[i], k->start[i], k->scale[i]);
 }
 int mod_sound_pitch(int voice, unsigned pitch); /* vplus/mod_sounds.c: a bank's voice's first pitch, its scale (0 none) */
+int mod_sound_keep(int voice); /* vplus/mod_sounds.c: a mod's special sound still playing through on the voice */
+static uint32_t spu_keyoff_keep(uint32_t off, uint32_t v, int ext) /* a key-off: not the voices of a mod's special sound,
+                                       * which plays to its end (the shot's hit keyed it off: the user's 2026-12-14) */
+{
+    if (off != 0x18C && off != 0x18E) return v;
+    int base = (ext ? 24 : 0) + (off == 0x18E ? 16 : 0);
+    for (int b = 0; b < 16; b++)
+        if ((v & (1u << b)) && base + b < 48 && mod_sound_keep(base + b)) v &= ~(1u << b);
+    return v;
+}
 static void spu_banks_pitch(uint32_t off, uint32_t v, int ext) /* (the audio lock held) a voice's pitch written */
 {
     if (off >= 0x180 || (off & 15) != 4) return;
@@ -165,6 +175,7 @@ static void spu_write(uint32_t off, uint32_t v)
                                 mem_r32(&M.cpu, 0x801FE8D8u), mem_r32(&M.cpu, 0x801FE8E0u));
     }
     v = spu_thin_keyon(off, v, 0);
+    v = spu_keyoff_keep(off, v, 0);
     if (spu_keyon_record && (off == 0x188 || off == 0x18A)) spu_keyed |= (uint64_t)(v & 0xFFFF) << (off == 0x18A ? 16 : 0);
     /* tests: TM2PC_SPU_EXT_TEST=1, each voice n played by the extra voice 24 + n instead (its registers, keys and
      * reverb bit mirrored there, its own volume 0): the output the same as without (--wav), through the extra voices */
@@ -307,6 +318,7 @@ static void spu_ext_write(uint32_t off, uint32_t v)
                 fprintf(stderr, "spu %u: key %s voice %d sample %04X\n", (unsigned)M.vblanks, off < 0x18C ? "on" : "off", 24 + w,
                         Psyz_SpuReadExt((uint32_t)w * 16 + 6));
             }
+    v = spu_keyoff_keep(off, v, 1);
     SpuBanks banks;
     spu_banks_find(&banks, off, v, 1);
     Psyz_AudioLock();

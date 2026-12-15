@@ -94,6 +94,11 @@ FLAMES_AT = {'darkside': (36, -8, 92)}
 # and on the car's middle, so its two gun pods (x +-20) are at the machine gun's muzzles (x +-13, mirrored each shot);
 # his two flames (TM2's x -15 and -5, left of TM2's bike) moved to either side of its rear wheel
 SKIN_MIDDLE = {'mr-grimm': 0}
+# each skin's special sound: the UACORE.VAB program TM1 plays as the car fires its special (its sound id's program, in
+# TM1's id-to-program table in its program, 6 bytes an id; the ids from the TM1 decompilation's UA_SOUND.c, Minion's
+# the boss car's)
+SKIN_SOUNDS = {'sweet-tooth': 41, 'outlaw': 39, 'thumper': 49, 'warthog': 48, 'mr-grimm': 47, 'spectre': 50,
+               'hammerhead': 45, 'roadkill': 44, 'minion': 56}
 SKIN_FLAMES_MOVE = {'mr-grimm': (10, 0, 0)}
 # Minion TM1 not raised to TM2 Minion's lowest point: its own lowest is 9 under its wheels, and raised it stood 9 over
 # the floor, high and big on car select (the user's 2026-12-14)
@@ -223,7 +228,9 @@ def make_skin(src, mods, s):
                   keep_height=ident in SKIN_KEEP_HEIGHT)
     if card:
         pictures(src, out, card, bio, portrait)
-    text = HEAD.format(id='tm1-' + ident, uid=uid(ident), name=name, kind='skin', sound='')
+    if ident in SKIN_SOUNDS:  # its own special sound, TM1's (the user's 2026-12-14: Warthog TM1 played TM2's)
+        write(out, 'special.wav', media.vab_program(src.tm1('SND/UACORE.VAB'), SKIN_SOUNDS[ident]))
+    text = HEAD.format(id='tm1-' + ident, uid=uid(ident), name=name, kind='skin', sound=' and sound' if ident in SKIN_SOUNDS else '')
     text += '\n[skin]\ncar = %s\n' % car
     if ident != 'minion':
         text += 'scream = male\n'
@@ -259,6 +266,9 @@ scream = {scream}
     if ident in RADAR:
         text += 'radar_color = %d, %d, %d\n' % RADAR[ident]
     text += notes.pop('team_paint')
+    if notes.get('carsel_middle'):
+        text += ('; car select: how far its middle is from its base car\'s, along its length (it spins about its own)\n'
+                 'carsel_middle = %d\n' % notes['carsel_middle'])
     # TM1's own numbers for this car (its program, tm1_exe.py). Most have the same scale in both games (the 9 cars
     # in both have nearly the same top speed, acceleration, slide speed, steering, size and ride height); health,
     # mass and brakes are scaled as TM2 changed them on those 9 cars.

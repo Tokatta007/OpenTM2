@@ -469,11 +469,11 @@ static void check_kind(Mod *m, const Ini *ini)
         check_bmp(m, "carinfo.bmp", 640, 480, portraits);     /* (CAR INFO: its stats screen; a skin may keep its car's) */
         check_bmp(m, "plate.bmp", -128, -64, portraits);      /* (the line-up's and lobby's picture of the car) */
         if (m->kind == MOD_CHARACTER) check_stats(m, ini);   /* (a skin: its car's numbers, always) */
-        if (m->kind == MOD_CHARACTER) { /* its sounds (optional: else its base's) */
+        { /* its sounds (optional: else its base's; a skin's special.wav only) */
             static const struct { const char *name; int seconds; } wavs[] = {{"engine.wav", MOD_ENGINE_SECONDS}, {"special.wav", MOD_SPECIAL_SECONDS},
                                                                      {"scream.wav", MOD_SCREAM_SECONDS}};
             for (int k = 0; k < 3; k++) {
-                if (file_size(m, wavs[k].name) < 0) continue;
+                if (file_size(m, wavs[k].name) < 0 || (m->kind == MOD_SKIN && k != 1)) continue;
                 char path[700], why[80];
                 ModWav w;
                 snprintf(path, sizeof path, "%s%s", m->dir, wavs[k].name);
@@ -487,6 +487,10 @@ static void check_kind(Mod *m, const Ini *ini)
             }
         }
         check_team(m, ini, sec);
+        {
+            int n;
+            m->stats.carsel_middle = section_value(m, ini, sec, "carsel_middle", -400, 400, &n) ? (short)n : 0;
+        }
         break;
     }
     case MOD_ARENA:

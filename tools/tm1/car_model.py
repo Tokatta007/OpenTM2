@@ -981,6 +981,11 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
         notes['scale'] = [round(v, 2) for v in sc]
     else:
         shadow_scale = (1, 1, 1)
+        # car select: the TM1 car's middle (along its length) from the TM2 base car's, so the turntable spins it about
+        # its own middle (Pit Viper's 19 forward: she spun about her back wheels, the user's 2026-12-14)
+        c1, d1 = bbox([tm1_stage0], near='closest')
+        c2, d2 = bbox([sw2_stage0], near='closest')
+        notes['carsel_middle'] = round((c1[1] + d1[1] - c2[1] - d2[1]) / 2)
     dz = 0 if keep_height else lo2[2] - lo1[2]
     notes['dz'] = dz
     converted = set()
@@ -1082,8 +1087,8 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
         shot_node.walk(lambda n: converted.add(id(n)))
     for s in new_stages:
         s.walk(lambda n: converted.add(id(n)))
-    if rot3 is not None:
-        rot3.walk(lambda n: converted.add(id(n)))
+    if rot3 is not None and shadow_groups:  # (TM1's shadow, its pictures TM1's; the TM2 car's own keeps its picture, as
+        rot3.walk(lambda n: converted.add(id(n)))  # below: a garbled shadow under Crimson Fury and Warthog TM1, the user's 2026-12-14)
     def fix(n):
         if n.op != 0 or id(n) in converted:
             return

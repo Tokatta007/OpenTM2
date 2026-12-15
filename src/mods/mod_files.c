@@ -20,7 +20,7 @@
 
 /* ---- what may travel ---- */
 static const char *const skin_files[] = {"mod.ini", "car.dmd", "car.tms", "carselect.dmd", "carselect.tms", "portrait_1.bmp",
-                                         "portrait_2.bmp", "carinfo.bmp", "plate.bmp", NULL};
+                                         "portrait_2.bmp", "carinfo.bmp", "plate.bmp", "special.wav", NULL};
 static const char *const car_files[] = {"mod.ini", "car.dmd", "car.tms", "carselect.dmd", "carselect.tms", "portrait_1.bmp",
                                         "portrait_2.bmp", "carinfo.bmp", "plate.bmp", "bio.txt", "ending.txt", "ending.bmp", "ending.mpg", "engine.wav", "special.wav",
                                         "scream.wav", NULL};

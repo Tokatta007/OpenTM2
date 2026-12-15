@@ -1571,6 +1571,15 @@ static const GameType *battle_rules(void)
     static int no_health = -1; /* tests: TM2PC_TEST_NO_HEALTH=1, the match's type with health pickups off */
     if (no_health < 0) no_health = getenv("TM2PC_TEST_NO_HEALTH") != NULL;
     if (no_health && t) { static GameType c; c = *t; c.health = 0; t = &c; }
+    int ui_pack_tour_on(void); /* ui/options.c */
+    if (t && t->ai_targets != AI_TARGETS_GAME && ui_pack_tour_on()) { /* a Mod Tournament: the game's tournament rules, the
+                                       * computer cars after the players, a quarter of the damage to each other (the user's
+                                       * 2026-12-14: they killed each other off fast with ALL EQUAL) */
+        static GameType g;
+        g = *t;
+        g.ai_targets = AI_TARGETS_GAME;
+        t = &g;
+    }
     return t;
 }
 static int vp_dm(void); /* a Deathmatch: respawns for all, kills win */

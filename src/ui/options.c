@@ -811,6 +811,8 @@ static void set_edit_player(int a, int v) { (void)a; edit_player = v; rebuild_pa
 static const char *const pad_type_values[] = {"AUTO", "PLAYSTATION", "XBOX"};
 static const char *const menu_hints_values[2] = {"CONTROLLER", "KEYBOARD"};
 static int get_menu_hints(int a) { (void)a; return bind_menu_hints(); }
+static int get_menu_mouse(int a) { (void)a; return bind_menu_mouse(); }
+static void set_menu_mouse(int a, int v) { (void)a; bind_set_menu_mouse(v); changed |= SAVE_CONTROLS; }
 static void set_menu_hints(int a, int v) { (void)a; bind_set_menu_hints(v); changed |= SAVE_CONTROLS; }
 static int get_pad_type(int a) { return bind_pad_type(a); }
 static void set_pad_type(int a, int v) { bind_set_pad_type(a, v); changed |= SAVE_CONTROLS; }
@@ -6985,6 +6987,9 @@ static void build(PageId page)
         if (p == 0) /* (the menus are player 1's; kantlivelong's issue #78) */
             add_choice("Menu hints", "The buttons the menus' hints show: the controller's, or the keyboard's keys.",
                        get_menu_hints, set_menu_hints, 0, menu_hints_values, 2)->small = 1;
+        if (p == 0)
+            add_choice("Mouse in menus", "Point and click in the menus with the mouse.", get_menu_mouse, set_menu_mouse, 0,
+                       onoff_values, 2)->small = 1;
         add_choice("Analog steering", "The stick turns as far as it is tilted. Off: any tilt turns fully, as the D-pad.",
                    get_analog_steer, set_analog_steer, p, onoff_values, 2)->small = 1;
         add_choice("Analog throttle", "The car goes as fast as accelerate or reverse is pressed, on a trigger or a stick. "
@@ -10146,6 +10151,8 @@ static MouseNow mouse_read(int cw, int ch)
             fprintf(stderr, "mouse: test at %d, %d%s (%d items)\n", m.x, m.y, m.click == 1 ? " (left)" : m.click == 2 ? " (right)" : "", mhit_n);
             done++;
         }
+    } else if (!script && !bind_menu_mouse()) { /* (off: the wheel's turns dropped, not kept for later) */
+        input_wheel_take();
     } else if (!script) {
         SDL_Window *w = SDL_GetMouseFocus();
         float fx, fy;
@@ -13423,6 +13430,7 @@ static int versus_cpu[BATTLE_OPPONENT_SLOTS], versus_cpu_n; /* (versus) the firs
 static MatchSetup tour_match;          /* the stage being played (battle_match() while trun.on) */
 static int tour_returning;             /* the tournament is over: back to its page */
 int ui_custom_tour_on(void) { return battle_live && trun.on && !trun.versus; } /* (its duel too: a tournament's rules, not a match's) */
+int ui_pack_tour_on(void) { return battle_live && trun.on && trun.pack && !trun.versus; } /* a Mod Tournament (vplus/fixes.c: its rules) */
 int ui_tour_on(void) { return battle_live && trun.on && !trun.duel && !trun.versus; } /* the players one side (the duel, versus: each their own) */
 static int tour_start_lives(void) /* as the tournament's: 3 (3 players: 2, 4 players: 1, as Vanilla Plus's lives per level) */
 {
@@ -13547,6 +13555,8 @@ void tour_carry_round(void) /* a round's start (ui_MainLoop): a new stage's firs
                 carry.ammo[h][8], carry.ammo[h][9]);
     }
 }
+static void pack_stage_message(int arena); /* (below, with the game's message screens) */
+static void pack_stage_menu_y(int y); /* (below) */
 static void tour_stage_end(int r, int mode)
 {
     carry_save(trun.versus ? 1 : mode == 3 && r == 3);
@@ -13588,6 +13598,15 @@ static void tour_stage_end(int r, int mode)
         static const char *const lost_items[2] = {"RESTART", "QUIT"};
         menu_keep_frame = 1;
         chosen = tournament_menu("GAME OVER", lost_items, 2) != 0;
+    } else if (won && trun.pack && !duel_next) { /* a Mod Tournament's stage won: the game's own CONGRATULATIONS! / Prepare
+                                       * for / the next arena, then CONTINUE or QUIT (the user's 2026-12-14: the progression
+                                       * in the player's hands, as the game's tournament) */
+        static const char *const items[2] = {"CONTINUE", "QUIT"};
+        pack_stage_message(trun.arena[trun.stage + 1]);
+        pack_stage_menu_y(172); /* (under Prepare for / the arena, 120 and 140) */
+        chosen = tournament_menu("", items, 2) != 0;
+        pack_stage_menu_y(140);
+        if (chosen) fprintf(stderr, "custom tournament: quit after stage %d\n", trun.stage + 1);
     } else if (last) {
         static const char *const finish[1] = {"FINISH"};
         menu_keep_frame = 1;
@@ -14489,6 +14508,8 @@ static uint32_t local_play_from(int two_menu)
     int back = battle_back;
     battle_back = 0;
     if (back == 2) menu_loop_start(); /* from a battle: the menus' music again */
+    if (back && trun.on && !trun.versus && !netplay_in_match()) tour_end(); /* backed out of a tournament's car select (before
+                                       * its first stage): its own page, not the Challenge Match lobby (the user's 2026-12-14) */
     int tour_return = tour_returning;
     tour_returning = 0;
     if (!back) /* a new visit: the cars are chosen anew */
@@ -17191,10 +17212,14 @@ static void carsel_along(int number, int heading, int *x, int *y) /* a mod car m
 {
     carsel_fit_load();
     int base = number >= 0x20 ? mod_car_base(number) : -1;
-    if (base < 0 || base >= 15 || !carsel_fit_of[base].along) return;
+    if (base < 0 || base >= 15) return;
+    int mod_car_carsel_middle(int number); /* vplus/mod_cars.c: a model whose middle is elsewhere than its base car's (TM1
+                                           * Pit Viper's 19 forward: she spun about her back wheels, the user's 2026-12-14) */
+    int along = carsel_fit_of[base].along - mod_car_carsel_middle(number);
+    if (!along) return;
     double a = heading * (6.283185307179586 / 4096.0);
-    *x += (int)lround(sin(a) * carsel_fit_of[base].along);
-    *y += (int)lround(cos(a) * carsel_fit_of[base].along);
+    *x += (int)lround(sin(a) * along);
+    *y += (int)lround(cos(a) * along);
 }
 static int carsel_mod_far(int number) /* a mod car's own distance, or 0 (its base car's) */
 {
@@ -17536,6 +17561,7 @@ static uint64_t menu_note_until;        /* SDL_GetTicksNS() */
 static int menu_keep_frame;             /* the next tournament menu keeps the frame behind it (back from a page) */
 
 static int menu_items_y = 140, menu_note_y = 205; /* the first item's line (the game's 320x240); the level's menu: under its texts */
+static void pack_stage_menu_y(int y) { menu_items_y = y; }
 static void compose_pause(Image *c, int sel, const char *password, const char *banner)
 {
     static const uint8_t black[3] = {0, 0, 0};
@@ -18047,6 +18073,34 @@ void ui_MessageLines(CPU *c)
     msg_on = 1;
     msg_n = n;
     msg_menu = prepare_text;
+}
+static void menu_frame_from(const Image *im); /* (below) */
+/* A Mod Tournament's stage won: the battle's last frame and the game's three lines (session_runner.cpp's after a won
+ * level: font 6 at y 80, font 2 at 120 and 140, the game's sound as each appears), behind the stage's menu */
+static void pack_stage_message(int arena)
+{
+    int w = 0, h = 0;
+    unsigned char *shot = ui_capture_clean(&w, &h);
+    image_free(&msg_frame);
+    if (shot) { msg_frame.w = w; msg_frame.h = h; msg_frame.px = shot; }
+    static const int font[3] = {6, 2, 2}, ys[3] = {0x50, 0x78, 0x8C};
+    const char *text[3] = {"CONGRATULATIONS!", "PREPARE FOR", arena_name(arena)};
+    for (int i = 0; i < 3; i++) {
+        msg_line[i].font = font[i];
+        msg_line[i].x = 0x9F;
+        msg_line[i].y = ys[i];
+        snprintf(msg_line[i].text, sizeof msg_line[i].text, "%s", text[i]);
+        upper(msg_line[i].text);
+        for (int f = 0; i && f < 30; f++) rt_vblank(); /* as the game's: 30 frames a line */
+        msg_compose(i + 1, 0);
+        guest_call(GA(0x800D3334u), 28, 0, 0, 99);
+        guest_call(GA(0x800D34C0u), 0, 0, 0, 0);
+        guest_call(GA(0x800D34E8u), 0, 0, 0, 0);
+    }
+    for (int f = 0; f < 30; f++) rt_vblank();
+    display_to_game(&msg_canvas); /* (as ui_PadWait's after the game's: the picture until the next one, the menu over it) */
+    image_free(&pause_frame); pause_frame_gen++;
+    menu_frame_from(&msg_canvas);
 }
 /* A story screen's wait (the boss texts, Dark Tooth's, the co-op win's duel screen): STORY_MIN frames (the user's: one
  * time for all, the game's shortest; its own were 120 and 300), then PRESS X TO CONTINUE and a press. Online player 1

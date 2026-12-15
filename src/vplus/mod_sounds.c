@@ -27,7 +27,7 @@ static struct {
     int mod, generation;             /* its index in the mods list, at mods_generation */
     unsigned char *ram;              /* the bank (NULL: none read, or nothing in it) */
     unsigned start[4][2];            /* by kind (1-3): played once [0] and looped [1], byte offsets; 0 none */
-    int rate[4];
+    int rate[4], frames[4];
     unsigned long used;              /* (the oldest bank goes first when all are taken) */
 } banks[BANKS];
 static unsigned long bank_clock;
@@ -77,6 +77,7 @@ static int bank_load(int b, int mod)
             at += n;
         }
         banks[b].rate[k] = w.rate;
+        banks[b].frames[k] = w.frames;
         fprintf(stderr, "mods: %s: %s, %.2f s at %d Hz\n", m->name, files[k], (double)w.frames / w.rate, w.rate);
         mod_wav_free(&w);
     }
@@ -98,16 +99,6 @@ static int bank_of(int mod)
     return bank_load(oldest, mod) ? oldest : -1;
 }
 
-/* the game's sample at a voice's start address loops (its last block jumps back) */
-static int sample_loops(unsigned start)
-{
-    const unsigned char *ram = Psyz_SpuGetRam();
-    if (!ram) return 0;
-    for (unsigned a = (start << 3) & (BANK_BYTES - 16), n = 0; n < BANK_BYTES / 16; n++, a = (a + 16) & (BANK_BYTES - 16))
-        if (ram[a + 1] & 1) return (ram[a + 1] & 2) != 0;
-    return 0;
-}
-
 /* the key-ons of a sound the port starts for a mod (vplus/fixes.c: a character's scream as its car is destroyed, its
  * special in car select): mod_sound_force(mod, kind) before soundPlay, (-1, 0) after; libsnd keys its voices on within */
 static int force_mod = -1, force_kind;
@@ -119,7 +110,8 @@ int mod_sound_has(int mod, int kind) /* the mod's file for that sound is there (
 {
     static const char *const files[4] = {NULL, "engine.wav", "special.wav", "scream.wav"};
     const Mod *m = mods_get(mod);
-    if (!m || m->kind != MOD_CHARACTER || kind < KIND_ENGINE || kind > KIND_SCREAM) return 0;
+    if (!m || kind < KIND_ENGINE || kind > KIND_SCREAM || (m->kind != MOD_CHARACTER && !(m->kind == MOD_SKIN && kind == KIND_SPECIAL)))
+        return 0; /* (a skin: its own special sound, TM1's skins) */
     char path[700];
     snprintf(path, sizeof path, "%s%s", m->dir, files[kind]);
     FILE *f = fopen(path, "rb");
@@ -154,12 +146,15 @@ static int voice_owner(int v, int *mod)
     int group = (int)mem_r32(&M.cpu, groups + 4u * (uint32_t)slot); /* (portCarGroups.slot_group) */
     int m = mod_car_mod(mod_cars_group_number(group));
     const Mod *md = m >= 0 ? mods_get(m) : NULL;
-    if (!md || md->kind != MOD_CHARACTER || !mod_on(md)) return 0;
+    if (!md || !mod_on(md) || (md->kind != MOD_CHARACTER && !(md->kind == MOD_SKIN && k == KIND_SPECIAL))) return 0;
+    if (md->kind == MOD_SKIN && !mod_sound_has(m, KIND_SPECIAL)) return 0; /* (a skin without one: its car's) */
     *mod = m;
     return k;
 }
 
 static int voice_rate[48];  /* a voice playing from a bank: its file's rate */
+static uint64_t voice_keep[48]; /* a mod's special sound: the VBlank it has played to its end by (key-offs before ignored) */
+int mod_sound_keep(int v) { return v >= 0 && v < 48 && M.vblanks < voice_keep[v]; }
 static uint64_t voice_until[48]; /* the VBlank its starting pitch is taken by (0: taken) */
 static int scale_for(int rate, unsigned pitch) /* the file at its own rate at that pitch: rate / 44100 x 4096 / pitch */
 {
@@ -181,18 +176,22 @@ void mod_sound_keyon(int v, const unsigned char **ram, unsigned *start, int *pit
     *ram = NULL;
     *start = 0;
     *pitch_scale = 4096;
-    if (v >= 0 && v < 48) voice_until[v] = 0;
+    if (v >= 0 && v < 48) voice_until[v] = 0, voice_keep[v] = 0;
     int mod = -1, k = voice_owner(v, &mod);
     if (!k) return;
     int b = bank_of(k == KIND_SCREAM ? mod + MODS_MAX : mod);
     if (b < 0) return;
-    int loop = k == KIND_ENGINE || (k == KIND_SPECIAL && sample_loops(voice_reg(v, 6)));
+    /* the special once, whole, whatever its base's does (the base's looped while its shot flew and stopped at its hit:
+     * Crimson Fury's cut short, and a loop that stuttered; the user's 2026-12-14) */
+    int loop = k == KIND_ENGINE;
     if (!banks[b].start[k][loop]) return;
     *ram = banks[b].ram;
     *start = banks[b].start[k][loop];
     *pitch_scale = scale_for(banks[b].rate[k], voice_reg(v, 4) & 0x3FFF);
     voice_rate[v] = banks[b].rate[k];
     voice_until[v] = M.vblanks + 2;
+    if (k == KIND_SPECIAL && banks[b].rate[k] > 0) /* (to its end at its own rate; the pitch can only stretch it a bit) */
+        voice_keep[v] = M.vblanks + 2 + (uint64_t)banks[b].frames[k] * 60 / (unsigned)banks[b].rate[k];
     if (getenv("TM2PC_SOUND_TRACE"))
         fprintf(stderr, "mod sound: voice %d plays %s's %s%s\n", v, mods_get(mod)->name,
                 k == KIND_ENGINE ? "engine" : k == KIND_SPECIAL ? "special" : "scream", loop ? " (looped)" : "");
