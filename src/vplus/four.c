@@ -171,7 +171,16 @@ void vp_SessionLoad(CPU *c)
         for (int i = 0; i < humans && i < 2; i++) cars[nc++] = mem_r8(c, s + 8 + (uint32_t)i);
         for (int i = 2; native && i < humans; i++) cars[nc++] = four_car[i - 2];
         for (int i = 0; i < opps && nc < CARS_MAX + 4; i++) cars[nc++] = (int)(guest_call(GA(0x8013783Cu), s, (uint32_t)i, 0, 0) & 0xFF);
-        for (int i = 0; i < nc; i++) { int t = cars[i] & 0xFF; if (used[t]++) twice = 1; else types++; }
+        int mod_car_base(int number); /* vplus/mod_cars.c */
+        for (int i = 0; i < nc; i++) {
+            int t = cars[i] & 0xFF;
+            /* (a computer car on a mod: its base's type, as a player's byte holds. Its own number hid that the two share
+             * one engine sound: in TM1's City Park Darkside's stopped 20 times a second while Sweet Tooth TM1, the same
+             * type, was out of hearing: the user's 2026-12-15) */
+            if (t >= 0x20 && mod_car_base(t) >= 0) t = mod_car_base(t);
+            if (used[t]++) twice = 1;
+            else types++;
+        }
         if (getenv("TM2PC_LOAD_DEBUG")) { /* tests: the cars loaded */
             fprintf(stderr, "cars loaded:");
             for (int i = 0; i < nc; i++) fprintf(stderr, " %d", cars[i]);
