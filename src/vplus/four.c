@@ -147,7 +147,6 @@ void vp_SessionLoad(CPU *c)
     if (dtp) {
         int mod_cars_human_car(int h); /* mod_cars.c */
         unsigned mask = 0, want = mod_dt2_mask();
-        if (getenv("TM2PC_TEST_DT2")) want |= (unsigned)strtoul(getenv("TM2PC_TEST_DT2"), NULL, 16); /* tests: these humans */
         for (int h = 0; h < humans && h < 16; h++)
             if ((want >> h & 1) && mod_cars_human_car(h) == 14) mask |= 1u << h;
         mem_w32(c, dtp + 0x28, mask);
