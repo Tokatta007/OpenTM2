@@ -276,7 +276,7 @@ static void keyframe(uint64_t frame)
 }
 
 /* tests: TM2PC_REPLAY_DUMP=<path>,<frame>: the cars' records (2 humans, 9 computer cars) as frame <frame> starts, recording
- * or playing (<path>.rec / <path>.play): what parts the two */
+ * or playing (<path>.rec1.. / <path>.play1.., a number a battle): what parts the two */
 #include "runtime/rebase_table.h"
 #include "cars.h"
 static void test_dump(uint64_t frame)
@@ -291,12 +291,13 @@ static void test_dump(uint64_t frame)
     }
     if (at < 0 || (long long)frame != at) return;
     char p[700];
-    snprintf(p, sizeof p, "%s.%s", path, replay_playing() ? "play" : "rec");
+    static int dumps; /* (each battle's, by its turn in this run) */
+    snprintf(p, sizeof p, "%s.%s%d", path, replay_playing() ? "play" : "rec", ++dumps);
     FILE *f = fopen(p, "wb");
     fprintf(stderr, "replay: test dump at frame %lld into %s: %s\n", at, p, f ? "written" : "cannot write");
     if (!f) return;
     if (getenv("TM2PC_REPLAY_DUMP_RAM")) /* (the whole of the game's RAM: two runs diffed) */
-        for (uint32_t i = 0; i < 0x200000u; i++) fputc(mem_r8(&M.cpu, GA(0x80000000u) + i), f);
+        for (uint32_t i = 0; i < GUEST_RAM_BYTES; i++) fputc(mem_r8(&M.cpu, 0x80000000u + i), f);
     else {
         for (uint32_t i = 0; i < 2 * HUMAN_REC_SIZE; i++) fputc(mem_r8(&M.cpu, HUMAN_REC(0) + i), f);
         for (uint32_t i = 0; i < 9 * AI_REC_SIZE; i++) fputc(mem_r8(&M.cpu, AI_REC(0) + i), f);
@@ -770,6 +771,10 @@ uint32_t replay_launch(int *players)
             return 0;
         }
     mods_online_set((const char (*)[40])P.mod_uid, P.mod_fp, P.mods); /* (exactly its mods, in its order) */
+    void mod_cars_sync(int online); /* vplus/mod_cars.c: its table of mod cars now, not at the next battle frame: the cars load
+                                     * before it, and without it a computer car's number is only its base car (a Mod
+                                     * Tournament's Yellow Jacket threw Roadkill's special, and the replay parted there) */
+    mod_cars_sync(P.online);
     if (bt->arena_uid[0] && !mod_arena_choose(bt->arena_uid)) { /* (a mod arena: the one it was) */
         mods_online_set(NULL, NULL, 0);
         P.on = 0;
