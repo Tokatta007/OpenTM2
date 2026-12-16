@@ -73,6 +73,9 @@ quarter of a modern CPU core; an empty server, about 100 MB and almost nothing.
   up to `mods_mb` in all (the rest left out, and the host told). Once they are in, they are the server's mods: every
   player is asked to download the ones they lack, as from a player's host. They stay while anyone is on the server
   and are deleted when nobody is left (or at the server's next start, if it stopped before).
+- **Co-op Tournaments:** where a host chooses (CONTINUE / EXIT after a level, RESTART / QUIT after a lost one, the
+  bosses' texts), the player hosting the server does, and the others wait for them. If they leave, the next host chooses.
+  NEW and CUSTOM only: no saves there (a server on your own PC has them).
 - **Movies:** none.
 - **Texture banks:** the server keeps them in memory as the players' graphics cards do, so the game makes the same
   choices on every machine (any mix of cars, room for a boss) and the players can use its state.
@@ -97,6 +100,6 @@ The server says so itself in its listing, so the master servers need nothing new
 `tools/test/net_lobby.py --dedicated FILE` makes machine 1 a dedicated server with that `dedicated.ini`; the other
 machines join it and play, as in the other network tests. The owner's test switches: `TM2PC_NET_TEST_OWNER_ARENA=A@MS`
 (the owner's arena A, MS after its game started) and `TM2PC_NET_TEST_OWNER_HAND=MS` (the owner hands the server to the
-last machine in), and `TM2PC_NET_TEST_OWNER_GAME=MS` (the name TEST SERVER, Private with the password `abc`, kill
+last machine in), `TM2PC_NET_TEST_OWNER_PLAY=N` (with OWNER_ARENA: the game too, 1 the Co-op Tournament), and `TM2PC_NET_TEST_OWNER_GAME=MS` (the name TEST SERVER, Private with the password `abc`, kill
 cam 2 shots, a playlist of 4 with the vote), each on the machines that may be the host (`--machine-env K:...`; the
 others then need `TM2PC_NET_JOIN_PASSWORD=abc`).

@@ -577,4 +577,9 @@ void mod_dt2_human(int h, int number)
     if (number == LOOK_DT2) dt2_mask |= 1u << h; /* (not this machine's unlock: online, every machine the same) */
     else dt2_mask &= ~(1u << h);
 }
-unsigned mod_dt2_mask(void) { return dt2_mask; }
+unsigned mod_dt2_mask(void)
+{
+    static unsigned test = ~0u; /* tests: TM2PC_TEST_DT2, these humans, as if chosen in car select (a save keeps it too) */
+    if (test == ~0u) test = getenv("TM2PC_TEST_DT2") ? (unsigned)strtoul(getenv("TM2PC_TEST_DT2"), NULL, 16) : 0;
+    return dt2_mask | test;
+}
