@@ -52,6 +52,8 @@ static struct {
     int16_t from;       /* the poisoner's slot */
     int16_t id;         /* the poisoned car's object id (carApplyDamage's target) */
     int16_t from_speed; /* overdrive: the speed it started at */
+    int16_t go[2];      /* overdrive: its speed (game units) along x and y as its step began, before any collision */
+    int32_t go_at[2];   /* (and where it was then: at 277 mph a step takes it past a car's middle) */
     int16_t fade;       /* (it is over) frames its extra speed still has */
     int16_t rammed;     /* the slot it rammed this frame, + 1: ended and pushed at the frame's end */
     uint32_t ice_was;   /* venom: its ice record's held step before the green ice went in (0: none in) */
@@ -342,18 +344,70 @@ static void overdrive_push(int s, int v)
     if (push > 0) guest_call(GA(0x800E5F24u), vrec, (uint32_t)vhuman, dir, (uint32_t)push); /* carKnockBack */
     if (log_on) fprintf(stderr, "specials: frame %d slot %d's overdrive rams slot %d, push %d\n", vp_round_frames(), s, v, push);
 }
+/* with special_boost_ram (the user's 2026-12-15: the game's own ram supercharged, not a system of its own): the first ram
+ * is the game's ram as if it hit the car's side, whatever the angle (carCarCollision: twice the speed the car is given x 12
+ * / the rammer's top speed; that speed the rammer's, by the two masses, at most the rammed car's top speed), and more for
+ * the speed past that, which the game doesn't count: x special_boost_ram percent at the overdrive's full speed on a car of
+ * half the rammer's mass or less, two thirds of that with none of it. By the cars' own top speeds and masses: the game
+ * changes a computer car's top speed as it drives (half, or more than its own), and a special would do half to one what it
+ * does to another. 0: only a scrape (the rammer not driving at the other car), the game's own, nothing used up; or a car
+ * that takes no rams */
+static int top_speed_of(int slot, uint32_t rec, int human) /* its own, in the game's units */
+{
+    static const short base[16] = {119, 92, 96, 127, 101, 125, 121, 111, 131, 119, 141, 103, 92, 113, 127, 127}; /* (by type: carStats*) */
+    const ModStats *st = stats_of(slot);
+    int mph = base[mem_r32(&M.cpu, rec + (human ? 0x90u : 0x30u)) >> 4 & 15];
+    for (int i = 0; st && i < st->n; i++)
+        if (st->offset[i] == 0x52) mph = st->value[i];
+    return mph * 57 / 100 * 32;
+}
+static int ram_hit(int s, int v, const ModStats *st)
+{
+    int human = 0, vhuman = 0;
+    uint32_t rec = rec_of_slot(s, &human), vrec = rec_of_slot(v, &vhuman);
+    if (!rec || !vrec) return 0;
+    double d[2];
+    for (uint32_t a = 0; a < 2; a++)
+        d[a] = (double)(int32_t)mem_r32(&M.cpu, vrec + (vhuman ? 0x6FCu : 0x73Cu) + 4 * a) - sp[s].go_at[a];
+    double len = sqrt(d[0] * d[0] + d[1] * d[1]), go = sqrt((double)sp[s].go[0] * sp[s].go[0] + (double)sp[s].go[1] * sp[s].go[1]);
+    double at = len < 1 || go < 1 ? 0 : (d[0] * sp[s].go[0] + d[1] * sp[s].go[1]) / (len * go); /* (the cosine: 1 straight at it) */
+    int cap = top_speed_of(s, rec, human), vcap = top_speed_of(v, vrec, vhuman), turbo = cap * 4 / 3;
+    int mass = r16(vrec + O_MASS(vhuman)), own = sp[s].mass > 0 ? sp[s].mass : 1;
+    if (sp[v].mass > 0) mass = sp[v].mass; /* (another overdrive's: its own) */
+    turbo = turbo < 2528 ? 2528 : turbo > 3264 ? 3264 : turbo; /* (as turbo_cap) */
+    double light = mass * 2 <= own ? 1 : own / (2.0 * mass), full = turbo * st->boost_speed / 100.0;
+    double given = go * light < vcap ? go * light : vcap;
+    double side = given * 24.0 / cap * (st->ram ? st->ram : 100) / 100;
+    double past = go <= vcap || full <= vcap ? 0 : go >= full ? 1 : (go - vcap) / (full - vcap);
+    int hit = (int)(side * st->boost_ram / 100.0 * (2 + past * light) / 3 + 0.5);
+    if (hit < 1) hit = 1;
+    if (log_on) fprintf(stderr, "specials: frame %d slot %d at %.0f mph, %.0f degrees off slot %d's middle (mass %d): side %.1f (top speeds %d, %d; given %.0f), past %.2f, light %.2f: %d\n", vp_round_frames(), s,
+                        go * 100 / 57 / 32, acos(at > 1 ? 1 : at < -1 ? -1 : at) * 57.2958, v, mass, side, cap, vcap, given, past, light, hit);
+    if (at < 0.5) return 0;
+    static uint32_t rule = 1; /* (the balancing's: a Twister in her tornado or a leaping Grasshopper takes no ram at all) */
+    if (rule == 1) rule = port_sym("portBalanceRam");
+    return rule && guest_call(rule, vrec, (uint32_t)vhuman, (uint32_t)s, 100) == 0 ? 0 : hit;
+}
 int mod_specials_ram(int s, int v, int amount)
 {
-    if (s < 0 || s >= SLOTS || v < 0 || v >= SLOTS || s == v || !sp[s].boost || amount < 0) return amount;
+    if (s < 0 || s >= SLOTS || v < 0 || v >= SLOTS || s == v || amount < 0) return amount;
     const ModStats *st = stats_of(s);
+    if (!st) return amount;
+    int own = st->ram ? (amount * st->ram + 50) / 100 : amount; /* (ram_damage, on every ram) */
+    if (!sp[s].boost || sp[s].rammed) return own;
     int human = 0;
-    if (!st || !rec_of_slot(v, &human)) return amount;
+    if (!rec_of_slot(v, &human)) return own;
     for (int i = 0; i < (human ? humans_now() : cars_ai_count()); i++) /* (a teammate without friendly fire: nothing) */
-        if (slot_of(human ? HUMAN_REC(i) : AI_REC(i), human) == v && vp_team_blocks_damage(human ? i : CARS_HUMANS_MAX + i, s)) return amount;
-    if (log_on) fprintf(stderr, "specials: frame %d slot %d's ram on slot %d: %d + %d damage\n", vp_round_frames(), s, v, amount, sp[s].rammed ? 0 : st->boost_damage);
-    if (sp[s].rammed) return amount;
+        if (slot_of(human ? HUMAN_REC(i) : AI_REC(i), human) == v && vp_team_blocks_damage(human ? i : CARS_HUMANS_MAX + i, s)) return own;
+    int hit = own;
+    if (st->boost_ram) {
+        int boosted = ram_hit(s, v, st);
+        if (!boosted) return own;
+        if (boosted > hit) hit = boosted;
+    }
+    if (log_on) fprintf(stderr, "specials: frame %d slot %d's ram on slot %d: %d + %d damage (the game's %d)\n", vp_round_frames(), s, v, hit, st->boost_damage, amount);
     if (st->boost_one_ram || st->push) sp[s].rammed = (int16_t)(v + 1);
-    return amount + st->boost_damage;
+    return hit + st->boost_damage;
 }
 int mod_specials_boosting(int slot) { return slot >= 0 && slot < SLOTS && sp[slot].boost > 0; }
 int mod_specials_char(int slot) { return slot >= 0 && slot < SLOTS && stats_of(slot) != NULL; }
@@ -420,7 +474,7 @@ int mod_specials_fire(uint32_t car, int human)
     sp[s].boost_on = 1, sp[s].fade = 0, sp[s].rammed = 0;
     sp[s].from_speed = r16(car + O_SPEED(human));
     overdrive_sound(car, human, s);
-    if (log_on) fprintf(stderr, "specials: frame %d slot %d overdrive (mass %d)\n", vp_round_frames(), s, r16(car + O_MASS(human)));
+    if (log_on) fprintf(stderr, "specials: frame %d slot %d overdrive (mass %d, recharge %d frames)\n", vp_round_frames(), s, r16(car + O_MASS(human)), r16(car + (human ? 0x7C8u : 0x808u) + 0x2C));
     return 1;
 }
 
@@ -562,6 +616,8 @@ void mod_specials_throttle_end(uint32_t rec, int human, int token)
         if (v > cap) w16(rec + O_SPEED(human), cap + (v - cap) / 4);
         else if (v < -cap) w16(rec + O_SPEED(human), -cap + (v + cap) / 4);
     }
+    for (uint32_t a = 0; a < 2; a++) /* (forward: its rotation's second row) */
+        sp[s].go[a] = (int16_t)(r16(rec + O_SPEED(human)) * r16(rec + (human ? 0x732u : 0x772u) + 2 * a) / 4096), sp[s].go_at[a] = (int32_t)mem_r32(&M.cpu, rec + (human ? 0x6FCu : 0x73Cu) + 4 * a);
 }
 
 /* tests: TM2PC_TEST_SPECIAL_FIRE=a,b,c (battle frames): player 1 asks for the special then, with one in stock;
@@ -592,14 +648,16 @@ void mod_specials_test_input(uint32_t rec) /* (vplus/four.c, after player 1's re
                     (int)mem_r32(&M.cpu, AI_REC(k) + 0x740), (int)mem_r32(&M.cpu, AI_REC(k) + 0x744), (int)mem_r32(&M.cpu, AI_REC(k) + 0x5A0));
     /* TM2PC_TEST_RAM=d:mph: at each fire frame computer car 0 stands d units ahead of player 1 until they touch, and (mph
      * over 0) player 1 drives at it at that speed with no special: the rams' damage and push (with TM2PC_SPECIALS_LOG) */
-    static int ram_d = -1, ram_mph, ram_turn; /* (a third number: its heading from the player's, in degrees,
+    static int ram_d = -1, ram_mph, ram_side, ram_turn; /* (a third number: its heading from the player's, in degrees,
                                                       * that much more each time) */
     if (ram_d < 0) {
         ram_d = 0;
-        if (getenv("TM2PC_TEST_RAM")) sscanf(getenv("TM2PC_TEST_RAM"), "%d:%d:%d", &ram_d, &ram_mph, &ram_turn);
+        if (getenv("TM2PC_TEST_RAM")) sscanf(getenv("TM2PC_TEST_RAM"), "%d:%d:%d:%d", &ram_d, &ram_mph, &ram_turn, &ram_side); /* (a fourth: that far to the side, a scrape) */
     }
-    if (ram_d && cars_ai_count() > 0) {
-        uint32_t a = AI_REC(0);
+    static int ram_player = -1; /* (TM2PC_TEST_RAM_PLAYER=1: player 2 is rammed, not computer car 0) */
+    if (ram_player < 0) ram_player = getenv("TM2PC_TEST_RAM_PLAYER") != NULL;
+    if (ram_d && (ram_player ? humans_now() > 1 : cars_ai_count() > 0)) {
+        uint32_t a = ram_player ? HUMAN_REC(1) : AI_REC(0), mo = a + (ram_player ? 0x6FCu : 0x73Cu), hp = a + (ram_player ? 0x1F0u : 0x5A0u);
         for (int i = 0; i < test_n; i++) {
             /* (home: player 1 back where the first one started, standing, a second before each) */
             if (test_frame == test_at[i] - 20) {
@@ -610,26 +668,26 @@ void mod_specials_test_input(uint32_t rec) /* (vplus/four.c, after player 1's re
             }
             if (test_frame == test_at[i]) {
                 for (uint32_t k = 0; k < 3; k++) /* (forward: its rotation's second column, the other way) */
-                    ram.at[k] = (int32_t)mem_r32(&M.cpu, rec + 0x6FC + 4 * k) + (k < 2 ? r16(rec + 0x72C + 6 + 2 * k) * ram_d / 4096 : 0);
+                    ram.at[k] = (int32_t)mem_r32(&M.cpu, rec + 0x6FC + 4 * k) + (k < 2 ? (r16(rec + 0x72C + 6 + 2 * k) * ram_d + r16(rec + 0x72C + 2 * k) * ram_side) / 4096 : 0);
                 ram.left = 60, ram.turns++;
-                mem_w32(&M.cpu, a + 0x5A0, 90);
+                mem_w32(&M.cpu, hp, 90);
                 mem_w32(&M.cpu, rec + 0x1F0, 145);
             }
         }
         double dx = (int32_t)mem_r32(&M.cpu, rec + 0x6FC) - ram.at[0], dy = (int32_t)mem_r32(&M.cpu, rec + 0x700) - ram.at[1], near_ = sqrt(dx * dx + dy * dy);
         if (ram.left > 20) {
             if (near_ < 330) ram.left = 20; /* (from here on free) */
-            for (uint32_t k = 0; k < 3; k++) mem_w32(&M.cpu, a + 0x73C + 4 * k, (uint32_t)ram.at[k]);
-            w16(a + O_SPEED(0), 0);
+            for (uint32_t k = 0; k < 3; k++) mem_w32(&M.cpu, mo + 4 * k, (uint32_t)ram.at[k]);
+            w16(a + O_SPEED(ram_player), 0);
             int yaw = ((int)mem_r32(&M.cpu, rec + 0x710) + ram_turn * (ram.turns - 1) * 4096 / 360) & 4095;
-            mem_w32(&M.cpu, a + 0x750, (uint32_t)yaw), mem_w32(&M.cpu, a + 0x75C, (uint32_t)yaw);
+            mem_w32(&M.cpu, mo + 0x14, (uint32_t)yaw), mem_w32(&M.cpu, mo + 0x20, (uint32_t)yaw);
             if (ram_mph) w16(rec + O_SPEED(1), ram_mph * 57 / 100 * 32);
         }
         if (ram.left) {
             ram.left--;
             fprintf(stderr, "ram: frame %d player speed %d mph, car 0 %.0f away, %.0f moved, speed %d mph, mass %d, hp %d (player %d)\n", test_frame,
-                    r16(rec + O_SPEED(1)) * 100 / 57 / 32, near_, sqrt(pow((int32_t)mem_r32(&M.cpu, a + 0x73C) - ram.at[0], 2) + pow((int32_t)mem_r32(&M.cpu, a + 0x740) - ram.at[1], 2)),
-                    r16(a + O_SPEED(0)) * 100 / 57 / 32, r16(a + O_MASS(0)), (int)mem_r32(&M.cpu, a + 0x5A0), (int)mem_r32(&M.cpu, rec + 0x1F0));
+                    r16(rec + O_SPEED(1)) * 100 / 57 / 32, near_, sqrt(pow((int32_t)mem_r32(&M.cpu, mo) - ram.at[0], 2) + pow((int32_t)mem_r32(&M.cpu, mo + 4) - ram.at[1], 2)),
+                    r16(a + O_SPEED(ram_player)) * 100 / 57 / 32, r16(a + O_MASS(ram_player)), (int)mem_r32(&M.cpu, hp), (int)mem_r32(&M.cpu, rec + 0x1F0));
         }
         if (ram_mph) return; /* (no special) */
     }

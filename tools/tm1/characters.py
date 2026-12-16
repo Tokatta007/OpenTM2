@@ -58,7 +58,7 @@ CHARACTERS = [
      'Sizzle (green acid)'),
 ]
 # the specials (drafts, the user's designs 2026-12-11): Darkside's overdrive (the port's: a second at twice his turbo's
-# top speed, reached in a quarter of it, with twice his mass; his first ram uses it up and knocks the car away), Pit Viper's venom (the port's: a lightly homing shot of 3, then 5 s at 40% of top speed
+# top speed, reached in a quarter of it, with twice his mass; his first ram uses it up, counts as a side hit from any angle, up to 1.2 times by his speed and the car's weight, and knocks the car away; 35 s to recharge), Pit Viper's venom (the port's: a lightly homing shot of 3, then 5 s at 40% of top speed
 # and 3 damage a second), Crimson Fury's laser a straight, very fast shot of 21
 # drawn as a beam (BEAMS), Yellow Jacket's molotov (the port's: a napalm whose
 # fire is twice as wide and burns on the ground twice as long, with a blast of 15 that pushes cars away)
@@ -70,7 +70,7 @@ SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 
                                  'special_slow_time': 100, 'special_poison': 3},
                    'darkside': {'special_boost_time': 20, 'special_boost_ramp': 25, 'special_boost_fade': 10,
                                 'special_boost_one_ram': 1, 'special_boost_mass': 200, 'special_boost_speed': 200,
-                                'special_boost_damage': 5, 'special_push': 900}}
+                                'special_boost_ram': 120, 'special_push': 900, 'special_recharge': 700}}
 
 # TM1's own shots for the specials (the level file's sprite nodes, one picture a frame: Pit Viper's Sizzle, a green
 # splat, and Yellow Jacket's molotov, a burning bottle), drawn in place of the TM2 shot's model; their size there

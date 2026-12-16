@@ -218,6 +218,7 @@ static void check_stats(Mod *m, const Ini *ini)
         if (stat_keys[k].offset == 0x48 && m->base >= 0) add_stat(s, 0x3E, 2, v * base_roll[m->base] / base_track[m->base]);
     }
     if (stat_value(m, ini, "step_height", 40, 160, &v)) s->flags |= MOD_STAT_STEP, s->step = (short)v;
+    if (stat_value(m, ini, "ram_damage", 50, 200, &v)) s->ram = (short)v;
     int recharge = 0, most = 0;
     if (stat_value(m, ini, "special_recharge", 300, 2400, &recharge) | stat_value(m, ini, "special_max", 1, 6, &most)) {
         s->flags |= MOD_STAT_SPECIAL; /* (one without the other: the other the base's, 0 in the profile) */
@@ -242,6 +243,7 @@ static void check_stats(Mod *m, const Ini *ini)
     if (stat_value(m, ini, "special_boost_ramp", 0, 100, &v)) s->boost_ramp = (short)v;
     if (stat_value(m, ini, "special_boost_fade", 0, 60, &v)) s->boost_fade = (short)v;
     if (stat_value(m, ini, "special_boost_damage", 0, 50, &v)) s->boost_damage = (short)v;
+    if (stat_value(m, ini, "special_boost_ram", 100, 300, &v)) s->boost_ram = (short)v;
     if (stat_value(m, ini, "special_boost_one_ram", 0, 1, &v)) s->boost_one_ram = v != 0;
     if (stat_value(m, ini, "special_fire_radius", 100, 200, &v)) s->fire_radius = (short)v;
     if (stat_value(m, ini, "special_fire_time", 100, 600, &v)) s->fire_time = (short)v;

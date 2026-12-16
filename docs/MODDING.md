@@ -182,7 +182,7 @@ Every character names a **base car**, one of the game's 15. The base car gives e
 the special's behavior. `[character]` sets:
 
 - **Stats** (the game's car stats, `CAR_STATS.md`): top speed, armor (HP), acceleration, braking, turning, mass,
-  special charges and recharge time. Each within limits so a mod cannot make an unbeatable car by accident; the menu
+  ram damage (`ram_damage`, 50..200 percent), special charges and recharge time. Each within limits so a mod cannot make an unbeatable car by accident; the menu
   shows the ratings as Car Info does.
 - **Size:** track width, wheelbase, ride and roof height. **This is the hit box** (the game builds it from these
   numbers, `carBuildCollisionBox`): it should match the model.
@@ -225,7 +225,10 @@ A mod picks a **special template** and sets its numbers; it cannot add new behav
     weighs `special_boost_mass` percent of its mass (100..250, default 200, at most 90: 100 would double its specials'
     damage), so its rams throw cars and hit harder. `special_boost_ramp` (percent of that time, 0..100, default 0): it
     reaches that top speed in so much of its time, in place of `special_boost_accel`. `special_boost_one_ram = 1`: its
-    first ram on another car uses it up; `special_boost_damage` (0..50, default 0) is added to that ram, and
+    first ram on another car uses it up; `special_boost_ram` (100..300 percent, off unless set): that ram
+    counts as the game's from the side whatever the angle, times so much at `special_boost_speed` on a light car and two
+    thirds of it with no speed past the rammed car's top speed, less on a heavy car (a scrape does the game's and uses
+    nothing up); `special_boost_damage` (0..50, default 0) is added to that ram, and
     `special_push` (0..1000, default 0) knocks the car away, less its mass percent. `special_boost_fade` (0..60 frames,
     default 0): the time what is past the car's own top speed takes to go after it. The base's own special is never fired; its computer driver fires it
     by the base's habits.

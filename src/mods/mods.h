@@ -28,6 +28,8 @@ typedef struct {
     short boost_time, boost_mass, boost_speed; /* overdrive: frames of free turbo, the car's mass meanwhile (percent), its top
                                                * speed meanwhile (percent of its turbo's) */
     short boost_accel;
+    short ram;       /* ram_damage: its rams' damage (percent, 0: 100) */
+    short boost_ram; /* overdrive: its first ram's damage, as a hit from the side, at its full speed on a light car (percent; 0: the game's ram) */
     short boost_ramp, boost_fade, boost_damage; /* overdrive: the share of its time it takes to reach its top speed (percent, 0: by
                                              * its acceleration), the frames its speed takes back to the car's own after it,
                                              * damage added to a ram */
