@@ -38,6 +38,30 @@ def track(path, number):
         data = None
     if not data:
         raise SystemExit(f'{path}: no audio track {number} (the songs need the .cue, or the .zip with every track)')
+    data = sound_of(trim(data))
+    return trim(data)
+
+
+def sound_of(data):
+    """the samples alone: most of the disc's songs were put on it as whole AIFF files (bytes swapped as the samples
+    are), their header and footer heard as a click each time the song starts over (the user's 2026-12-16)"""
+    def be(at, n):
+        b = data[at:at + n + (n & 1)]
+        return bytes(b[k ^ 1] for k in range(len(b)))[:n]
+    if be(0, 4) != b'FORM' or be(8, 4) != b'AIFF':
+        return data
+    at = 12
+    while at + 8 <= len(data):
+        size = int.from_bytes(be(at + 4, 4), 'big')
+        if be(at, 4) == b'SSND':
+            skip = int.from_bytes(be(at + 8, 4), 'big')
+            return data[at + 16 + skip:at + 8 + size]
+        at += 8 + size + (size & 1)
+    return data
+
+
+def trim(data):
+    """whole stereo samples, without the silence around them"""
     data = data[:len(data) // 4 * 4]
     a, b = 0, len(data)
     while a < b and not any(data[a:a + 4]):
