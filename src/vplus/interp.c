@@ -1127,10 +1127,17 @@ int interp_extra(double left)
     extern uint64_t gpu_last_present_ns; /* runtime/gpu_psyz.c: every frame shown counts */
     Uint64 now = SDL_GetTicksNS();
     /* on the display's clock: vsync holds each present to a refresh (the limit: a guard, a hidden window does not wait) */
-    if (now - gpu_last_present_ns < (Uint64)(1e9 / (clocked ? hz * 1.5 : hz))) return 0;
-    /* 60 FPS on a faster display: 60 a second (its vsync holds a present to its own refresh only); a little early, so
-     * the pacing wait's 1 ms polls do not drop one */
-    if (clocked && settings_video.frame_rate == 1 && hz > 62 && now - gpu_last_present_ns < (Uint64)(0.94e9 / NTSC_HZ_)) return 0;
+    int sixty = clocked && settings_video.frame_rate == 1 && hz > 62;
+    if (!sixty && now - gpu_last_present_ns < (Uint64)(1e9 / (clocked ? hz * 1.5 : hz))) return 0;
+    /* 60 FPS on a faster display: 60 a second (its vsync holds a present to its own refresh only), each begun on a steady
+     * clock: from the last one's present, the time a picture takes to draw came on top of the 60th (TM1's Suburbs 40 a
+     * second, Antarctica 48: the user's 2026-12-15) */
+    static Uint64 due;
+    if (sixty) {
+        const Uint64 each = (Uint64)(1e9 / NTSC_HZ_);
+        if (now < due && due - now <= each) return 0;
+        due = now - due < each / 2 && due ? due + each : now + each; /* (more than half a picture behind: from here) */
+    }
     double into = 1 - left; /* how far into this VBlank */
     if (!clocked && left / NTSC_HZ_ < 0.5 / hz) return 0; /* (the VBlank's own frame is near) */
     const Poses *ea = &early[POSE_A], *eb = &early[POSE_B];
