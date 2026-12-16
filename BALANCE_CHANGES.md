@@ -7,6 +7,16 @@ The newest update is at the top.
 
 ---
 
+## v1.1.25 (December 16, 2026)
+
+### Characters (V1.1.25)
+
+#### Mr. Slam
+
+- **Backward throw:** start his special with rear fire, and he lifts the car up over himself and drops it behind him, instead of throwing it forward. It does the same damage. A normal special still throws forward. Computer cars don't use it.
+
+---
+
 ## v1.1.20 (December 11, 2026)
 
 ### Characters (V1.1.20)
