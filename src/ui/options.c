@@ -18280,6 +18280,8 @@ static void tour_quiet(void)
 {
     music_call(3, 2);
     set_serial_volume(0);
+    int cd_audio_stop(void); /* runtime/cd_audio.c */
+    cd_audio_stop(); /* (the song itself too: it played on at volume 0, and was heard again when a screen raised that) */
     void port_sounds_stop(void); /* vplus/killcam.c */
     port_sounds_stop();
 }
