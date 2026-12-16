@@ -6726,6 +6726,7 @@ static void build(PageId page)
             }
             add_page("Done", PAGE_ACTION, "Back to the server's settings.");
             rows[row_count - 1].act = ACT_NET_BACK;
+            for (int i = 0; i < row_count; i++) rows[i].small = 1; /* (as its Local Play page: the labels and values whole) */
             break;
         }
         if (net_tour_custom) { /* a custom co-op tournament: the Custom Tournament page's stages, the co-op tournament's lives */
@@ -10140,11 +10141,13 @@ static void draw_lobby_screen(const View *v, int sel, int online)
             snprintf(head[nh++], sizeof head[0], "LIVES: %d", 1 + (vs->vt.versus_lives >= 0 && vs->vt.versus_lives <= TOUR_VERSUS_LIVES_MAX ? vs->vt.versus_lives : 0));
         if (!vs_coop && vs->vt.versus_sudden > 0 && nh < 8)
             snprintf(head[nh++], sizeof head[0], "SUDDEN DEATH: %s", sudden_values[step_of(sudden_steps, SUDDEN_STEPS, vs->vt.versus_sudden)]);
-        for (int i = 0, level = 0; i < st && nl < 40; i++) {
+        for (int i = 0, level = 0, boss_own = 0; i < st && nl < 40; i++) {
             int a = vs->vt_arena[i], b = vs->vt.stage[i].bosses;
             if (vs_pack) { /* (its own numbers; a boss's own stage by his name) */
-                if (level && vs->vt.stage[i].boss[0] >= 0 && a == vs->vt_arena[i - 1] && vs->vt_enemies[i] == b)
-                    snprintf(lines[nl++], sizeof lines[0], "     BOSS: %s", car_label(vs->vt.stage[i].boss[0]));
+                const TourStage *ps = &vs->vt.stage[i];
+                int own = i && !boss_own && !b && ps->boss[0] >= 0 && ps->boss[0] == ps[-1].boss[0] && a == vs->vt_arena[i - 1];
+                boss_own = own; /* (pack_tour_make: the stage before has the same boss, not counted) */
+                if (own) snprintf(lines[nl++], sizeof lines[0], "     BOSS: %s", car_label(vs->vt.stage[i].boss[0]));
                 else snprintf(lines[nl++], sizeof lines[0], "%d  %s, %d CAR%s", ++level, a ? arena_name(a) : "RANDOM",
                               vs->vt_enemies[i], vs->vt_enemies[i] == 1 ? "" : "S");
                 continue;
