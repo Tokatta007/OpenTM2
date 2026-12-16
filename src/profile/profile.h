@@ -117,6 +117,8 @@ int profile_picture_hidden(int picture);    /* not shown while locked (an ending
  * the difficulty; Sweet Tooth and Minion can be saved too. A save loads
  * with as many players as it was made with. */
 #define PROFILE_SAVES 5
+#define PROFILE_PACK_SAVES 5 /* a Mod Tournament's own five, the slots past the game's tournament's ([mod_save1] .. 5) */
+#define PROFILE_SAVES_ALL (PROFILE_SAVES + PROFILE_PACK_SAVES)
 #define PROFILE_SAVE_PLAYERS 4
 typedef struct {
     int used;
@@ -135,6 +137,10 @@ typedef struct {
     /* each player's mod car (a skin, or a mod character): its mod's uid, "" the plain car (Dreaming Oni's 2026-11-29: a
      * reloaded run came back on the plain car). Not in the save's check: a look only, and older saves load as before */
     char skin[PROFILE_SAVE_PLAYERS][40];
+    /* a Mod Tournament's: its mod's uid ("" the game's tournament), `level` its stage (from 1), and whose cars may be
+     * driven (bit 0: the players any, bit 1: the computer cars any) */
+    char pack[40];
+    int pack_cars;
 } ProfileSave;
 const ProfileSave *profile_tournament_save(int slot);
 void profile_set_tournament_save(int slot, int level, int players, const int *cars, int difficulty);
@@ -142,6 +148,7 @@ void profile_set_tournament_save(int slot, int level, int players, const int *ca
 void profile_set_tournament_save_who(int slot, int level, int players, const int *cars, int difficulty, int online,
                                      const char (*who)[32], const unsigned char (*ids)[8]);
 void profile_clear_tournament_save(int slot);
+void profile_set_tournament_save_pack(int slot, const char *uid, int cars); /* (after the save: a Mod Tournament's) */
 void profile_set_tournament_save_skins(int slot, const char (*skins)[40]); /* (after the save: each player's mod car's uid) */
 void profile_preview_save(int slot, int level, int players, const int *cars, int difficulty); /* tests */
 

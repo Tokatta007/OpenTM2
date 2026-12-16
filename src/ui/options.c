@@ -266,6 +266,7 @@ static struct {
     unsigned char ids[PROFILE_SAVE_PLAYERS][8];   /* online: each seat's profile online id (all 0 a guest) */
     char skins[PROFILE_SAVE_PLAYERS][40];         /* each player's mod car (a skin or a mod character): its uid, "" none */
 } saving;
+static int save_bank; /* the save cards' first slot: 0 the game's tournament, PROFILE_SAVES a Mod Tournament's own five */
 /* (a save's) each player's mod car now, a skin or a mod character, by its mod's uid ("" the plain car): Dreaming Oni's
  * 2026-11-29, a reloaded run came back on the plain car */
 #define SAVE_DT2 "@dark-tooth-phase-2" /* (a save's skin: Dark Tooth's second phase, LOOK_DT2; no mod's uid starts with @) */
@@ -508,7 +509,7 @@ enum { PAGE_CREDITS = -4 };                    /* run's result: the game's credi
 /* What the Local Play pages end with (run's result): the game goes on there */
 enum { LOCAL_BACK = 0, LOCAL_TOURNAMENT = 1, LOCAL_CHALLENGE = 2, LOCAL_TWO_PLAYERS = 3, LOCAL_BATTLE = 4,
        LOCAL_PASSWORD = 5, LOCAL_SURVIVAL = 6, LOCAL_LOBBY_CAR = 7, LOCAL_CUSTOM_TOUR = 8, LOCAL_PACK_TOUR = 9,
-       LOCAL_LOAD = 10 /* + the slot */ };
+       LOCAL_LOAD = 10 /* + the slot (from PROFILE_SAVES: a Mod Tournament's) */ };
 /* The tournament's arenas, by level (1..8) */
 static const char *const tournament_arenas[13] = {"", "Los Angeles", "Moscow", "Paris", "Amazonia", "New York",
                                                   "Antarctica", "Holland", "Hong Kong", "", "Suicide Swamp", "Cyburbia",
@@ -2668,6 +2669,22 @@ static const char *pack_missing(void) /* the first arena or boss of the pack's t
     }
     return NULL;
 }
+static const char *arena_name(int v);
+/* (the save cards) the arena of a pack's level, how many it has, and what is missing for it: 1 if it has that level */
+static int pack_save_arena(int mod, int level, char *arena, size_t n, int *levels, const char **missing)
+{
+    static TourPack keep; /* (`pack` is the one being played while its save is made) */
+    static char name[TOUR_PACK_NAME];
+    keep = pack;
+    int ok = mods_tour_pack(mod, &pack) && level >= 1 && level <= pack.levels;
+    const char *gone = pack_missing();
+    if (gone) snprintf(name, sizeof name, "%s", gone), *missing = name;
+    *levels = pack.levels;
+    int a = ok ? pack_arena(pack.level[level - 1].arena) : -1;
+    snprintf(arena, n, "%s", a >= 0 ? arena_name(a) : ok ? pack.level[level - 1].arena : "");
+    pack = keep;
+    return ok;
+}
 /* A pack's boss (the user's 2026-12-15, as the game's own Minion battle): a stage of its own after its level's, on the
  * same arena, with the boss its one opponent (or two), after a text (pack_boss_message). pack_boss_level: the stage's
  * level + 1, 0 a level's own stage. Only while the stages hold it (TOUR_STAGES_MAX); else he comes once the enemies
@@ -2703,6 +2720,11 @@ static void pack_tour_make(CustomTour *t)
     }
     t->stages = n;
 }
+static void pack_save_mark(int slot) /* the save just made: this pack's */
+{
+    const Mod *m = mods_get(pack_mod);
+    if (m) profile_set_tournament_save_pack(slot, m->uid, pack_cars_all[0] | pack_cars_all[1] << 1);
+}
 int mod_cars_human_car(int h); /* vplus/mod_cars.c */
 int mod_car_is_character(int number);
 static void pack_players_cars(void) /* (as it starts) */
@@ -2735,7 +2757,8 @@ static void pack_opponents(int *out, int n)
         int car = i < pack.opponents_n ? pack_car(pack.opponents[i]) : i - pack.opponents_n, taken = car < 0;
         for (int q = 0; q < k; q++) taken |= pool[q] == car;
         for (int h = 0; h < humans; h++) {
-            int mine = mod_cars_human_car(h);
+            int mod_cars_human_chosen(int h, int byte), four_car_of(int h); /* vplus/mod_cars.c, four.c */
+            int mine = mod_cars_human_chosen(h, h >= 2 ? four_car_of(h) : -1);
             taken |= mine == car || (!mod_car_is_character(mine) && !mod_car_is_character(car) && mod_car_base(mine) == mod_car_base(car));
         }
         if (!taken) pool[k++] = car;
@@ -6655,6 +6678,10 @@ static void build(PageId page)
             add_page(m->name[0] ? m->name : m->id, PAGE_TOUR_PACK, by[i]);
             rows[row_count - 1].arg = i;
         }
+        if (profile_signed_in()) {
+            add_page("Load Tournament", PAGE_LOAD, "Load a previously saved tournament.");
+            rows[row_count - 1].arg = PROFILE_SAVES;
+        }
         break;
     case PAGE_TOUR_PACK:
         add_pack_rows();
@@ -6699,7 +6726,7 @@ static void build(PageId page)
             snprintf(label, sizeof label, "Slot %d", i + 1);
             add_page(label, PAGE_ACTION, NULL);
             rows[row_count - 1].act = ACT_LOAD_SLOT;
-            rows[row_count - 1].arg = i;
+            rows[row_count - 1].arg = save_bank + i;
         }
         break;
     case PAGE_PROFILES:
@@ -8242,11 +8269,74 @@ static void draw_movie_grid(const View *v, int sel)
 /* The tournament saves as five cards: the driver's portrait, name, level
  * and arena; an empty slot dark. */
 enum { CARD_X = LEGEND_X, CARD_Y = 100, CARD_W = 98, CARD_GAP = 8, CARD_H = 250 };
+/* a Mod Tournament's save: what its card says, from its mod as it is now (read again after a mods change or another save) */
+typedef struct { char name[48], arena[48], why[120]; int levels, mod; } PackSave;
+static int pack_save_arena(int mod, int level, char *arena, size_t n, int *levels, const char **missing); /* (below, with the packs) */
+static const PackSave *pack_save_info(const ProfileSave *sv)
+{
+    static struct { PackSave s; char uid[40]; int level, generation; } kept[PROFILE_PACK_SAVES];
+    int k = 0;
+    for (int i = 0; i < PROFILE_PACK_SAVES; i++) if (profile_tournament_save(PROFILE_SAVES + i) == sv) k = i;
+    PackSave *s = &kept[k].s;
+    if (kept[k].uid[0] && !strcmp(kept[k].uid, sv->pack) && kept[k].level == sv->level && kept[k].generation == mods_generation()) return s;
+    memset(s, 0, sizeof *s);
+    snprintf(kept[k].uid, sizeof kept[k].uid, "%s", sv->pack);
+    kept[k].level = sv->level, kept[k].generation = mods_generation();
+    s->mod = -1;
+    for (int i = 0; i < mods_count(); i++)
+        if (mods_get(i)->kind == MOD_TOURNAMENT && mods_get(i)->ok && !strcmp(mods_get(i)->uid, sv->pack)) s->mod = i;
+    if (s->mod < 0) {
+        int broken = 0; /* (here, but not playable: an arena or a car it needs is gone) */
+        for (int i = 0; i < mods_count(); i++) broken |= mods_get(i)->kind == MOD_TOURNAMENT && !strcmp(mods_get(i)->uid, sv->pack);
+        snprintf(s->name, sizeof s->name, "NOT HERE");
+        snprintf(s->why, sizeof s->why, broken ? "This tournament is missing a mod it needs (Options, Mods)." : "This tournament's mod is not installed.");
+        return s;
+    }
+    const Mod *m = mods_get(s->mod);
+    const char *missing = NULL;
+    snprintf(s->name, sizeof s->name, "%s", m->name[0] ? m->name : m->id);
+    int there = pack_save_arena(s->mod, sv->level, s->arena, sizeof s->arena, &s->levels, &missing);
+    if (!mod_on(m)) missing = s->name;
+    if (missing) snprintf(s->why, sizeof s->why, "Turn on %s first (Options, Mods).", missing);
+    else if (!there) snprintf(s->why, sizeof s->why, "The mod has changed: it has no stage %d now.", sv->level);
+    return s;
+}
+static const char *save_car_label(const ProfileSave *sv, int p) /* a saved player's car: their mod car's name, else the driver's */
+{
+    int number = saved_skin_number(sv->skin[p], sv->cars[p]);
+    return number >= 0x20 ? car_label(number) : profile_character_name(sv->cars[p]);
+}
+static void draw_save_portrait(const View *v, const ProfileSave *sv, int p, int x, int y, int w, int h)
+{
+    int number = saved_skin_number(sv->skin[p], sv->cars[p]);
+    if (number < 0x20 || !skin_portrait(v->c, number, 1, x, y, w, h)) draw_car_portrait(v, sv->cars[p], 2, x, y, w, h);
+}
+static void card_text(const View *v, const char *t, int cx, int y, int size, int w, TextColor color) /* centered, smaller until it fits */
+{
+    char fit[48];
+    int z = size;
+    while (z > size * 2 / 3 && text_width(t, z) > w) z--;
+    fit_text(fit, sizeof fit, t, w, z);
+    text_draw(v->c, fit, cx - text_width(fit, z) / 2, y + (size - z) / 2, z, color);
+}
+static int card_split(const char *t, char two[2][48], int w, int size) /* a name in two lines (its space nearest the middle) if it is long */
+{
+    size_t n = strlen(t), best = 0;
+    snprintf(two[0], 48, "%s", t);
+    if (text_width(t, size) <= w) return 1;
+    for (size_t i = 1; i + 1 < n; i++)
+        if (t[i] == ' ' && (!best || labs((long)(2 * i) - (long)n) < labs((long)(2 * best) - (long)n))) best = i;
+    if (!best || best > 47) return 1;
+    two[0][best] = 0;
+    snprintf(two[1], 48, "%s", t + best + 1);
+    return 2;
+}
 static void draw_save_cards(const View *v, int sel)
 {
     static const uint8_t black[3] = {0, 0, 0}, frame[3] = {90, 90, 98}, copper[3] = {238, 164, 74};
     for (int i = 0; i < PROFILE_SAVES; i++) {
-        const ProfileSave *sv = profile_tournament_save(i);
+        const ProfileSave *sv = profile_tournament_save(save_bank + i);
+        const PackSave *ps = sv && sv->used && sv->pack[0] ? pack_save_info(sv) : NULL; /* (a Mod Tournament's) */
         int x = X(v, CARD_X + i * (CARD_W + CARD_GAP)), y = Y(v, CARD_Y), w = S(v, CARD_W), h = S(v, CARD_H);
         int t = i == sel ? S(v, 3) : (S(v, 1) > 1 ? S(v, 1) : 1);
         draw_fill(v->c, x - t, y - t, w + 2 * t, h + 2 * t, i == sel ? copper : frame, 255);
@@ -8264,50 +8354,68 @@ static void draw_save_cards(const View *v, int sel)
         }
         int pw = S(v, 64), ph = 2 * pw, px = cx - pw / 2, py = y + S(v, 26);
         int seat_map[PROFILE_SAVE_PLAYERS];
-        int other = !saving.active && (sv->players != play_players || sv->online || !local_save_ok(sv, seat_map)); /* not
+        int other = !saving.active && ((ps && ps->why[0]) || sv->players != play_players || sv->online || !local_save_ok(sv, seat_map)); /* not
                                                                                        * loadable by these players */
         if (sv->players > 2) { /* 3-4 players: two rows of two (a corner empty for 3) */
             int gap = S(v, 2), qh = (ph - gap) / 2, qw = qh / 2;
             for (int p = 0; p < sv->players && p < 4; p++)
-                draw_car_portrait(v, sv->cars[p], 2, cx - qw - gap / 2 + (p & 1) * (qw + gap),
+                draw_save_portrait(v, sv, p, cx - qw - gap / 2 + (p & 1) * (qw + gap),
                                     py + (p >> 1) * (qh + gap), qw, qh);
         } else if (sv->players > 1) { /* co-op: the drivers side by side, each half as wide */
             int hw = pw * 3 / 4, gap = S(v, 2);
             for (int p = 0; p < 2; p++)
-                draw_car_portrait(v, sv->cars[p], 2, cx - hw - gap / 2 + p * (hw + gap), py + (ph - 2 * hw) / 2,
+                draw_save_portrait(v, sv, p, cx - hw - gap / 2 + p * (hw + gap), py + (ph - 2 * hw) / 2,
                                     hw, 2 * hw);
         } else {
-            draw_car_portrait(v, sv->car, 2, px, py, pw, ph); /* the driver's info-screen art */
+            draw_save_portrait(v, sv, 0, px, py, pw, ph); /* the driver's info-screen art */
         }
         int ty = py + ph + S(v, 8);
-        if (sv->players > 1) snprintf(line, sizeof line, "%d PLAYERS", sv->players); /* the drivers in the description */
+        if (ps) snprintf(line, sizeof line, "%s", ps->name); /* (the tournament's; its players by the slot) */
+        else if (sv->players > 1) snprintf(line, sizeof line, "%d PLAYERS", sv->players); /* the drivers in the description */
         else snprintf(line, sizeof line, "1 PLAYER");
         for (char *q = line; *q; q++) *q = (char)toupper((unsigned char)*q);
         char fit[48];
-        fit_text(fit, sizeof fit, line, w - S(v, 6), mid);
-        text_draw(v->c, fit, cx - text_width(fit, mid) / 2, ty, mid, ORANGE);
-        snprintf(line, sizeof line, "LEVEL %d / 8", sv->level);
+        int down = 0;
+        if (ps) { /* (the tournament's whole name: two lines, smaller when it must be) */
+            char two[2][48];
+            int lines = card_split(line, two, w - S(v, 6), mid);
+            for (int l = 0; l < lines; l++) card_text(v, two[l], cx, ty + l * S(v, 17), mid, w - S(v, 6), ORANGE);
+            down = lines > 1 ? S(v, 13) : 0;
+        } else {
+            fit_text(fit, sizeof fit, line, w - S(v, 6), mid);
+            text_draw(v->c, fit, cx - text_width(fit, mid) / 2, ty, mid, ORANGE);
+        }
+        ty += down;
+        if (ps && ps->levels) snprintf(line, sizeof line, "STAGE %d / %d", sv->level, ps->levels);
+        else snprintf(line, sizeof line, ps ? "STAGE %d" : "LEVEL %d / 8", sv->level);
         text_draw(v->c, line, cx - text_width(line, small) / 2, ty + S(v, 22), small, WHITE);
-        snprintf(line, sizeof line, "%s", sv->level >= 0 && sv->level < 13 ? tournament_arenas[sv->level] : "");
+        if (ps) snprintf(line, sizeof line, "%s", ps->arena);
+        else snprintf(line, sizeof line, "%s", sv->level >= 0 && sv->level < 13 ? tournament_arenas[sv->level] : "");
         for (char *q = line; *q; q++) *q = (char)toupper((unsigned char)*q);
-        fit_text(fit, sizeof fit, line, w - S(v, 6), small);
-        text_draw(v->c, fit, cx - text_width(fit, small) / 2, ty + S(v, 40), small, WHITE);
+        if (ps) card_text(v, line, cx, ty + S(v, 40), small, w - S(v, 6), WHITE);
+        else {
+            fit_text(fit, sizeof fit, line, w - S(v, 6), small);
+            text_draw(v->c, fit, cx - text_width(fit, small) / 2, ty + S(v, 40), small, WHITE);
+        }
         static const char *const diff_caps[3] = {"EASY", "MEDIUM", "HARD"};
         const char *dc = diff_caps[sv->difficulty % 3];
         text_draw(v->c, dc, cx - text_width(dc, small) / 2, ty + S(v, 58), small, GRAY);
         if (other) draw_fill(v->c, x, y, w, h, black, 150);
     }
-    const ProfileSave *sv = profile_tournament_save(sel);
-    char desc[320] = "An empty slot: save a tournament here after a level.";
+    const ProfileSave *sv = profile_tournament_save(save_bank + sel);
+    const PackSave *ps = sv && sv->used && sv->pack[0] ? pack_save_info(sv) : NULL;
+    char desc[320];
+    snprintf(desc, sizeof desc, "An empty slot: save a %stournament here after a %s.", save_bank ? "mod " : "", save_bank ? "stage" : "level");
     if (saving.active)
         snprintf(desc, sizeof desc, sv && sv->used ? "Saves over this one (from %s)." : "An empty slot.",
                  sv && sv->when[0] ? sv->when : "earlier");
+    else if (ps && ps->why[0]) snprintf(desc, sizeof desc, "%s", ps->why);
     else if (sv && sv->used) { /* the drivers, in the description (the card says how many) */
         int n = 0;
         for (int p = 0; p < sv->players && p < 4 && n < (int)sizeof desc - 24; p++)
             n += sv->ident ? snprintf(desc + n, sizeof desc - (size_t)n, "%s%s (%s)", p ? ", " : "", /* (who, in what) */
-                                      sv->who[p][0] ? sv->who[p] : "guest", profile_character_name(sv->cars[p]))
-                           : snprintf(desc + n, sizeof desc - (size_t)n, "%s%s", p ? ", " : "", profile_character_name(sv->cars[p]));
+                                      sv->who[p][0] ? sv->who[p] : "guest", save_car_label(sv, p))
+                           : snprintf(desc + n, sizeof desc - (size_t)n, "%s%s", p ? ", " : "", save_car_label(sv, p));
         int seat_map[PROFILE_SAVE_PLAYERS];
         char who[160];
         save_who_text(sv, who, sizeof who);
@@ -8330,7 +8438,7 @@ static void draw_save_cards(const View *v, int sel)
     static const char *const legend_load[] = {CROSS " = LOAD", ARROWS " = SLOT", CIRCLE " = BACK"};
     static const char *const legend_empty[] = {ARROWS " = SLOT", CIRCLE " = BACK"};
     int seat_map[PROFILE_SAVE_PLAYERS];
-    int used = sv && sv->used && sv->players == play_players && !sv->online && local_save_ok(sv, seat_map);
+    int used = sv && sv->used && !(ps && ps->why[0]) && sv->players == play_players && !sv->online && local_save_ok(sv, seat_map);
     draw_legend(v, used ? legend_load : legend_empty, used ? 3 : 2);
 }
 
@@ -11953,14 +12061,15 @@ static int run(PageId start)
                                                     saving.online, (const char (*)[32])saving.who,
                                                     saving.online ? (const unsigned char (*)[8])saving.ids : NULL);
                     profile_set_tournament_save_skins(r->arg, (const char (*)[40])saving.skins);
-                    saving.saved = r->arg + 1;
-                    fprintf(stderr, "tournament: saved in slot %d (level %d)\n", r->arg + 1, saving.level);
+                    if (save_bank) pack_save_mark(r->arg);
+                    saving.saved = r->arg - save_bank + 1;
+                    fprintf(stderr, "tournament: saved in slot %d (level %d)\n", saving.saved, saving.level);
                     menu_sound(1);
                     open = 0;
                 } else if (r->act == ACT_LOAD_SLOT) {
                     const ProfileSave *sv = profile_tournament_save(r->arg);
                     int map[PROFILE_SAVE_PLAYERS];
-                    if (sv && sv->used && (sv->players != play_players || sv->online || !local_save_ok(sv, map))) {
+                    if (sv && sv->used && ((sv->pack[0] && pack_save_info(sv)->why[0]) || sv->players != play_players || sv->online || !local_save_ok(sv, map))) {
                         denied_sound(); /* made with other players (or online: a server's host loads it) */
                     } else if (sv && sv->used) {
                         result = LOCAL_LOAD + r->arg;
@@ -12043,6 +12152,7 @@ static int run(PageId start)
                 opened_from[r->page] = sel;
                 came_from[r->page] = (int)page;
                 if (r->page == PAGE_TOUR_PACK) pack_mod = r->arg; /* (Tournament: the pack chosen) */
+                if (r->page == PAGE_LOAD) save_bank = page == PAGE_MOD_TOURS ? PROFILE_SAVES : 0;
                 if (r->page == PAGE_MOD_LIST) mod_list_kind = r->arg; /* (Options > Mods: the kind chosen) */
                 if (r->page == PAGE_REPLAY) rp_sel = r->arg, rp_from = 0; /* (Options > Replays: the one chosen, from its start) */
                 if (r->page == PAGE_CONTROLS && (page == PAGE_LOBBY_PLAYER || page == PAGE_NET_PLAYER)) { /* a lobby's: that
@@ -13686,6 +13796,7 @@ static void pack_stage_message(int arena); /* (below, with the game's message sc
 static int pack_msg_shown;                     /* (a stage's CONGRATULATIONS screen shown: its picture held) */
 static void pack_stage_hold(int msg);          /* (below) */
 static void pack_stage_menu_y(int y); /* (below) */
+static void pack_tour_save(int stage); /* (below) SAVE between stages: the cards, for this stage */
 static void tour_stage_end(int r, int mode)
 {
     carry_save(trun.versus ? 1 : mode == 3 && r == 3);
@@ -13734,12 +13845,19 @@ static void tour_stage_end(int r, int mode)
     } else if (won && trun.pack && !last && !duel_next && !replay_playing()) { /* a Mod Tournament's stage won (a replay: straight on, as recorded): the game's own CONGRATULATIONS! / Prepare
                                        * for / the next arena, then CONTINUE or EXIT (the user's 2026-12-14: the progression
                                        * in the player's hands, as the game's tournament) */
-        static const char *const items[2] = {"CONTINUE", "EXIT"}; /* (as the game's tournament's, without SAVE) */
+        static const char *const items[2] = {"CONTINUE", "EXIT"}, *const with_save[3] = {"CONTINUE", "SAVE", "EXIT"}; /* (as
+                                       * the game's tournament's) */
+        int can_save = profile_signed_in(); /* (in player 1's profile, as the game's) */
         pack_stage_message(trun.arena[trun.stage + 1]);
         pack_msg_shown = 1;
-        pack_stage_menu_y(172); /* (under Prepare for / the arena, 120 and 140) */
-        chosen = tournament_menu("", items, 2) != 0;
-        pack_stage_menu_y(140);
+        for (;;) {
+            pack_stage_menu_y(172); /* (under Prepare for / the arena, 120 and 140) */
+            int pick = tournament_menu("", can_save ? with_save : items, can_save ? 3 : 2);
+            pack_stage_menu_y(140);
+            if (can_save && pick == 1) { pack_tour_save(trun.stage + 1); continue; }
+            chosen = pick != 0;
+            break;
+        }
         if (chosen) fprintf(stderr, "custom tournament: quit after stage %d\n", trun.stage + 1);
     } else if (last) {
         static const char *const finish[1] = {"FINISH"};
@@ -14637,6 +14755,30 @@ void draw_versus_standings(const View *v)
 
 /* two_menu: back from a 2-player car or arena select, to the 2 Players menu (still signed in) */
 static int tournament_new; /* a new tournament picked: counted in the stats as its first level starts */
+/* a Mod Tournament's save: that stage next, with the cars it was saved with (no car select) */
+static uint32_t pack_tour_load(const ProfileSave *sv)
+{
+    const uint32_t S = GA(0x8016475Cu);
+    pack_mod = pack_save_info(sv)->mod;
+    if (!mods_tour_pack(pack_mod, &pack)) return TITLE_SCREEN_FN;
+    pack_difficulty = sv->difficulty;
+    pack_cars_all[0] = sv->pack_cars & 1, pack_cars_all[1] = sv->pack_cars >> 1 & 1;
+    pack_tour_begin();
+    for (int i = 0, level = 0; i < trun.n; i++) {
+        level += !pack_boss_level[i];
+        if (level == sv->level) { trun.stage = i; break; }
+    }
+    battle_start(0);
+    if (sv->players > 2) four_setup(sv->players, sv->cars[2], sv->cars[3]); /* players 3-4: the port's */
+    for (int p = 0; p < sv->players && p < PROFILE_SAVE_PLAYERS; p++) {
+        int look = saved_skin_number(sv->skin[p], sv->cars[p]), number = look >= 0 ? look : sv->cars[p];
+        if (p < 2) guest_call(GA(0x801378A4u), S, (uint32_t)p, (uint32_t)number, 0);
+        else mod_cars_human_number(p, number);
+        if (sv->skin[p][0] && look < 0) fprintf(stderr, "tournament pack: player %d's mod car %s is not here: the plain car\n", p + 1, sv->skin[p]);
+    }
+    fprintf(stderr, "tournament pack: loaded at stage %d (%d player%s)\n", sv->level, sv->players, sv->players > 1 ? "s" : "");
+    return tour_next_stage();
+}
 static uint32_t local_play_from(int two_menu)
 {
     from_title = 1;
@@ -14682,13 +14824,15 @@ static uint32_t local_play_from(int two_menu)
     }
     ProfileSave loaded = {0};
     int password_start = 0; /* a password's level: its Dark Tooth stage flag */
-    if (r >= LOCAL_LOAD && r < LOCAL_LOAD + PROFILE_SAVES) {
+    if (r >= LOCAL_LOAD && r < LOCAL_LOAD + PROFILE_SAVES_ALL) {
         loaded = *profile_tournament_save(r - LOCAL_LOAD);
         int map[PROFILE_SAVE_PLAYERS];
         if (local_save_ok(&loaded, map)) { /* (each player's own car, whatever seat they signed in to) */
             int cars[PROFILE_SAVE_PLAYERS];
             for (int s = 0; s < loaded.players; s++) cars[s] = loaded.cars[map[s]];
-            for (int s = 0; s < loaded.players; s++) loaded.cars[s] = cars[s];
+            char skins[PROFILE_SAVE_PLAYERS][40]; /* (and its mod look: until 2026-12-16 only the car moved to the seat) */
+            memcpy(skins, loaded.skin, sizeof skins);
+            for (int s = 0; s < loaded.players; s++) loaded.cars[s] = cars[s], memcpy(loaded.skin[s], skins[map[s]], sizeof skins[0]);
             loaded.car = loaded.cars[0];
         }
     }
@@ -14709,6 +14853,7 @@ static uint32_t local_play_from(int two_menu)
     boom_queued = 0;
     const uint32_t S = GA(0x8016475Cu);
     four_setup(0, -1, -1); /* 3-4 players: only from the lobby's Start */
+    if (r >= LOCAL_LOAD + PROFILE_SAVES && r < LOCAL_LOAD + PROFILE_SAVES_ALL) return pack_tour_load(&loaded);
     if (r == LOCAL_LOBBY_CAR) { /* car select, then the lobby again */
         menu_loop_start(); /* (on through car select: its own start ignored) */
         lobby_pick = 1;
@@ -17702,7 +17847,8 @@ static uint64_t menu_note_until;        /* SDL_GetTicksNS() */
 static int menu_keep_frame;             /* the next tournament menu keeps the frame behind it (back from a page) */
 
 static int menu_items_y = 140, menu_note_y = 205; /* the first item's line (the game's 320x240); the level's menu: under its texts */
-static void pack_stage_menu_y(int y) { menu_items_y = y; }
+static int menu_note_y; /* (below) */
+static void pack_stage_menu_y(int y) { menu_items_y = y, menu_note_y = y == 172 ? 100 : 205; } /* (SAVE COMPLETE: under CONGRATULATIONS!) */
 static void compose_pause(Image *c, int sel, const char *password, const char *banner)
 {
     static const uint8_t black[3] = {0, 0, 0};
@@ -18458,14 +18604,16 @@ static int tournament_menu(const char *title, const char *const *items, int coun
             compose_pause(&canvas, sel, NULL, NULL);
             Psyz_VideoSetDisplayRGB24(canvas.px, canvas.w, canvas.h);
             dirty = 0;
-            static char shot_first[48]; /* tests: TM2PC_MENU_SHOT=dir, each menu's first picture (named by its first item) */
-            if (getenv("TM2PC_MENU_SHOT") && count > 0 && strncmp(shot_first, items[0], sizeof shot_first - 1)) {
+            static char shot_first[48]; /* tests: TM2PC_MENU_SHOT=dir, each menu's first picture (named by its first item; with a note, its own) */
+            static int shot_note;
+            if (getenv("TM2PC_MENU_SHOT") && count > 0 && (strncmp(shot_first, items[0], sizeof shot_first - 1) || shot_note != (menu_note != NULL))) {
+                shot_note = menu_note != NULL;
                 char path[512], tag[24];
                 int t = 0;
                 for (const char *q = items[0]; *q && t < 23; q++) if ((*q >= 'A' && *q <= 'Z') || (*q >= '0' && *q <= '9')) tag[t++] = *q;
                 tag[t] = 0;
                 snprintf(shot_first, sizeof shot_first, "%s", items[0]);
-                snprintf(path, sizeof path, "%s/menu_%s.bmp", getenv("TM2PC_MENU_SHOT"), tag);
+                snprintf(path, sizeof path, "%s/menu_%s%s.bmp", getenv("TM2PC_MENU_SHOT"), tag, shot_note ? "_note" : "");
                 image_save_bmp(&canvas, path);
             }
         }
@@ -18685,6 +18833,7 @@ static void net_tour_save(void) /* (host) SAVE between levels: the next level, e
             memcpy(saving.ids[h], v->m[n].p[i].online_id, 8);
         }
     from_title = 0;
+    save_bank = 0;
     if (getenv("TM2PC_TEST_TOUR_SAVE")) { /* tests: into slot N, no page */
         int slot = atoi(getenv("TM2PC_TEST_TOUR_SAVE")) - 1;
         saving_skins();
@@ -18762,6 +18911,31 @@ static int net_tour_choose(int level, int kind)
         }
     }
 }
+/* a Mod Tournament's SAVE between stages, as the game's tournament's: the stage (from its start: the starting lives, no
+ * weapons kept, as a level's), every player's car, the difficulty, whose cars may be driven; its own five slots */
+static void pack_tour_save(int stage)
+{
+    const uint32_t S = SETTINGS_BLOCK;
+    const char *saved_script = script;
+    memset(&saving, 0, sizeof saving);
+    saving.active = 1;
+    for (int i = 0; i <= stage && i < TOUR_STAGES_MAX; i++) saving.level += !pack_boss_level[i]; /* (the pack's own number) */
+    saving.players = play_players < 1 ? 1 : play_players > PROFILE_SAVE_PLAYERS ? PROFILE_SAVE_PLAYERS : play_players;
+    for (int p = 0; p < saving.players; p++) saving.cars[p] = p >= 2 ? four_car_of(p) : (int8_t)mem_r8(&M.cpu, S + 8 + (uint32_t)p);
+    saving.difficulty = pack_difficulty;
+    for (int p = 0; p < saving.players; p++) snprintf(saving.who[p], sizeof saving.who[p], "%s", local_seat_name(p));
+    from_title = 0;
+    save_bank = PROFILE_SAVES;
+    run(PAGE_LOAD);
+    saving.active = 0;
+    script = saved_script;
+    if (saving.saved && settings_game.menu_sounds) guest_call(GA(0x800D3334u), 0x1D, 0, 0, 99); /* (the select boom) */
+    menu_keep_frame = 1;
+    if (saving.saved) {
+        menu_note = "SAVE COMPLETE";
+        menu_note_until = SDL_GetTicksNS() + 3000000000ull;
+    }
+}
 static void net_record_send(int what, int level, int round, int won, int secs); /* (below: v1.1.0's records) */
 static void tournament_after(CPU *c, uint32_t next, int mode, int level)
 {
@@ -18825,6 +18999,7 @@ static void tournament_after(CPU *c, uint32_t next, int mode, int level)
             for (int p = 0; p < saving.players; p++) /* (who played it: only they load it) */
                 snprintf(saving.who[p], sizeof saving.who[p], "%s", local_seat_name(p));
             from_title = 0;
+            save_bank = 0;
             run(PAGE_LOAD);
             saving.active = 0;
             if (saving.saved && settings_game.menu_sounds) guest_call(GA(0x800D3334u), 0x1D, 0, 0, 99); /* (the select boom) */

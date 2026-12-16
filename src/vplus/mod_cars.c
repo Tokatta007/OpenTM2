@@ -306,6 +306,18 @@ int mod_cars_human_car(int h)
     return number >= FIRST && mod_car_base(number) == byte ? number : byte;
 }
 
+/* the same before the match's cars load: players 3..'s bytes are written only then (four.c), so until it their own car
+ * `byte` (a Mod Tournament's first opponents: a computer car came on player 4's Warthog) */
+int mod_cars_human_chosen(int h, int byte)
+{
+    static uint32_t numbers = 1;
+    if (numbers == 1) numbers = port_sym("portSettingsHumanCar");
+    if (h < 2) return mod_cars_human_car(h);
+    if (!numbers || h >= 16) return byte;
+    int number = (int16_t)mem_r16(&M.cpu, numbers + 2u * (uint32_t)h);
+    return number >= FIRST && mod_car_base(number) == byte ? number : byte;
+}
+
 /* players 3..16's car numbers (the settings keep their bytes in sessionPortHumanCars, written by four.c): a skin's
  * number, or -1 (the byte's car), so a skin of an earlier match is never left over */
 /* (four.c: the texture banks) a player among the first `humans` drives a mod car (a skin or a character): its own

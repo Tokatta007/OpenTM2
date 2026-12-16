@@ -413,8 +413,8 @@ static char loaded_check[24]; /* the check read with the progress ("" none) */
 
 /* ---- tournament saves ---- */
 
-static ProfileSave saves[PROFILE_SAVES];
-static char save_checks[PROFILE_SAVES][24]; /* as read */
+static ProfileSave saves[PROFILE_SAVES_ALL];
+static char save_checks[PROFILE_SAVES_ALL][24]; /* as read */
 
 static uint64_t save_check(int slot, const ProfileSave *v)
 {
@@ -426,6 +426,7 @@ static uint64_t save_check(int slot, const ProfileSave *v)
             n += snprintf(buf + n, sizeof buf - (size_t)n, ":%s:", v->who[p]);
             for (int i = 0; i < 8; i++) n += snprintf(buf + n, sizeof buf - (size_t)n, "%02x", v->ids[p][i]);
         }
+        if (v->pack[0] && n < (int)sizeof buf - 48) n += snprintf(buf + n, sizeof buf - (size_t)n, ":%s:%d", v->pack, v->pack_cars);
         return siphash((const uint8_t *)buf, (size_t)n, 0x5457324d45544131ull, 0x53415645534c4f54ull);
     }
     int n = v->players <= 1 /* as saves from before co-op saves */
@@ -437,7 +438,7 @@ static uint64_t save_check(int slot, const ProfileSave *v)
 
 const ProfileSave *profile_tournament_save(int slot)
 {
-    return slot >= 0 && slot < PROFILE_SAVES ? &saves[slot] : NULL;
+    return slot >= 0 && slot < PROFILE_SAVES_ALL ? &saves[slot] : NULL;
 }
 
 void profile_set_tournament_save(int slot, int level, int players, const int *cars, int difficulty)
@@ -447,7 +448,7 @@ void profile_set_tournament_save(int slot, int level, int players, const int *ca
 void profile_set_tournament_save_who(int slot, int level, int players, const int *cars, int difficulty, int online,
                                      const char (*who)[32], const unsigned char (*ids)[8])
 {
-    if (slot < 0 || slot >= PROFILE_SAVES) return;
+    if (slot < 0 || slot >= PROFILE_SAVES_ALL) return;
     ProfileSave *v = &saves[slot];
     memset(v, 0, sizeof *v);
     v->used = 1;
@@ -477,7 +478,7 @@ void profile_set_tournament_save_who(int slot, int level, int players, const int
 /* tests (ui previews): a save in memory only, not written */
 void profile_preview_save(int slot, int level, int players, const int *cars, int difficulty)
 {
-    if (slot < 0 || slot >= PROFILE_SAVES) return;
+    if (slot < 0 || slot >= PROFILE_SAVES_ALL) return;
     ProfileSave *v = &saves[slot];
     memset(v, 0, sizeof *v);
     v->used = 1;
@@ -489,20 +490,34 @@ void profile_preview_save(int slot, int level, int players, const int *cars, int
     snprintf(v->when, sizeof v->when, "2026-10-06 12:00");
 }
 
+/* a player's mod car in a save: its mod's uid, or the port's own mark (Dark Tooth's second phase, "@dark-tooth-phase-2":
+ * refused here until 2026-12-16, so a loaded run came back on his first phase after all) */
+static int skin_mark_ok(const char *t)
+{
+    return (strlen(t) == 32 && strspn(t, "0123456789abcdef") == 32) ||
+           (t[0] == '@' && strlen(t) < 40 && strspn(t + 1, "abcdefghijklmnopqrstuvwxyz0123456789-") == strlen(t + 1));
+}
 void profile_set_tournament_save_skins(int slot, const char (*skins)[40])
 {
-    if (slot < 0 || slot >= PROFILE_SAVES || !saves[slot].used || !skins) return;
+    if (slot < 0 || slot >= PROFILE_SAVES_ALL || !saves[slot].used || !skins) return;
     int any = 0;
     for (int p = 0; p < PROFILE_SAVE_PLAYERS; p++) {
-        int ok = strlen(skins[p]) == 32 && strspn(skins[p], "0123456789abcdef") == 32; /* (a uid, or none) */
+        int ok = skin_mark_ok(skins[p]);
         snprintf(saves[slot].skin[p], sizeof saves[slot].skin[p], "%s", ok ? skins[p] : "");
         any |= ok;
     }
     if (any) profile_save();
 }
+void profile_set_tournament_save_pack(int slot, const char *uid, int cars)
+{
+    if (slot < PROFILE_SAVES || slot >= PROFILE_SAVES_ALL || !saves[slot].used) return;
+    snprintf(saves[slot].pack, sizeof saves[slot].pack, "%s", uid);
+    saves[slot].pack_cars = cars & 3;
+    profile_save();
+}
 void profile_clear_tournament_save(int slot)
 {
-    if (slot < 0 || slot >= PROFILE_SAVES) return;
+    if (slot < 0 || slot >= PROFILE_SAVES_ALL) return;
     memset(&saves[slot], 0, sizeof saves[slot]);
     profile_save();
 }
@@ -522,9 +537,11 @@ static void load_save_key(int slot, const char *key, const char *val)
     } else if (!strcmp(key, "difficulty")) v->difficulty = !SDL_strcasecmp(val, "hard") ? 2 : !SDL_strcasecmp(val, "medium");
     else if (!strcmp(key, "saved")) snprintf(v->when, sizeof v->when, "%s", val);
     else if (!strcmp(key, "check")) snprintf(save_checks[slot], sizeof save_checks[slot], "%s", val);
+    else if (!strcmp(key, "tournament") && strlen(val) == 32 && strspn(val, "0123456789abcdef") == 32)
+        snprintf(v->pack, sizeof v->pack, "%s", val);
+    else if (!strcmp(key, "all_cars")) v->pack_cars = atoi(val) & 3;
     else if (!strcmp(key, "online")) v->online = !SDL_strcasecmp(val, "yes");
-    else if (!strncmp(key, "skin", 4) && key[4] >= '1' && key[4] < '1' + PROFILE_SAVE_PLAYERS && !key[5] && strlen(val) == 32 &&
-             strspn(val, "0123456789abcdef") == 32) /* (a player's mod car: its uid) */
+    else if (!strncmp(key, "skin", 4) && key[4] >= '1' && key[4] < '1' + PROFILE_SAVE_PLAYERS && !key[5] && skin_mark_ok(val)) /* (a player's mod car) */
         snprintf(v->skin[key[4] - '1'], sizeof v->skin[0], "%s", val);
     else if (!strncmp(key, "player", 6) && key[6] >= '1' && key[6] < '1' + PROFILE_SAVE_PLAYERS && !key[7]) {
         v->ident = 1; /* (a seat's profile, or "guest") */
@@ -540,14 +557,15 @@ static void load_save_key(int slot, const char *key, const char *val)
 /* After a read: saves that fail their check (or make no sense) are dropped. */
 static void verify_saves(void)
 {
-    for (int i = 0; i < PROFILE_SAVES; i++) {
+    for (int i = 0; i < PROFILE_SAVES_ALL; i++) {
         if (!saves[i].used) continue;
         char want[24];
         snprintf(want, sizeof want, "%016llx", (unsigned long long)save_check(i, &saves[i]));
         int bad_car = saves[i].players < 1 || saves[i].players > PROFILE_SAVE_PLAYERS;
         for (int p = 0; p < saves[i].players && !bad_car; p++)
             bad_car = saves[i].cars[p] < 0 || saves[i].cars[p] > SAVE_DARK_TOOTH;
-        if (SDL_strcasecmp(save_checks[i], want) || saves[i].level < 1 || saves[i].level > 8 || bad_car) {
+        if (SDL_strcasecmp(save_checks[i], want) || saves[i].level < 1 || saves[i].level > 8 || bad_car ||
+            (i >= PROFILE_SAVES) != (saves[i].pack[0] != 0)) {
             fprintf(stderr, "profile %s: tournament save %d does not match its check: dropped\n", name, i + 1);
             memset(&saves[i], 0, sizeof saves[i]);
         }
@@ -692,6 +710,8 @@ static void load_key(const char *section, const char *key, const char *val, void
         if (!SDL_strcasecmp(val, "yes")) mod_ending_add(key);
     } else if (!strncmp(section, "save", 4) && section[4] >= '1' && section[4] < '1' + PROFILE_SAVES && !section[5]) {
         load_save_key(section[4] - '1', key, val);
+    } else if (!strncmp(section, "mod_save", 8) && section[8] >= '1' && section[8] < '1' + PROFILE_PACK_SAVES && !section[9]) {
+        load_save_key(PROFILE_SAVES + section[8] - '1', key, val);
     } else if (!strcmp(section, "feats")) {
         feats_key(0, key, val);
     } else if (!strcmp(section, "stats")) {
@@ -776,11 +796,14 @@ void profile_save(void)
         for (int i = 0; i < mod_endings_n; i++) fprintf(f, "%s = yes\n", mod_endings[i]);
     }
     static const char *const diff_names[3] = {"easy", "medium", "hard"};
-    for (int i = 0; i < PROFILE_SAVES; i++) {
+    for (int i = 0; i < PROFILE_SAVES_ALL; i++) {
         const ProfileSave *v = &saves[i];
         if (!v->used) continue;
-        fprintf(f, "\n[save%d]\n; a tournament saved after a level (checked as the progress)\n"
-                   "level = %d\ndriver = %s\n", i + 1, v->level, profile_character_name(v->car));
+        int own = i >= PROFILE_SAVES; /* (a Mod Tournament's) */
+        fprintf(f, "\n[%s%d]\n; a %stournament saved after a %s (checked as the progress)\n", own ? "mod_save" : "save",
+                own ? i - PROFILE_SAVES + 1 : i + 1, own ? "mod " : "", own ? "stage" : "level");
+        if (own) fprintf(f, "tournament = %s\nall_cars = %d\n", v->pack, v->pack_cars);
+        fprintf(f, "level = %d\ndriver = %s\n", v->level, profile_character_name(v->car));
         if (v->players > 1) {
             fprintf(f, "players = %d\n", v->players);
             for (int p = 1; p < v->players; p++) fprintf(f, "driver%d = %s\n", p + 1, profile_character_name(v->cars[p]));
