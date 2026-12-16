@@ -1391,6 +1391,23 @@ void profile_mod_ending_earn(const char *key, const char *who)
     profile_save();
     fprintf(stderr, "profile %s: earned %s's ending (a tournament pack's)\n", name, who);
 }
+/* (2-4 local players: everyone's profile, as the co-op tournament's ending is) */
+static void mod_ending_as(const char *other, const char *key, const char *who)
+{
+    if (!other[0] || !profile_signed_in() || !SDL_strcasecmp(other, name)) return;
+    char me[sizeof name];
+    snprintf(me, sizeof me, "%s", name);
+    feats_flush();
+    if (!profile_use(other)) return;
+    profile_mod_ending_earn(key, who);
+    profile_use(me);
+}
+void profile_mod_ending_earn_all(int players, const char *key, const char *who)
+{
+    profile_mod_ending_earn(key, who);
+    if (players > 1) mod_ending_as(p2_name, key, who);
+    for (int p = 2; p < players && p < 4; p++) mod_ending_as(extra_name[p - 2], key, who);
+}
 static void as_profile(const char *other, const char *uid, const char *who, int difficulty)
 {
     char me[sizeof name];

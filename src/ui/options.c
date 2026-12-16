@@ -2824,7 +2824,7 @@ static void pack_tour_won(int h)
     fprintf(stderr, "tournament pack: won by player %d (%s), ending %s\n", h + 1, car_label(car), e < 0 ? "none" : pack.ending[e].file);
     char key[33];
     if (e >= 0) pack_ending_key(e, key);
-    if (e >= 0 && h == 0) profile_mod_ending_earn(key, pack.ending[e].driver); /* (player 1's profile, as the Custom Tournament's setup) */
+    if (e >= 0) profile_mod_ending_earn_all(play_players, key, pack.ending[e].driver); /* (every local player's, as the co-op tournament's) */
     pack_ending_play(e < 0 ? PACK_YOU_WON : e, 0);
 }
 static void add_pack_rows(void)
@@ -13746,7 +13746,7 @@ static void tour_stage_end(int r, int mode)
         menu_keep_frame = 1;
         tournament_menu(results_title_tour, finish, 1);
     }
-    if (last && trun.pack && !online) { /* the winner's ending (the final battle's, if one is left) */
+    if (last && trun.pack && !online && !replay_playing()) { /* the winner's ending (the final battle's, if one is left) */
         int h = 0, ai = -1;
         if (!trun.duel || (vp_duo_winner(&h, &ai) && h >= 0)) pack_tour_won(h);
     }
