@@ -12,7 +12,9 @@ How a TM1 level becomes a TM2 arena:
 - The model (UADMD/<level>1.DMD): its environment (id 1), sky (id 2) and backdrop (id 3) roots, node by node into
   TM2's layouts (TM1's node layouts: the TM1 decompilation's SCENE.H, github.com/OpenTrac/tm1_Re-Arc, MIT, read as
   documentation of the data). The coordinates are the same units in both games, so they are copied as they are.
-  Distance LODs keep their nearest model, drawn at every distance.
+  Distance LODs keep TM1's models and distances (TM2 has the same kind of node, and its Draw Distance setting keeps
+  the near ones farther). Their hit boxes are drawn out of them, always there, and an LOD with a pickup or a
+  breakable in it keeps only its nearest model, drawn at every distance.
 - TM2's own objects every arena carries (weapons, effects, dashboard icons, the pickups' models) come from Holland
   (DMD/DEN.DMD, TMS/DEN.TMS) on the TM2 disc. TM1's pickups become TM2's (each with TM2's model).
 - Walls: TM2 cars hit only box nodes (type 8). TM1's own boxes and volumes are converted, and every upright polygon
@@ -220,12 +222,19 @@ class Out:
     def __init__(self, nroot):
         self.b = bytearray(0x1C + 4 * nroot)
         self.nroot = nroot
+        self.shared = {}
 
     def add(self, data):
         a = len(self.b)
         self.b += data
         self.b += b'\0' * (-len(self.b) & 3)
         return BASE + a
+
+    def share(self, data):
+        """as add, but the same bytes once (boxes, LOD records, and meshes: things the game only reads)"""
+        if data not in self.shared:
+            self.shared[data] = self.add(data)
+        return self.shared[data]
 
     def put32(self, addr, v): struct.pack_into('<I', self.b, addr - BASE, v)
 
@@ -259,13 +268,32 @@ class Tm2Copier:
                 if np_ is not None:
                     self.nmax[np_] = max(self.nmax.get(np_, 0), k)
 
+    def plan(self, roots):
+        """the vertex and normal arrays under these nodes, joined where they overlap (the meshes index shared pools from
+        different starts: each copied alone was 100 KB more)"""
+        spans, seen = [], set()
+
+        def look(o, d):
+            if self.m.op(o) == 0:
+                for at, most in ((self.m.p(o + 4), self.vmax), (safe_p(self.m, o + 8), self.nmax)):
+                    if at is not None:
+                        spans.append((at, at + 8 * (most.get(at, 0) + 1)))
+        for r in roots:
+            self.m.walk(r, look, seen=seen)
+        self.joined = []
+        for a, b in sorted(spans):
+            if self.joined and a < self.joined[-1][1]:
+                self.joined[-1][1] = max(self.joined[-1][1], b)
+            else:
+                self.joined.append([a, b])
+
     def blob(self, off, size):
         if off is None:
             return 0
-        key = (off, size)
-        if key not in self.blobs:
-            self.blobs[key] = self.o.add(self.m.d[off:off + size])
-        return self.blobs[key]
+        a, b = next(((a, b) for a, b in self.joined if a <= off < b), (off, off + size))
+        if a not in self.blobs:
+            self.blobs[a] = self.o.add(self.m.d[a:b])
+        return self.blobs[a] + (off - a)
 
     def copy(self, o):
         if o is None:
@@ -468,12 +496,22 @@ class Level:
         current frame of animations and selects; pickups and their models left out"""
         m, out = self.m, []
         self.src = []  # (the mesh and the record of each)
+        self.stands = []  # (TM1's health stands' places: a pickup is put there, the stand itself is not)
 
         def go(o, f, depth):
             if o is None or depth > 64:
                 return
             op = m.op(o)
-            if m.kind(o) in PICKUPS or m.kind(o) in LEFT_OUT or o in self.far:
+            if (m.kind(o) in PICKUPS or m.kind(o) in LEFT_OUT or o in self.far) and m.kind(o) not in STAND_HEALTH:
+                return
+            if m.kind(o) in STAND_HEALTH and m.op(o) != 0:
+                n0 = len(out)
+                for c in m.children(o):
+                    go(c, f, depth + 1)
+                at = [v for _, vs in out[n0:] for v in vs]
+                if at:
+                    self.stands.append(tuple(sum(v[k] for v in at) / len(at) for k in range(3)))
+                del out[n0:], self.src[n0:]
                 return
             if op == 0:
                 vp = m.p(o + 4)
@@ -1237,6 +1275,7 @@ class Converter:
             if 401 <= k <= 430 and k not in models:
                 models[k] = den.p(o + (0x18 if den.op(o) == 1 else 0x14))
         den.walk(den.roots[0], find)
+        cp.plan(list(models.values()) + [den.roots[i] for i in (2, 3, 4)])
         conv = {}
         npick = [0]
         kinds = pickup_kinds(m1, roots1)
@@ -1295,13 +1334,45 @@ class Converter:
             return ntarget[tk] - 1
 
         in_target = [0]  # (inside a breakable prop's switch)
+        mode = ['all']   # ('draw': only what is drawn, 'hit': only the hit boxes: an LOD's two halves)
+        whole_of, mesh_of = {}, {}
+
+        def entire(o):
+            """a pickup, a breakable, or an animation in it: one of each, so it is kept whole (no second copy for the
+            far models)"""
+            if o is None:
+                return False
+            if o not in whole_of:
+                whole_of[o] = False  # (a cycle guard)
+                k = m1.kind(o)
+                whole_of[o] = k not in LEFT_OUT and (
+                    m1.op(o) in (3, 9) or k in PICKUPS or k in STAND_HEALTH or k in TARGETS or k in GONE or
+                    k in KEEP_IDS or o in kinds) or any(entire(c) for c in m1.children(o))
+            return whole_of[o]
+
+        def half(o, which):
+            was, mode[0] = mode[0], which
+            a = node(o)
+            mode[0] = was
+            return a
 
         def node(o):
             if o is None:
                 return 0
-            if o in conv:
+            if mode[0] != 'all' and (o, mode[0]) in conv:
+                return conv[o, mode[0]]
+            if mode[0] == 'all' and o in conv:
                 return conv[o]
+            a = make(o)
+            conv[o if mode[0] == 'all' else (o, mode[0])] = a
+            return a
+
+        def make(o):
             op, kind = m1.op(o), m1.kind(o)
+            if op in (1, 4, 5) and mode[0] != 'all' and not any(node(c) for c in m1.children(o)):
+                return 0
+            if mode[0] == 'draw' and op in (7, 8) or mode[0] == 'hit' and op == 0 and m1.u16(o + 0x16) == 1:
+                return 0
             pick = kinds.get(o, PICKUPS.get(kind)) or STAND_HEALTH.get(kind)
             if pick and npick[0] < 50 and pick in models:
                 npick[0] += 1
@@ -1310,7 +1381,7 @@ class Converter:
                 a = out.add(struct.pack('<BBH3iHBB', 4, 0, pick, *t, 0, 1, 0) + struct.pack('<I', child))
                 conv[o] = a
                 return a
-            if kind in LEFT_OUT or o in self.lv.far:
+            if kind in LEFT_OUT or o in self.drop:
                 conv[o] = 0
                 return 0
             kid = kind if kind in KEEP_IDS else TARGETS[kind] if op == 9 and kind in TARGETS else 0
@@ -1332,6 +1403,12 @@ class Converter:
                 a = node(m1.children(o)[-1])
                 conv[o] = a
                 return a
+            if op == 0 and mode[0] == 'hit':
+                box = self.car_room(tm1_box(s16x(m1.d, o + 0x2C, 9), s16x(m1.d, o + 0x4C, 3), s16x(m1.d, o + 0x54, 3)),
+                                    vol_t.get(o, (0, 0, 0)))
+                return out.share(box) if box else 0
+            if op == 0 and o in mesh_of and (mode[0] == 'draw' or m1.u16(o + 0x16) == 1):
+                return mesh_of[o]
             if op == 0:
                 vp, np_, pp = m1.p(o + 4), safe_p(m1, o + 8), m1.p(o + 0x0C)
                 v = blob(('v', vp), m1.d[vp:vp + 8 * (vmax.get(vp, 0) + 1)])
@@ -1397,8 +1474,8 @@ class Converter:
                     struct.pack('<I3ii', (m1.u32(o + 0x18) & 0x7FFFF | 4092 << 19) if o in back_meshes else m1.u32(o + 0x18), *struct.unpack_from('<3i', m1.d, o + 0x1C),
                                 m1.s32(o + 0x28))
                 assert len(mesh) == 0x2C and out.add(mesh + bytes(data)) == mesh_a
-                if m1.u16(o + 0x16) == 1:  # no hit box of its own
-                    a = mesh_a
+                if m1.u16(o + 0x16) == 1 or mode[0] == 'draw':  # no hit box of its own
+                    a = mesh_of[o] = mesh_a
                 else:  # TM1's own box: a group of the mesh and that box
                     mat = s16x(m1.d, o + 0x2C, 9)
                     lo, hi = s16x(m1.d, o + 0x4C, 3), s16x(m1.d, o + 0x54, 3)
@@ -1407,7 +1484,7 @@ class Converter:
                     if box is None:
                         a = mesh_a
                     else:
-                        ba = out.add(box)
+                        ba = out.share(box)
                         a = out.add(struct.pack('<BBH3iiBBH', 1, 0, kid, *struct.unpack_from('<3i', m1.d, o + 0x1C),
                                                 m1.s32(o + 0x28) + 64, 2, 0, 0) + struct.pack('<II', mesh_a, ba))
                 conv[o] = a
@@ -1415,7 +1492,7 @@ class Converter:
             if op == 7:  # TM1 box: code + HdBox
                 box = tm1_box(s16x(m1.d, o + 8, 9), s16x(m1.d, o + 0x28, 3), s16x(m1.d, o + 0x30, 3))
                 box = box if in_target[0] else self.car_room(box, vol_t.get(o, (0, 0, 0)))
-                a = out.add(box) if box else 0
+                a = out.share(box) if box else 0
                 conv[o] = a
                 return a
             if op == 8 and m1.s8(o + 5) == -2:  # TM1's open space (code -2: the streets, where a car hits nothing):
@@ -1446,7 +1523,7 @@ class Converter:
                 if b is None:
                     conv[o] = 0
                     return 0
-                a = out.add(bytes(b))
+                a = out.share(bytes(b))
                 conv[o] = a
                 return a
             conv[o] = 0  # (a cycle guard)
@@ -1470,6 +1547,22 @@ class Converter:
                     b = b[:0x14] + struct.pack('<BBH', len(kids) + len(boxes), m1.u8(o + 0x15) | 4, 0)
                     kids = kids + boxes
                 a = out.add(b + b''.join(struct.pack('<I', k) for k in kids))
+            elif op == 2 and mode[0] == 'hit':
+                return node(self.lv.nearest(o))
+            elif op == 2 and not entire(o):
+                recs = []
+                for i in range(m1.s32(o + 0x10)):
+                    r = m1.p(o + 0x14 + 4 * i)
+                    k = half(m1.p(r + 8), 'draw')
+                    if k:
+                        recs.append(out.share(struct.pack('<III', m1.u32(r), m1.u32(r + 4), k)))
+                a = out.add(struct.pack('<BBH3ii', 2, 0, kid, *struct.unpack_from('<3i', m1.d, o + 4), len(recs)) +
+                            b''.join(struct.pack('<I', r) for r in recs)) if recs else 0
+                # (its boxes: the nearest model's, always there; a far model in a node of its own has none)
+                h = half(self.lv.nearest(o), 'hit') if mode[0] == 'all' and o not in self.lv.far else 0
+                if h:
+                    a = out.add(struct.pack('<BBH3iiBBH', 1, 0, 0, 0, 0, 0, 0xB505, 2 if a else 1, 4, 0) +
+                                (struct.pack('<I', a) if a else b'') + struct.pack('<I', h))
             elif op == 2:
                 # (a nearest model with nothing left of it: an empty group. An empty address made the game's hit test
                 # read memory's first bytes as a model, and could freeze it: Rooftops, the user's 2026-12-15)
@@ -1539,6 +1632,15 @@ class Converter:
             return a
 
         self.turned = 0
+        # (a far model beside a near one that is drawn at every distance: left out)
+        self.drop = set()
+
+        def look(o, d):
+            if m1.op(o) in (1, 4, 5) and any(c in self.lv.far for c in m1.children(o)):
+                if any(c and m1.op(c) == 2 and c not in self.lv.far and entire(c) for c in m1.children(o)):
+                    self.drop.update(c for c in m1.children(o) if c in self.lv.far)
+        for r in roots1:
+            m1.walk(r, look)
         roots = [node(r) for r in roots1]
         if self.turned:
             print(f'  {self.turned} quads with three corners on a line turned round')
@@ -2061,16 +2163,23 @@ def convert(tm1, tm2, level, mods, ground, sky):
     stem, mid, name, _ = LEVELS[level]
     print(f'{name} ({stem}):')
     cv = Converter(tm1, tm2, stem)
-    polys, src = [], []
+    polys, src, stands = [], [], []
     for k in (1, 3):  # (3: TM1's backdrop, drawn behind everything: the ground)
         if k in cv.lv.roots:
             polys += cv.lv.world_polys(cv.lv.roots[k])
             src += cv.lv.src
+            stands += cv.lv.stands
     cv.skirts = skirts(cv.m1, polys, src)
     xs = [v[0] for _, vs in polys for v in vs]
     ys = [v[1] for _, vs in polys for v in vs]
     bbox = (min(xs), min(ys), max(xs), max(ys))
     gd = Tm1Ground(ground, polys)
+    # a health stand's step and its little ramps go with it (an invisible bump: the user's playtest, 2026-12-16)
+    step = [s for s in gd.surfs if max(s['h']) - s['base'] <= 40 and s['w'] < 200 and s['l'] < 200 and
+            any(math.hypot(s['x'] + s['w'] / 2 - x, s['y'] + s['l'] / 2 - y) < 200 for x, y, _ in stands)]
+    gd.surfs = [s for s in gd.surfs if not any(s is t for t in step)]
+    if step:
+        print(f'  {len(stands)} health stands: {len(step)} steps and ramps left out with them')
     links = [((p['x'], p['y'], p['z']), (q['x'], q['y'], q['z'])) for p in gd.nodes for q in (gd.nodes[k] for k in p['links'])]
     boxes = wall_boxes([p for p in polys if p[0] == 1], gd.wall_floor, links, OPENINGS.get(level, ()))
     floors = ', '.join(str(s['floor']) for s in gd.sec)
