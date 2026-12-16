@@ -4958,9 +4958,16 @@ void vp_FontSpritePrintCentered(CPU *c) /* fontSpritePrintCenteredXY(font, x, y,
         if (car_name < 0) car_name = getenv("TM2PC_TARGET_CAR_NAME") != NULL;
         int th = car_name ? -1 : interp_target_human();
         uint32_t modes = RB_hudTargetNameModes;
-        if (th >= 0 && c->r[7] >= modes && c->r[7] < modes + 0x30u) {
-            char nm[24];
-            vp_human_name_upper(th, nm, sizeof nm);
+        char nm[24] = "";
+        if (th < 0 && !car_name && c->r[7] >= modes && c->r[7] < modes + 0x30u) {
+            /* a computer car of a mod with a longer name than the game's have ("CRIMSON FURY", "YELLOW JACKET"): fitted
+             * the same way (the user's 2026-12-15). The game's own names are its own lines, as ever */
+            uint32_t t = mem_r32(c, c->r[29] + 20);
+            for (int i = 0; i < 23 && (nm[i] = (char)mem_r8(c, t + (uint32_t)i)); i++) nm[i + 1] = 0;
+            if (!strchr(nm, ' ') && strlen(nm) <= 11) nm[0] = 0;
+        }
+        if ((th >= 0 || nm[0]) && c->r[7] >= modes && c->r[7] < modes + 0x30u) {
+            if (th >= 0) vp_human_name_upper(th, nm, sizeof nm);
             const uint32_t buf = DM_TEXT + 0x100, arg = c->r[29] + 20; /* (the text: the 6th argument, on the stack) */
             /* as the panel's own long names (SWEETTOOTH): no spaces, in the room the game's longest name takes
              * (GRASSHOPPER); "SCOTT CAMPBELL" ran past the panel's left edge (the user's 2026-11-15) */
