@@ -3346,6 +3346,15 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
             if (live > most) most = live, fprintf(stderr, "test: ricochets in flight: %d (most so far)\n", live);
         }
     }
+    static int wreck_test = -1; /* TM2PC_TEST_WRECK=n: computer cars don't fire, and a wreck blows apart n VBlanks after its death */
+    if (wreck_test < 0) wreck_test = getenv("TM2PC_TEST_WRECK") ? atoi(getenv("TM2PC_TEST_WRECK")) : 0;
+    for (int k = 0; wreck_test && k < cars_ai_count(); k++) {
+        static int16_t dead_for[32];
+        if (k >= 32) break;
+        mem_w16(&M.cpu, AI_REC(k) + 0x82E, 100);
+        dead_for[k] = (int16_t)(ai_alive(k) ? 0 : dead_for[k] + 1);
+        if (dead_for[k] == wreck_test) mem_w16(&M.cpu, AI_REC(k) + 0x522, (uint16_t)-1195);
+    }
     static const char *list;
     static int read;
     if (!read) read = 1, list = getenv("TM2PC_TEST_KILL");
