@@ -4986,7 +4986,7 @@ void vp_FontSpritePrintCentered(CPU *c) /* fontSpritePrintCenteredXY(font, x, y,
              * the same way (the user's 2026-12-15). The game's own names are its own lines, as ever */
             uint32_t t = mem_r32(c, c->r[29] + 20);
             for (int i = 0; i < 23 && (nm[i] = (char)mem_r8(c, t + (uint32_t)i)); i++) nm[i + 1] = 0;
-            if (!strchr(nm, ' ') && strlen(nm) <= 11) nm[0] = 0;
+            if (strlen(nm) <= 11) nm[0] = 0; /* ("MR SLAM" and the game's others fit with their space) */
         }
         if ((th >= 0 || nm[0]) && c->r[7] >= modes && c->r[7] < modes + 0x30u) {
             if (th >= 0) vp_human_name_upper(th, nm, sizeof nm);

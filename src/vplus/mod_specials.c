@@ -368,8 +368,11 @@ void mod_specials_reset(void) /* a battle starts or ends */
     memset(fast, 0, sizeof fast);
     round_seen = vp_round_serial();
 }
+static struct { int32_t left, turns, at[3], home[6]; } ram; /* (TM2PC_TEST_RAM's, below: kept too, so a step run again online
+                                                             * places the cars the same) */
 void mod_specials_keep_register(void)
 {
+    killcam_keep(&ram, sizeof ram);
     killcam_keep(sp, sizeof sp), killcam_keep(&round_seen, sizeof round_seen), killcam_keep(vshot, sizeof vshot);
     killcam_keep(beam, sizeof beam);
     killcam_keep(molotov, sizeof molotov), killcam_keep(blast, sizeof blast), killcam_keep(fire_hold, sizeof fire_hold);
@@ -589,9 +592,8 @@ void mod_specials_test_input(uint32_t rec) /* (vplus/four.c, after player 1's re
                     (int)mem_r32(&M.cpu, AI_REC(k) + 0x740), (int)mem_r32(&M.cpu, AI_REC(k) + 0x744), (int)mem_r32(&M.cpu, AI_REC(k) + 0x5A0));
     /* TM2PC_TEST_RAM=d:mph: at each fire frame computer car 0 stands d units ahead of player 1 until they touch, and (mph
      * over 0) player 1 drives at it at that speed with no special: the rams' damage and push (with TM2PC_SPECIALS_LOG) */
-    static int ram_d = -1, ram_mph, ram_left, ram_turn, ram_turns; /* (a third number: its heading from the player's, in degrees,
+    static int ram_d = -1, ram_mph, ram_turn; /* (a third number: its heading from the player's, in degrees,
                                                       * that much more each time) */
-    static int32_t ram_at[3];
     if (ram_d < 0) {
         ram_d = 0;
         if (getenv("TM2PC_TEST_RAM")) sscanf(getenv("TM2PC_TEST_RAM"), "%d:%d:%d", &ram_d, &ram_mph, &ram_turn);
@@ -599,34 +601,34 @@ void mod_specials_test_input(uint32_t rec) /* (vplus/four.c, after player 1's re
     if (ram_d && cars_ai_count() > 0) {
         uint32_t a = AI_REC(0);
         for (int i = 0; i < test_n; i++) {
-            static int32_t home[6]; /* (player 1 back where the first one started, standing, a second before each) */
+            /* (home: player 1 back where the first one started, standing, a second before each) */
             if (test_frame == test_at[i] - 20) {
                 for (uint32_t k = 0; k < 6; k++)
-                    if (!i) home[k] = (int32_t)mem_r32(&M.cpu, rec + 0x6FC + 4 * k);
-                    else mem_w32(&M.cpu, rec + 0x6FC + 4 * k, (uint32_t)home[k]);
-                mem_w32(&M.cpu, rec + 0x71C, (uint32_t)home[5]), w16(rec + O_SPEED(1), 0);
+                    if (!i) ram.home[k] = (int32_t)mem_r32(&M.cpu, rec + 0x6FC + 4 * k);
+                    else mem_w32(&M.cpu, rec + 0x6FC + 4 * k, (uint32_t)ram.home[k]);
+                mem_w32(&M.cpu, rec + 0x71C, (uint32_t)ram.home[5]), w16(rec + O_SPEED(1), 0);
             }
             if (test_frame == test_at[i]) {
                 for (uint32_t k = 0; k < 3; k++) /* (forward: its rotation's second column, the other way) */
-                    ram_at[k] = (int32_t)mem_r32(&M.cpu, rec + 0x6FC + 4 * k) + (k < 2 ? r16(rec + 0x72C + 6 + 2 * k) * ram_d / 4096 : 0);
-                ram_left = 60, ram_turns++;
+                    ram.at[k] = (int32_t)mem_r32(&M.cpu, rec + 0x6FC + 4 * k) + (k < 2 ? r16(rec + 0x72C + 6 + 2 * k) * ram_d / 4096 : 0);
+                ram.left = 60, ram.turns++;
                 mem_w32(&M.cpu, a + 0x5A0, 90);
                 mem_w32(&M.cpu, rec + 0x1F0, 145);
             }
         }
-        double dx = (int32_t)mem_r32(&M.cpu, rec + 0x6FC) - ram_at[0], dy = (int32_t)mem_r32(&M.cpu, rec + 0x700) - ram_at[1], near_ = sqrt(dx * dx + dy * dy);
-        if (ram_left > 20) {
-            if (near_ < 330) ram_left = 20; /* (from here on free) */
-            for (uint32_t k = 0; k < 3; k++) mem_w32(&M.cpu, a + 0x73C + 4 * k, (uint32_t)ram_at[k]);
+        double dx = (int32_t)mem_r32(&M.cpu, rec + 0x6FC) - ram.at[0], dy = (int32_t)mem_r32(&M.cpu, rec + 0x700) - ram.at[1], near_ = sqrt(dx * dx + dy * dy);
+        if (ram.left > 20) {
+            if (near_ < 330) ram.left = 20; /* (from here on free) */
+            for (uint32_t k = 0; k < 3; k++) mem_w32(&M.cpu, a + 0x73C + 4 * k, (uint32_t)ram.at[k]);
             w16(a + O_SPEED(0), 0);
-            int yaw = ((int)mem_r32(&M.cpu, rec + 0x710) + ram_turn * (ram_turns - 1) * 4096 / 360) & 4095;
+            int yaw = ((int)mem_r32(&M.cpu, rec + 0x710) + ram_turn * (ram.turns - 1) * 4096 / 360) & 4095;
             mem_w32(&M.cpu, a + 0x750, (uint32_t)yaw), mem_w32(&M.cpu, a + 0x75C, (uint32_t)yaw);
             if (ram_mph) w16(rec + O_SPEED(1), ram_mph * 57 / 100 * 32);
         }
-        if (ram_left) {
-            ram_left--;
+        if (ram.left) {
+            ram.left--;
             fprintf(stderr, "ram: frame %d player speed %d mph, car 0 %.0f away, %.0f moved, speed %d mph, mass %d, hp %d (player %d)\n", test_frame,
-                    r16(rec + O_SPEED(1)) * 100 / 57 / 32, near_, sqrt(pow((int32_t)mem_r32(&M.cpu, a + 0x73C) - ram_at[0], 2) + pow((int32_t)mem_r32(&M.cpu, a + 0x740) - ram_at[1], 2)),
+                    r16(rec + O_SPEED(1)) * 100 / 57 / 32, near_, sqrt(pow((int32_t)mem_r32(&M.cpu, a + 0x73C) - ram.at[0], 2) + pow((int32_t)mem_r32(&M.cpu, a + 0x740) - ram.at[1], 2)),
                     r16(a + O_SPEED(0)) * 100 / 57 / 32, r16(a + O_MASS(0)), (int)mem_r32(&M.cpu, a + 0x5A0), (int)mem_r32(&M.cpu, rec + 0x1F0));
         }
         if (ram_mph) return; /* (no special) */
