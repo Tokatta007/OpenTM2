@@ -482,6 +482,13 @@ void audio_set_volumes(int music, int effects)
 static uint32_t voice_reg(int v) { return v < 24 ? 0x1F801C00u + 16u * (uint32_t)v : 0x1F802C00u + 16u * (uint32_t)(v - 24); }
 static int voice_scale[ALL_VOICES];
 void audio_voice_scale(int voice, int percent) { if (voice >= 0 && voice < ALL_VOICES) voice_scale[voice] = percent; }
+/* (a level below 0: the volume, -it, the voice plays at whatever its own register says; at percent of it) */
+static int level_scale(int v, int s)
+{
+    if (s >= 0) return s;
+    int vol = (int)(rc_io_read(&M.cpu, voice_reg(v), 2) & 0xFFFF);
+    return vol <= 0 || vol > 0x3FFF ? 1 : -s * 100 / vol > 400 ? 400 : -s * 100 / vol < 1 ? 1 : -s * 100 / vol;
+}
 void audio_voice_scale_clear(void) { for (int v = 0; v < ALL_VOICES; v++) voice_scale[v] = 0; }
 void audio_volumes_vblank(void)
 {
@@ -515,7 +522,7 @@ void audio_volumes_vblank(void)
         uint32_t start = rc_io_read(&M.cpu, voice_reg(v) + 6, 2) & 0xFFFF;
         int gain = gain_of(start == MENU_MUSIC_SAMPLE ? music_volume : effects_volume);
         if (start != MENU_MUSIC_SAMPLE) gain = gain * EFFECTS_TRIM / 1000; /* (the effects 1.5 dB under the music: the user's, both full) */
-        int scale = ext_test && v >= 24 ? voice_scale[v - 24] : voice_scale[v];
+        int scale = ext_test && v >= 24 ? voice_scale[v - 24] : level_scale(v, voice_scale[v]);
         if (scale && start != MENU_MUSIC_SAMPLE) gain = gain * scale / 100;
         if (!known || set[v] != gain) {
             Psyz_SpuSetVoiceGain(v, gain);

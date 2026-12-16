@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "runtime/runtime.h"
 #include "mods/mods.h"
 
@@ -27,7 +28,7 @@ static struct {
     int mod, generation;             /* its index in the mods list, at mods_generation */
     unsigned char *ram;              /* the bank (NULL: none read, or nothing in it) */
     unsigned start[4][2];            /* by kind (1-3): played once [0] and looped [1], byte offsets; 0 none */
-    int rate[4], frames[4];
+    int rate[4], frames[4], loud[4]; /* (loud: its loudest fifth of a second, RMS) */
     unsigned silent;                 /* a moment of silence, played once: a copy of the special's beyond its first */
     unsigned long used;              /* (the oldest bank goes first when all are taken) */
 } banks[BANKS];
@@ -80,6 +81,14 @@ static int bank_load(int b, int mod)
         }
         banks[b].rate[k] = w.rate;
         banks[b].frames[k] = w.frames;
+        const int fifth = w.rate / 5 > 0 ? w.rate / 5 : 1;
+        double most = 0;
+        for (int i = 0; i < (int)w.frames; i += fifth / 4 + 1) {
+            double sum = 0;
+            for (int j = i; j < i + fifth && j < (int)w.frames; j++) sum += (double)w.pcm[j] * w.pcm[j];
+            if (sum > most) most = sum;
+        }
+        banks[b].loud[k] = (int)sqrt(most / fifth);
         fprintf(stderr, "mods: %s: %s, %.2f s at %d Hz\n", m->name, files[k], (double)w.frames / w.rate, w.rate);
         mod_wav_free(&w);
     }
@@ -106,7 +115,8 @@ static int bank_of(int mod)
 /* the key-ons of a sound the port starts for a mod (vplus/fixes.c: a character's scream as its car is destroyed, its
  * special in car select): mod_sound_force(mod, kind) before soundPlay, (-1, 0) after; libsnd keys its voices on within */
 static int force_mod = -1, force_kind;
-void mod_sound_force(int mod, int kind) { force_mod = mod, force_kind = kind; }
+uint64_t mod_sound_forced; /* the voices keyed on since for it (its silent copies too) */
+void mod_sound_force(int mod, int kind) { force_mod = mod, force_kind = kind; if (mod >= 0) mod_sound_forced = 0; }
 static int scream_mod = -1, scream_female;
 static uint64_t scream_at;
 void mod_sound_scream(int mod, int female) { scream_mod = mod, scream_female = female, scream_at = M.vblanks; } /* (fixes.c) */
@@ -121,6 +131,15 @@ int mod_sound_has(int mod, int kind) /* the mod's file for that sound is there (
     FILE *f = fopen(path, "rb");
     if (f) fclose(f);
     return f != NULL;
+}
+
+/* car select: the volume (of a voice's 0x3FFF) at which that mod's special is as loud as every other's */
+int mod_sound_carsel_volume(int mod)
+{
+    int b = bank_of(mod), loud = b >= 0 ? banks[b].loud[KIND_SPECIAL] : 0;
+    if (loud <= 0) return 0;
+    long long v = 70000000LL / loud;
+    return v > 14000 ? 14000 : v < 1500 ? 1500 : (int)v;
 }
 
 /* whose sound voice v is keyed on for: the mod (its index in the mods list) and kind, else 0 */
@@ -204,6 +223,7 @@ void mod_sound_keyon(int v, const unsigned char **ram, unsigned *start, int *pit
      * Crimson Fury's cut short, and a loop that stuttered; the user's 2026-12-14) */
     int loop = k == KIND_ENGINE;
     if (!banks[b].start[k][loop]) return;
+    if (force_mod >= 0) mod_sound_forced |= 1ull << v;
     /* the game's special: some built of several copies of one sample keyed on together, each at its own pitch (Mr.
      * Grimm's two, Axel's and Mr. Slam's 4-5). The mod's file once: on the first; the others silent. Each played it,
      * at its copy's pitch: Mr. Grimm TM1's twice, once high (the user's 2026-12-14) */

@@ -1373,6 +1373,7 @@ void vp_carsel_sound(int car)
     spu_keyon_record = 1;
     void mod_sound_force(int mod, int kind); int mod_sound_has(int mod, int kind); int mod_car_mod(int number); /* vplus/mod_sounds.c, mod_cars.c */
     int own = mod_car_mod(number) >= 0 && mod_sound_has(mod_car_mod(number), 2); /* a character's special.wav (RoRo's: its car's played) */
+    extern uint64_t mod_sound_forced; /* (the voices it keyed) */
     if (own) mod_sound_force(mod_car_mod(number), 2);
     guest_call(GA(0x800D3334u), (uint32_t)code, 0, 0, 99);
     carsel_commit();
@@ -1383,9 +1384,21 @@ void vp_carsel_sound(int car)
     int n = 0;
     for (int v = 0; v < CARSEL_VOICES; v++) n += (int)((spu_keyed >> v) & 1);
     carsel_level = n ? CARSEL_SOUND_LEVEL * (n > 2 ? 2 : n) / n * (car == 0 ? 60 : car == 9 ? 48 : 100) / 100 : 0; /* Hammerhead, Axel: lower */
+    /* a mod's own sound is one voice of them, the others silent: at its own level, the same loudness for each mod (at the
+     * base's volumes shared among its copies TM1's Pit Viper played at an eighth, Hammerhead and Thumper at a third:
+     * the user's 2026-12-15) */
+    int mod_sound_carsel_volume(int mod);
+    int level = own ? mod_sound_carsel_volume(mod_car_mod(number)) : 0;
+    if (level) {
+        carsel_level = -level;
+        spu_keyed = mod_sound_forced, n = 1; /* (exactly its own voices: never the click's) */
+    }
     for (int v = 0; v < CARSEL_VOICES && n; v++)
         if ((spu_keyed >> v) & 1) { /* the copies together: one or two copies' worth; Hammerhead's crush a loud sample */
             audio_voice_scale(v, carsel_level);
+            if (getenv("TM2PC_SOUND_TRACE"))
+                fprintf(stderr, "carsel sound: car %d number %d voice %d of %d volume %04X %04X at %d\n", car, number, v, n,
+                        (unsigned)(rc_io_read(&M.cpu, voice_reg(v), 2) & 0xFFFF), (unsigned)(rc_io_read(&M.cpu, voice_reg(v) + 2, 2) & 0xFFFF), carsel_level);
             carsel_start[v] = (uint16_t)rc_io_read(&M.cpu, voice_reg(v) + 6, 2);
         }
     audio_volumes_vblank();
