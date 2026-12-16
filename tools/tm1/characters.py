@@ -267,6 +267,8 @@ scream = {scream}
     if ident in RADAR:
         text += 'radar_color = %d, %d, %d\n' % RADAR[ident]
     text += notes.pop('team_paint')
+    if ident == 'darkside':
+        text += 'carsel_far = 155\n'  # (a long truck: inside car select's arrows, off the portraits)
     if notes.get('carsel_middle'):
         text += ('; car select: how far its middle is from its base car\'s, along its length (it spins about its own)\n'
                  'carsel_middle = %d\n' % notes['carsel_middle'])

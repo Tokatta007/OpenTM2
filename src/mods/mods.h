@@ -45,6 +45,7 @@ typedef struct {
     unsigned char team_paint[32];           /* car.tms image 0's palette entries that take the team's color, a bit each */
     short team_strength, team_brightness, team_lift; /* percent: the least color a painted entry gets (35), its brightness
                                                       * times this (100), plus this (0: black paint can show a color) */
+    short carsel_far;                       /* car select: its distance there (percent of the usual; 0: its base car's) */
     short carsel_middle;                    /* car select: how far the model's middle is from its base car's, along its
                                              * length (model units, its +y): the turntable spins it about its own middle */
 } ModStats;

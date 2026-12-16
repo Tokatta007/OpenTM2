@@ -190,7 +190,8 @@ the special's behavior. `[character]` sets:
   the body texture's palette entries that take the team's color, as the game's cars (`vplus/team_paint.h`); without
   it the car keeps its own colors in team games. `team_strength`, `team_brightness`, and `team_lift` (percent; built
   2026-12-13) set how the paint takes the color: gray and black cars need more than the default 35, 100, and 0.
-- Car select's turntable (2026-12-14, skins too): `carsel_middle =` how far the model's middle is from its base car's
+- Car select's turntable (skins too): `carsel_far =` its distance there, in percent of the usual (50..400), for a model
+  much bigger than its base car's (TM1's Darkside 155). `carsel_middle =` how far the model's middle is from its base car's
   model's, along its length (model units, + toward the model's +y), so it spins about its own middle. 0 by default.
 - Death scream (2026-11-30, RoRo's; skins too): `scream = male` or `scream = female` picks the game's scream for the
   car (else its base car's: the female one for Grasshopper's, Outlaw 2's and Twister's, the male one for the rest; the

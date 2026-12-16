@@ -17325,6 +17325,9 @@ static int carsel_mod_far(int number) /* a mod car's own distance, or 0 (its bas
 {
     carsel_fit_load();
     if (number < 0x20) return 0;
+    int mod_car_carsel_far(int number); /* vplus/mod_cars.c: its own (Darkside, twice Sweet Tooth's length, covered the
+                                         * arrows and the portraits: the user's 2026-12-15) */
+    if (mod_car_carsel_far(number)) return mod_car_carsel_far(number);
     int base = mod_car_base(number);
     return base >= 0 && base < 15 ? carsel_fit_of[base].far : 0;
 }

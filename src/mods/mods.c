@@ -495,6 +495,7 @@ static void check_kind(Mod *m, const Ini *ini)
         check_team(m, ini, sec);
         {
             int n;
+            m->stats.carsel_far = section_value(m, ini, sec, "carsel_far", 50, 400, &n) ? (short)n : 0;
             m->stats.carsel_middle = section_value(m, ini, sec, "carsel_middle", -400, 400, &n) ? (short)n : 0;
         }
         break;
