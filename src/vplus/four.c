@@ -521,6 +521,22 @@ void vp_WeaponFlameUpdate(CPU *c) { if (!streaks_draw_only) F_8010A7A0_orig(c); 
 void F_80152284_orig(CPU *c);
 void four_streaks_draw_only(int on) { streaks_draw_only = on; } /* vplus/interp.c's redraws */
 void interp_capture(int view); /* vplus/interp.c */
+/* Roof Tops with the hotel's hall drawn from anywhere (portVisual bit 6, decomp request 134): two models there are the
+ * original's stand-ins, drawn in place of what the eye can't see, and were drawn with it (the user's and others'
+ * online night, 2026-12-14):
+ *   - 8004B358, the hall as seen from the roof: a curtain over the mouth of its corridor;
+ *   - 8007E1F4, a black box around the hall's block: a big black cube over the ramps to the pyramid's roof.
+ * Their words (checked) name the file's own empty group for this drawing only, and are back after it. */
+static int roof_tops_stand_ins(CPU *c, int on)
+{
+    static const uint32_t word[2] = {0x80051290u, 0x8007EB98u}, mesh[2] = {0x8004B358u, 0x8007E1F4u};
+    enum { EMPTY = 0x8007EB9C };
+    for (int i = 0; i < 2; i++)
+        if (mem_r32(c, word[i]) != (on ? mesh[i] : (uint32_t)EMPTY)) return 0;
+    if (on && (mem_r8(c, EMPTY) != 1 || mem_r8(c, EMPTY + 20) != 0 || mem_r8(c, 0x80051278u) != 1 || mem_r8(c, 0x8007EB80u) != 1)) return 0;
+    for (int i = 0; i < 2; i++) mem_w32(c, word[i], on ? (uint32_t)EMPTY : mesh[i]);
+    return 1;
+}
 void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the main loop, views 3-4 */
 {
     uint32_t ra = c->r[31];
@@ -571,7 +587,9 @@ void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the mai
     unsigned vp_visual_test_mask(void); /* vplus.c: tests */
     int whole_near = mirror && vis_word && gte_precise_on >= 1 && !(vis_was & 0x100u) && (vp_visual_test_mask() & 0x100u);
     if (whole_near) mem_w32(c, vis_word, vis_was | 0x100u);
+    int stand_ins = vis_word && (mem_r32(c, vis_word) & 0x40u) && mem_r32(c, GA(0x8016475Cu) + 0x18) == 12 && roof_tops_stand_ins(c, 1);
     F_80152284_orig(c);
+    if (stand_ins) roof_tops_stand_ins(c, 0);
     if (whole_near) mem_w32(c, vis_word, mem_r32(c, vis_word) & ~0x100u);
     if (lod_off) {
         mem_w32(c, rc_port_far_lod, far_lod);
