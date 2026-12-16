@@ -70,7 +70,24 @@ Network Play's Host Server, Co-op Tournament, Game settings: **Tournament: CUSTO
 
 ## To come
 
-- Mod drivers as bosses on this page; Mod Tournament online. (Mod Tournament, docs/MODDING.md 7, run on this same run
-  in Local Play: their setup takes the place of the profile's, `battle_tour_override`.)
+- Mod drivers as bosses on this page.
+
+## Mod Tournaments (docs/MODDING.md 7)
+
+They run on this same run: the pack's setup takes the place of the profile's (`battle_tour_override`), `trun.pack` on.
+
+- **Local Play, 1 to 4 players:** as a Custom Tournament. Between stages CONTINUE / SAVE / EXIT. The winner's ending goes
+  to every signed-in player's profile.
+- **Saves:** five slots of their own (`[mod_save1]` to `[mod_save5]`: the pack's uid, the stage, whose cars, each
+  player's car and mod car, who played), made in player 1's profile, loaded from the Mod Tournament page.
+- **Online:** the Co-op Tournament's settings, Tournament: MOD. The host sends the pack's uid (`tour_custom` 2,
+  `tour_pack`), every machine has that mod (a server's mods include its tournaments), and reads its stages, cars, texts,
+  and endings itself. The computer cars' random picks start each stage from the match's seed (`pack_online_seed`). A
+  stage won: its CONGRATULATIONS! screen, then the host's CONTINUE / SAVE / EXIT, the others waiting
+  (`net_tour_choose`). The boss's text goes on with the host's press (`story_wait`). SAVE is an online save in the
+  host's profile: a server goes on from it (Start from) with the same players, by their profiles.
+
+Tests: `TM2PC_NET_TOUR_PACK=1` hosts the first pack that is on (2: from its first save), `TM2PC_TEST_TOUR_SAVE=1` takes
+each SAVE by itself, `TM2PC_TEST_WIN_EVERY=600` wins each stage.
 
 Tests: `tour` (6 stages won, Minion's wave on stage 4), `tour_dt` (Dark Tooth as stage 1's boss).

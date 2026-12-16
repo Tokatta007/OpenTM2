@@ -2623,10 +2623,13 @@ static const char *const pack_cars_values[2] = {"TOURNAMENT CARS", "ALL CARS"};
 static int get_pack_cars(int a) { return pack_cars_all[a]; }
 static void set_pack_cars(int a, int v) { pack_cars_all[a] = v; }
 static int pack_only[TOUR_PACK_CARS], pack_only_n; /* the cars its players choose from while it runs (0: any) */
+static int net_pack_live; /* (online) the server's game is a Mod Tournament, here and read (net_pack_sync) */
+static int pack_tour_live(void); /* (below) one is being played */
+static void pack_online_seed(void); /* (below) */
 /* the look a car number has in car select: itself; with the pack's own cars only, the pack's look of that car, -1 none */
 int ui_pack_look(int number)
 {
-    if (!pack_only_n || number < 0) return number;
+    if (!pack_only_n || number < 0 || !(pack_tour_live() || (net_pack_live && netplay_lobby()))) return number;
     for (int i = 0; i < pack_only_n; i++) if (pack_only[i] == number) return number;
     if (number < 0x20 && !mod_is_look(number))
         for (int i = 0; i < pack_only_n; i++)
@@ -2646,7 +2649,7 @@ static int pack_car(const char *name) /* a driver's car number: a game car's nam
     int mod_car_number_of(int mod_index); /* vplus/mod_cars.c */
     for (int i = 0; i < mods_count(); i++) {
         const Mod *m = mods_get(i);
-        if ((m->kind == MOD_SKIN || m->kind == MOD_CHARACTER) && m->ok && !m->alt && mod_on(m) && !strcmp(m->id, name))
+        if ((m->kind == MOD_SKIN || m->kind == MOD_CHARACTER) && m->ok && (!m->alt || mods_online()) && mod_on(m) && !strcmp(m->id, name))
             return mod_car_number_of(i);
     }
     return -1;
@@ -2736,9 +2739,10 @@ static void pack_players_cars(void) /* (as it starts) */
         int car = pack_car(pack.opponents[i]), base = car < 0 || mod_car_is_character(car) ? 0 : mod_car_base(car);
         if (car < 0) continue;
         pack_only[pack_only_n++] = car;
-        open += base < 12 || (base == 12 && profile_sweet_tooth_unlocked()) || (base == 13 && profile_minion_unlocked());
+        open += base < 12 || (base == 12 && !netplay_lobby() && profile_sweet_tooth_unlocked()) ||
+                (base == 13 && !netplay_lobby() && profile_minion_unlocked()); /* (online: the same count on every machine) */
     }
-    if (open < (play_players > 1 ? play_players : 1)) pack_only_n = 0; /* (too few to choose from: any) */
+    if (open < (netplay_lobby() ? 4 : play_players > 1 ? play_players : 1)) pack_only_n = 0; /* (too few to choose from: any) */
 }
 static int pack_stage_now(void); /* (below) the stage of the tournament being played */
 /* a stage's n computer cars: the pack's drivers at random, each once, never a player's car or its other look */
@@ -2752,6 +2756,7 @@ static void pack_opponents(int *out, int n)
         }
         return;
     }
+    if (netplay_in_match()) pack_online_seed();
     int pool[TOUR_PACK_CARS + 12], k = 0, humans = play_players > 1 ? play_players : 1;
     for (int i = 0; i < pack.opponents_n + (pack_cars_all[1] ? 12 : 0); i++) { /* (all cars: the regular 12 too) */
         int car = i < pack.opponents_n ? pack_car(pack.opponents[i]) : i - pack.opponents_n, taken = car < 0;
@@ -2841,13 +2846,15 @@ static void pack_ending_play(int e, int from_menu)
     if (own_song) menu_loop_stop_all(1), music_pack_song(NULL), menu_loop_start();
     cd_audio_game_off(0);
 }
+int humans_local_count(void); /* vplus/humans.c */
 static void pack_tour_won(int h)
 {
     int car = mod_cars_human_car(h), e = pack_ending_of(car);
     fprintf(stderr, "tournament pack: won by player %d (%s), ending %s\n", h + 1, car_label(car), e < 0 ? "none" : pack.ending[e].file);
     char key[33];
     if (e >= 0) pack_ending_key(e, key);
-    if (e >= 0) profile_mod_ending_earn_all(play_players, key, pack.ending[e].driver); /* (every local player's, as the co-op tournament's) */
+    if (e >= 0) profile_mod_ending_earn_all(netplay_in_match() ? humans_local_count() : play_players, key, pack.ending[e].driver); /* (every
+                                                              * local player's, as the co-op tournament's) */
     pack_ending_play(e < 0 ? PACK_YOU_WON : e, 0);
 }
 static void add_pack_rows(void)
@@ -3024,6 +3031,14 @@ static int net_hosting_versus(void) { return net_hosting && net_server.game == N
 /* (host) Co-op Tournament: a new one (-1) or the host profile's online save in this slot (its players only, their cars,
  * from its level); the choices offered: NEW, then each online save */
 static int net_tour_loading;       /* (host) 0 NEW, 1 LOAD */
+/* (host) the Co-op Tournament a Mod Tournament (the user's 2026-12-16): the pack by its mod's uid (the server's mods: every
+ * machine has it), whose cars the players drive and fight (pack_cars_all), NEW or one of the host profile's online saves of it */
+enum { TOUR_CUSTOM = 1, TOUR_PACK = 2 }; /* net_tour_custom, NetSettings.tour_custom */
+static char net_pack_uid[40];
+static int net_pack_open(const char *uid); /* (below) the pack of that uid, if it is here and on */
+static int net_pack_slot = -1;     /* (host) the save it continues (0..4), -1 from its first stage */
+static int net_pack_level = 1;     /* (host) the stage it starts at, its players' saved looks (the server's list's; -1 none) */
+static int8_t net_pack_skin[4] = {-1, -1, -1, -1};
 static int net_tour_custom;        /* (host) the Co-op Tournament a custom one: the Custom Tournament page's stages (the
                                     * user's 2026-11-12: the co-op tournament's rules and lives, no joining, no saves) */
 static int net_tour_slot;          /* (host) LOAD's slot (0..4) */
@@ -3132,7 +3147,7 @@ static char net_text[4][48];        /* rows' values */
 static const char *const net_text_ptr[2] = {net_text[0], net_text[2]};
 static const char *const net_blank[1] = {""};
 enum { NS_MAX_PLAYERS, NS_BOTS, NS_REPLACE, NS_VISIBILITY, NS_VOICE, NS_TOUR_DIFFICULTY, NS_FIXED_CPUS, NS_TEAM_MODE, NS_KILL_CAM,
-       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS, NS_LAG, NS_COOP_RANKED };
+       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS, NS_LAG, NS_COOP_RANKED, NS_PACK, NS_PACK_FROM };
 int ui_net_lag_wait(void); /* (net/game_tm2.c: the host's Laggy players) */
 /* A Challenge Match's slots (the user's, 2026-11-11): Slots (2-16) = Human only + CPU only + CPU / Open, always. As the
  * server has them: CPU only = fixed_cpus, CPU / Open = bots (a player joining takes one, Human only first), the players'
@@ -3205,6 +3220,51 @@ int ui_net_kill_cam(void) /* (vplus.c: online, the host's; a dedicated server, t
 {
     return net_in_server && !net_server.host ? net_host_kill_cam : main_dedicated && ded_kill_cam ? ded_kill_cam - 1 : -1;
 }
+/* the Mod Tournaments the host may choose: the packs that are on (Options > Mods; in a server, its mods') */
+enum { NET_PACKS_MAX = 16 };
+static int net_packs(int *out)
+{
+    int n = 0;
+    for (int i = 0; i < mods_count() && n < NET_PACKS_MAX; i++)
+        if (mods_get(i)->kind == MOD_TOURNAMENT && mods_get(i)->ok && mod_on(mods_get(i))) out[n++] = i;
+    return n;
+}
+static int net_pack_index(void) /* the one chosen, in net_packs' order (0: none chosen yet, or gone) */
+{
+    int idx[NET_PACKS_MAX], n = net_packs(idx);
+    for (int i = 0; i < n; i++) if (!strcmp(mods_get(idx[i])->uid, net_pack_uid)) return i;
+    return 0;
+}
+static void net_pack_pick(int i)
+{
+    int idx[NET_PACKS_MAX], n = net_packs(idx);
+    if (i >= 0 && i < n) snprintf(net_pack_uid, sizeof net_pack_uid, "%s", mods_get(idx[i])->uid);
+}
+static const ProfileSave *net_pack_save(int slot) /* (host) its save in this slot, if it can be continued on a server */
+{
+    const ProfileSave *sv = slot >= 0 && slot < PROFILE_PACK_SAVES ? profile_tournament_save(PROFILE_SAVES + slot) : NULL;
+    return sv && sv->used && sv->online && sv->players >= 2 && !strcmp(sv->pack, net_pack_uid) ? sv : NULL;
+}
+/* Start from: the first stage (0), then the saves that can be continued (1 ..). *count: how many choices */
+static int net_pack_from(int *count)
+{
+    int n = 1, at = 0;
+    for (int k = 0; k < PROFILE_PACK_SAVES; k++)
+        if (net_pack_save(k)) { if (k == net_pack_slot) at = n; n++; }
+    if (count) *count = n;
+    if (!at) net_pack_slot = -1; /* (a save over it since: from the start) */
+    return at;
+}
+static void net_pack_from_set(int v)
+{
+    net_pack_slot = -1;
+    for (int k = 0, n = 1; k < PROFILE_PACK_SAVES; k++)
+        if (net_pack_save(k) && n++ == v) net_pack_slot = k;
+    const ProfileSave *sv = net_pack_save(net_pack_slot);
+    if (!sv) return;
+    net_server.tour_difficulty = sv->difficulty % 3; /* (its difficulty and its cars, too) */
+    pack_cars_all[0] = sv->pack_cars & 1, pack_cars_all[1] = sv->pack_cars >> 1 & 1;
+}
 static int get_net_server(int a)
 {
     switch (a) {
@@ -3221,7 +3281,9 @@ static int get_net_server(int a)
     case NS_LAG: return net_server.lag_wait;
     case NS_COOP_RANKED: return net_server.coop_ranked;
     case NS_TOUR_LOAD: return net_tour_slot;
-    case NS_TOUR_MODE: return net_tour_custom ? 2 : net_tour_loading;
+    case NS_TOUR_MODE: return net_tour_custom ? 1 + net_tour_custom : net_tour_loading;
+    case NS_PACK: return net_pack_index();
+    case NS_PACK_FROM: return net_pack_from(NULL);
     case NS_SLOTS: { int x[3]; net_slots_get(x); return x[0] + x[1] + x[2] - 2; }
     case NS_HUMANS: { int x[3]; net_slots_get(x); return x[SLOT_HUMAN] - 1; }
     default: return net_server.tour_difficulty;
@@ -3270,13 +3332,16 @@ static void set_net_server(int a, int v)
             for (int k = 0; k < PROFILE_SAVES; k++) any |= !net_tour_slot_why(k);
             if (!any) v = net_tour_custom ? 0 : 2; /* (from CUSTOM going left: NEW; from NEW going right: CUSTOM) */
         }
-        net_tour_custom = v == 2;
+        net_tour_custom = v == 2 ? TOUR_CUSTOM : v == 3 ? TOUR_PACK : 0;
+        if (v == 3) net_pack_pick(net_pack_index()), net_pack_from_set(net_pack_from(NULL));
         net_tour_loading = v == 1;
         if (v && net_tour_slot_why(net_tour_slot))
             for (int k = 0; k < PROFILE_SAVES; k++) if (!net_tour_slot_why(k)) { net_tour_slot = k; break; }
         if (net_tour_save_loaded()) net_server.tour_difficulty = net_tour_save_loaded()->difficulty % 3;
         rebuild_page = 1;
         break;
+    case NS_PACK: net_pack_pick(v); net_pack_slot = -1; rebuild_page = 1; break;
+    case NS_PACK_FROM: net_pack_from_set(v); rebuild_page = 1; break;
     default: net_server.tour_difficulty = v; break;
     }
 }
@@ -3511,6 +3576,9 @@ typedef struct {
     int kill_cam;                               /* the host's final kill cam for everyone: 1 + its shots (1 off, 2-4: 1-3) */
     int tour_level;                             /* Co-op Tournament: the level it starts at (a saved one's; 0 or 1: level 1) */
     int tour_custom;                            /* Co-op Tournament: a custom one (vt, vt_arena, vt_enemies its stages) */
+    char tour_pack[40];                         /* (tour_custom 2) a Mod Tournament: the pack's uid, whose cars are driven */
+    int tour_pack_cars, tour_pack_level;        /* (bit 0 the players any car, bit 1 the computer), the stage it starts at */
+    int8_t tour_pack_skin[4];                   /* a saved one's players' looks (the server's list's index; -1 theirs) */
     int lag_wait;                               /* the host's Laggy players (0 PLAY ON, 1 WAIT): the lobby shows it */
     int visibility;                             /* the host's Public (0) or Private (1): a private server is Unranked */
     int coop_ranked;                            /* the host's Ranked for Co-op Tournament and Survival */
@@ -3594,6 +3662,7 @@ static int net_driver_ok(int car)
 {
     Lobby *l = netplay_lobby();
     if (!l || car < 0 || car > TOUR_DARK_TOOTH) return 1;
+    if (net_pack_live) return ui_pack_look(car) >= 0; /* (a Mod Tournament: its own cars, or any) */
     const LobbyView *v = lobby_view(l);
     const NetSettings *ns = v->settings_len == (int)sizeof(NetSettings) ? (const NetSettings *)v->settings : NULL;
     const GameType *gt = lobby_is_host(l) ? battle_match_type() : ns ? &ns->type : NULL;
@@ -3818,21 +3887,38 @@ static void net_send_settings(void) /* (host) the game as it is now; (a dedicate
     s.countdown = net_countdown;
     s.story_n = net_story_n;
     s.tour_dec_n = net_tour_dec.n, s.tour_dec_level = net_tour_dec.level, s.tour_dec_kind = net_tour_dec.kind, s.tour_dec = net_tour_dec.choice;
-    s.tour_custom = net_server.game == NET_GAME_TOURNAMENT && net_tour_custom;
+    s.tour_custom = net_server.game == NET_GAME_TOURNAMENT ? net_tour_custom : 0;
+    int packed = s.tour_custom == TOUR_PACK && net_pack_open(net_pack_uid);
+    memset(s.tour_pack_skin, -1, sizeof s.tour_pack_skin);
+    if (s.tour_custom == TOUR_PACK) {
+        snprintf(s.tour_pack, sizeof s.tour_pack, "%s", net_pack_uid);
+        s.tour_pack_cars = pack_cars_all[0] | pack_cars_all[1] << 1;
+        s.tour_pack_level = net_pack_save(net_pack_slot) ? net_pack_save(net_pack_slot)->level : net_pack_level;
+        memcpy(s.tour_pack_skin, net_pack_skin, sizeof s.tour_pack_skin);
+    }
     if (net_server.game == NET_GAME_VERSUS || s.tour_custom) { /* (the random ones rolled here: every machine plays the same) */
         battle_tour_versus(net_server.game == NET_GAME_VERSUS); /* (Versus: its own setup; a custom co-op tournament the
                                                                   * Custom Tournament's) */
         s.vt = *battle_tour();
-        battle_tour_versus(net_hosting_versus());
-        static int rolled_arena[TOUR_STAGES_MAX], rolled_enemies[TOUR_STAGES_MAX], rolled;
-        if (!rolled || !netplay_in_match()) { /* (a match on: as it started) */
-            for (int i = 0; i < TOUR_STAGES_MAX; i++) {
-                rolled_arena[i] = s.vt.stage[i].arena ? s.vt.stage[i].arena : arena_random();
-                rolled_enemies[i] = !s.tour_custom ? net_server.fixed_cpus /* (CPU only; CPU / Open added at the start: versus_begin) */
-                                  : s.vt.stage[i].enemies ? s.vt.stage[i].enemies : 3 + (int)SDL_rand(5); /* (co-op: Random 3..7) */
-            }
-            rolled = 1;
+        if (packed) { /* (a Mod Tournament: its own stages) */
+            pack_difficulty = net_server.tour_difficulty % 3;
+            pack_tour_make(&s.vt);
         }
+        battle_tour_versus(net_hosting_versus());
+        static int rolled_arena[TOUR_STAGES_MAX], rolled_enemies[TOUR_STAGES_MAX], rolled_of[TOUR_STAGES_MAX][3], rolled;
+        for (int i = 0; i < TOUR_STAGES_MAX; i++) { /* (a match on: as it started; the lobby: once, and again when that stage's
+                                                     * row changes. Each send rolled anew, the lobby's stages changed all the
+                                                     * time, every change sent to everyone) */
+            int of[3] = {i < s.vt.stages ? 1 + s.vt.stage[i].arena : 0, s.vt.stage[i].enemies, s.tour_custom};
+            if (netplay_in_match() || (rolled && !memcmp(of, rolled_of[i], sizeof of))) continue;
+            memcpy(rolled_of[i], of, sizeof of);
+            rolled_arena[i] = s.vt.stage[i].arena ? s.vt.stage[i].arena : i < s.vt.stages ? arena_random() : 0;
+            if (packed && i && pack_boss_level[i]) rolled_arena[i] = rolled_arena[i - 1]; /* (a boss's: his stage's) */
+            rolled_enemies[i] = s.vt.stage[i].enemies ? s.vt.stage[i].enemies : 3 + (int)SDL_rand(5); /* (co-op: Random 3..7) */
+        }
+        rolled = !netplay_in_match(); /* (the next time in the lobby: new ones) */
+        if (!s.tour_custom) for (int i = 0; i < TOUR_STAGES_MAX; i++) rolled_enemies[i] = net_server.fixed_cpus; /* (CPU only; CPU /
+                                                                             * Open added at the start: versus_begin) */
         memcpy(s.vt_arena, rolled_arena, sizeof s.vt_arena);
         memcpy(s.vt_enemies, rolled_enemies, sizeof s.vt_enemies);
     }
@@ -3863,6 +3949,7 @@ static void net_send_settings(void) /* (host) the game as it is now; (a dedicate
         int lvl = netplay_in_match() ? mem_r8(&M.cpu, GA(0x8016475Cu) + 24) : net_tour_load_level();
         snprintf(li.type, sizeof li.type, "LEVEL %d", lvl >= 1 && lvl <= 8 ? lvl : 1);
         if (s.tour_custom) snprintf(li.type, sizeof li.type, "CUSTOM, %d STAGES", s.vt.stages);
+        if (packed) snprintf(li.type, sizeof li.type, "%s", mods_get(pack_mod)->name);
     }
     li.max = (uint8_t)net_room();
     li.game = (uint8_t)net_server.game;
@@ -3901,10 +3988,11 @@ static uint32_t net_owner_hash(void)
     OH(battle_match_type(), sizeof(GameType));
     OH(net_server.name, sizeof net_server.name);
     OH(net_server.password, sizeof net_server.password);
+    OH(net_pack_uid, sizeof net_pack_uid);
     int w[] = {net_server.game, net_server.max_players, net_server.bots, net_server.visibility, net_server.voice,
                net_server.tour_difficulty, net_server.fixed_cpus, net_server.team_mode, net_server.lag_wait,
                net_server.coop_ranked, net_owner_kept.kill_cam, survival_arena, survival_boss_pick, net_tour_custom,
-               net_pl.on, net_pl.vote, net_pl.n, net_pl.first};
+               net_pack_slot, pack_cars_all[0], pack_cars_all[1], net_pl.on, net_pl.vote, net_pl.n, net_pl.first};
     OH(w, sizeof w);
     for (int i = 0; i < net_pl.n && i < NET_PLAYLIST_MAX; i++) { OH(&net_pl.e[i].match, sizeof(MatchSetup)); OH(&net_pl.e[i].type, sizeof(GameType)); }
 #undef OH
@@ -3930,6 +4018,11 @@ static void net_take_settings(const NetSettings *s) /* the game of these setting
     survival_arena = s->survival_arena;
     survival_boss_pick = s->survival_boss;
     net_tour_custom = s->tour_custom;
+    if (s->tour_custom == TOUR_PACK) { /* (a Mod Tournament) */
+        snprintf(net_pack_uid, sizeof net_pack_uid, "%s", s->tour_pack);
+        pack_cars_all[0] = s->tour_pack_cars & 1, pack_cars_all[1] = s->tour_pack_cars >> 1 & 1;
+        net_pack_level = s->tour_pack_level;
+    }
 }
 /* (a dedicated server, each lobby frame) its owner's asks: their settings as its own (then sent to everyone as the
  * server's), Start (the countdown, or its stop) */
@@ -4230,6 +4323,35 @@ static uint64_t net_test_start_at; /* (tests: TM2PC_NET_TEST_MIGRATE_START, a ne
 static int net_host_start(void);   /* (below) */
 static int pool_claiming;          /* (a dedicated server being taken, below) */
 static int pool_frame(Lobby *l, int st);
+/* (every machine, each lobby frame) the server's game a Mod Tournament: its pack read, its cars the ones to choose from.
+ * net_pack_open: the pack of that uid, here and on: 1 */
+static int net_pack_open(const char *uid)
+{
+    static int read_mod = -1, read_gen = -1;
+    if (!uid[0]) return 0;
+    int k = -1;
+    for (int i = 0; i < mods_count() && k < 0; i++)
+        if (mods_get(i)->kind == MOD_TOURNAMENT && mods_get(i)->ok && mod_on(mods_get(i)) && !strcmp(mods_get(i)->uid, uid)) k = i;
+    if (k < 0) return 0;
+    if (read_mod != k || read_gen != mods_generation() || pack_mod != k || !pack.levels) {
+        if (!mods_tour_pack(k, &pack)) return 0;
+        pack_mod = read_mod = k;
+        read_gen = mods_generation();
+    }
+    return 1;
+}
+static void net_pack_sync(void)
+{
+    Lobby *l = netplay_lobby();
+    const LobbyView *v = l ? lobby_view(l) : NULL;
+    const NetSettings *ns = v && !net_in_charge() && v->settings_len == (int)sizeof(NetSettings) ? (const NetSettings *)v->settings : NULL;
+    int on = net_in_charge() ? net_server.game == NET_GAME_TOURNAMENT && net_tour_custom == TOUR_PACK
+                             : ns && ns->game == NET_GAME_TOURNAMENT && ns->tour_custom == TOUR_PACK;
+    net_pack_live = on && net_pack_open(net_in_charge() ? net_pack_uid : ns->tour_pack);
+    if (!net_pack_live) return;
+    if (ns) pack_cars_all[0] = ns->tour_pack_cars & 1, pack_cars_all[1] = ns->tour_pack_cars >> 1 & 1;
+    pack_players_cars();
+}
 static int net_sync(void)
 {
     Lobby *l = netplay_lobby();
@@ -4425,8 +4547,14 @@ static int net_sync(void)
     }
     { /* a car the host's Drivers rows have off (chosen before the host turned it off): Random, the lobby's random car at
        * the start (the user's 2026-11-27) */
-        for (int p = 0; p < play_players && p < 4; p++)
-            if (!net_driver_ok(net_car[p])) {
+        net_pack_sync();
+        for (int p = 0; p < play_players && p < 4; p++) {
+            int look = mod_is_look(net_skin[p]) && mod_car_base(net_skin[p]) == net_car[p] ? net_skin[p] : net_car[p];
+            if (net_pack_live && net_car[p] >= 0 && ui_pack_look(look) >= 0) { /* (a Mod Tournament: the car's look in it) */
+                if (ui_pack_look(look) != look) net_skin[p] = ui_pack_look(look);
+                continue;
+            }
+            if (!net_driver_ok(net_car[p]) || (net_pack_live && net_car[p] >= 0)) {
                 char line[96];
                 snprintf(line, sizeof line, "%s is off on this server: %s gets a random car.", profile_character_name(net_car[p]),
                          player_name(p));
@@ -4434,6 +4562,7 @@ static int net_sync(void)
                 net_car[p] = -1;
                 net_skin[p] = -1;
             }
+        }
     }
     for (int p = 0; p < play_players && p < 4; p++) { /* this PC's players' choices */
         int car = net_car[p], team = net_teams() && net_team_pick[p] >= 0 ? net_team_pick[p] : LOBBY_TEAM_KEEP, ready = net_ready[p];
@@ -4573,7 +4702,7 @@ static int net_launch(void)
         net_match_game = game;
         net_match_difficulty = (host ? net_server.tour_difficulty : ns.tour_difficulty) % 3;
         net_match_level = host ? net_tour_load_level() : ns.tour_level >= 1 && ns.tour_level <= 8 ? ns.tour_level : 1;
-        net_match_custom = game == NET_GAME_TOURNAMENT && (host ? net_tour_custom : ns.tour_custom);
+        net_match_custom = game == NET_GAME_TOURNAMENT ? (host ? net_tour_custom : ns.tour_custom) : 0;
         if (game == NET_GAME_SURVIVAL && !host) { /* (Survival: the host's arena and boss) */
             survival_arena = ns.survival_arena;
             survival_boss_pick = ns.survival_boss;
@@ -5602,6 +5731,42 @@ static int net_host_start(void)
         for (int s = 0; s < humans; s++) cars[s] = (int8_t)sv->cars[map[s]]; /* (each in their saved car) */
         fprintf(stderr, "network: saved tournament (slot %d), level %d\n", net_tour_load + 1, sv->level);
     }
+    memset(net_pack_skin, -1, sizeof net_pack_skin);
+    if (net_server.game == NET_GAME_TOURNAMENT && net_tour_custom == TOUR_PACK) { /* a Mod Tournament: all of it here; a saved
+                                                                              * one's players in their cars */
+        const char *missing = net_pack_open(net_pack_uid) ? pack_missing() : "the tournament's mod";
+        if (missing) {
+            char line[160];
+            snprintf(line, sizeof line, "No start: %s is off or not here (Options, Mods).", missing);
+            fprintf(stderr, "network: no start: the Mod Tournament lacks %s\n", missing);
+            net_chat_add("SERVER", line);
+            return NET_REBUILD;
+        }
+        const ProfileSave *sv = net_pack_save(net_pack_slot);
+        if (sv) {
+            char names[SES_MAX_NODES][32];
+            unsigned char ids[SES_MAX_NODES][8];
+            int map[PROFILE_SAVE_PLAYERS], h = 0;
+            for (int k = 0; k < no; k++)
+                for (int n = order[k], i = 0; i < v->m[n].count && h < SES_MAX_NODES; i++, h++) {
+                    snprintf(names[h], sizeof names[h], "%s", v->m[n].p[i].name);
+                    memcpy(ids[h], v->m[n].p[i].online_id, 8);
+                }
+            if (humans > PROFILE_SAVE_PLAYERS ||
+                !save_seat_match(sv, humans, (const char (*)[32])names, (const unsigned char (*)[8])ids, map)) {
+                char who[160], line[220];
+                save_who_text(sv, who, sizeof who);
+                snprintf(line, sizeof line, "The saved tournament is for %s: all of them, and only them.", who);
+                net_chat_add("SERVER", line);
+                return NET_REBUILD;
+            }
+            for (int s = 0; s < humans; s++) {
+                cars[s] = (int8_t)sv->cars[map[s]];
+                net_pack_skin[s] = (int8_t)lobby_mods_skin_index(saved_skin_number(sv->skin[map[s]], sv->cars[map[s]]));
+            }
+            fprintf(stderr, "network: saved Mod Tournament (slot %d), stage %d\n", net_pack_slot + 1, sv->level);
+        }
+    }
     net_send_settings();
     int netplay_input_delay(void); /* net/game_tm2.c: rollback's 1 step, lockstep's 2 */
     lobby_start(l, (uint32_t)SDL_rand(1 << 30), netplay_input_delay(), cars);
@@ -5859,6 +6024,10 @@ static int net_action(int act, int arg)
                     net_server.game = atoi(getenv("TM2PC_NET_GAME"));
                     if (net_server.game != NET_GAME_CHALLENGE && net_server.max_players > 4) net_server.max_players = 4;
                     if (getenv("TM2PC_NET_TOUR_CUSTOM")) net_tour_custom = 1; /* (tests: a custom co-op tournament) */
+                    if (getenv("TM2PC_NET_TOUR_PACK")) { /* tests: the first Mod Tournament (2: from the first save of it) */
+                        set_net_server(NS_TOUR_MODE, 3);
+                        set_net_server(NS_PACK_FROM, atoi(getenv("TM2PC_NET_TOUR_PACK")) - 1);
+                    }
                     if (getenv("TM2PC_NET_COOP_RANKED")) net_server.coop_ranked = 1; /* (tests: the host's Ranked on) */
                 }
                 if (getenv("TM2PC_NET_PLAYLIST")) { /* tests: a playlist of N: the server's match on arenas 1..N */
@@ -6515,10 +6684,50 @@ static void build(PageId page)
             else snprintf(net_tour_load_text[k], sizeof net_tour_load_text[0], "SLOT %d (EMPTY)", k + 1);
             net_tour_load_values[k] = net_tour_load_text[k];
         }
-        static const char *const new_load[3] = {"NEW", "LOAD", "CUSTOM"};
-        add_choice("Tournament", "NEW: from level 1. LOAD: one saved online, same players and cars (only with such a save). CUSTOM: your own stages.",
-                   get_net_server, set_net_server, NS_TOUR_MODE, new_load, 3);
+        static const char *const new_load[4] = {"NEW", "LOAD", "CUSTOM", "MOD"};
+        int packs[NET_PACKS_MAX], packs_n = net_packs(packs);
+        if (net_tour_custom == TOUR_PACK && !packs_n) net_tour_custom = 0; /* (its mod off since) */
+        add_choice("Tournament", packs_n ? "NEW, LOAD (one saved online), CUSTOM (your own stages), or MOD (a Mod Tournament)."
+                   : "NEW: from level 1. LOAD: one saved online, same players and cars (only with such a save). CUSTOM: your own stages.",
+                   get_net_server, set_net_server, NS_TOUR_MODE, new_load, packs_n ? 4 : 3);
         static char slot_desc[240];
+        if (net_tour_custom == TOUR_PACK) { /* a Mod Tournament: which, from where, whose cars */
+            static const char *pack_names[NET_PACKS_MAX], *from_values[1 + PROFILE_PACK_SAVES];
+            static char from_text[1 + PROFILE_PACK_SAVES][32], pack_desc[200];
+            for (int i = 0; i < packs_n; i++) pack_names[i] = mods_get(packs[i])->name;
+            const char *missing = net_pack_open(net_pack_uid) ? pack_missing() : NULL;
+            if (missing) snprintf(pack_desc, sizeof pack_desc, "Turn on %s first (Options, Mods).", missing);
+            else snprintf(pack_desc, sizeof pack_desc, "%d stages, played together. The others need its mods too.", pack.levels);
+            add_choice("Mod tournament", pack_desc, get_net_server, set_net_server, NS_PACK, pack_names, packs_n);
+            int from_n = 1, saved;
+            snprintf(from_text[0], sizeof from_text[0], "STAGE 1");
+            for (int k = 0; k < PROFILE_PACK_SAVES; k++)
+                if (net_pack_save(k)) snprintf(from_text[from_n++], sizeof from_text[0], "SLOT %d (STAGE %d)", k + 1, net_pack_save(k)->level);
+            for (int i = 0; i < from_n; i++) from_values[i] = from_text[i];
+            saved = net_pack_from(NULL) > 0;
+            if (from_n == 1) add_locked("Start from", "Save between stages to go on from there another time.", "STAGE 1");
+            else {
+                if (saved) {
+                    char who[160];
+                    save_who_text(net_pack_save(net_pack_slot), who, sizeof who);
+                    snprintf(slot_desc, sizeof slot_desc, "Saved with %s: the same players, in their cars.", who);
+                }
+                add_choice("Start from", saved ? slot_desc : "Its first stage, or one of your online saves.", get_net_server,
+                           set_net_server, NS_PACK_FROM, from_values, from_n);
+            }
+            if (saved) {
+                add_locked("Difficulty", "The saved tournament's.", difficulty_values[net_server.tour_difficulty % 3]);
+                add_locked("Player cars", "The saved tournament's.", pack_cars_values[pack_cars_all[0]]);
+                add_locked("Enemy cars", "The saved tournament's.", pack_cars_values[pack_cars_all[1]]);
+            } else {
+                add_choice("Difficulty", "How the computer cars fight.", get_net_server, set_net_server, NS_TOUR_DIFFICULTY, difficulty_values, 3);
+                add_choice("Player cars", "The cars the players can pick.", get_pack_cars, set_pack_cars, 0, pack_cars_values, 2);
+                add_choice("Enemy cars", "The cars you fight.", get_pack_cars, set_pack_cars, 1, pack_cars_values, 2);
+            }
+            add_page("Done", PAGE_ACTION, "Back to the server's settings.");
+            rows[row_count - 1].act = ACT_NET_BACK;
+            break;
+        }
         if (net_tour_custom) { /* a custom co-op tournament: the Custom Tournament page's stages, the co-op tournament's lives */
             add_page("Stages", PAGE_CUSTOM_TOUR, "Its arenas, enemies, bosses and difficulty (the Custom Tournament page).");
             add_locked("Lives", "As the tournament's: 2 players 3 each, 3 players 2 each, 4 players 1 each. Players out come "
@@ -9914,11 +10123,14 @@ static void draw_lobby_screen(const View *v, int sel, int online)
     }
     int vs_coop = vs && net_server.game == NET_GAME_TOURNAMENT;
     if (vs_coop) snprintf(head[0], sizeof head[0], "CUSTOM CO-OP TOURNAMENT");
+    int vs_pack = vs_coop && vs->tour_custom == TOUR_PACK && net_pack_live; /* (a Mod Tournament: its name) */
+    if (vs_pack) snprintf(head[0], sizeof head[0], "%s", mods_get(pack_mod)->name);
     if (vs) { /* (the stages under the card, each its arena and its bosses; beside the card the tournament's counts) */
-        int st = vs->vt.stages >= TOUR_STAGES_MIN && vs->vt.stages <= TOUR_STAGES_MAX ? vs->vt.stages : TOUR_STAGES_MAX;
+        int st = vs->vt.stages >= (vs_pack ? 1 : TOUR_STAGES_MIN) && vs->vt.stages <= TOUR_STAGES_MAX ? vs->vt.stages : TOUR_STAGES_MAX;
         int a0 = vs->vt_arena[0];
-        if (a0 >= 0 && a0 < BATTLE_ARENAS + 1 + BATTLE_SECRET_ARENAS) arena = a0;
-        snprintf(head[nh++], sizeof head[0], "STAGES: %d", st);
+        if (a0 >= 0 && (vs_pack || a0 < BATTLE_ARENAS + 1 + BATTLE_SECRET_ARENAS)) arena = a0;
+        if (vs_pack && vs->tour_pack_level > 1) snprintf(head[nh++], sizeof head[0], "STAGES: %d, FROM %d", pack.levels, vs->tour_pack_level);
+        else snprintf(head[nh++], sizeof head[0], "STAGES: %d", vs_pack ? pack.levels : st);
         if (vs_coop) snprintf(head[nh++], sizeof head[0], "LIVES: AS THE TOURNAMENT'S"); /* (2 players 3, 3 players 2, 4 players 1) */
         else if (vs->vt_enemies[0] > 0) snprintf(head[nh++], sizeof head[0], "COMPUTER CARS: %d", vs->vt_enemies[0]);
         else snprintf(head[nh++], sizeof head[0], "COMPUTER CARS: NONE");
@@ -9928,8 +10140,15 @@ static void draw_lobby_screen(const View *v, int sel, int online)
             snprintf(head[nh++], sizeof head[0], "LIVES: %d", 1 + (vs->vt.versus_lives >= 0 && vs->vt.versus_lives <= TOUR_VERSUS_LIVES_MAX ? vs->vt.versus_lives : 0));
         if (!vs_coop && vs->vt.versus_sudden > 0 && nh < 8)
             snprintf(head[nh++], sizeof head[0], "SUDDEN DEATH: %s", sudden_values[step_of(sudden_steps, SUDDEN_STEPS, vs->vt.versus_sudden)]);
-        for (int i = 0; i < st && nl < 40; i++) {
+        for (int i = 0, level = 0; i < st && nl < 40; i++) {
             int a = vs->vt_arena[i], b = vs->vt.stage[i].bosses;
+            if (vs_pack) { /* (its own numbers; a boss's own stage by his name) */
+                if (level && vs->vt.stage[i].boss[0] >= 0 && a == vs->vt_arena[i - 1] && vs->vt_enemies[i] == b)
+                    snprintf(lines[nl++], sizeof lines[0], "     BOSS: %s", car_label(vs->vt.stage[i].boss[0]));
+                else snprintf(lines[nl++], sizeof lines[0], "%d  %s, %d CAR%s", ++level, a ? arena_name(a) : "RANDOM",
+                              vs->vt_enemies[i], vs->vt_enemies[i] == 1 ? "" : "S");
+                continue;
+            }
             const char *an = a ? arena_name(a) : "RANDOM";
             char boss[24] = "";
             if (b > 0) {
@@ -13648,10 +13867,22 @@ static struct {
     int versus;                        /* an online Versus Tournament: the players against each other, 1 life a stage,
                                         * points by place (vplus/fixes.c vp_versus_score), a player drives the boss */
     int car[16];                       /* (versus) each human's own car (a boss stage's driver gets the boss's) */
-    int pack;                          /* a tournament pack's (Local Play): its setup is battle_tour(), its opponents and
+    unsigned seed, rolls;              /* (an online pack's) its computer cars' random picks, the same on every machine: the
+                                        * match's seed, the stages played so far */
+    int pack;                          /* a tournament pack's: its setup is battle_tour(), its opponents and
                                         * endings the pack's */
 } trun;
 static int tour_running(void) { return trun.on; }
+static int pack_tour_live(void) { return trun.on && trun.pack; }
+/* (online) the next random picks the same on every machine, whatever else rolled a number on one since the last stage */
+static void pack_online_seed(void)
+{
+    uint64_t x = (uint64_t)trun.seed << 32 ^ ++trun.rolls * 0x9E3779B97F4A7C15ull; /* (mixed: seeds close to each other roll
+                                                                             * the same first number) */
+    x = (x ^ x >> 30) * 0xBF58476D1CE4E5B9ull;
+    x = (x ^ x >> 27) * 0x94D049BB133111EBull;
+    SDL_srand(x ^ x >> 31);
+}
 static void carry_clear(void);
 static int pack_stage_now(void) { return trun.stage >= 0 && trun.stage < TOUR_STAGES_MAX && !trun.duel ? trun.stage : 0; }
 static CustomTour versus_tour;         /* (versus) the host's setup */
@@ -13850,7 +14081,11 @@ static void tour_stage_end(int r, int mode)
         int can_save = profile_signed_in(); /* (in player 1's profile, as the game's) */
         pack_stage_message(trun.arena[trun.stage + 1]);
         pack_msg_shown = 1;
-        for (;;) {
+        if (online) { /* (the host chooses, the others wait, as after a level of the co-op tournament) */
+            int choice = net_tour_choose(100 + trun.stage, 0);
+            chosen = choice != TOUR_DEC_CONTINUE;
+            if (choice < 0) tour_left_server = 1;
+        } else for (;;) {
             pack_stage_menu_y(172); /* (under Prepare for / the arena, 120 and 140) */
             int pick = tournament_menu("", can_save ? with_save : items, can_save ? 3 : 2);
             pack_stage_menu_y(140);
@@ -13864,7 +14099,7 @@ static void tour_stage_end(int r, int mode)
         menu_keep_frame = 1;
         tournament_menu(results_title_tour, finish, 1);
     }
-    if (last && trun.pack && !online && !replay_playing()) { /* the winner's ending (the final battle's, if one is left) */
+    if (last && trun.pack && !replay_playing()) { /* the winner's ending (the final battle's, if one is left) */
         int h = 0, ai = -1;
         if (!trun.duel || (vp_duo_winner(&h, &ai) && h >= 0)) pack_tour_won(h);
     }
@@ -14082,7 +14317,8 @@ static CustomTour coop_tour;
 static void coop_custom_begin(const NetSettings *ns)
 {
     coop_tour = ns->vt;
-    if (coop_tour.stages < TOUR_STAGES_MIN || coop_tour.stages > TOUR_STAGES_MAX) coop_tour.stages = TOUR_STAGES_MAX;
+    if (coop_tour.stages < (ns->tour_custom == TOUR_PACK ? 1 : TOUR_STAGES_MIN) || coop_tour.stages > TOUR_STAGES_MAX)
+        coop_tour.stages = TOUR_STAGES_MAX; /* (a Mod Tournament: as few as it has) */
     battle_tour_override(&coop_tour);
     memset(&trun, 0, sizeof trun);
     carry_clear(); /* (a new tournament: nothing carried in) */
@@ -14093,6 +14329,33 @@ static void coop_custom_begin(const NetSettings *ns)
         trun.enemies[i] = ns->vt_enemies[i] > 0 ? ns->vt_enemies[i] : 3;
     }
     for (int p = 0; p < 4; p++) trun.lives[p] = tour_start_lives();
+    memset(&net_tour_dec, 0, sizeof net_tour_dec); /* (the host's choices and screens: none yet, a last tournament's forgotten) */
+    net_story_n = story_idx = 0;
+    const LobbyView *lv = netplay_lobby() ? lobby_view(netplay_lobby()) : NULL;
+    if (ns->tour_custom == TOUR_PACK && net_pack_open(ns->tour_pack)) { /* a Mod Tournament: its boss stages, its cars, the
+                                                                         * stage it starts at, each player's look in it */
+        static CustomTour own;
+        trun.pack = 1;
+        trun.seed = lv ? lv->start.seed : 1;
+        pack_cars_all[0] = ns->tour_pack_cars & 1, pack_cars_all[1] = ns->tour_pack_cars >> 1 & 1;
+        pack_difficulty = coop_tour.difficulty;
+        int8_t skins[4];
+        memcpy(skins, ns->tour_pack_skin, sizeof skins);
+        int from = ns->tour_pack_level;
+        pack_tour_make(&own); /* (pack_boss_level; the stages are the host's) */
+        pack_players_cars();
+        for (int i = 0, level = 0; i < trun.n; i++) {
+            level += !pack_boss_level[i];
+            if (level == from) { trun.stage = i; break; }
+        }
+        for (int h = 0; h < 4 && h < play_players; h++) {
+            int look = lobby_mods_skin_number(skins[h]);
+            if (look >= 0) lobby_skin[h] = look;
+            if (lobby_number(h) < 0x20 && ui_pack_look((int)lobby_number(h)) >= 0x20) lobby_skin[h] = ui_pack_look((int)lobby_number(h));
+        }
+        fprintf(stderr, "tournament pack: %s online, stage %d, cars %d\n", mods_get(pack_mod)->name, from, ns->tour_pack_cars);
+    }
+    if (netplay_lobby() && lobby_is_host(netplay_lobby())) net_send_settings();
     tour_stage_setup();
     netplay_each_battle(1); /* (each stage from the host's state) */
     fprintf(stderr, "custom co-op tournament: %d stages, %d players, %d lives, %s\n", trun.n, play_players, tour_start_lives(),
@@ -15347,7 +15610,9 @@ static void net_play(CPU *c, int resume)
             }
             {
                 const LobbyView *lv = netplay_lobby() ? lobby_view(netplay_lobby()) : NULL;
-                for (int h = 2; h < 16; h++) mod_cars_human_number(h, lv && h < play_players ? lobby_mods_skin_number(lv->start.skin[h]) : -1);
+                for (int h = 2; h < 16; h++)
+                    mod_cars_human_number(h, lv && h < play_players ? (h < 4 && net_match_custom == TOUR_PACK ? lobby_skin[h]
+                                                                       : lobby_mods_skin_number(lv->start.skin[h])) : -1);
             }
             for (int p = 0; p < play_players && p < 2; p++) guest_call(GA(0x801378A4u), S, (uint32_t)p, lobby_number(p), 0);
             if (trun.versus) versus_cars(); /* (a boss stage first: its driver's car) */
@@ -18413,7 +18678,7 @@ static uint16_t pm_prev[4]; /* (the online menu's held buttons, below) */
 static int pm_test_open; /* tests: TM2PC_TEST_STORY_MENU=N, the online menu opened after story screen N */
 static void story_wait(void (*draw)(int mode))
 {
-    int online = net_tour_on && netplay_in_match();
+    int online = (net_tour_on || net_custom_coop()) && netplay_in_match();
     story_idx++;
     draw(0);
     for (int f = 0; f < STORY_MIN; f++) { rt_vblank(); if (online) netplay_poll(); }
@@ -18810,19 +19075,12 @@ static int tour_wait_poll(void) /* (a machine waiting, each frame) the host's ch
     }
     return -1;
 }
-static void net_tour_save(void) /* (host) SAVE between levels: the next level, every player's car, profile online and name */
+static void save_online_who(void) /* the save being made: an online one, its players' names and profiles online */
 {
-    const uint32_t S = SETTINGS_BLOCK;
     Lobby *l = netplay_lobby();
     if (!l) return;
     const LobbyView *v = lobby_view(l);
-    saving.active = 1;
-    saving.saved = 0;
     saving.online = 1;
-    saving.level = mem_r8(&M.cpu, S + 24);
-    saving.players = play_players < 1 ? 1 : play_players > PROFILE_SAVE_PLAYERS ? PROFILE_SAVE_PLAYERS : play_players;
-    for (int p = 0; p < saving.players; p++) saving.cars[p] = p >= 2 ? four_car_of(p) : (int8_t)mem_r8(&M.cpu, S + 8 + (uint32_t)p);
-    saving.difficulty = mem_r8(&M.cpu, S + 36);
     memset(saving.who, 0, sizeof saving.who);
     memset(saving.ids, 0, sizeof saving.ids);
     for (int n = 0; n < SES_MAX_NODES; n++) /* (each human's profile online, by the start's order) */
@@ -18832,6 +19090,19 @@ static void net_tour_save(void) /* (host) SAVE between levels: the next level, e
             snprintf(saving.who[h], sizeof saving.who[h], "%s", v->m[n].p[i].name);
             memcpy(saving.ids[h], v->m[n].p[i].online_id, 8);
         }
+}
+static void net_tour_save(void) /* (host) SAVE between levels: the next level, every player's car, profile online and name */
+{
+    const uint32_t S = SETTINGS_BLOCK;
+    if (!netplay_lobby()) return;
+    saving.active = 1;
+    saving.saved = 0;
+    saving.online = 1;
+    saving.level = mem_r8(&M.cpu, S + 24);
+    saving.players = play_players < 1 ? 1 : play_players > PROFILE_SAVE_PLAYERS ? PROFILE_SAVE_PLAYERS : play_players;
+    for (int p = 0; p < saving.players; p++) saving.cars[p] = p >= 2 ? four_car_of(p) : (int8_t)mem_r8(&M.cpu, S + 8 + (uint32_t)p);
+    saving.difficulty = mem_r8(&M.cpu, S + 36);
+    save_online_who();
     from_title = 0;
     save_bank = 0;
     if (getenv("TM2PC_TEST_TOUR_SAVE")) { /* tests: into slot N, no page */
@@ -18860,7 +19131,7 @@ static int net_tour_choose(int level, int kind)
             int choice;
             for (;;) {
                 static const char *const won_save[3] = {"CONTINUE", "SAVE", "EXIT"};
-                int can_save = !kind && !net_custom_coop() && profile_signed_in() && play_players <= PROFILE_SAVE_PLAYERS; /* (in the host's profile) */
+                int can_save = !kind && (!net_custom_coop() || trun.pack) && profile_signed_in() && play_players <= PROFILE_SAVE_PLAYERS; /* (in the host's profile) */
                 menu_items_y = kind ? 140 : 172;
                 menu_note_y = 100;
                 int pick = tournament_menu(kind ? "GAME OVER" : "", kind ? lost : can_save ? won_save : won, can_save ? 3 : 2);
@@ -18868,7 +19139,7 @@ static int net_tour_choose(int level, int kind)
                 menu_note_y = 205;
                 static int test_saved; /* tests: TM2PC_TEST_TOUR_SAVE, each level's SAVE taken by itself (once a level) */
                 if (can_save && test_saved != level && getenv("TM2PC_TEST_TOUR_SAVE")) test_saved = level, pick = 1;
-                if (can_save && pick == 1) { net_tour_save(); menu_keep_frame = 1; continue; }
+                if (can_save && pick == 1) { if (trun.pack) pack_tour_save(trun.stage + 1); else net_tour_save(); menu_keep_frame = 1; continue; }
                 if (can_save && pick == 2) pick = 1;
                 if (pick == 0) { choice = kind ? TOUR_DEC_RESTART : TOUR_DEC_CONTINUE; break; }
                 if (tour_sure()) { choice = kind ? TOUR_DEC_QUIT : TOUR_DEC_EXIT; break; }
@@ -18924,9 +19195,19 @@ static void pack_tour_save(int stage)
     for (int p = 0; p < saving.players; p++) saving.cars[p] = p >= 2 ? four_car_of(p) : (int8_t)mem_r8(&M.cpu, S + 8 + (uint32_t)p);
     saving.difficulty = pack_difficulty;
     for (int p = 0; p < saving.players; p++) snprintf(saving.who[p], sizeof saving.who[p], "%s", local_seat_name(p));
+    if (netplay_in_match()) save_online_who(); /* (a server's players, by their profiles online) */
     from_title = 0;
     save_bank = PROFILE_SAVES;
-    run(PAGE_LOAD);
+    if (netplay_in_match() && getenv("TM2PC_TEST_TOUR_SAVE")) { /* tests: into slot N, no page */
+        int slot = PROFILE_SAVES + atoi(getenv("TM2PC_TEST_TOUR_SAVE")) - 1;
+        saving_skins();
+        profile_set_tournament_save_who(slot, saving.level, saving.players, saving.cars, saving.difficulty, 1,
+                                        (const char (*)[32])saving.who, (const unsigned char (*)[8])saving.ids);
+        profile_set_tournament_save_skins(slot, (const char (*)[40])saving.skins);
+        pack_save_mark(slot);
+        saving.saved = slot - PROFILE_SAVES + 1;
+        fprintf(stderr, "tournament: saved in slot %d (stage %d, online)\n", saving.saved, saving.level);
+    } else run(PAGE_LOAD);
     saving.active = 0;
     script = saved_script;
     if (saving.saved && settings_game.menu_sounds) guest_call(GA(0x800D3334u), 0x1D, 0, 0, 99); /* (the select boom) */

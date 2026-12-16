@@ -300,8 +300,9 @@ Local Play > Tournament gains two entries:
 - **Mod Tournament** (tournament packs, `mods/tournaments/`): shown once a pack is on, with each pack under its name.
   Everything is set by the pack: the arenas in order, the enemies and bosses of each stage, the drivers the computer cars
   are drawn from, and an ending per driver. It runs as a Custom Tournament does (1 to 4 players, lives carried, the
-  final battle between the players at the end); the player sets the difficulty. Endings earned are kept in player 1's
-  profile and can be watched again on the pack's page. Built 2026-12-14; Local Play only so far.
+  final battle between the players at the end); the player sets the difficulty. Endings earned are kept in each
+  signed-in player's profile and can be watched again on the pack's page. It can be saved between stages (five slots of
+  its own). Online, a Co-op Tournament's host chooses it under Tournament: MOD; everyone needs the pack and its mods.
 
 `tournaments/<pack>/mod.ini`:
 

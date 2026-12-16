@@ -533,14 +533,14 @@ static void on_ext(void *ctx, int from, const uint8_t *d, int len)
 }
 
 /* ---- the UI's ---- */
-static int mods_on_list(LobbyMod *out) /* this PC's skins, characters and arenas that are on (arenas: their names offered
+static int mods_on_list(LobbyMod *out) /* this PC's skins, characters, tournaments and arenas that are on (arenas: their names offered
                                          * online and their files downloaded, as the cars'; Sage's Zion Park could not be
                                          * hosted, 2026-11-28) */
 {
     int n = 0;
     for (int i = 0; i < mods_count() && n < LOBBY_MODS_MAX; i++) {
         const Mod *m = mods_get(i);
-        if ((m->kind != MOD_SKIN && m->kind != MOD_CHARACTER && m->kind != MOD_ARENA) || !mod_on(m)) continue;
+        if ((m->kind != MOD_SKIN && m->kind != MOD_CHARACTER && m->kind != MOD_ARENA && m->kind != MOD_TOURNAMENT) || !mod_on(m)) continue;
         LobbyMod *e = &out[n++];
         e->kind = (uint8_t)m->kind;
         snprintf(e->id, sizeof e->id, "%s", m->id);
@@ -572,7 +572,7 @@ void lobby_mods_attach(Lobby *l)
     int on = 0; /* (more on than a server lists: said, not left out silently) */
     for (int i = 0; i < mods_count(); i++) {
         const Mod *m = mods_get(i);
-        on += (m->kind == MOD_SKIN || m->kind == MOD_CHARACTER || m->kind == MOD_ARENA) && mod_on(m);
+        on += (m->kind == MOD_SKIN || m->kind == MOD_CHARACTER || m->kind == MOD_ARENA || m->kind == MOD_TOURNAMENT) && mod_on(m);
     }
     if (on > list_n) fprintf(stderr, "mods: %d mods on, a server takes %d: the last %d left out\n", on, LOBBY_MODS_MAX, on - list_n);
 }
