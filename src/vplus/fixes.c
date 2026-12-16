@@ -3267,6 +3267,8 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
         hurt_at = -1;
         if (getenv("TM2PC_TEST_HURT")) sscanf(getenv("TM2PC_TEST_HURT"), "%d,%d,%d", &hurt_at, &hurt_h, &hurt_pct);
     }
+    if (hurt_at >= 0 && vp_round_frames() == hurt_at && hurt_h < 0) /* (H < 0: computer car -1 - H) */
+        mem_w32(&M.cpu, AI_REC(-1 - hurt_h) + 0x5A0, (uint32_t)((int16_t)mem_r16(&M.cpu, AI_REC(-1 - hurt_h) + 0x536) * hurt_pct / 100));
     if (hurt_at >= 0 && vp_round_frames() == hurt_at && hurt_h >= 0 && hurt_h < CARS_HUMANS_MAX) {
         uint32_t rec = HUMAN_REC(hurt_h);
         int max_hp = (int16_t)mem_r16(&M.cpu, rec + 0x186);
@@ -6028,13 +6030,37 @@ static int slot_alive(int slot)
 /* And a car never flees twice in a row: a flee roll as a flee ends hunts instead, so a hurt car runs for one flee time,
  * then goes back on the offensive (the user's 2026-10-31: some matches might never end). */
 void F_800E8A84_orig(CPU *c);
+/* And a car that stays far from its target (HIDE_FAR units) for HIDE_TICKS comes out and fights until it is near
+ * (HIDE_NEAR): the last car of a TM1 stage kept away for 15 minutes (the user's playtest, 2026-12-16: "after a minute or
+ * two of hiding"). In game ticks, 60 a second, a car's own count. */
+enum { HIDE_FAR = 2400, HIDE_NEAR = 1200, HIDE_TICKS = 60 * 60 };
+static int hide_ticks[CARS_MAX];
+static int hide_over(uint32_t rec) /* a step of it: 1 its hiding time is over */
+{
+    int k = mem_r16(&M.cpu, rec + 0x04), d = (int32_t)mem_r32(&M.cpu, rec + 0x28);
+    if (k >= CARS_MAX || !mod_arena_on()) return 0;
+    if (vp_round_frames() < 2 || mem_r8(&M.cpu, rec + 0x6C) || d < HIDE_NEAR) hide_ticks[k] = 0;
+    else if (d > HIDE_FAR || hide_ticks[k] > HIDE_TICKS) hide_ticks[k] += 3;
+    return hide_ticks[k] > HIDE_TICKS;
+}
 void vp_AiUpdateMood(CPU *c)
 {
     uint32_t rec = c->r[4];
     int was = mem_r8(&M.cpu, rec + 0x01);
     F_800E8A84_orig(c);
+    static int ai_log = -1; /* tests: TM2PC_AI_LOG=1, each computer car's mood and distance every 5 s */
+    if (ai_log < 0) ai_log = getenv("TM2PC_AI_LOG") != NULL;
+    if (ai_log && vp_round_frames() % 150 == 0)
+        fprintf(stderr, "ai: frame %d car %d mood %d clock %d/%d dist %d hp %d at %d,%d\n", vp_round_frames(), mem_r16(&M.cpu, rec + 4), mem_r8(&M.cpu, rec + 1),
+                (int16_t)mem_r16(&M.cpu, rec + 0x10), (int16_t)mem_r16(&M.cpu, rec + 0x12), (int32_t)mem_r32(&M.cpu, rec + 0x28),
+                (int32_t)mem_r32(&M.cpu, rec + 0x5A0), (int32_t)mem_r32(&M.cpu, rec + 0x73C), (int32_t)mem_r32(&M.cpu, rec + 0x740));
     static int retail = -1; /* (tests: TM2PC_RETAIL_MOODS=1, the game's moods always) */
     if (retail < 0) retail = getenv("TM2PC_RETAIL_MOODS") != NULL;
+    if (!retail && hide_over(rec) && mem_r8(&M.cpu, rec + 0x01) != 1) {
+        mem_w8(&M.cpu, rec + 0x01, 1);                             /* hunt, */
+        mem_w16(&M.cpu, rec + 0x12, mem_r16(&M.cpu, rec + 0x582)); /* for its hunt time */
+        mem_w16(&M.cpu, rec + 0x10, 0);
+    }
     if (retail || !battle_rules() || mem_r8(&M.cpu, rec + 0x01) != 3) return;
     int again = was == 3 && mem_r16(&M.cpu, rec + 0x10) == 0; /* (the clock just reset: a new roll, flee after a flee) */
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u));
@@ -7591,12 +7617,83 @@ static void hill_frame(void)
         fprintf(stderr, "king of the hill: computer cars %.0f from a hill on average, %d of %d on one\n", alive ? sum / alive : 0, on, alive);
     }
 }
+/* A mod arena's computer car far from its target: the first point of the shortest way there along the routes, given as
+ * its aim point (aiPickLinkNode takes the linked point nearest to that). The game's own choice, the linked point nearest
+ * to the target in a straight line, suits its own arenas; on TM1 Freeway's ring a hunting car went back and forth between
+ * two points at one end for good (the user's playtest, 2026-12-16: the last car "fled" for 15 minutes). Whole numbers
+ * only: the same on every machine. */
+enum { ROUTE_FAR = 2500 }; /* (nearer than this: the game's own choice) */
+static int route_toward(uint32_t ai, int group, int gx, int gy)
+{
+    enum { NODES = 140 };
+    static const int far = 0x3FFFFFFF;
+    int n = (int)mem_r32(&M.cpu, ROUTE_NODE_COUNT), from = (int16_t)mem_r16(&M.cpu, ai + 0x464), goal = -1, best = far;
+    int x[NODES], y[NODES], dist[NODES], hop[NODES];
+    uint8_t done[NODES] = {0};
+    if (n < 2 || n > NODES || from < 0 || from >= n) return -1;
+    for (int i = 0; i < n; i++) {
+        uint32_t p = ROUTE_NODES + 24u * (uint32_t)i;
+        x[i] = (int32_t)mem_r32(&M.cpu, p), y[i] = (int32_t)mem_r32(&M.cpu, p + 4), dist[i] = far, hop[i] = -1;
+    }
+    dist[from] = 0;
+    for (;;) {
+        int at = -1;
+        for (int i = 0; i < n; i++) if (!done[i] && dist[i] < far && (at < 0 || dist[i] < dist[at])) at = i;
+        if (at < 0) break;
+        done[at] = 1;
+        uint32_t p = ROUTE_NODES + 24u * (uint32_t)at;
+        for (int k = 0; k < (int8_t)mem_r8(&M.cpu, p + 22) && k < 4; k++) {
+            int to = (int16_t)mem_r16(&M.cpu, p + 10 + 2u * (uint32_t)k);
+            if (to < 0 || to >= n || done[to]) continue;
+            if (group >= 0 && (int8_t)mem_r8(&M.cpu, ROUTE_NODES + 24u * (uint32_t)to + 23) != group) continue;
+            int dx = abs(x[to] - x[at]), dy = abs(y[to] - y[at]), d = dist[at] + (dx > dy ? dx + dy / 2 : dy + dx / 2) + 1;
+            if (d < dist[to]) dist[to] = d, hop[to] = at == from ? to : hop[at];
+        }
+    }
+    for (int i = 0; i < n; i++) { /* (the point nearest to the goal, of those the car can get to) */
+        if (!done[i]) continue;
+        int dx = abs(x[i] - gx), dy = abs(y[i] - gy), d = dx > dy ? dx + dy / 2 : dy + dx / 2;
+        if (d < best) best = d, goal = i;
+    }
+    return goal < 0 || goal == from ? -1 : hop[goal];
+}
 /* the aim point of a computer car going for a hill: that hill */
 void F_800F7D54_orig(CPU *c);
 void vp_AiFollowRouteTarget(CPU *c)
 {
     uint32_t ai = c->r[4], out = c->r[5];
     F_800F7D54_orig(c);
+    static int old_way = -1; /* (tests: TM2PC_OLD_ROUTES=1, as before) */
+    if (old_way < 0) old_way = getenv("TM2PC_OLD_ROUTES") != NULL;
+    if (!old_way && mod_arena_on() && mem_r8(c, ai + 0x01) < 2 && (int32_t)mem_r32(c, ai + 0x28) > ROUTE_FAR &&
+        !(mode_is(MODE_KING_OF_THE_HILL) && hill_goal[mem_r16(c, ai + 0x04) % CARS_MAX])) {
+        int gx = (int32_t)mem_r32(c, out), gy = (int32_t)mem_r32(c, out + 4);
+        if (!mem_r8(c, ai + 0x40)) { /* (on its target's floor: the target itself; else the way to it, the game's) */
+            int tg = (int32_t)mem_r32(c, GA(0x801879FCu) + 4u * mem_r16(c, ai + 0x04)); /* (aiCarTargets: -1 the nearest player) */
+            uint32_t at = tg >= 0 && tg < cars_ai_max() ? AI_REC(tg) + 0x73C : 0;
+            int64_t near = 0;
+            for (int h = 0; !at || near; h++) {
+                if (h >= (int)mem_r32(c, GA(0x80181014u)) || h >= CARS_HUMANS_MAX) break;
+                uint32_t p = HUMAN_REC(h) + 0x6FC;
+                int64_t dx = (int32_t)mem_r32(c, p) - (int32_t)mem_r32(c, ai + 0x73C), dy = (int32_t)mem_r32(c, p + 4) - (int32_t)mem_r32(c, ai + 0x740);
+                int64_t d = dx * dx + dy * dy + 1;
+                if (vp_team_of_slot((int16_t)mem_r16(c, HUMAN_REC(h) + 4)) >= 0 &&
+                    vp_team_of_slot((int16_t)mem_r16(c, HUMAN_REC(h) + 4)) == vp_team_of_slot((int16_t)mem_r16(c, ai + 0x06))) continue;
+                if (!mem_r8(c, HUMAN_REC(h) + 0x9C) && (!near || d < near)) near = d, at = p;
+            }
+            if (at) gx = (int32_t)mem_r32(c, at), gy = (int32_t)mem_r32(c, at + 4);
+        }
+        int to = route_toward(ai, (int32_t)c->r[2], gx, gy);
+        static int log = -1; /* tests: TM2PC_AI_LOG */
+        if (log < 0) log = getenv("TM2PC_AI_LOG") != NULL;
+        if (log) fprintf(stderr, "ai: route frame %d at %d,%d node %d prev %d group %d goal %d,%d: %d\n", vp_round_frames(), (int32_t)mem_r32(c, ai + 0x73C),
+                         (int32_t)mem_r32(c, ai + 0x740), (int16_t)mem_r16(c, ai + 0x464), (int16_t)mem_r16(c, ai + 0x462), (int32_t)c->r[2], gx, gy, to);
+        if (to >= 0) {
+            mem_w32(c, out, mem_r32(c, ROUTE_NODES + 24u * (uint32_t)to));
+            mem_w32(c, out + 4, mem_r32(c, ROUTE_NODES + 24u * (uint32_t)to + 4));
+        }
+        return;
+    }
     if (!mode_is(MODE_KING_OF_THE_HILL) || getenv("TM2PC_HILL_OLD")) return; /* (tests: as before) */
     for (int k = 0; k < cars_ai_max(); k++)
         if (ai == AI_REC(k) && hill_goal[k] && hill_goal[k] <= hill_count) {
@@ -8999,7 +9096,7 @@ void vp_keep_register(void)
     KEEP(pk_id); KEEP(pk_child);
     KEEP(spec_round_gv); KEEP(spec_done); KEEP(spec_parked);
     KEEP(back_req); KEEP(back_done); /* (the vote to go back to the lobby: back_frame) */ /* (a split screen's spectators: spectators_frame) */ /* (the slots' kinds and looks: vp_pickups_restore) */
-    KEEP(burn_wait); KEEP(jc_opp); KEEP(spam_at); /* (Deathmatch's computer cars wait the last death's burning: a machine in mid-match had 180, the
+    KEEP(hide_ticks); KEEP(burn_wait); KEEP(jc_opp); KEEP(spam_at); /* (Deathmatch's computer cars wait the last death's burning: a machine in mid-match had 180, the
                                     * host 420; the Juggernaut car's parked record) */
     KEEP(test_round_gv); KEEP(test_round_fired); KEEP(test_round_n); /* (tests, trailer: the round's kills, as the host's) */
     KEEP(human_gone); KEEP(gone_left); KEEP(handed); KEEP(ai_team_plus1); KEEP(back_wait); KEEP(dropped_bot); /* (online: who left, who may come back) */
