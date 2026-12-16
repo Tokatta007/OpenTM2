@@ -136,8 +136,11 @@ void feat_Special(CPU *c) /* sub_80105A7C(car, human): the car's special */
     const uint32_t ammo_own = car + (human ? 0x7C8u : 0x808u) + 0x0E;
     uint16_t before = mem_r16(&M.cpu, ammo_own);
     int rear = rear_flag(c->r[4]);
+    int vp_slam_active(uint32_t car); void vp_slam_started(uint32_t car); /* vplus/fixes.c: his toss behind */
+    int slam_was = human && vp_slam_active(car);
     tag_before();
     F_80105A7C_orig(c);
+    if (human && !slam_was && vp_slam_active(car)) vp_slam_started(car);
     tag_after(rear, 1);
     if (mem_r16(&M.cpu, ammo_own) == before) { /* (a refund, as Twister's while her tornado runs: not a use) */
         if (!human) vp_ai_spam_used(car, human, 0);
@@ -666,6 +669,7 @@ void feats_frame(void)
             uint32_t h2 = human_rec(t2[0]);
             for (int i = 0; i < 3; i++) mem_w32(&M.cpu, h2 + 0x6FC + 4u * (uint32_t)i, (uint32_t)t2[1 + i]);
             mem_w32(&M.cpu, h2 + 0x710, (uint32_t)t2[4]);
+            fprintf(stderr, "test: player %d placed at VBlank %llu\n", t2[0] + 1, (unsigned long long)M.vblanks);
         }
         static int fov_h = -2; /* tests: TM2PC_TEST_FOV_H=N, view mode 1's projection distance (H; 228 the game's) from frame 30 */
         if (fov_h == -2) fov_h = getenv("TM2PC_TEST_FOV_H") ? atoi(getenv("TM2PC_TEST_FOV_H")) : -1;
@@ -680,6 +684,7 @@ void feats_frame(void)
             uint32_t a = AI_REC(ta[0]);
             for (int i = 0; i < 3; i++) mem_w32(&M.cpu, a + 0x73C + 4u * (uint32_t)i, (uint32_t)ta[1 + i]);
             mem_w32(&M.cpu, a + 0x750, (uint32_t)ta[4]);
+            fprintf(stderr, "test: computer car %d placed at VBlank %llu\n", ta[0], (unsigned long long)M.vblanks);
         }
         static int scan[6] = {-1}; /* tests: TM2PC_TEST_SCAN=cx,cy,radius,step,z@frame: player 1 swept over a grid, 3 frames a spot */
         if (scan[0] == -1) {

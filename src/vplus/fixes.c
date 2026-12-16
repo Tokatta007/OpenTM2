@@ -1867,6 +1867,71 @@ int vp_pickup_special(uint32_t car, int human)
     return PICKUP_NOTHING;
 }
 
+/* Mr. Slam's toss behind (the user's 2026-12-15, from Godslayer's look at the Beta trailer). The game has a second way to
+ * let go: the held car lifted back up over him and dropped behind him (weaponSlamGrabUpdate's f0A branch, then
+ * carSpinOutById with back = 1: the car turned around, a third of the forward fling's speed). But it sets that flag after
+ * the forward release has already run, so it never happens. Here, a player's Mr. Slam whose special was started with the
+ * rear fire takes it when his hold ends: the hold's hits are the game's own, the car let go behind him instead of flung
+ * ahead. The start decides (the user's playtest): the game drops the rear fire flag 8 steps after a D-pad press that
+ * finished no code (carReadMoveCodes), long before the throw, so it is kept in a spare byte of the car's record (+0xEF)
+ * and used up at once. All of it is in the game's own records (rollback and replays keep it). */
+#define SLAM_REAR 0xEFu /* (a player's record: this special was started with the rear fire) */
+int vp_slam_active(uint32_t car) /* a player's Mr. Slam's special under way */
+{
+    uint32_t st = mem_r32(&M.cpu, car + 0x810);
+    return st && mem_r8(&M.cpu, st);
+}
+void vp_slam_started(uint32_t car) /* (profile/feat_hooks.c feat_Special) a player's Mr. Slam's special just started */
+{
+    int rear = (vp_online_rules() || vp_on(VP_BAL_SLAM)) && mem_r8(&M.cpu, car + 0x7CD);
+    mem_w8(&M.cpu, car + SLAM_REAR, (uint8_t)rear);
+    if (rear) mem_w8(&M.cpu, car + 0x7CD, 0);
+}
+void F_800F4CC0_orig(CPU *c);
+void F_800F5D20_orig(CPU *c);
+static int slam_toss_hold, slam_toss_done; /* (within one call: the forward release held back) */
+void vp_SlamGrabUpdate(CPU *c) /* weaponSlamGrabUpdate(car, side): side 1 a player's car */
+{
+    uint32_t car = c->r[4], st = (c->r[5] & 0xFF) ? mem_r32(c, car + 0x810) : 0; /* (the slam record: weapons.slam) */
+    int toss = st && (vp_online_rules() || vp_on(VP_BAL_SLAM)) && mem_r8(c, car + SLAM_REAR) /* (started with the rear fire) */
+               && mem_r8(c, st + 2) && !mem_r8(c, st + 6) && mem_r8(c, st + 8) && !mem_r8(c, st + 3) &&
+               !mem_r8(c, st + 0xA) && (int16_t)mem_r16(c, st + 0xC) == 1; /* (grab, lifted, not lifting again, last hit) */
+    uint16_t target = toss ? mem_r16(c, st + 0xE) : 0;
+    slam_toss_hold = toss;
+    slam_toss_done = 0;
+    F_800F4CC0_orig(c);
+    slam_toss_hold = 0;
+    static int trace = -1; /* tests: TM2PC_SLAM_TRACE=1, a player's Mr. Slam's grab steps */
+    if (trace < 0) trace = getenv("TM2PC_SLAM_TRACE") != NULL;
+    if (trace && st) {
+        static uint32_t was;
+        uint32_t now = (mem_r8(c, st + 2) | mem_r8(c, st + 1) << 1) | mem_r8(c, st + 6) << 4 | mem_r8(c, st + 8) << 8 | mem_r8(c, st + 3) << 12 |
+                       mem_r8(c, st + 0xA) << 16 | mem_r8(c, st + 7) << 20 | (mem_r8(c, car + SLAM_REAR) ? 1u : 0u) << 24;
+        if (now != was)
+            fprintf(stderr, "slam: VBlank %llu grab|swing<<1 %d open %d lifted %d again %d drop %d held %d rear %d hold %d target %d\n",
+                    (unsigned long long)M.vblanks, now & 15, now >> 4 & 15, now >> 8 & 15, now >> 12 & 15, now >> 16 & 15,
+                    now >> 20 & 15, now >> 24 & 15, (int16_t)mem_r16(c, st + 0xC), (int16_t)mem_r16(c, st + 0xE));
+        was = now;
+    }
+    if (!slam_toss_done) return;
+    mem_w8(c, st + 8, 1);   /* still lifted, */
+    mem_w8(c, st + 9, 0);   /* not releasing yet, */
+    mem_w8(c, st + 0xA, 1); /* the drop behind (the next frames: the arm up and over, then the throw) */
+    mem_w8(c, st + 7, 1);   /* the car still held */
+    mem_w16(c, st + 0xE, target);
+    mem_w8(c, car + SLAM_REAR, 0);
+    if (trace) fprintf(stderr, "slam: the toss behind (car %d)\n", (int16_t)target);
+}
+void vp_CarSpinOutById(CPU *c) /* carSpinOutById(id, heading, back) */
+{
+    if (slam_toss_hold && !(c->r[6] & 0xFF)) { /* (Mr. Slam's forward fling, above: not this time) */
+        slam_toss_hold = 0;
+        slam_toss_done = 1;
+        return;
+    }
+    F_800F5D20_orig(c);
+}
+
 /* Each car's weapon block as it is set up (weaponBlockInit 800FDCAC; decomp
  * CAR_STATS.md 3): specials off (none held, none recharged) or recharged
  * faster or slower (+0x2C, frames per special). */
@@ -3046,6 +3111,25 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
     if (warp_at >= 0 && vp_round_frames() == warp_at) {
         guest_call(GA(0x8011566Cu), (uint32_t)warp_idx, HUMAN_REC(warp_h), 1, 0); /* worldWarpStart */
         fprintf(stderr, "test: human %d into teleporter %d (round frame %d)\n", warp_h + 1, warp_idx, vp_round_frames());
+    }
+    static int slam_at[3] = {-2, 0, 1}; /* tests: TM2PC_TEST_SLAM_FRONT=A,B, round frames A to B: player 2 kept just in front of
+                                   * player 1 while player 1's Mr. Slam holds nobody, and player 1's rear fire armed with it
+                                   * (in the game's steps: every machine the same, rollback too) */
+    if (slam_at[0] == -2) {
+        slam_at[0] = -1;
+        if (getenv("TM2PC_TEST_SLAM_FRONT")) sscanf(getenv("TM2PC_TEST_SLAM_FRONT"), "%d,%d,%d", &slam_at[0], &slam_at[1], &slam_at[2]);
+    }
+    if (slam_at[0] >= 0 && vp_round_frames() >= slam_at[0] && vp_round_frames() <= slam_at[1]) {
+        uint32_t h1 = HUMAN_REC(0), h2 = HUMAN_REC(1), st = mem_r32(&M.cpu, h1 + 0x810);
+        if (!st || !(mem_r8(&M.cpu, st + 2) || mem_r8(&M.cpu, st + 7))) {
+            if (slam_at[2]) mem_w8(&M.cpu, h1 + 0x7CD, 1); /* (A,B,0: not armed, the player's own button) */
+            double a = (int32_t)mem_r32(&M.cpu, h1 + 0x710) * (6.283185307179586 / 4096.0);
+            int32_t x = (int32_t)mem_r32(&M.cpu, h1 + 0x6FC), y = (int32_t)mem_r32(&M.cpu, h1 + 0x700);
+            mem_w32(&M.cpu, h2 + 0x6FC, (uint32_t)(x + (int32_t)lround(sin(a) * 120)));
+            mem_w32(&M.cpu, h2 + 0x700, (uint32_t)(y + (int32_t)lround(cos(a) * 120)));
+            mem_w32(&M.cpu, h2 + 0x704, mem_r32(&M.cpu, h1 + 0x704));
+            mem_w32(&M.cpu, h2 + 0x710, mem_r32(&M.cpu, h1 + 0x710));
+        }
     }
     static int warp_tour = -1; /* tests: TM2PC_TEST_WARP_TOUR=1, player 1 moved forward over each of the arena's teleporters in turn, 240
                                 * frames each from round frame 120 (2: set down on it, 3: from the
@@ -5405,6 +5489,27 @@ static void easy_trade(CPU *c, uint32_t rec, int ok)
  * time is a jump and nothing switches; let go sooner, the switch then (a tap). Both held: never a switch */
 static int8_t jump_wait_dir[16];  /* (the waiting switch: 1 the 0x21 request (+0xE7), 2 the 0x20 (+0xE8); 0 none) */
 static int32_t jump_wait_at[16];
+/* Mr. Slam's arm stays up while the fire button is held (weaponSlamSwingUpdate, +0xEE, at most 10 s): the rear fire
+ * button held does the same (the user's 2026-12-15), and either one takes over from the other. After the game's reading of the
+ * input (vplus/four.c vp_HumanCarReadInput) */
+void vp_slam_hold_input(uint32_t rec)
+{
+    if (!vp_slam_active(rec)) { mem_w8(&M.cpu, rec + SLAM_REAR, 0); return; } /* (nor a start's rear fire left over) */
+    int humans_on(void); uint16_t humans_easy(int h);
+    int who = (int16_t)mem_r16(&M.cpu, rec), on = humans_on();
+    if (who < 0 || who > (on ? 15 : 3)) return;
+    if ((on ? humans_easy(who) : prev_easy[who]) & 0x0040) mem_w8(&M.cpu, rec + 0xEE, 1);
+    static int trace = -1; /* (tests: TM2PC_SLAM_TRACE, the arm going up, held there, and coming down) */
+    if (trace < 0) trace = getenv("TM2PC_SLAM_TRACE") != NULL;
+    if (trace) {
+        static int was[16];
+        uint32_t st = mem_r32(&M.cpu, rec + 0x810);
+        int now = !mem_r8(&M.cpu, st + 1) ? 0 : mem_r8(&M.cpu, st + 3) ? 1 : mem_r8(&M.cpu, st + 5) ? 2 : mem_r8(&M.cpu, st + 4) ? 3 : 4;
+        static const char *const name[5] = {"no swing", "going up", "held up", "coming down", "back"};
+        if (now != was[who]) fprintf(stderr, "slam: VBlank %llu arm %s, rear %d\n", (unsigned long long)M.vblanks, name[now], mem_r8(&M.cpu, rec + SLAM_REAR));
+        was[who] = now;
+    }
+}
 uint16_t input_player_bits(int p); /* runtime/input.c: players 3-4's buttons (set = held) */
 void vp_MoveCodes(CPU *c)
 {

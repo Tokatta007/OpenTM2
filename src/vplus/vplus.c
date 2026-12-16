@@ -161,7 +161,8 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_NO_WALL_DAMAGE] = { "no_wall_damage", "No wall damage", VP_CAT_OPTIONAL,
         "Crashing into a wall doesn't hurt your car. Always off online.", NULL, 0, 0, 1 },
     [VP_BAL_SLAM] = { "bal_slam", "Mr. Slam balancing", VP_CAT_CHARACTERS,
-        "No pickups or special while his arm swings. His shield and machine guns still work." },
+        "No pickups or special while his arm swings. His shield and machine guns still work. Started "
+        "with rear fire, he tosses the car up and behind him." },
     [VP_AI_UNJAM] = { "ai_unjam", "Computer cars unjam", VP_CAT_BALANCING,
         "Computer cars stuck against each other back out and go around. On Roof "
         "Tops, they no longer drive into the roof edges." },
