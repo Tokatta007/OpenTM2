@@ -110,6 +110,7 @@ static void spu_banks_find(SpuBanks *k, uint32_t off, uint32_t v, int ext)
         if ((v & (1u << b)) && base + b < 48) {
             k->voice[k->n] = base + b;
             mod_sound_keyon(base + b, &k->ram[k->n], &k->start[k->n], &k->scale[k->n]);
+            if (k->ram[k->n]) spu_volume[base + b][0] = spu_volume[base + b][1] = 0; /* (its own come next) */
             k->n++;
         }
 }
@@ -127,6 +128,12 @@ static uint32_t spu_keyoff_keep(uint32_t off, uint32_t v, int ext) /* a key-off:
     for (int b = 0; b < 16; b++)
         if ((v & (1u << b)) && base + b < 48 && mod_sound_keep(base + b)) v &= ~(1u << b);
     return v;
+}
+/* a volume of 0 for such a voice: the game silences a stopped sound so too, every frame (Crimson Fury's laser was cut a
+ * third of a second in: the user's 2026-12-16) */
+static int spu_special_hold(int voice)
+{
+    return mod_sound_keep(voice) && (spu_volume[voice][0] || spu_volume[voice][1]) && feats_in_battle();
 }
 static void spu_banks_pitch(uint32_t off, uint32_t v, int ext) /* (the audio lock held) a voice's pitch written */
 {
@@ -152,6 +159,7 @@ static int spu_sample_traced(int sample)
 }
 static void spu_write(uint32_t off, uint32_t v)
 {
+    if (off < 0x180 && (off & 15) < 4 && !(v & 0xFFFF) && spu_special_hold((int)(off >> 4))) return;
     if (off < 0x180 && (off & 15) < 4) v = spu_thin_volume((int)(off >> 4), (int)(off >> 1) & 1, v);
     /* TM2PC_SPU_TRACE=1: log key on/off with each voice's sample address */
     static int trace = -1;
@@ -159,6 +167,9 @@ static void spu_write(uint32_t off, uint32_t v)
     if (off < 0x180 && (off & 15) < 6 && spu_sample_traced((int)Psyz_SpuRead((off & ~15u) + 6)))
         fprintf(stderr, "spu %u: voice %u (sample %04X) %s %04X ra %08X\n", (unsigned)M.vblanks, (unsigned)(off >> 4),
                 (unsigned)Psyz_SpuRead((off & ~15u) + 6), (off & 15) == 4 ? "pitch" : (off & 2) ? "volume right" : "volume left",
+                (unsigned)(v & 0xFFFF), M.cpu.r[31]);
+    if (trace == 4 && off < 0x180 && mod_sound_keep((int)(off >> 4))) /* (a mod's special sound: all that its voice is sent) */
+        fprintf(stderr, "spu %u: mod special's voice %u +%X = %04X ra %08X\n", (unsigned)M.vblanks, (unsigned)(off >> 4), (unsigned)(off & 15),
                 (unsigned)(v & 0xFFFF), M.cpu.r[31]);
     if (trace == 2 && off < 0x180 && (off >> 4) >= 20 && (off >> 4) < 24 && (off & 15) < 4)
         fprintf(stderr, "spu %u: voice %u volume %s %04X\n",(unsigned)M.vblanks, (unsigned)(off >> 4),
@@ -302,6 +313,7 @@ static uint32_t spu_ext_read(uint32_t off)
 }
 static void spu_ext_write(uint32_t off, uint32_t v)
 {
+    if (off < 0x180 && (off & 15) < 4 && !(v & 0xFFFF) && spu_special_hold(24 + (int)(off >> 4))) return;
     if (off < 0x180 && (off & 15) < 4) v = spu_thin_volume(24 + (int)(off >> 4), (int)(off >> 1) & 1, v);
     v = spu_thin_keyon(off, v, 1);
     if (spu_keyon_record && (off == 0x188 || off == 0x18A)) spu_keyed |= (uint64_t)(v & 0xFFFF) << (off == 0x18A ? 40 : 24);

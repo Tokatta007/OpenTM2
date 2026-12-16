@@ -137,7 +137,8 @@ void feat_Special(CPU *c) /* sub_80105A7C(car, human): the car's special */
     int human = (int)(c->r[5] & 0xFF);
     /* a computer car's 4th special in 8 seconds: refused at no cost (the caller takes one: given back first) */
     const uint32_t ammo0 = car + 0x808 + 0x0E;
-    if (vp_ai_spam_full(car, human, 0)) { mem_w16(&M.cpu, ammo0, (uint16_t)(mem_r16(&M.cpu, ammo0) + 1)); return; }
+    int mod_specials_ai_wait(uint32_t car, int human); /* vplus/mod_specials.c: a computer mod character's own rules */
+    if (vp_ai_spam_full(car, human, 0) || mod_specials_ai_wait(car, human)) { mem_w16(&M.cpu, ammo0, (uint16_t)(mem_r16(&M.cpu, ammo0) + 1)); return; }
     const uint32_t ammo_own = car + (human ? 0x7C8u : 0x808u) + 0x0E;
     uint16_t before = mem_r16(&M.cpu, ammo_own);
     int mod_specials_fire(uint32_t car, int human); /* vplus/mod_specials.c: a character's overdrive */

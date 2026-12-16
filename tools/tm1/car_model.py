@@ -13,6 +13,7 @@ CLUT and UVs, and writes a TMS of those images (with their CLUTs) plus the TM2 c
 use. Layouts: FILE_FORMATS.md sections 2 and 3; TM1's node layouts from the TM1 decompilation's SCENE.H (read as
 documentation, no code taken). Every file read here comes from the player's own discs.
 """
+import copy
 import math
 import struct
 import zlib
@@ -739,7 +740,7 @@ def add_red_flames(root, t16, tm2_tms, pack, converted):
 def flames_to_back(root, t16, lo1, hi1, lo2, hi2, at=None, shift=None, by=None):
     """the TM2 car's turbo flames (the +6 switch) on a TM1 model of another size: as far in from its back bumper as
     they were from the TM2 car's (y: back is low), as far out for its width, at the same height (both on the ground);
-    at = (x, y, z): at that place instead (each flame on its own side, x out from the middle)"""
+    at = (x, y, z): at that place instead (each flame on its own side, x out from the middle; a fourth: the left's x)"""
     sx = (hi1[0] - lo1[0]) / max(1, hi2[0] - lo2[0])
     dy = lo1[1] - lo2[1]
 
@@ -747,7 +748,7 @@ def flames_to_back(root, t16, lo1, hi1, lo2, hi2, at=None, shift=None, by=None):
         if at is None:
             x, y, z = round(x * sx), y + dy, z
         else:
-            x, y, z = (at[0] if x >= 0 else -at[0]), at[1], at[2]
+            x, y, z = (at[0] if x >= 0 else at[3] if len(at) > 3 else -at[0]), at[1], at[2]
         if shift:  # (a character's own: Pit Viper's down to her engine, Yellow Jacket's out of his bumper)
             x, y, z = x + (shift[0] if x >= 0 else -shift[0]), y + shift[1], z + shift[2]
         if by:  # (all of them by the same: a skin's)
@@ -835,28 +836,32 @@ def add_shot(r1, conv, root, t16, shot, size):
         struct.pack_into('<I', f.hdr, 0x10, 1)
         frames.append(f)
     anim = Node(3, anims[0].hdr)
+    want = anim.hdr[11]  # (the flame's number of pictures: with fewer, nothing was drawn for the rest of its round)
+    if want % len(frames) == 0:
+        frames = [copy.deepcopy(frames[k % len(frames)]) for k in range(want)]
+    else:
+        anim.hdr[9], anim.hdr[11] = len(frames) - 1, len(frames)
     anim.kids = frames
     shot_node = group([anim], flags=4, sphere=(0, 0, 0, 300))  # (as the game's own shot models)
     sw[0].kids.append(shot_node)
     return shot_node
 
 
-BEAM_STEP = 300  # (as OpenTM2's vplus/mod_specials.c)
+BEAM_LENS = (150, 300, 480, 700, 930, 1380, 1830, 2280, 2730, 3000)  # (as OpenTM2's vplus/mod_specials.c)
 
 
 def add_beam(root, t16, beam, pack, converted):
     """a laser beam for a special's shot (Crimson Fury's: TM1's Crimson Blade), as add_shot's third step of the car's
-    turbo-flame switch: `beam` = (half width, from y, to y, muzzle y, muzzle z). Three glowing strips through the flight line (+y), turned
+    turbo-flame switch on: `beam` = its half width. Three glowing strips behind the shot along its flight line (+y), turned
     60 degrees from each other so that one faces every side, in short pieces (the PS1's polygon size limit). The picture
-    is made here: a pale core in red light, added to what is behind it. Then the beam out of the car itself, for the
-    shot's first moments (the shot is far off the first time it is drawn): steps 3..8, from the muzzle BEAM_STEP to 6
-    BEAM_STEPs long, and 9..14, the same with the turbo flame on. None without the switch."""
+    is made here: a pale core in red light, added to what is behind it. One step for each of BEAM_LENS: the game draws
+    the longest that does not start before the car it left. None without the switch."""
     sw, meshes = [], []
     root.walk(lambda n: sw.append(n) if n.op == 9 and n.id == t16 + 6 else None)
     if not sw or len(sw[0].kids) != 2:
         return None
     root.walk(lambda n: meshes.append(n) if n.op == 0 else None)
-    half, y0, y1, my, mz = beam
+    half = beam
     # 16 x 8 texels, 4-bit: the same 16 across in every row, bright in the middle; bit 15: blended
     light = [0, 1, 3, 6, 10, 15, 21, 28, 28, 21, 15, 10, 6, 3, 1, 0]
     ramp = sorted(set(light))
@@ -885,15 +890,11 @@ def add_beam(root, t16, beam, pack, converted):
         struct.pack_into('<I', mesh.hdr, 0x10, len(prims))
         struct.pack_into('<I3iI', mesh.hdr, 0x14, 0, 0, round((y0 + y1) / 2), round(z0), round((y1 - y0) / 2 + half))
         return mesh
-    node = group([strips(y0, y1, 0)], flags=4, sphere=(0, 0, 0, max(-y0, y1) + half))
-    flame = sw[0].kids[1]
-    from_car = [strips(my, my + BEAM_STEP * k, mz) for k in range(1, 7)]
-    steps = [group([m], flags=4, sphere=(0, 0, 0, my + BEAM_STEP * 6 + half)) for m in from_car]
-    steps += [group([flame, m], flags=4, sphere=(0, 0, 0, my + BEAM_STEP * 6 + half)) for m in from_car]
-    for n in [node] + steps:
+    nodes = [group([strips(-n, 0, 0)], flags=4, sphere=(0, 0, 0, n + half)) for n in BEAM_LENS]
+    for n in nodes:
         n.walk(lambda k: converted.add(id(k)) if k.mesh is None or k.mesh.verts and k.mesh.prims[0][12:16] == b'\0\0\x84\x95' else None)
-    sw[0].kids += [node] + steps
-    return node
+    sw[0].kids += nodes
+    return nodes[0]
 
 
 def green_tim(tim):
@@ -935,18 +936,34 @@ def add_ice(root, t16, ice, pack, converted):
     if anim.op != 3 or frame >= len(anim.kids):
         return None
     mesh = anim.kids[frame]
-    images = tm2_tms_images(tms)
-    green = {}
+    # an arena file's polygons name their picture by its place in video memory (a car file's, by its number)
+    images = []
+    for key, timb in tm2_tms_images(tms):
+        at = 8 + (u32(timb, 8) if u32(timb, 4) & 8 else 0)
+        images.append((key, timb) + struct.unpack_from('<4H', timb, at + 4))
+    green, prims = {}, []
     for p in mesh.mesh.prims:
-        if not p[0] & 0x7F:
+        T, t0 = p[0] & 0x7F, 16 + 4 * p[1]
+        if T not in (3, 4) or (u32(p, 12) >> 16) & 7 not in (3, 4):
+            continue  # (its moving sparkle: one held frame of it is only a still star)
+        words = [u32(p, t0 + 4 * k) for k in range(T)]
+        page = words[1] >> 16
+        depth = (page >> 7) & 3
+        per, px, py = {0: 4, 1: 2}.get(depth, 1), (page & 15) * 64, ((page >> 4) & 1) * 256
+        x, y = px + (words[0] & 255) // per, py + ((words[0] >> 8) & 255)
+        hit = next((i for i, (_, _, ix, iy, w, h) in enumerate(images) if ix <= x < ix + w and iy <= y < iy + h), None)
+        if hit is None:
             continue
-        o = 16 + 4 * p[1] + 4
-        w = u32(p, o)
-        idx = (w >> 16) & 0x1F
-        if idx not in green:
-            key, timb = images[idx]
-            green[idx] = pack.tm2_entry(key ^ 0x47000000, green_tim(timb))
-        struct.pack_into('<I', p, o, (w & ~(0x1F << 16)) | green[idx] << 16)
+        key, timb, ix, iy = images[hit][:4]
+        if hit not in green:
+            green[hit] = pack.tm2_entry(key ^ 0x47000000, green_tim(timb))
+        for k in range(T):
+            words[k] = ((words[k] & 255) - (ix - px) * per) | (((words[k] >> 8) & 255) - (iy - py)) << 8
+        words[1] |= (green[hit] | page & 0x1E0) << 16
+        struct.pack_into('<%dI' % T, p, t0, *words)
+        prims.append(p)
+    mesh.mesh.prims = prims
+    struct.pack_into('<I', mesh.hdr, 0x10, len(prims))
     node = group([mesh], flags=forming.hdr[0x15], sphere=struct.unpack_from('<4i', forming.hdr, 4))
     node.walk(lambda n: converted.add(id(n)))
     sw[0].kids.append(node)

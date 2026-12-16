@@ -242,6 +242,7 @@ static void check_stats(Mod *m, const Ini *ini)
     s->fire_radius = 200, s->fire_time = 200, s->push = s->port_special == MOD_PS_OVERDRIVE ? 0 : 600, s->blast_damage = 15;
     if (stat_value(m, ini, "special_boost_ramp", 0, 100, &v)) s->boost_ramp = (short)v;
     if (stat_value(m, ini, "special_boost_fade", 0, 60, &v)) s->boost_fade = (short)v;
+    if (stat_value(m, ini, "flame_left_damaged", 0, 200, &v)) s->flame_left_damaged = (short)v;
     if (stat_value(m, ini, "special_boost_damage", 0, 50, &v)) s->boost_damage = (short)v;
     if (stat_value(m, ini, "special_boost_ram", 100, 300, &v)) s->boost_ram = (short)v;
     if (stat_value(m, ini, "special_boost_one_ram", 0, 1, &v)) s->boost_one_ram = v != 0;

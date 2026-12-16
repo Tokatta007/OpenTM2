@@ -56,6 +56,7 @@ static struct {
     int32_t go_at[2];   /* (and where it was then: at 277 mph a step takes it past a car's middle) */
     int16_t fade;       /* (it is over) frames its extra speed still has */
     int16_t rammed;     /* the slot it rammed this frame, + 1: ended and pushed at the frame's end */
+    int16_t again, again_left; /* (it is over) that slot, and the frames it can't ram it again: one special, one ram */
     uint32_t ice_was;   /* venom: its ice record's held step before the green ice went in (0: none in) */
 } sp[SLOTS];
 
@@ -190,25 +191,27 @@ static void boost_end(int s, uint32_t rec, int human)
 
 /* venom shots in flight (by projectile record): their last place, for their hit's puff */
 enum { SHOTS_MAX = 64 };
-static struct { int32_t on, pos[3]; } vshot[SHOTS_MAX];
+static struct { int32_t on, pos[3], car, human, tail; } vshot[SHOTS_MAX]; /* (tail: frames its trail is still held at the car) */
 static int8_t fast[SHOTS_MAX]; /* special_steps: a shot's extra moves a frame (its type, to know it is still the same shot) */
 static int16_t fast_type[SHOTS_MAX];
 static void venom_puffs(void);
+static void venom_tail(int i);
 
-/* a laser (a character's own beam, tools/tm1 car_model.py add_beam: Crimson Fury's): the shot is far off the first time
- * it is drawn, so for BEAM_FRAMES the beam is drawn out of the car itself, as long as the shot has flown (it ends where
- * the shot hit), by the car's turbo-flame switch: steps 3..8, 300 to 1800 long, and 9..14 the same with the flame on */
-enum { BEAM_FRAMES = 4, BEAM_STEP = 300, BEAM_STEPS = 6, BEAM_MUZZLE = 84 };
-static struct { int8_t left, shot; int16_t len; int32_t pos[3]; } beam[SLOTS]; /* (pos: the shot's last place) */
-static int has_beam(int s) { return turbo_child(s, 2 + 2 * BEAM_STEPS) != 0; }
-static void beam_follow(int i) /* shot i moved: the beams that follow it */
+/* a laser (a character's own beam, tools/tm1 car_model.py add_beam: Crimson Fury's; the user's 2026-12-16: one long
+ * straight beam, and what it is seen to touch is hit). The shot is the beam's front end; its model is the beam behind it,
+ * the longest of BEAM_LENS (the turbo switch's third step on) that does not start before the car it left; BEAM_LINGER
+ * frames more where it ended (a near hit is over before it was ever drawn). It flies in short moves, so it passes
+ * through no car between two of its hit tests, and a car that drives into the beam behind its front is hit too */
+enum { BEAM_N = 10, BEAM_LINGER = 3, BEAM_MOVE = 50, BEAM_MUZZLE = -110, BEAM_REACH = 60 };
+static const int16_t BEAM_LENS[BEAM_N] = {150, 300, 480, 700, 930, 1380, 1830, 2280, 2730, 3000};
+static struct { int32_t on, slot, left, from[3]; } beam[SHOTS_MAX]; /* (from: where it left the car) */
+int mod_specials_beam(uint32_t obj) /* (vplus/interp.c) */
 {
-    uint32_t rec = GA(0x801A5B08u) + 980u * (uint32_t)i, obj = mem_r32(&M.cpu, rec + 0x34);
-    if (r16(rec + 4) <= 0 || !in_ram(obj)) return; /* (it hit: its last place stays) */
-    for (int s = 0; s < SLOTS; s++)
-        if (beam[s].left && beam[s].shot == i)
-            for (uint32_t a = 0; a < 3; a++) beam[s].pos[a] = (int32_t)mem_r32(&M.cpu, obj + 0xA8 + 4 * a);
+    for (int i = 0; i < SHOTS_MAX; i++)
+        if (beam[i].on && mem_r32(&M.cpu, GA(0x801A5B08u) + 980u * (uint32_t)i + 0x34) == obj) return 1;
+    return 0;
 }
+static int has_beam(int s) { return turbo_child(s, 2 + BEAM_N - 1) != 0; }
 
 int vp_round_serial(void), vp_round_frames(void); /* vplus/fixes.c */
 static int test_on = -1, log_on;
@@ -347,7 +350,7 @@ static void overdrive_push(int s, int v)
 /* with special_boost_ram (the user's 2026-12-15: the game's own ram supercharged, not a system of its own): the first ram
  * is the game's ram as if it hit the car's side, whatever the angle (carCarCollision: twice the speed the car is given x 12
  * / the rammer's top speed; that speed the rammer's, by the two masses, at most the rammed car's top speed), and more for
- * the speed past that, which the game doesn't count: x special_boost_ram percent at the overdrive's full speed on a car of
+ * the speed past that, which the game doesn't count: x special_boost_ram percent at twice his turbo's top speed on a car of
  * half the rammer's mass or less, two thirds of that with none of it. By the cars' own top speeds and masses: the game
  * changes a computer car's top speed as it drives (half, or more than its own), and a special would do half to one what it
  * does to another. 0: only a scrape (the rammer not driving at the other car), the game's own, nothing used up; or a car
@@ -375,7 +378,7 @@ static int ram_hit(int s, int v, const ModStats *st)
     int mass = r16(vrec + O_MASS(vhuman)), own = sp[s].mass > 0 ? sp[s].mass : 1;
     if (sp[v].mass > 0) mass = sp[v].mass; /* (another overdrive's: its own) */
     turbo = turbo < 2528 ? 2528 : turbo > 3264 ? 3264 : turbo; /* (as turbo_cap) */
-    double light = mass * 2 <= own ? 1 : own / (2.0 * mass), full = turbo * st->boost_speed / 100.0;
+    double light = mass * 2 <= own ? 1 : own / (2.0 * mass), full = turbo * 2.0;
     double given = go * light < vcap ? go * light : vcap;
     double side = given * 24.0 / cap * (st->ram ? st->ram : 100) / 100;
     double past = go <= vcap || full <= vcap ? 0 : go >= full ? 1 : (go - vcap) / (full - vcap);
@@ -394,6 +397,7 @@ int mod_specials_ram(int s, int v, int amount)
     const ModStats *st = stats_of(s);
     if (!st) return amount;
     int own = st->ram ? (amount * st->ram + 50) / 100 : amount; /* (ram_damage, on every ram) */
+    if (sp[s].again_left && sp[s].again == v + 1) return 0;
     if (!sp[s].boost || sp[s].rammed) return own;
     int human = 0;
     if (!rec_of_slot(v, &human)) return own;
@@ -403,7 +407,7 @@ int mod_specials_ram(int s, int v, int amount)
     if (st->boost_ram) {
         int boosted = ram_hit(s, v, st);
         if (!boosted) return own;
-        if (boosted > hit) hit = boosted;
+        hit = boosted; /* (not the game's, even where it is more: 54 of a Spectre's 90, by a computer car's changed top speed) */
     }
     if (log_on) fprintf(stderr, "specials: frame %d slot %d's ram on slot %d: %d + %d damage (the game's %d)\n", vp_round_frames(), s, v, hit, st->boost_damage, amount);
     if (st->boost_one_ram || st->push) sp[s].rammed = (int16_t)(v + 1);
@@ -411,6 +415,7 @@ int mod_specials_ram(int s, int v, int amount)
 }
 int mod_specials_boosting(int slot) { return slot >= 0 && slot < SLOTS && sp[slot].boost > 0; }
 int mod_specials_char(int slot) { return slot >= 0 && slot < SLOTS && stats_of(slot) != NULL; }
+static int32_t ai_last[SLOTS]; /* (mod_specials_ai_wait) */
 static int round_seen; /* (vp_round_serial: a round started, everything over) */
 void mod_specials_reset(void) /* a battle starts or ends */
 {
@@ -419,7 +424,7 @@ void mod_specials_reset(void) /* a battle starts or ends */
     memset(vshot, 0, sizeof vshot);
     memset(beam, 0, sizeof beam);
     memset(molotov, 0, sizeof molotov), memset(blast, 0, sizeof blast), memset(fire_hold, 0, sizeof fire_hold);
-    memset(fast, 0, sizeof fast);
+    memset(fast, 0, sizeof fast), memset(ai_last, 0, sizeof ai_last);
     round_seen = vp_round_serial();
 }
 static struct { int32_t left, turns, at[3], home[6]; } ram; /* (TM2PC_TEST_RAM's, below: kept too, so a step run again online
@@ -428,7 +433,7 @@ void mod_specials_keep_register(void)
 {
     killcam_keep(&ram, sizeof ram);
     killcam_keep(sp, sizeof sp), killcam_keep(&round_seen, sizeof round_seen), killcam_keep(vshot, sizeof vshot);
-    killcam_keep(beam, sizeof beam);
+    killcam_keep(beam, sizeof beam), killcam_keep(ai_last, sizeof ai_last);
     killcam_keep(molotov, sizeof molotov), killcam_keep(blast, sizeof blast), killcam_keep(fire_hold, sizeof fire_hold);
     killcam_keep(fast, sizeof fast), killcam_keep(fast_type, sizeof fast_type);
 }
@@ -456,6 +461,46 @@ static void overdrive_sound(uint32_t car, int human, int s)
         guest_call(GA(0x800D3334u), (uint32_t)code, 0, guest_call(GA(0x800D35A0u), 0, 0, 0, 0), 99);
     }
     mem_w32(&M.cpu, tag, was);
+}
+
+/* a computer car's own rules for the port's specials (the user's 2026-12-16: a computer Darkside used his again and again
+ * and flew all over the arena): not again before AI_GAP frames (20 a second: the overdrive 5 s, the others 2 to 3), and
+ * the overdrive and the laser, which go straight, only with a car in front of it in reach. Refused at no cost. The frame
+ * of each slot's last one is kept with the network's states */
+static double car_ahead(uint32_t rec, int human, int s, double reach) /* the cosine to the nearest enemy to its way, -1 none */
+{
+    double best = -1, go[2];
+    for (uint32_t a = 0; a < 2; a++) go[a] = r16(rec + (human ? 0x732u : 0x772u) + 2 * a) / 4096.0; /* (as go[], its heading) */
+    for (int k = 0; k < humans_now() + cars_ai_count(); k++) {
+        int h = k < humans_now(), n = h ? k : k - humans_now();
+        uint32_t car = h ? HUMAN_REC(n) : AI_REC(n);
+        if (slot_of(car, h) == s || mem_r8(&M.cpu, car + O_DEAD(h)) || vp_team_blocks_damage(h ? n : CARS_HUMANS_MAX + n, s)) continue;
+        double d[3], len = 0;
+        for (uint32_t a = 0; a < 3; a++) {
+            d[a] = (double)(int32_t)mem_r32(&M.cpu, car + (h ? 0x6FCu : 0x73Cu) + 4 * a) - (int32_t)mem_r32(&M.cpu, rec + (human ? 0x6FCu : 0x73Cu) + 4 * a);
+            if (a < 2) len += d[a] * d[a];
+        }
+        len = sqrt(len);
+        if (len < 1 || len > reach || fabs(d[2]) > 100 + len / 5) continue;
+        double at = (d[0] * go[0] + d[1] * go[1]) / len;
+        if (at > best) best = at;
+    }
+    return best;
+}
+int mod_specials_ai_wait(uint32_t car, int human)
+{
+    int s = slot_of(car, human);
+    const ModStats *st = s >= 0 && !human ? stats_of(s) : NULL;
+    if (!st) return 0;
+    int laser = has_beam(s), over = st->port_special == MOD_PS_OVERDRIVE;
+    if (!laser && !over && st->port_special != MOD_PS_VENOM && st->port_special != MOD_PS_MOLOTOV) return 0;
+    int now = vp_round_frames(), gap = over ? 100 : laser ? 60 : 40;
+    if (ai_last[s] && now - ai_last[s] < gap) return 1;
+    if (over && car_ahead(car, 0, s, 2500) < 0.94) return 1;   /* (20 degrees) */
+    if (laser && car_ahead(car, 0, s, 5000) < 0.993) return 1; /* (7 degrees) */
+    ai_last[s] = now > 0 ? now : 1;
+    if (log_on) fprintf(stderr, "specials: frame %d computer car in slot %d fires its special\n", now, s);
+    return 0;
 }
 
 /* weaponFireSpecial (profile/feat_hooks.c feat_Special): 1 when the car's special is the port's and was used here (the
@@ -503,15 +548,21 @@ void mod_specials_shot(uint32_t car, int human, int idx)
         if (type == 15 && !st->has_trail) /* a thrown bottle (TM1's molotov): no napalm trail over it (black: none) */
             guest_call(GA(0x800D8A7Cu), (uint32_t)idx, 0, 0, 0);
     }
-    if (idx >= 0 && idx < SHOTS_MAX && !keep && has_beam(s)) {
-        beam[s].left = BEAM_FRAMES + 1, beam[s].shot = (int8_t)idx, beam[s].len = 0;
-        for (uint32_t a = 0; a < 3; a++) beam[s].pos[a] = (int32_t)mem_r32(&M.cpu, car + (human ? 0x6FCu : 0x73Cu) + 4 * a);
-        beam_follow(idx);
-    }
     if (idx >= 0 && idx < SHOTS_MAX) molotov[idx] = (int8_t)(st->port_special == MOD_PS_MOLOTOV && type == 15 ? s + 1 : 0);
     if (st->shot_steps > 1 && idx >= 0 && idx < SHOTS_MAX) fast[idx] = (int8_t)(st->shot_steps - 1), fast_type[idx] = (int16_t)type;
+    if (idx >= 0 && idx < SHOTS_MAX) {
+        beam[idx].on = model && !keep && in_ram(obj) && has_beam(s);
+        if (beam[idx].on) {
+            beam[idx].slot = s, beam[idx].left = BEAM_LINGER;
+            for (uint32_t a = 0; a < 3; a++) beam[idx].from[a] = (int32_t)mem_r32(&M.cpu, obj + 0xA8 + 4 * a);
+            fast[idx] = (int8_t)(st->shot_steps * 150 / BEAM_MOVE - 1), fast_type[idx] = (int16_t)type;
+            w16(rec + 6, BEAM_MOVE);
+            mem_w32(&M.cpu, rec + 0x38, 0); /* (no target: straight) */
+            mem_w32(&M.cpu, obj + 0x11C, turbo_child(s, 2)); /* (the shortest) */
+        }
+    }
     if (st->port_special == MOD_PS_VENOM && type == 14 && idx >= 0 && idx < SHOTS_MAX && in_ram(obj)) {
-        vshot[idx].on = 1;
+        vshot[idx].on = 1, vshot[idx].car = (int32_t)car, vshot[idx].human = human, vshot[idx].tail = 40;
         for (uint32_t a = 0; a < 3; a++) vshot[idx].pos[a] = (int32_t)mem_r32(&M.cpu, obj + 0xA8 + 4 * a);
     }
     if (!st->has_trail && st->port_special != MOD_PS_VENOM) return;
@@ -805,6 +856,35 @@ static void stack_flames(uint32_t rec, int human, int left)
 /* a venom shot's end: the freeze missile's hit puff (fxSmokePuffBlue: tint 0, 0, 100) at its last place green, as the
  * venom (the user's); the game's other blue puffs (a frozen car's) are elsewhere */
 uint32_t fx_sprites_base(void), fx_sprites_n(void); /* vplus/interp.c */
+/* its trail always comes out of the car (the user's 2026-12-16 pictures: it began behind him). The game starts a missile's
+ * trail 200 behind the shot, which starts in the car's middle, and the car then drives on past the trail's start: each
+ * of its points (21: 7 places of 3) not yet ahead of the car's nose, the way the shot went, is put at the nose */
+static void venom_tail(int i)
+{
+    enum { NOSE = 70 };
+    if (vshot[i].tail <= 0) return;
+    vshot[i].tail--;
+    uint32_t rec = GA(0x801A5B08u) + 980u * (uint32_t)i, at = (uint32_t)vshot[i].car + (vshot[i].human ? 0x6FCu : 0x73Cu);
+    double to[3], nose[3], len = 0;
+    int32_t from[3];
+    for (uint32_t a = 0; a < 3; a++) {
+        from[a] = (int32_t)mem_r32(&M.cpu, rec + 0x28 + 4 * a);
+        to[a] = (double)vshot[i].pos[a] - (int32_t)mem_r32(&M.cpu, at + 4 * a), len += to[a] * to[a];
+    }
+    len = sqrt(len);
+    for (uint32_t a = 0; a < 3; a++) nose[a] = vshot[i].pos[a] - (len > NOSE ? to[a] * (len - NOSE) / len : 0);
+    for (uint32_t k = 0; k < 7; k++) {
+        uint32_t v = rec + 0x48 + 24 * k;
+        double ahead = 0, mid[3];
+        for (uint32_t a = 0; a < 3; a++) {
+            mid[a] = from[a] + (r16(v + 2 * a) + r16(v + 8 + 2 * a) + r16(v + 16 + 2 * a)) / 3.0;
+            ahead += (mid[a] - nose[a]) * to[a];
+        }
+        if (len > NOSE && ahead >= 0) continue;
+        for (uint32_t c = 0; c < 3; c++)
+            for (uint32_t a = 0; a < 3; a++) w16(v + 8 * c + 2 * a, r16(v + 8 * c + 2 * a) + (int)lround(nose[a] - mid[a]));
+    }
+}
 static void venom_puffs(void)
 {
     for (int i = 0; i < SHOTS_MAX; i++) {
@@ -812,6 +892,7 @@ static void venom_puffs(void)
         uint32_t rec = GA(0x801A5B08u) + 980u * (uint32_t)i, obj = mem_r32(&M.cpu, rec + 0x34);
         if (r16(rec + 2) == 14 && r16(rec + 4) > 0 && in_ram(obj)) { /* (still flying) */
             for (uint32_t a = 0; a < 3; a++) vshot[i].pos[a] = (int32_t)mem_r32(&M.cpu, obj + 0xA8 + 4 * a);
+            venom_tail(i);
             continue;
         }
         vshot[i].on = 0;
@@ -828,9 +909,86 @@ static void venom_puffs(void)
     }
 }
 
+/* a laser's frame, after its moves: the cars its beam touches behind its front, and the beam's length */
+static double dist3(const int32_t *a, const int32_t *b)
+{
+    double d = 0;
+    for (int k = 0; k < 3; k++) d += ((double)a[k] - b[k]) * ((double)a[k] - b[k]);
+    return sqrt(d);
+}
+static void beam_frame(int i)
+{
+    uint32_t rec = GA(0x801A5B08u) + 980u * (uint32_t)i, obj = mem_r32(&M.cpu, rec + 0x34);
+    int s = beam[i].slot, flying = r16(rec + 4) > 0;
+    if (!in_ram(obj)) { beam[i].on = 0; return; }
+    int32_t at[3], now[3];
+    for (uint32_t a = 0; a < 3; a++) at[a] = (int32_t)mem_r32(&M.cpu, obj + 0xA8 + 4 * a);
+    double gone = dist3(at, beam[i].from), dir[3];
+    for (uint32_t a = 0; a < 3; a++) dir[a] = r16(obj + 0x80 + 6 * a + 2) / 4096.0; /* (its matrix's second column: forward) */
+    for (int k = 0; flying && k < humans_now() + cars_ai_count(); k++) {
+        int human = k < humans_now(), n = human ? k : k - humans_now();
+        uint32_t car = human ? HUMAN_REC(n) : AI_REC(n), p = car + (human ? 0x6FCu : 0x73Cu);
+        if (slot_of(car, human) == s || mem_r8(&M.cpu, car + O_DEAD(human)) || vp_team_blocks_damage(human ? n : CARS_HUMANS_MAX + n, s)) continue;
+        double v[3], along = 0, off = 0;
+        for (uint32_t a = 0; a < 3; a++) v[a] = at[a] - (double)(int32_t)mem_r32(&M.cpu, p + 4 * a), along += v[a] * dir[a];
+        for (uint32_t a = 0; a < 3; a++) off += (v[a] - along * dir[a]) * (v[a] - along * dir[a]);
+        if (along <= 0 || along > BEAM_LENS[BEAM_N - 1] || along > gone || off > BEAM_REACH * BEAM_REACH) continue;
+        /* the shot back to it for a moment: the game's own hit test and damage */
+        int life = r16(rec + 4);
+        double back = along + 100 < gone ? along + 100 : gone;
+        for (uint32_t a = 0; a < 3; a++) mem_w32(&M.cpu, obj + 0xA8 + 4 * a, (uint32_t)(int32_t)lround(at[a] - back * dir[a]));
+        for (int m = 0; m < 4 && r16(rec + 4) > 0; m++) {
+            w16(rec + 4, life), w16(rec + 6, BEAM_MOVE);
+            guest_call(GA(0x800DB110u), rec, 0, 0, 0);
+        }
+        if (r16(rec + 4) > 0) {
+            w16(rec + 4, life), w16(rec + 6, BEAM_MOVE);
+            for (uint32_t a = 0; a < 3; a++) mem_w32(&M.cpu, obj + 0xA8 + 4 * a, (uint32_t)at[a]);
+            continue;
+        }
+        if (log_on) fprintf(stderr, "specials: frame %d shot %d's beam hit a car %.0f behind its front\n", vp_round_frames(), i, along);
+        flying = 0, fast[i] = 0;
+    }
+    if (!flying && beam[i].left-- <= 0) {
+        if (r16(rec + 4) <= 0) mem_w32(&M.cpu, obj + 8, 0);
+        beam[i].on = 0;
+        return;
+    }
+    for (uint32_t a = 0; a < 3; a++) now[a] = (int32_t)mem_r32(&M.cpu, obj + 0xA8 + 4 * a);
+    gone = dist3(now, beam[i].from);
+    double len = gone - BEAM_MUZZLE; /* (its start inside the car) */
+    int k = 0;
+    while (k < BEAM_N - 1 && BEAM_LENS[k + 1] <= len) k++;
+    mem_w32(&M.cpu, obj + 8, 1); /* (drawn, at its end too) */
+    mem_w32(&M.cpu, obj + 0x11C, turbo_child(s, 2 + k));
+    if (log_on) fprintf(stderr, "specials: frame %d beam %d at %d %d %d, %.0f gone, %d long%s\n", vp_round_frames(), i, now[0], now[1], now[2], gone, BEAM_LENS[k], flying ? "" : " (ended)");
+}
+
+/* flame_left_damaged: a damaged look whose left stack is broken off (TM1's Darkside): that side's flames (the turbo
+ * switch's steps 1 and 2, two places each) down with it, as high as the right one's again once repaired */
+static void flame_left_drop(int s, int drop)
+{
+    uint32_t key = slot_key(s) >> 4, stage = key && key < 48 ? mem_r32(&M.cpu, car_groups() + 0x548 + 4u * key) : 0; /* (damage_stage) */
+    if (!in_ram(stage)) return;
+    int hurt = mem_r8(&M.cpu, stage + 7) > 0;
+    for (int k = 1; k <= 2; k++) {
+        uint32_t g = turbo_child(s, k);
+        if (!g || (mem_r8(&M.cpu, g) & 0x7F) != 1) continue;
+        uint32_t a = mem_r32(&M.cpu, g + 0x18), b = mem_r32(&M.cpu, g + 0x1C);
+        if (!in_ram(a) || !in_ram(b) || (mem_r8(&M.cpu, a) & 0x7F) != 4 || (mem_r8(&M.cpu, b) & 0x7F) != 4) continue;
+        if ((int32_t)mem_r32(&M.cpu, a + 4) > 0) { uint32_t t = a; a = b, b = t; } /* (a: the left) */
+        int32_t z = (int32_t)mem_r32(&M.cpu, b + 12) - (hurt ? drop : 0);
+        if ((int32_t)mem_r32(&M.cpu, a + 12) != z) mem_w32(&M.cpu, a + 12, (uint32_t)z);
+    }
+}
+
 void mod_specials_frame(void)
 {
     flames_place();
+    for (int s = 0; s < SLOTS; s++) {
+        const ModStats *st = stats_of(s);
+        if (st && st->flame_left_damaged) flame_left_drop(s, st->flame_left_damaged);
+    }
     if (test_on < 0) {
         const char *t = getenv("TM2PC_TEST_SPECIAL_FIRE");
         test_on = t != NULL, log_on = getenv("TM2PC_SPECIALS_LOG") != NULL;
@@ -842,13 +1000,16 @@ void mod_specials_frame(void)
     for (int i = 0; i < SHOTS_MAX; i++) {
         if (!fast[i]) continue;
         uint32_t rec = GA(0x801A5B08u) + 980u * (uint32_t)i;
-        beam_follow(i);
+        int life = r16(rec + 4);
         for (int k = 0; k < fast[i] && r16(rec + 2) == fast_type[i] && r16(rec + 4) > 0; k++) {
+            if (beam[i].on) w16(rec + 4, life), w16(rec + 6, BEAM_MOVE);
             guest_call(GA(0x800DB110u), rec, 0, 0, 0); /* weaponProjectileUpdate */
-            beam_follow(i);
         }
         if (r16(rec + 2) != fast_type[i] || r16(rec + 4) <= 0) fast[i] = 0;
+        else if (beam[i].on) w16(rec + 4, life), w16(rec + 6, BEAM_MOVE);
     }
+    for (int i = 0; i < SHOTS_MAX; i++)
+        if (beam[i].on) beam_frame(i);
     venom_puffs();
     molotovs_frame();
     int test_frame = vp_round_frames();
@@ -874,27 +1035,7 @@ void mod_specials_frame(void)
                         mem_r8(&M.cpu, rec + O_STATE(human) + 0xB), mem_r8(&M.cpu, rec + O_STATE(human) + 0xC));
         }
     for (int s = 0; s < SLOTS; s++) {
-        if (!beam[s].left) continue;
-        int human = 0;
-        uint32_t rec = rec_of_slot(s, &human);
-        int dead = !rec || mem_r8(&M.cpu, rec + O_DEAD(human)), flame = !dead && mem_r8(&M.cpu, rec + O_FLAME(human));
-        if (dead || !--beam[s].left) { /* (over: the car's own flame, or none) */
-            beam[s].left = 0;
-            turbo_step(s, flame);
-            continue;
-        }
-        double d = 0;
-        for (uint32_t a = 0; a < 3; a++) {
-            double v = beam[s].pos[a] - (int32_t)mem_r32(&M.cpu, rec + (human ? 0x6FCu : 0x73Cu) + 4 * a);
-            d += v * v;
-        }
-        int len = (int)sqrt(d) - BEAM_MUZZLE, k = (len + BEAM_STEP - 1) / BEAM_STEP + 1; /* (up to the shot's own, drawn a move ahead; what it hit hides the rest) */
-        k = k < 1 ? 1 : k > BEAM_STEPS ? BEAM_STEPS : k;
-        turbo_step(s, 2 + k + (flame ? BEAM_STEPS : 0));
-        if (log_on) fprintf(stderr, "specials: frame %d slot %d beam %d long, step %d\n", test_frame, s, len, k);
-    }
-    for (int s = 0; s < SLOTS; s++) {
-        if (!sp[s].boost && !sp[s].mass && !sp[s].slow && !sp[s].fade) continue;
+        if (!sp[s].boost && !sp[s].mass && !sp[s].slow && !sp[s].fade && !sp[s].again_left) continue;
         int human = 0;
         uint32_t rec = rec_of_slot(s, &human);
         if (!rec || mem_r8(&M.cpu, rec + O_DEAD(human))) { /* (gone or wrecked: over) */
@@ -908,12 +1049,15 @@ void mod_specials_frame(void)
             else stack_flames(rec, human, sp[s].boost), turbo_step(s, 0);
         }
         if (sp[s].fade && !sp[s].boost) sp[s].fade--;
+        if (sp[s].again_left) sp[s].again_left--;
         if (sp[s].boost && sp[s].rammed) { /* it rammed a car: knocked away, and the overdrive used up */
             const ModStats *st = stats_of(s);
             overdrive_push(s, sp[s].rammed - 1);
+            sp[s].again = sp[s].rammed, sp[s].again_left = 25;
             sp[s].rammed = 0;
             if (st && st->boost_one_ram) sp[s].boost = 1;
         }
+        if (sp[s].boost > 1 && !human && sp[s].boost_on && car_ahead(rec, 0, s, 4000) < 0.5) sp[s].boost = 1; /* (a computer car past its target: over) */
         if (sp[s].boost && !--sp[s].boost) boost_end(s, rec, human);
         if (sp[s].slow) {
             if (sp[s].ice_was) ice_hold(s);

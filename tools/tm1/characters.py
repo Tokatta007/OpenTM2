@@ -58,31 +58,33 @@ CHARACTERS = [
      'Sizzle (green acid)'),
 ]
 # the specials (drafts, the user's designs 2026-12-11): Darkside's overdrive (the port's: a second at twice his turbo's
-# top speed, reached in a quarter of it, with twice his mass; his first ram uses it up, counts as a side hit from any angle, up to 1.2 times by his speed and the car's weight, and knocks the car away; 35 s to recharge), Pit Viper's venom (the port's: a lightly homing shot of 3, then 5 s at 40% of top speed
+# top speed, reached in a quarter of it, with twice his mass; his first ram uses it up, counts as a side hit from any angle, up to 1.2 times by his speed and the car's weight, and knocks the car away; 35 s to recharge), Pit Viper's venom (the port's: a lightly homing shot of 3, then 5 s at 60% of top speed
 # and 3 damage a second), Crimson Fury's laser a straight, very fast shot of 21
 # drawn as a beam (BEAMS), Yellow Jacket's molotov (the port's: a napalm whose
-# fire is twice as wide and burns on the ground twice as long, with a blast of 15 that pushes cars away)
+# fire reaches 1.5 times as far (it looks twice as wide) and burns on the ground twice as long, with a blast of 15 that
+# pushes cars away; its homing between a napalm's, 7 at speed 30, and the Mega Napalm's, 50 at 75: the user's 2026-12-16)
 SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 'special_life': 240, 'special_turn': 1,
                                     'special_steps': 3,
                                     'special_trail': '0, 0, 0'},
-                   'yellow-jacket': {'special_damage': 15, 'special_blast_damage': 15, 'special_fire_radius': 200, 'special_fire_time': 200, 'special_push': 600},
-                   'pit-viper': {'special_damage': 3, 'special_speed': 100, 'special_turn': 4, 'special_slow': 60,
+                   'yellow-jacket': {'special_damage': 15, 'special_blast_damage': 15, 'special_fire_radius': 150, 'special_fire_time': 200,
+                                     'special_push': 600, 'special_turn': 20, 'special_speed': 50},
+                   'pit-viper': {'special_damage': 3, 'special_speed': 100, 'special_turn': 4, 'special_slow': 40,
                                  'special_slow_time': 100, 'special_poison': 3},
-                   'darkside': {'special_boost_time': 20, 'special_boost_ramp': 25, 'special_boost_fade': 10,
-                                'special_boost_one_ram': 1, 'special_boost_mass': 200, 'special_boost_speed': 200,
-                                'special_boost_ram': 120, 'special_push': 900, 'special_recharge': 700}}
+                   'darkside': {'special_boost_time': 20, 'special_boost_ramp': 25, 'special_boost_fade': 25,
+                                'special_boost_one_ram': 1, 'special_boost_mass': 200, 'special_boost_speed': 180,
+                                'special_boost_ram': 120, 'special_push': 900, 'special_recharge': 700,
+                                'flame_left_damaged': 22}}  # (his damaged truck's left stack is broken off)
 
 # TM1's own shots for the specials (the level file's sprite nodes, one picture a frame: Pit Viper's Sizzle, a green
 # splat, and Yellow Jacket's molotov, a burning bottle), drawn in place of the TM2 shot's model; their size there
 SHOTS = {'pit-viper': (309, 2.0), 'yellow-jacket': (302, 2.0)}
-# Crimson Fury's laser (the user's design: a visible long beam): half its width, and its ends before and behind the shot;
-# as long as the shot flies in a game frame (150 x 3), so the line has no gaps; where it leaves the car (y forward, z up)
-BEAMS = {'crimson-fury': (9, -60, 450, 84, 0)}
+# Crimson Fury's laser (the user's design: one long straight beam): half its width
+BEAMS = {'crimson-fury': 9}
 # their dots on the radar (the user's 2026-12-11): Darkside black (a dark gray, seen on the map), Crimson Fury red,
 # Yellow Jacket yellow, Pit Viper green
 RADAR = {'darkside': (40, 40, 40), 'crimson-fury': (255, 30, 30), 'yellow-jacket': (255, 230, 0), 'pit-viper': (40, 255, 40)}
 # the venom's poisoned look (the user's 2026-12-11): the freeze's ice block, green, held at an early frame of its forming
-ICE = {'pit-viper': 4}
+ICE = {'pit-viper': 9}
 # the turbo flames' places moved (x out, y forward, z up; the user's 2026-12-11 photos): Pit Viper's down to her engine,
 # Yellow Jacket's back out of his bumper; Darkside's point up out of his stacks, with a red copy for his overdrive
 FLAMES_SHIFT = {'pit-viper': (0, 0, -16), 'yellow-jacket': (0, -16, 0)}
@@ -90,7 +92,7 @@ FLAMES_RED_UP = {'darkside'}
 # turbo flames (the user's 2026-12-11): Yellow Jacket's straight back as Crimson Fury's (Spectre's, not his base
 # Roadkill's, which point out of its sides); Darkside's out of the tops of his two stacks (x out, y forward, z up)
 FLAMES_FROM = {'yellow-jacket': 'Spectre'}
-FLAMES_AT = {'darkside': (36, -18, 97)}  # (the pipes' tops: y -18, z 99)
+FLAMES_AT = {'darkside': (33, -18, 97, -39)}  # (the pipes' tops: y -18, z 99; they are 3 left of the truck's middle)
 # skins (the user's 2026-12-11): Mr. Grimm TM1 as wide as it is long (TM2 Mr. Grimm is wider for his skull box, x 13..31)
 # and on the car's middle, so its two gun pods (x +-20) are at the machine gun's muzzles (x +-13, mirrored each shot);
 # his two flames (TM2's x -15 and -5, left of TM2's bike) moved to either side of its rear wheel

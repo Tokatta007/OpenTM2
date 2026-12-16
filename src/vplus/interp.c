@@ -77,7 +77,8 @@ static int pool_used(void)
 #define NTSC_HZ_ 59.83
 #define CAMS (2 * VIEWS)
 
-typedef struct { int16_t m[9]; int16_t rot[3]; int32_t pos[3]; int drawn; } Pose;
+typedef struct { int16_t m[9]; int16_t rot[3]; int32_t pos[3]; int drawn; uint32_t beam; } Pose; /* (beam: a laser's model, else 0) */
+int mod_specials_beam(uint32_t obj); /* vplus/mod_specials.c: the object of a laser's shot */
 /* The effects drawn by hand (decomp RENDER_ANSWERS.md R3 (a)): effect sprites (explosions, smoke, sparks, flames),
  * impact particles, the machine gun's bullets (their streaks), the debris bursts */
 /* the effect sprites (fxSprites, 48 bytes each: frame +10 (< 0 free), pos +20, follow +1): 150 at 80185144 in retail's
@@ -179,6 +180,7 @@ static void read_pose(uint32_t o, Pose *p, int cam)
     for (int i = 0; i < 3; i++) p->rot[i] = (int16_t)mem_r16(&M.cpu, o + 0xA0 + 2u * (uint32_t)i);
     for (int i = 0; i < 3; i++) p->pos[i] = (int32_t)mem_r32(&M.cpu, o + 0xA8 + 4u * (uint32_t)i);
     p->drawn = cam || mem_r32(&M.cpu, o + 0x08) != 0;
+    p->beam = !cam && mod_specials_beam(o) ? mem_r32(&M.cpu, o + 0x11C) : 0;
 }
 static void capture(Poses *s)
 {
@@ -316,6 +318,11 @@ static int far_apart(const Pose *a, const Pose *b, double limit)
 }
 static void write_blend(uint32_t o, const Pose *a, const Pose *b, double t, int cam)
 {
+    if (b->beam) { /* a laser: as the step had it, its place and its length together (it goes 450 a step) */
+        mem_w32(&M.cpu, o + 0x08, (uint32_t)b->drawn), mem_w32(&M.cpu, o + 0x11C, b->beam);
+        for (int i = 0; i < 3; i++) mem_w32(&M.cpu, o + 0xA8 + 4u * (uint32_t)i, (uint32_t)b->pos[i]);
+        return;
+    }
     if (!a->drawn || !b->drawn || far_apart(a, b, cam ? 512 : 400)) return; /* snapped: as it is */
     if (!cam) {
         int16_t m[9];
