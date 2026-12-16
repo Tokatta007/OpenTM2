@@ -354,11 +354,13 @@ void feat_Damage(CPU *c) /* sub_800E5628(victim id, amount, dir, type, attacker 
         }
         break;
     }
+    int mod_specials_ram(int s, int v, int amount), rammed = attack == A_RAM && attacker >= 0;
     { /* the port's own specials (vplus/mod_specials.c): the venom's poison, the overdrive's rams */
         int mod_specials_poisoning(void), mod_specials_boosting(int slot);
         if (mod_specials_poisoning()) attack = A_SPECIAL;
         else if (attack == A_RAM && attacker >= 0 && mod_specials_boosting(attacker)) attack = A_SPECIAL;
     }
+    if (rammed) c->r[5] = (uint32_t)mod_specials_ram(attacker, r16s(rec + (human ? 4u : 6u)), (int)c->r[5]);
     static int team_dbg = -1; /* tests: TM2PC_TEAM_DEBUG, each hit on a teammate with its attack */
     if (team_dbg < 0) team_dbg = getenv("TM2PC_TEAM_DEBUG") != NULL;
     if (team_dbg && attacker >= 0 && vp_team_of_slot(attacker) >= 0 && vp_team_of_slot(attacker) == vp_team_of_slot(r16s(rec + (human ? 4u : 6u))) &&

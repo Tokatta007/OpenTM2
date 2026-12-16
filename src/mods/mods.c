@@ -238,7 +238,11 @@ static void check_stats(Mod *m, const Ini *ini)
     else if (sp && !SDL_strcasecmp(sp, "venom")) s->port_special = MOD_PS_VENOM, sp = "freeze_missile";
     else if (sp && !SDL_strcasecmp(sp, "molotov")) s->port_special = MOD_PS_MOLOTOV, sp = "napalm";
     s->boost_time = 50, s->boost_mass = 200, s->boost_speed = 125, s->boost_accel = 100, s->slow = 60, s->slow_time = 100, s->poison = 3;
-    s->fire_radius = 200, s->fire_time = 200, s->push = 600, s->blast_damage = 15;
+    s->fire_radius = 200, s->fire_time = 200, s->push = s->port_special == MOD_PS_OVERDRIVE ? 0 : 600, s->blast_damage = 15;
+    if (stat_value(m, ini, "special_boost_ramp", 0, 100, &v)) s->boost_ramp = (short)v;
+    if (stat_value(m, ini, "special_boost_fade", 0, 60, &v)) s->boost_fade = (short)v;
+    if (stat_value(m, ini, "special_boost_damage", 0, 50, &v)) s->boost_damage = (short)v;
+    if (stat_value(m, ini, "special_boost_one_ram", 0, 1, &v)) s->boost_one_ram = v != 0;
     if (stat_value(m, ini, "special_fire_radius", 100, 200, &v)) s->fire_radius = (short)v;
     if (stat_value(m, ini, "special_fire_time", 100, 600, &v)) s->fire_time = (short)v;
     if (stat_value(m, ini, "special_push", 0, 1000, &v)) s->push = (short)v;

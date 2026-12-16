@@ -222,7 +222,11 @@ A mod picks a **special template** and sets its numbers; it cannot add new behav
     percent of its turbo's top speed (100..250, default 125; the turbo's is 4/3 of its top speed, 140 to 180 mph), past
     the turbo's top speed at `special_boost_accel` percent of the turbo's acceleration (100..400, default 100), and
     weighs `special_boost_mass` percent of its mass (100..250, default 200, at most 90: 100 would double its specials'
-    damage), so its rams throw cars and hit harder. The base's own special is never fired; its computer driver fires it
+    damage), so its rams throw cars and hit harder. `special_boost_ramp` (percent of that time, 0..100, default 0): it
+    reaches that top speed in so much of its time, in place of `special_boost_accel`. `special_boost_one_ram = 1`: its
+    first ram on another car uses it up; `special_boost_damage` (0..50, default 0) is added to that ram, and
+    `special_push` (0..1000, default 0) knocks the car away, less its mass percent. `special_boost_fade` (0..60 frames,
+    default 0): the time what is past the car's own top speed takes to go after it. The base's own special is never fired; its computer driver fires it
     by the base's habits.
   - `special = venom`: the freeze missile without its freeze (1 tick unless `special_freeze_time` is set); its hit
     holds the car under `100 - special_slow` percent of its top speed (0..90, default 60) for `special_slow_time`
