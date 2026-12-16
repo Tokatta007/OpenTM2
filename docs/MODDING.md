@@ -148,7 +148,7 @@ character's target panel name: its first 15). Keep the start of a long name mean
   - characters: every car select, the opponent pickers (Challenge Match, Survival, Custom Tournament), Random;
   - skins: a choice on the car's page in car select (the original look or the skins that are on);
   - arenas: every arena list (Challenge Match, Survival, Custom Tournament), Random;
-  - tournament packs: Local Play's Tournament menu, Mod Tournaments (section 7).
+  - tournament packs: Local Play's Tournament menu, Mod Tournament (section 7).
 - Two skins for the same car are fine (both choosable). Two folders of the same mod (the same `uid`): the first is
   used and the other is grayed with the reason (section 2).
 - The choice is kept in `tm2pc.ini` (`[mods]`), for every profile on the PC.
@@ -295,7 +295,7 @@ Local Play > Tournament gains two entries:
   of enemies per arena (or random), which arenas end with a boss and who it is (mod characters included), the
   difficulty and lives. Kept per profile, several saved. No endings unlocked (it shows the winner's portrait).
   Online's versus tournament will use the same settings.
-- **Mod Tournaments** (tournament packs, `mods/tournaments/`): shown once a pack is on, with each pack under its name.
+- **Mod Tournament** (tournament packs, `mods/tournaments/`): shown once a pack is on, with each pack under its name.
   Everything is set by the pack: the arenas in order, the enemies and bosses of each stage, the drivers the computer cars
   are drawn from, and an ending per driver. It runs as a Custom Tournament does (1 to 4 players, lives carried, the
   final battle between the players at the end); the player sets the difficulty. Endings earned are kept in player 1's

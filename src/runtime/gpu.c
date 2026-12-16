@@ -108,6 +108,15 @@ static int depth_active(void)
     return gpu_ot_world && gte_precise_on >= 2 && gpu_backend->polygon_depth && (env >= 0 ? env : gpu_depth_on);
 }
 
+/* Twisted Metal 1's grounds (and Los Angeles's) are drawn at a fixed slot, 4092, behind everything, untested and
+ * unwritten: what was under the ground showed through it (the wrecks of a blown-up car, falling for seconds: the user's
+ * 2026-12-16). Such a slot's polygons get their depths too (a mod arena's: gpu_ground_slot, vplus/fixes.c) */
+int gpu_ground_slot;
+static int ground_slot(void)
+{
+    return gpu_ground_slot && gpu_ot_slot == gpu_ground_slot && depth_active();
+}
+
 int gpu_order_ties; /* vplus/podium.c: its scene's near-ties inside a slot to the later polygon (send_polygon) */
 /* A car's model drawn in the PS1's order over the depth buffer (Gibbers's Twister, 2026-12-06: its paint over the body
  * in pink and yellow patches that moved as the car did). A car's polygons are layers: paint and stripes a hair over
@@ -436,13 +445,26 @@ static int send_polygon(const uint32_t *w, int n, const int *vtx, int nv, const 
         w = tint;
     }
     int depth = 0;
-    if (ok && depth_active() && gpu_ot_slot >= 0 && gpu_ot_slot < 4090) /* (4090..4095: the sky and backdrops, drawn first) */
+    int ground = ok && ground_slot(); /* (a ground polygon drawn behind everything: its depths written) */
+    if (ok && depth_active() && gpu_ot_slot >= 0 && (gpu_ot_slot < 4090 || ground)) /* (4090..4095: the sky and backdrops, drawn first) */
         depth = (w[0] >> 24) & 2 ? 2 : 1; /* a see-through polygon is tested, not written */
     PTRACE("depth %d (active %d)", depth, depth_active());
     if (try && !depth) return 0;
     float push = 0; /* (w units: the depth test's extra distance, the order table's bias) */
     static int old_bias = -1; /* (tests: TM2PC_OLD_BIAS=1, no bias push) */
     if (old_bias < 0) old_bias = getenv("TM2PC_OLD_BIAS") != NULL;
+    if (ground) {
+        /* (no slot of its own: as if its deepest corner's, pushed back 4 slots, so what lies on the ground (road lines, a
+         * curb's foot, marks) stays over it as the fixed slot had it, and what is under it is hidden) */
+        float hi = xyw[2], s;
+        for (int i = 1; i < nv; i++) if (xyw[i * 3 + 2] > hi) hi = xyw[i * 3 + 2];
+        float z = hi / 8, wide = z < 1024 ? 8.0f : z < 4096 ? 32.0f : z < 16384 ? 64.0f : 256.0f;
+        s = z < 1024 ? z : z < 4096 ? 1024 + (z - 1024) / 4 : z < 16384 ? 1792 + (z - 4096) / 8 : 3328 + (z - 16384) / 32;
+        static float gp = -1;
+        if (gp < 0) gp = getenv("TM2PC_GROUND_PUSH") ? (float)atof(getenv("TM2PC_GROUND_PUSH")) : 4;
+        gpu_backend->polygon_depth(w, n, xyw, depth, s * 0.25f + gp * wide);
+        return 1;
+    }
     if (depth) {
         /* a far mesh the decomp's GTE range pass scaled by 1/2^k (FAR_DISTANCE.md 2) has its depths 2^k too near, its
          * slot still in world units (its shift lowered by k): the slot's distance against the deepest corner's (w is

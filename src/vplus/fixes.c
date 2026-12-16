@@ -169,6 +169,12 @@ void vp_vblank(void)
          * York's roof tiles), with the depth test only (the car, nearer, still hides it); gpu.c's pull for it */
         extern int gpu_shadow_ground; /* runtime/gpu.c */
         gpu_shadow_ground = gpu_depth_enabled() && !getenv("TM2PC_NO_SHADOW_GROUND");
+        /* (a mod arena's ground, TM1's at slot 4092: hides what is under it, as the game's own arenas' do) */
+        extern int gpu_ground_slot; /* runtime/gpu.c */
+        int mod_arena_on(void);     /* mods/mod_arena.c */
+        static int ground_env = -1; /* (tests: TM2PC_GROUND_DEPTH=0 as before, 1 every arena's) */
+        if (ground_env < 0) ground_env = getenv("TM2PC_GROUND_DEPTH") ? atoi(getenv("TM2PC_GROUND_DEPTH")) : 2;
+        gpu_ground_slot = ground_env == 1 || (ground_env && mod_arena_on()) ? 4092 : 0;
         want = gpu_shadow_ground ? want | 0x400u : want & ~0x400u;
         /* bit 11 (request 116, decomp PORT_NOTES fifth part): a polygon NCLIP culls on its whole-pixel corners tested
          * again on the exact projection, kept when it faces the eye (Hong Kong's crosswalk strips, under a pixel tall
@@ -1782,7 +1788,7 @@ void vp_battle_round(void)
     const GameType *t = battle_rules();
     if (!t) return;
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u));
-    for (int i = 0; i < humans && i < CARS_HUMANS_MAX; i++) mem_w32(&M.cpu, HUMAN_REC(i) + 0x7C8, (uint32_t)(t->infinite != 0)); /* (players 3-4 too) */
+    for (int i = 0; i < humans && i < CARS_HUMANS_MAX; i++) mem_w32(&M.cpu, HUMAN_REC(i) + 0x7C8, 0); /* (the cheat's: off at each round) */
 }
 
 void F_801046FC_orig(CPU *c);
@@ -1800,10 +1806,27 @@ static int fight_back(CPU *c, uint32_t car, int human)
     return human && (vp_online_rules() || vp_on(VP_BAL_HELD_SHIELD)) && mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) &&
            !mem_r16(c, car + 0x168) && (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2));
 }
+/* The game types' infinite weapons, energy, and turbo, each on its own (the user's 2026-12-16). The game's cheat flag
+ * (+0x7C8, weaponTick) fills all three, so it is the cheat's alone: here each fill is the game's own (one of each weapon,
+ * none of slot 8's; energy 1000; turbo 990), before the player's weapon step. A player who is the Juggernaut: the
+ * weapons by that mode's own setting. */
+static int jugg_slot_is(int slot); /* (below) */
+static int mode_is(int mode);
+static void infinite_fill(CPU *c, uint32_t car)
+{
+    const GameType *t = battle_rules();
+    if (!t) return;
+    if (t->infinite || (t->jugg_infinite && mode_is(MODE_JUGGERNAUT) && jugg_slot_is((int16_t)mem_r16(c, car + 4)))) {
+        for (uint32_t i = 0; i < 10; i++) mem_w16(c, car + 0x7D6 + 2 * i, i == 8 ? 0 : 1);
+    }
+    if (t->infinite_energy) mem_w16(c, car + 0x7F8, 1000);
+    if (t->infinite_turbo) mem_w16(c, car + 0x7FA, 990);
+}
 void F_8010388C_orig(CPU *c);
 void vp_WeaponTick(CPU *c) /* weaponTick(car, human) */
 {
     uint32_t car = c->r[4];
+    if (c->r[5] & 0xFF) infinite_fill(c, car);
     int lift = fight_back(c, car, (c->r[5] & 0xFF) != 0);
     if (lift) mem_w8(c, car + 0xA9, 0), fight_back_car = car;
     static int dbg = -1; /* (tests: TM2PC_MOVE_DEBUG, a caught player's fire and guns asked, the gun's cooldown after) */
@@ -5876,6 +5899,7 @@ static void dm_frame(void)
  * Cars by their object slots (human +4, computer car +6). */
 static int specials[4] = {-1, -1, -1, -1}, special_n = 1; /* the targets (Hunted: 1-4) or the Juggernaut, -1 none */
 #define special_slot specials[0]
+static int jugg_slot_is(int slot) { return special_slot >= 0 && slot == special_slot; }
 /* Hunted with teams, Swap team (the game type's hunted_teams): the targets (as many as the game type's) all on one team,
  * hunted_team; a kill of one by another team's car: the killer and others of its team at random the targets.
  * hunted_team -1: none yet (special_fill picks a team at random). */
@@ -6485,13 +6509,6 @@ static void mode_frame(void)
     if (!mode_is(MODE_JUGGERNAUT) && !mode_is(MODE_ODDBALL)) return;
     if (mode_is(MODE_JUGGERNAUT)) jc_frame();
     if (mode_is(MODE_JUGGERNAUT)) jugg_shimmer_frame();
-    if (mode_is(MODE_JUGGERNAUT)) { /* the players: infinite weapons while the Juggernaut (the game type's) */
-        int humans = (int)mem_r32(&M.cpu, GA(0x80181014u));
-        for (int i = 0; i < humans && i < CARS_HUMANS_MAX; i++) {
-            int jugg = (int16_t)mem_r16(&M.cpu, HUMAN_REC(i) + 4) == special_slot;
-            mem_w32(&M.cpu, HUMAN_REC(i) + 0x7C8, (uint32_t)((jugg && battle_rules()->jugg_infinite) || battle_rules()->infinite));
-        }
-    }
     special_fill(); /* none (it went without a killer): a new one */
     if (mode_is(MODE_ODDBALL) && vp_gv() >= hunted_tick + 60) { /* the targets: a point a second alive */
         hunted_tick += 60;
@@ -6801,7 +6818,8 @@ static void slot_name(int slot, char *out, size_t n)
     else if (k >= 0) {
         int mod_of_slot(int slot); /* vplus/mod_cars.c */
         const Mod *md = mods_get(mod_of_slot(slot)); /* a mod car: its own name, as its health bar (RoRo's: the feed said Spectre) */
-        snprintf(out, n, "%s", md ? md->name : type_names[(mem_r32(&M.cpu, AI_REC(k) + 0x30) >> 4) & 15]);
+        /* (a skin: its car's name, "Sweet Tooth", not "Sweet Tooth TM1", the user's 2026-12-16; a character: its own) */
+        snprintf(out, n, "%s", md && md->kind == MOD_CHARACTER ? md->name : type_names[(mem_r32(&M.cpu, AI_REC(k) + 0x30) >> 4) & 15]);
     } else snprintf(out, n, "?");
     for (char *p = out; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);
 }

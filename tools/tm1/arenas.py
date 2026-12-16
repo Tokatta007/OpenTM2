@@ -139,18 +139,33 @@ KEEP_IDS = {1, 2, 3}
 # health station code is not TM2's, so they only stood in the way), the hover cops (750, 752) and the pedestrians (751,
 # 756, 760, 772, 773, 775-778, 781, 782): models TM1's code copies and moves, kept at the map's middle (0, 0, 0), where
 # TM2 drew them standing still and solid (Park's pedestrians; Rooftops' hover cop floated there). The user's playtest,
-# 2026-12-11.
-LEFT_OUT = {753, 754, 755, 920, 921, 750, 752, 751, 756, 760, 772, 773, 775, 776, 777, 778, 781, 782}
-# TM1 sets bit 12 of a polygon's control word on its floors (4,308 of Rooftops' 4,317 polygons with it are flat). TM2
-# reads bits 7..12 as a signed sort bias, so the floors were sorted 32 units nearer: drawn over the cars on them in the
-# PS1's draw order (wobble smooth or ps1; Rooftops' roofs, the user's playtest 2026-12-11). TM2's floors have 0 there.
-FLOOR_BIT = 0x1000
+# 2026-12-11. Rooftops' streets (1021): boxes over the gaps between the buildings, which in TM1 only tell a car that it
+# is falling; in TM2 they were walls at every roof's edge (2026-12-16).
+LEFT_OUT = {753, 754, 755, 920, 921, 750, 752, 751, 756, 760, 772, 773, 775, 776, 777, 778, 781, 782, 1021}
+# TM1 keeps the up part of a polygon's slope (4096 flat, 0 upright) in the low 13 bits of its control word. TM2 reads
+# bits 7..12 as a signed sort bias: flat floors (bit 12) were sorted 32 units nearer, drawn over the cars on them
+# (Rooftops' roofs, the user's playtest, 2026-12-11), and ramps, house roofs, and bridges up to 31 farther, so the
+# floor was drawn over the ramps and the trees over the roofs (2026-12-16). TM2's arenas have 0 there.
+SLOPE_BITS = 0x1FFF
 # TM1's breakable props: a switch of the standing model (with its hit box) and its wreck, as TM2's. They are written
 # as TM2's breakable targets (the game registers a switch of kind 500..520, and a hit on a box under it damages it;
 # destroyed, the switch shows its next child): Freeway's barricades (700) as TM2's 520, broken by a touch (Paris's
 # trees), the rest (600, 601, 610, 612) as 501, two hits. Their standing models make no walls of the level's own. The
 # user's playtest, 2026-12-11 (they could not be destroyed, and Freeway's barricades blocked the way).
-TARGETS = {600: 501, 601: 501, 610: 501, 612: 501, 700: 520}
+# 2026-12-16 (the user's: Rooftops' plants, billboard, and the hotel's glass exit did not break): all of TM1's kinds that
+# break. The glass exit (1001) goes at a touch, as TM2's phone booths do (500).
+TARGETS = {600: 501, 601: 501, 610: 501, 612: 501, 700: 520, 770: 500, 902: 501, 1000: 501, 1001: 500, 1002: 501,
+           1009: 501, 1010: 501, 1016: 501}
+# TM1's props that are gone once hit (a group it empties: signs, mailboxes, lamps, antennas): a switch of the prop and
+# nothing, broken by a touch
+GONE = {716: 500, 720: 500, 721: 500, 730: 500, 1003: 500, 1004: 500, 1005: 500, 1008: 500, 1015: 500}
+# TM1 plays these out when their prop breaks (the billboard falling, 1018, and the window breaking, 1019): here the last
+# frame at once; the box the billboard carried (1017) already open, its pickups on the roof
+LAST_FRAME = {1018, 1019, 1017}
+# where a breakable's explosion is, when its model's middle is elsewhere: the hotel's glass pyramid (1000: the roof
+# around it is in the same model)
+TARGET_AT = {1000: (10800, 5200, 8400)}
+TARGET_MAX = 50   # TM2's list
 TARGET_THICK = 160  # a breakable's box at least this thick (Freeway's barricades are 80: a fast car went through them)
 
 # TM1's zones (op 11) draw one model while the camera is in their boxes and another while it is out. Suburbs' one zone
@@ -164,6 +179,7 @@ ZONES_BOTH = {'SUBURB1'}
 # and raised, still stopped a car jumping off the ramp; the user's playtest, 2026-12-11)
 CAR_ROOM = 160
 
+ON_TOP = 24      # a TM1 ramp volume's top is lowered by this
 STEP = 40        # a wheel climbs this much; taller upright polygons are walls
 WALL_HALF = 48   # a wall box's half thickness
 FLAT = 0.6       # |normal z| above this: ground
@@ -421,6 +437,24 @@ class Level:
     def __init__(self, m):
         self.m = m
         self.roots = {m.kind(r): r for r in m.roots if m.kind(r) in KEEP_IDS}
+        # TM1 may keep a thing's far models in an LOD node of their own, beside its near one's, each drawn at its own
+        # distances. As only the nearest is kept here, always drawn, the far ones would be drawn over them (Park's
+        # sidewalks, flat and 8 lower: the river showed at the lawn's edge; the user's playtest, 2026-12-16): left out
+        self.far = set()
+        seen = set()
+
+        def least(o):
+            return min(m.u32(m.p(o + 0x14 + 4 * i) + 4) for i in range(m.s32(o + 0x10)))
+
+        def look(o, depth):
+            if m.op(o) in (1, 4, 5):
+                lods = [(c, least(c)) for c in m.children(o) if c and m.op(c) == 2 and m.s32(c + 0x10) > 0]
+                if any(d == 0 for _, d in lods):
+                    self.far.update(c for c, d in lods if d > 0)
+        for r in m.roots:
+            m.walk(r, look, seen=seen)
+        if self.far:
+            print(f'  {len(self.far)} far models beside their near ones left out')
 
     def nearest(self, o):
         """an LOD node's nearest record's child"""
@@ -433,12 +467,13 @@ class Level:
         """(the mesh's skip, [world vertices]) of every polygon reached (instances included), nearest LODs, the
         current frame of animations and selects; pickups and their models left out"""
         m, out = self.m, []
+        self.src = []  # (the mesh and the record of each)
 
         def go(o, f, depth):
             if o is None or depth > 64:
                 return
             op = m.op(o)
-            if m.kind(o) in PICKUPS or m.kind(o) in LEFT_OUT:
+            if m.kind(o) in PICKUPS or m.kind(o) in LEFT_OUT or o in self.far:
                 return
             if op == 0:
                 vp = m.p(o + 4)
@@ -450,6 +485,7 @@ class Level:
                     if n == 4:
                         vs = [vs[0], vs[1], vs[3], vs[2]]
                     out.append((m.u16(o + 0x16), vs))
+                    self.src.append((o, p))
                 return
             if op == 4:
                 t = struct.unpack_from('<3i', m.d, o + 4)
@@ -466,9 +502,11 @@ class Level:
                 go(self.nearest(o), f, depth + 1)
             elif op == 3:
                 go(m.p(o + 0x10 + 4 * min(m.u8(o + 0x0C), m.u8(o + 0x0B) - 1)), f, depth + 1)
+            elif op == 9 and m.kind(o) in LAST_FRAME:
+                go(m.children(o)[-1], f, depth + 1)
             elif op == 9 and m.kind(o) not in TARGETS:  # (a breakable prop: its own box, gone when it breaks)
                 go(m.p(o + 8 + 4 * min(m.u8(o + 7), m.u8(o + 6) - 1)), f, depth + 1)
-            elif op in (1, 11):
+            elif op in (1, 11) and m.kind(o) not in GONE:
                 for c in m.children(o):
                     go(c, f, depth + 1)
 
@@ -559,10 +597,119 @@ def crosses(w, links):
     return out
 
 
+def flat_start(m, vp, p):
+    """a quad whose first three corners are on a line while its last three are not: the game tells which side of a polygon
+    is seen by its first three, so it was never drawn (a lawn of Park's, two corners in one: the river showed through;
+    the user's playtest, 2026-12-16)"""
+    v = [s16x(m.d, vp + 8 * m.s16(p + 4 + 2 * k), 3) for k in range(4)]
+
+    def area(a, b, c):
+        u, w = [b[k] - a[k] for k in range(3)], [c[k] - a[k] for k in range(3)]
+        return math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
+    return area(v[0], v[1], v[2]) < 1 <= area(v[3], v[2], v[1])
+
+
+def turn_quad(rec):
+    """a quad's corners from its other end (3, 2, 1, 0: the same side seen), its colors, normals, and texture words too"""
+    struct.pack_into('<4h', rec, 4, *struct.unpack_from('<4h', rec, 4)[::-1])
+    C, nt, light = rec[1], rec[0] & 0x7F, (struct.unpack_from('<I', rec, 12)[0] >> 19) & 7
+    if C == 4:
+        c = struct.unpack_from('<4I', rec, 16)
+        struct.pack_into('<4I', rec, 16, *((c[3 - k] & 0xFFFFFF) | (c[k] & 0xFF000000) for k in range(4)))
+    at = 16 + 4 * C
+    if nt == 4 and not light:
+        t = struct.unpack_from('<4I', rec, at)
+        struct.pack_into('<4I', rec, at, *((t[3 - k] & 0xFFFF) | (t[k] & 0xFFFF0000) for k in range(4)))
+
+
+STEP_LIP = 16  # raised ground this little over the ground beside it: a sidewalk, a lawn
+
+
+def skirts(m, polys, src):
+    """the open edges of raised ground: {mesh: [(record, i, j, drop)]}, i and j the edge's vertices, the drop to the ground
+    beside it. TM1 gave its sidewalks sides, but not all of its lawns: Park's, at the bridges, showed the river under
+    their edge (the user's playtest, 2026-12-16). Only where nothing is drawn under the edge."""
+    cell, flat, side = 512, {}, {}
+    for (_, vs) in polys:
+        pl = plane(vs)
+        if pl is None:
+            continue
+        at = flat if abs(pl[0][2]) > 0.95 else side if abs(pl[0][2]) < 0.2 else None
+        if at is None:
+            continue
+        xs, ys = [v[0] for v in vs], [v[1] for v in vs]
+        for i in range(int(min(xs) - 8) // cell, int(max(xs) + 8) // cell + 1):
+            for j in range(int(min(ys) - 8) // cell, int(max(ys) + 8) // cell + 1):
+                at.setdefault((i, j), []).append((vs, pl))
+
+    def grounds(x, y):
+        return [z_at(n, d, x, y) for vs, (n, d) in flat.get((int(x) // cell, int(y) // cell), ()) if point_in(x, y, vs)]
+
+    def sided(x, y, z):
+        for vs, (n, d) in side.get((int(x) // cell, int(y) // cell), ()):
+            if abs(n[0] * x + n[1] * y + n[2] * z - d) < 3 and min(v[2] for v in vs) - 1 <= z <= max(v[2] for v in vs) + 1 and \
+                    min(v[0] for v in vs) - 2 <= x <= max(v[0] for v in vs) + 2 and min(v[1] for v in vs) - 2 <= y <= max(v[1] for v in vs) + 2:
+                return True
+        return False
+    out, count = {}, 0
+    for (_, vs), (o, p) in zip(polys, src):
+        if len(vs) != 4 or max(v[2] for v in vs) - min(v[2] for v in vs) > 1 or (m.u32(p + 12) >> 19) & 7:
+            continue
+        pl = plane(vs)
+        if pl is None or abs(pl[0][2]) < 0.95:
+            continue
+        cx, cy = sum(v[0] for v in vs) / 4, sum(v[1] for v in vs) / 4
+        for k in range(4):
+            a, b = vs[k], vs[(k + 1) % 4]
+            l = math.hypot(b[0] - a[0], b[1] - a[1])
+            if l < 8:
+                continue
+            nx, ny = (b[1] - a[1]) / l, -(b[0] - a[0]) / l
+            mx, my, z = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[2]
+            if nx * (mx - cx) + ny * (my - cy) < 0:
+                nx, ny = -nx, -ny
+            near = grounds(mx + 3 * nx, my + 3 * ny)
+            if any(abs(h - z) < 3 for h in near) or sided(mx, my, z - 2):
+                continue
+            low = [h for h in near if z - STEP_LIP <= h <= z - 3]
+            if not low:
+                continue
+            order = (0, 1, 3, 2)  # (world_polys gives a quad's corners round it; the record's go in a Z)
+            out.setdefault(o, []).append((p, order[k], order[(k + 1) % 4], z - max(low)))
+            count += 1
+    if count:
+        print(f'  {count} open edges of raised ground given sides')
+    return out
+
+
+# ways through a drawn wall: TM1 draws the hotel's glass exit over its wall, and stops a car only with the glass
+OPENINGS = {'rooftops': [((5600, 5950, 7400), (5600, 6250, 7700))]}
+
+
+def opened(walls, ways):
+    """the walls (wall_boxes' spans) with the ways through them cut out: what is left beside, over, and under each"""
+    for a, b in ways:
+        new = []
+        for w in walls:
+            t0, t1, z0, z1, nx, ny, c = w
+            ds = [nx * p[0] + ny * p[1] - c for p in (a, b)]
+            ts = sorted(-ny * p[0] + nx * p[1] for p in (a, b))
+            if max(map(abs, ds)) > 16 or ts[1] <= t0 or ts[0] >= t1 or b[2] <= z0 or a[2] >= z1:
+                new.append(w)
+                continue
+            # (a car's height over its floor: the part under the way stays under it)
+            for p, q, lo, hi in ((t0, ts[0] - 8, z0, z1), (ts[1] + 8, t1, z0, z1), (ts[0] - 8, ts[1] + 8, b[2] + 72, z1),
+                                 (ts[0] - 8, ts[1] + 8, z0, a[2] - 8)):
+                if q - p > 24 and hi - lo > 24:
+                    new.append([p, q, lo, hi, nx, ny, c])
+        walls = new
+    return walls
+
+
 SOLID = 400  # a route link crossing two parallel walls this close: a solid block between them, not a lone plane
 
 
-def wall_boxes(polys, floor, links=()):
+def wall_boxes(polys, floor, links=(), ways=()):
     """thin boxes around the upright polygons taller than a step over the floor under them (a height, or
     floor(x, y, z)), merged along a wall where they line up. A lone wall one of TM1's route links goes through is left
     out: TM1 hits only its boxes, not its polygons, and its computer cars drive the links (Rooftops' black backdrop at
@@ -604,7 +751,7 @@ def wall_boxes(polys, floor, links=()):
             cur = list(s)
         if cur:
             out.append(cur)
-    out = merge_stacked(out)
+    out = opened(merge_stacked(out), ways)
     hits = [crosses(w, links) for w in out]
     boxes = []
     for w, hw in zip(out, hits):
@@ -1072,7 +1219,12 @@ class Converter:
         """the DMD: TM1's roots converted, the wall boxes (add_boxes(out) -> their group addresses) under the
         environment root, then Holland's shared roots"""
         m1 = self.m1
-        roots1 = [self.lv.roots[k] for k in (1, 2, 3) if k in self.lv.roots]
+        roots1 = [self.lv.roots[k] for k in (1, 2) if k in self.lv.roots]
+        # TM1's backdrop (the Arena's ground): in with the level, at the slot of the other levels' ground. A root of its
+        # own was culled whole, by one sphere: the ground went from some spots (the user's playtest, 2026-12-16)
+        back, back_meshes = self.lv.roots.get(3), set()
+        if back is not None:
+            m1.walk(back, lambda o, d: back_meshes.add(o) if m1.op(o) == 0 else None, seen=set())
         out = Out(len(roots1) + 3)
         boxes = add_boxes(out)
         den = self.den
@@ -1102,13 +1254,13 @@ class Converter:
                 t = tuple(a + b for a, b in zip(t, struct.unpack_from('<3i', m1.d, o + 4)))
             for c in m1.children(o):
                 place(c, t)
-        for r in roots1:
+        for r in roots1 + [back] * (back is not None):
             place(r, (0, 0, 0))
         polys_done = {}
         verts_done = {}
         vmax, nmax = {}, {}
         seen = set()
-        for r in roots1:
+        for r in roots1 + [back] * (back is not None):
             m1.walk(r, lambda o, d: self._scan(o, vmax, nmax), seen=seen)
 
         # vertex and normal arrays: TM1 meshes index one shared pool from different starts, so the ranges in use
@@ -1135,6 +1287,13 @@ class Converter:
                 verts_done[r0] = out.add(m1.d[r0:r1])
             return verts_done[r0] + (off - r0)
 
+        ntarget = {}     # (each TM2 kind's breakables so far: the game knows one by its kind and number, and TM1's own
+                         # numbers start over for each of its kinds)
+
+        def number(tk):
+            ntarget[tk] = ntarget.get(tk, 0) + 1
+            return ntarget[tk] - 1
+
         in_target = [0]  # (inside a breakable prop's switch)
 
         def node(o):
@@ -1151,29 +1310,91 @@ class Converter:
                 a = out.add(struct.pack('<BBH3iHBB', 4, 0, pick, *t, 0, 1, 0) + struct.pack('<I', child))
                 conv[o] = a
                 return a
-            if kind in LEFT_OUT:
+            if kind in LEFT_OUT or o in self.lv.far:
                 conv[o] = 0
                 return 0
             kid = kind if kind in KEEP_IDS else TARGETS[kind] if op == 9 and kind in TARGETS else 0
+            if op == 1 and kind in GONE and sum(ntarget.values()) < TARGET_MAX:
+                tk, num = GONE[kind], number(GONE[kind])
+                at = struct.unpack_from('<3i', m1.d, o + 4)
+                in_target[0] += 1
+                kids = [k for k in (node(c) for c in m1.children(o)) if k]
+                in_target[0] -= 1
+                whole = out.add(struct.pack('<BBH3iiBBH', 1, 0, 0, *at, m1.s32(o + 0x10) + 64, len(kids), 0, 0) +
+                                b''.join(struct.pack('<I', k) for k in kids))
+                whole = out.add(struct.pack('<BBH3iHBB', 4, 0, 0, *(-c for c in at), 0, 1, 0) + struct.pack('<I', whole))
+                gone = out.add(struct.pack('<BBH3iiBBH', 1, 0, 0, 0, 0, 0, 0, 0, 2, 0))
+                a = out.add(struct.pack('<BBHHBBBBHIII', 9, 0, tk, num, 2, 0, 0, 0, 0, 0, whole, gone))
+                a = out.add(struct.pack('<BBH3iHBB', 4, 0, 0, *at, 0, 1, 0) + struct.pack('<I', a))
+                conv[o] = a
+                return a
+            if op == 9 and kind in LAST_FRAME:
+                a = node(m1.children(o)[-1])
+                conv[o] = a
+                return a
             if op == 0:
                 vp, np_, pp = m1.p(o + 4), safe_p(m1, o + 8), m1.p(o + 0x0C)
                 v = blob(('v', vp), m1.d[vp:vp + 8 * (vmax.get(vp, 0) + 1)])
                 n = blob(('n', np_), m1.d[np_:np_ + 8 * (nmax.get(np_, 0) + 1)]) if np_ is not None else v
                 # (the game reads a mesh's primitives right after its 44-byte node, as in every retail file)
-                data = bytearray()
+                data, more, extra, renum = bytearray(), 0, bytearray(), {}
+                if o in self.skirts:  # (its own corners, then the new ones: the arrays are shared by many meshes)
+                    for k in sorted({m1.s16(p + 4 + 2 * k) for p, _ in m1.polys(o) for k in range(4)
+                                     if 0 <= m1.s16(p + 4 + 2 * k) <= vmax.get(vp, 0)}):
+                        renum[k] = len(renum)
+                for p, i, j, drop in self.skirts.get(o, ()):  # (a lawn's missing sides: the polygon's edge, drawn down)
+                    ln = next(n for q, n in m1.polys(o) if q == p)
+                    rec = bytearray(m1.d[p:p + ln])
+                    struct.pack_into('<I', rec, 12, struct.unpack_from('<I', rec, 12)[0] & ~SLOPE_BITS)
+                    if p in remap and rec[0] & 0x80 and len(remap[p]) == rec[0] & 0x7F:
+                        rec[0] &= 0x7F
+                    C = rec[1]
+                    words = list(struct.unpack_from('<%dI' % (len(rec) // 4), rec))
+                    if p in remap:
+                        words[4 + C:4 + C + len(remap[p])] = remap[p]
+                    pts = [s16x(m1.d, vp + 8 * m1.s16(p + 4 + 2 * k), 3) for k in range(4)]
+                    up = (pts[1][0] - pts[0][0]) * (pts[2][1] - pts[0][1]) - (pts[1][1] - pts[0][1]) * (pts[2][0] - pts[0][0])
+                    a, b = pts[i], pts[j]
+                    mid = [sum(q[k] for q in pts) / 4 for k in (0, 1)]
+                    # (seen from outside: its front as the polygon's is its top)
+                    out_x, out_y = (a[0] + b[0]) / 2 - mid[0], (a[1] + b[1]) / 2 - mid[1]
+                    if ((b[1] - a[1]) * -1 * out_x + (b[0] - a[0]) * out_y) * (1 if up > 0 else -1) < 0:
+                        i, j, a, b = j, i, b, a
+                    if C == 4:
+                        old = words[4:8]
+                        words[4:8] = [(old[k] & 0xFFFFFF) | (old[n] & 0xFF000000) for n, k in enumerate((i, j, i, j))]
+                    t = 4 + C
+                    if rec[0] & 0x7F == 4:
+                        old = words[t:t + 4]
+                        words[t:t + 4] = [(old[k] & 0xFFFF) | (old[n] & 0xFFFF0000) for n, k in enumerate((i, j, i, j))]
+                    rec[16:] = struct.pack('<%dI' % (len(words) - 4), *words[4:])
+                    base = len(renum) + len(extra) // 8
+                    for q, dz in ((a, 0), (b, 0), (a, drop), (b, drop)):
+                        extra += struct.pack('<4h', q[0], q[1], int(q[2] - dz), 0)
+                    struct.pack_into('<4h', rec, 4, base, base + 1, base + 2, base + 3)
+                    data += rec
+                    more += 1
+                if more:
+                    v = out.add(b''.join(m1.d[vp + 8 * k:vp + 8 * k + 8] for k in sorted(renum)) + bytes(extra))
+                    n = n if np_ is not None else v
                 for p, ln in m1.polys(o):
                     rec = bytearray(m1.d[p:p + ln])
-                    struct.pack_into('<I', rec, 12, struct.unpack_from('<I', rec, 12)[0] & ~FLOOR_BIT)
+                    struct.pack_into('<I', rec, 12, struct.unpack_from('<I', rec, 12)[0] & ~SLOPE_BITS)
                     if p in remap and rec[0] & 0x80 and len(remap[p]) == rec[0] & 0x7F:  # (a window no longer
                         rec[0] &= 0x7F                                                   # needed: off, its word unread)
                     if p in remap:
                         C = m1.u8(p + 1)
                         for k, w in enumerate(remap[p]):
                             struct.pack_into('<I', rec, 16 + 4 * (C + k), w)
+                    if poly_verts(m1, p) == 4 and flat_start(m1, vp, p):
+                        turn_quad(rec)
+                        self.turned += 1
+                    if renum:
+                        struct.pack_into('<4h', rec, 4, *(renum.get(k, k) for k in struct.unpack_from('<4h', rec, 4)))
                     data += rec
                 mesh_a = BASE + len(out.b)
-                mesh = struct.pack('<BBHIIIII', 0, 0xFF, 0, v, n, mesh_a + 0x2C, m1.s32(o + 0x10), 0x00010000) + \
-                    struct.pack('<I3ii', m1.u32(o + 0x18), *struct.unpack_from('<3i', m1.d, o + 0x1C),
+                mesh = struct.pack('<BBHIIIII', 0, 0xFF, 0, v, n, mesh_a + 0x2C, m1.s32(o + 0x10) + more, 0x00010000) + \
+                    struct.pack('<I3ii', (m1.u32(o + 0x18) & 0x7FFFF | 4092 << 19) if o in back_meshes else m1.u32(o + 0x18), *struct.unpack_from('<3i', m1.d, o + 0x1C),
                                 m1.s32(o + 0x28))
                 assert len(mesh) == 0x2C and out.add(mesh + bytes(data)) == mesh_a
                 if m1.u16(o + 0x16) == 1:  # no hit box of its own
@@ -1214,6 +1435,10 @@ class Converter:
                                     grow = (TARGET_THICK - thick + 1) // 2
                                     lims[i] += grow
                                     lims[j] += grow
+                elif m1.s8(o + 5) >= 0:  # (a ramp's or a deck's, over it by 8 or so: TM1 tells a car what it is on by
+                    for i in range(min(6, m1.u8(o + 4))):  # it, TM2 stops the car. Its top under the surface, 2026-12-16)
+                        if rows[3 * i + 2] < -1024:
+                            lims[i] -= ON_TOP
                 struct.pack_into('<BBHBbBB', b, 0, 8, 0xFF, 0, m1.u8(o + 4), m1.s8(o + 5), 0, 0)
                 struct.pack_into('<9hH3i', b, 0x10, *rows[:9], 0, *lims[:3])
                 struct.pack_into('<9hH3i', b, 0x30, *rows[9:], 0, *lims[3:])
@@ -1240,6 +1465,8 @@ class Converter:
                             npick[0] += 1
                             kids.append(out.add(struct.pack('<BBH3iHBB', 4, 0, pk, *pos, 0, 1, 0) +
                                                 struct.pack('<I', cp.copy(models[pk]))))
+                    if back is not None:
+                        kids += [k for k in (node(c) for c in m1.children(back)) if k]
                     b = b[:0x14] + struct.pack('<BBH', len(kids) + len(boxes), m1.u8(o + 0x15) | 4, 0)
                     kids = kids + boxes
                 a = out.add(b + b''.join(struct.pack('<I', k) for k in kids))
@@ -1266,6 +1493,7 @@ class Converter:
                                         *struct.unpack_from('<3i', m1.d, o + 0x18), m1.s16(o + 0x24), len(kids),
                                         m1.u8(o + 0x27)) + b''.join(struct.pack('<I', k) for k in kids))
             elif op == 9:
+                num = number(TARGETS[kind]) if kind in TARGETS else m1.u16(o + 4)
                 in_target[0] += kind in TARGETS
                 kids = [node(c) for c in m1.children(o)]
                 in_target[0] -= kind in TARGETS
@@ -1274,11 +1502,12 @@ class Converter:
                 # middle (Freeway's barricades stand 1,100 units from their parent's offset), the switch put there and
                 # its children moved back by as much
                 first = m1.children(o)[0] if m1.children(o) else None
-                at = struct.unpack_from('<3i', m1.d, first + 4) if kind in TARGETS and first is not None and m1.op(first) == 1 else (0, 0, 0)
+                at = TARGET_AT.get(kind) or (struct.unpack_from('<3i', m1.d, first + 4) if kind in TARGETS and
+                                             first is not None and m1.op(first) in (1, 4) else (0, 0, 0))
                 if at != (0, 0, 0):
                     kids = [out.add(struct.pack('<BBH3iHBB', 4, 0, 0, *(-c for c in at), 0, 1, 0) + struct.pack('<I', k))
                             for k in kids]
-                a = out.add(struct.pack('<BBHHBBBBHI', 9, 0, kid, m1.u16(o + 4), len(kids),
+                a = out.add(struct.pack('<BBHHBBBBHI', 9, 0, kid, num, len(kids),
                                         0 if kid in TARGETS.values() else min(m1.u8(o + 7), max(0, len(kids) - 1)), 0, 0, 0, 0) +
                             b''.join(struct.pack('<I', k) for k in kids))
                 if at != (0, 0, 0):
@@ -1309,10 +1538,13 @@ class Converter:
             conv[o] = a
             return a
 
+        self.turned = 0
         roots = [node(r) for r in roots1]
+        if self.turned:
+            print(f'  {self.turned} quads with three corners on a line turned round')
         roots += [cp.copy(den.roots[i]) for i in (2, 3, 4)]
         cp.fix()
-        print(f'  pickups: {npick[0]}')
+        print(f'  pickups: {npick[0]}, breakables: {sum(ntarget.values())}')
         return out.finish(roots, u32(self.dentms, 8))
 
     def _scan(self, o, vmax, nmax):
@@ -1430,6 +1662,8 @@ def ground_boxes(gd, bbox, links):
         # (not where a ramp leads down from it: Rooftops' roof reaches over its long ramp's top)
         down = [(t['x'], t['y'], t['x'] + t['w'], t['y'] + t['l']) for t in gd.surfs
                 if min(t['h']) < top and max(t['h']) > top - CAR_ROOM]
+        # (nor over a lower floor that comes before it: the hotel's lobby under its glass pyramid)
+        down += [(t['x'], t['y'], t['x'] + t['w'], t['y'] + t['l']) for t in gd.sec[:i] if t['floor'] < s['floor'] - CLIMB]
         for r in cut_out([(s['x'], s['y'], s['x'] + s['w'], s['y'] + s['l'])], down):
             boxes.append(solid(*r, top, top - SLAB))
     raised_n = len(boxes) - floor_n
@@ -1567,15 +1801,17 @@ MAX_POINTS = 140
 
 
 class Tm1Ground:
-    """TM1's ground as TM2's: its groups (a rectangle with one floor each) are sections, highest first and the
-    catch-all last, as TM2's worldSectionAt takes the first containing section whose floor is under the wheel; its
+    """TM1's ground as TM2's: its groups (a rectangle with one floor each) are sections, in TM1's order with the
+    catch-all last, as TM2's worldSectionAt takes the first containing section whose floor is under the wheel (TM1's
+    order counts: Rooftops' hotel lobby comes before the roof around its glass pyramid, so a car through the broken
+    glass drops into it; highest first, it stood on the roof's level; 2026-12-16); its
     bridges (ramps and decks, heights over their group's floor) are surfaces; its route points and its tables of
     the way from group to group are the computer cars' routes."""
 
     def __init__(self, data, polys):
         g = data['groups']
         big = max(range(len(g)), key=lambda i: g[i]['w'] * g[i]['l'])
-        order = sorted((i for i in range(len(g)) if i != big), key=lambda i: -g[i]['floor']) + [big]
+        order = [i for i in range(len(g)) if i != big] + [big]
         self.new = {old: k for k, old in enumerate(order)}
         self.sec = [dict(g[i]) for i in order]
         last = self.sec[-1]
@@ -1825,16 +2061,18 @@ def convert(tm1, tm2, level, mods, ground, sky):
     stem, mid, name, _ = LEVELS[level]
     print(f'{name} ({stem}):')
     cv = Converter(tm1, tm2, stem)
-    polys = []
+    polys, src = [], []
     for k in (1, 3):  # (3: TM1's backdrop, drawn behind everything: the ground)
         if k in cv.lv.roots:
             polys += cv.lv.world_polys(cv.lv.roots[k])
+            src += cv.lv.src
+    cv.skirts = skirts(cv.m1, polys, src)
     xs = [v[0] for _, vs in polys for v in vs]
     ys = [v[1] for _, vs in polys for v in vs]
     bbox = (min(xs), min(ys), max(xs), max(ys))
     gd = Tm1Ground(ground, polys)
     links = [((p['x'], p['y'], p['z']), (q['x'], q['y'], q['z'])) for p in gd.nodes for q in (gd.nodes[k] for k in p['links'])]
-    boxes = wall_boxes([p for p in polys if p[0] == 1], gd.wall_floor, links)
+    boxes = wall_boxes([p for p in polys if p[0] == 1], gd.wall_floor, links, OPENINGS.get(level, ()))
     floors = ', '.join(str(s['floor']) for s in gd.sec)
     print(f'  {len(gd.sec)} sections (floors {floors}), {len(gd.surfs) - gd.curbs} ramps and decks, {gd.curbs} curbs, {len(polys)} polygons, '
           f'{len(boxes)} wall boxes')

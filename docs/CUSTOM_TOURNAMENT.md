@@ -70,7 +70,7 @@ Network Play's Host Server, Co-op Tournament, Game settings: **Tournament: CUSTO
 
 ## To come
 
-- Mod drivers as bosses on this page; Mod Tournaments online. (Mod Tournaments, docs/MODDING.md 7, run on this same run
+- Mod drivers as bosses on this page; Mod Tournament online. (Mod Tournament, docs/MODDING.md 7, run on this same run
   in Local Play: their setup takes the place of the profile's, `battle_tour_override`.)
 
 Tests: `tour` (6 stages won, Minion's wave on stage 4), `tour_dt` (Dark Tooth as stage 1's boss).

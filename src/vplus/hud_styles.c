@@ -198,6 +198,7 @@ static void weapon_name(uint32_t hud, int slot, int cx, int cy, float s) /* its 
 void hudlay_prescale(int x, int y, float k);
 void hudlay_unmap(int X, int Y, int *x, int *y);
 float hudlay_wk(void);
+static int number_dark; /* the count drawn black (a remote bomb out: below) */
 static void number(int n, int x, int y, float k)
 {
     const int font = 2;
@@ -205,7 +206,8 @@ static void number(int n, int x, int y, float k)
     int len = snprintf(t, sizeof t, "%d", n);
     for (int i = 0; i <= len; i++) mem_w8(&M.cpu, TEXT_BUF + (uint32_t)i, (uint8_t)t[i]);
     uint32_t font_was = vp_font_color_get(font);
-    guest_call(GA(0x80114284u), (uint32_t)font, 36, 150, 36); /* fontSetColor */
+    if (number_dark) guest_call(GA(0x80114284u), (uint32_t)font, 0, 0, 0);
+    else guest_call(GA(0x80114284u), (uint32_t)font, 36, 150, 36); /* fontSetColor */
     int w = (int)guest_call(GA(0x8011355Cu), (uint32_t)font, TEXT_BUF, 0, 0); /* fontStringWidth: centred on x exactly */
     for (uint32_t o = 0; o < 12; o += 4) mem_w32(&M.cpu, NUM_SPRITES + o, mem_r32(&M.cpu, GA(0x80181E28u) + o)); /* font 2's draw mode */
     /* through the layout: in the view's own places (squeezed for widescreen there), scaled by k about its middle */
@@ -448,6 +450,9 @@ static void draw_style(int player, int vw, int vh)
     int small = s < 0.8f, font = small ? 3 : 2, hc[6];
     health_rgb(hp_pct, hc);
     /* the weapons carried, in the game's order (its next weapon: the following slot) */
+    /* a remote bomb out: its count blinks, 5 of the HUD's frames each way, as the game's own HUD (hudBlinkWeaponDigits:
+     * the car's drop_armed, +0x7CE, and weapon 3) */
+    number_dark = mem_r8(&M.cpu, rec + 0x7CE) && sel == 3 && (M.vblanks / 10 & 1);
     int have[10], n = 0, at_sel = 0;
     for (int i = 0; i < count; i++) if (ammo[i] > 0) { if (i == sel) at_sel = n; have[n++] = i; }
     begin();

@@ -416,7 +416,7 @@ static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDE
                                                     "DRIVERS", "TEAMS", "WEAPONS AND PICKUPS", "ENERGY ATTACKS", "PICKUPS",
                                                     "ARENA HAZARDS", "NETWORK PLAY", "PASSWORD", "SURVIVAL", "CUSTOMIZE HUD", "LOBBY", "JUGGERNAUT", "GUN GAME", "HUNTED", "KING OF THE HILL", "TEAMS", "STATS", "CUSTOM TOURNAMENT", "CPU DRIVERS",
                                                     "ONLINE", "SERVERS", "FILTERS", "HOST SERVER", "CO-OP TOURNAMENT", "VERSUS TOURNAMENT",
-                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS", "REPLAYS", "REPLAY", "PLAYER DRIVERS", "TOURNAMENT", "MOD TOURNAMENTS",
+                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS", "REPLAYS", "REPLAY", "PLAYER DRIVERS", "TOURNAMENT", "MOD TOURNAMENT",
                                                     "COPY SETTINGS?", "COPY FROM"};
 /* Where O goes back to from each page (the main page closes the pages). */
 static const PageId page_parent[PAGE_COUNT] = {
@@ -1846,7 +1846,7 @@ enum { GT_INFINITE, GT_HEALTH, GT_TURBO, GT_TURBO_RANDOM, GT_RESPAWN, GT_SPECIAL
        GT_SPAWN_SHIELD, GT_JUGG_HEALTH, GT_JUGG_HEAL, GT_JUGG_WEAPON, GT_JUGG_RAM, GT_JUGG_INFINITE, GT_JUGG_FORCE, GT_JUGG_CAR,
        GT_GUN_ORDER, GT_GUN_INFINITE, GT_GUN_AMMO, GT_HUNTED_COUNT, GT_HUNTED_ATTACK, GT_KOTH_MOVE,
        GT_KOTH_HILLS, GT_KOTH_SPOTS, GT_HUNTED_TEAMS, GT_JUGG_INVISIBLE, GT_HAZARDS, GT_DESTRUCTIBLES, GT_SUDDEN,
-       GT_SUDDEN_END, GT_MINES, GT_SUDDEN_START, GT_TEAM_LIVES };
+       GT_SUDDEN_END, GT_MINES, GT_SUDDEN_START, GT_TEAM_LIVES, GT_INFINITE_ENERGY, GT_INFINITE_TURBO };
 /* how long a mine stays (decomp request 127; MINES_x: never back as a choice, the user's 2026-11-27) */
 static const char *const mines_values[MINES_COUNT] = {"AFTER DEATH", "AFTER LAID", "NEVER"};
 /* Last Car Standing's sudden death: its countdown once two cars are left (the user's 2026-11-25) */
@@ -1916,7 +1916,8 @@ static int recharge_shown(int stored)
 }
 static int get_gt_flag(int a)
 {
-    return a == GT_INFINITE ? edit_gt.infinite : a == GT_HEALTH ? edit_gt.health : a == GT_TURBO ? edit_gt.turbo
+    return a == GT_INFINITE ? edit_gt.infinite : a == GT_INFINITE_ENERGY ? edit_gt.infinite_energy
+           : a == GT_INFINITE_TURBO ? edit_gt.infinite_turbo : a == GT_HEALTH ? edit_gt.health : a == GT_TURBO ? edit_gt.turbo
            : a == GT_TURBO_RANDOM ? edit_gt.turbo_random
            : a == GT_SPECIALS ? edit_gt.specials : a == GT_RECHARGE ? recharge_shown(edit_gt.special_recharge)
            : a == GT_SPECIAL_PICKUPS ? edit_gt.special_pickups : a == GT_ROULETTE ? secs_index(edit_gt.roulette)
@@ -1948,6 +1949,8 @@ static int get_gt_flag(int a)
 static void set_gt_flag(int a, int v)
 {
     if (a == GT_INFINITE) edit_gt.infinite = v;
+    else if (a == GT_INFINITE_ENERGY) edit_gt.infinite_energy = v;
+    else if (a == GT_INFINITE_TURBO) edit_gt.infinite_turbo = v;
     else if (a == GT_HEALTH) edit_gt.health = v;
     else if (a == GT_TURBO) { edit_gt.turbo = v; rebuild_page = 1; } /* (Turbo in random: locked while off) */
     else if (a == GT_TURBO_RANDOM) edit_gt.turbo_random = v;
@@ -2144,6 +2147,8 @@ static int rules_lines(const GameType *t, char lines[][48], int max)
     if (refill_word(t, w, sizeof w)) LINE("Auto-refill weapons: %s", w);
     if (t->roulette) LINE("Weapon roulette: every %d s, %s", t->roulette, t->roulette_add ? "adds" : "replaces");
     if (t->infinite) LINE("Infinite weapons");
+    if (t->infinite_energy) LINE("Infinite energy");
+    if (t->infinite_turbo) LINE("Infinite turbo");
     if (t->pickup_respawn) LINE("%s", pickups_words[t->pickup_respawn]);
     if (!t->specials) {
     } else if (t->special_recharge == SPECIAL_NONE) LINE("Specials: pickups only");
@@ -2302,7 +2307,7 @@ static void build_battle(PageId page)
         GameType d;
         battle_type_defaults(&d, t->mode);
         int w = t->weapons != d.weapons || memcmp(t->ammo, d.ammo, sizeof d.ammo) ||
-                memcmp(t->refill, d.refill, sizeof d.refill) || t->infinite || t->roulette;
+                memcmp(t->refill, d.refill, sizeof d.refill) || t->infinite || t->infinite_energy || t->infinite_turbo || t->roulette;
         snprintf(battle_text[3], sizeof battle_text[3], "%s", w ? "CUSTOM" : "DEFAULT");
         snprintf(battle_text[4], sizeof battle_text[4], count_bits(t->energy) == ENERGY_COUNT ? "ALL" : "%d OF %d",
                  count_bits(t->energy), ENERGY_COUNT);
@@ -2463,6 +2468,10 @@ static void build_battle(PageId page)
                    roulette_add_values, 2)->locked = !edit_gt.roulette;
         add(ROW_HEADER, "Rules", NULL);
         add_choice("Infinite weapons", "The players' weapons never run out.", get_gt_flag, set_gt_flag, GT_INFINITE,
+                   onoff_values, 2);
+        add_choice("Infinite energy", "The players' energy stays full.", get_gt_flag, set_gt_flag, GT_INFINITE_ENERGY,
+                   onoff_values, 2);
+        add_choice("Infinite turbo", "The players' turbo stays full.", get_gt_flag, set_gt_flag, GT_INFINITE_TURBO,
                    onoff_values, 2);
         add_choice("Pickup respawn time", "How often a pickup comes back (Default: about every 7 seconds).",
                    get_gt_flag, set_gt_flag, GT_RESPAWN, pickups_values, PICKUPS_COUNT);
@@ -3588,7 +3597,7 @@ static void ranked_rules_type(RankedRules *r, const GameType *t)
 {
     r->weapons = (uint8_t)t->weapons;
     for (int w = 0; w < 7; w++) r->ammo[w] = (uint8_t)t->ammo[w], r->refill_any |= t->refill[w] != 0;
-    r->infinite = (uint8_t)t->infinite;
+    r->infinite = (uint8_t)(t->infinite || t->infinite_energy || t->infinite_turbo);
     r->roulette = (uint8_t)(t->roulette != 0);
     r->energy = (uint8_t)t->energy;
     r->health = (uint8_t)t->health, r->turbo = (uint8_t)t->turbo, r->pickup_respawn = (uint8_t)t->pickup_respawn;
@@ -6306,7 +6315,7 @@ static void build(PageId page)
         static const char *const descs3[MOD_KINDS] = {"New looks for the game's cars: turn each on or off.",
                                               "Cars of their own, after the game's in car select: turn each on or off.",
                                               "New arenas, in every arena list: turn each on or off.",
-                                              "Ready-made tournaments, in Local Play (Tournament, Mod Tournaments): turn each on or off."};
+                                              "Ready-made tournaments, in Local Play (Tournament, Mod Tournament): turn each on or off."};
         add_choice("Use mods", "Off: no mods, and your choices are kept for when it's on again. Servers you join still use theirs.",
                    get_use_mods, set_use_mods, 0, onoff_values, 2);
         Row *rc = add_choice("Mod Cars in Random", "On: Random computer drivers can be mod cars, in Challenge Match, Custom "
@@ -6352,7 +6361,7 @@ static void build(PageId page)
                          "Custom Tournament, and Random.", m->author[0] ? ", by " : "", m->author, m->version[0] ? ", version " : "",
                          m->version);
             else
-                snprintf(descs[i], sizeof descs[i], "A tournament%s%s%s%s. It is in Local Play: Tournament, Mod Tournaments.",
+                snprintf(descs[i], sizeof descs[i], "A tournament%s%s%s%s. It is in Local Play: Tournament, Mod Tournament.",
                          m->author[0] ? ", by " : "", m->author, m->version[0] ? ", version " : "", m->version);
             Row *r = m->ok && !m->alt ? add_choice(m->name[0] ? m->name : m->id, descs[i], get_mod_on, set_mod_on, i, onoff_values, 2)
                            : add_choice(m->name[0] ? m->name : m->id, descs[i], get_zero, set_none, i, m->ok ? server_copy : unavailable, 1);
@@ -6633,7 +6642,7 @@ static void build(PageId page)
         add_page("Custom Tournament", PAGE_CUSTOM_TOUR, "Your own tournament: its arenas, enemies, difficulty and lives.");
         for (int i = 0; i < mods_count(); i++) /* (only with a tournament pack on: MODDING.md 7) */
             if (mods_get(i)->kind == MOD_TOURNAMENT && mods_get(i)->ok && mod_on(mods_get(i))) {
-                add_page("Mod Tournaments", PAGE_MOD_TOURS, "Ready-made tournaments from your mods, with their own endings.");
+                add_page("Mod Tournament", PAGE_MOD_TOURS, "Ready-made tournaments from your mods, with their own endings.");
                 break;
             }
         break;
@@ -6802,7 +6811,7 @@ static void build(PageId page)
             const char *who = p == 0 ? (profile_signed_in() ? profile_name() : "Player 1")
                               : p == 1 ? (profile_p2_name()[0] ? profile_p2_name() : "Player 2")
                               : sp_extra_name[p - 2][0] ? sp_extra_name[p - 2] : p == 2 ? "Player 3" : "Player 4";
-            lc[n] = (LocalCell){{LC_PLAYER, "", player_picture(p), lobby_car[p], teams >= 2 ? lm->player_team[p] % BATTLE_TEAM_COLORS : -1,
+            lc[n] = (LocalCell){{LC_PLAYER, "", player_picture(p), lobby_card_car(p), teams >= 2 ? lm->player_team[p] % BATTLE_TEAM_COLORS : -1,
                                  0, 0, 0, lobby_car[p] >= 0, p + 1}, 1 + p};
             snprintf(lc[n].c.name, sizeof lc[n].c.name, "%s", who);
         }
@@ -8813,6 +8822,34 @@ static void draw_plate_car(const View *v, int car, int x, int y, int w, int h)
 /* The Survival page: the chosen arena's level-select picture (the PC's, 2:1, in its stone
  * frame) above the rows; Random: the game's "no level" card (the logo on bricks). */
 enum { SURVIVAL_PIC_Y = 92, SURVIVAL_PIC_W = 400, SURVIVAL_LIST_TOP = SURVIVAL_PIC_Y + SURVIVAL_PIC_W / 2 + 14 };
+/* a mod arena's level-select board (512 x 256): its wide.bmp, else its card's middle in the brick frame of Los Angeles's
+ * (the picture is 15..496 x 7..248 of it, as every arena's); NULL none. Kept for the arena shown last and the one
+ * turning away. */
+static const Image *mod_arena_image(const char *dir, const char *name);
+static const Image *mod_arena_board(int arena)
+{
+    static struct { char dir[720]; Image im; } made[2];
+    static int next;
+    int idx[ARENA_MODS_MAX], n = mod_arenas(idx), k = arena - ARENA_MOD_BASE;
+    if (k < 0 || k >= n) return NULL;
+    const char *dir = mods_get(idx[k])->dir;
+    const Image *own = mod_arena_image(dir, "wide.bmp");
+    if (own) return own;
+    for (int i = 0; i < 2; i++) if (made[i].im.px && !strcmp(made[i].dir, dir)) return &made[i].im;
+    const Image *card = mod_arena_image(dir, "card.bmp"), *wall = &arena_pic[1];
+    if (!card || !wall->px || wall->w != 512 || wall->h != 256) return card;
+    Image *m = &made[next].im;
+    image_free(m);
+    m->w = wall->w, m->h = wall->h;
+    m->px = malloc((size_t)(wall->w * wall->h) * 3);
+    if (!m->px) return card;
+    memcpy(m->px, wall->px, (size_t)(wall->w * wall->h) * 3);
+    float ch = card->w / 2.0f; /* (2:1, a little under its middle: less of the sky) */
+    draw_image(m, card, 0, (card->h - ch) * 0.6f, (float)card->w, ch, 15, 7, 482, 242, 0);
+    snprintf(made[next].dir, sizeof made[next].dir, "%s", dir);
+    next ^= 1;
+    return m;
+}
 static void draw_survival_arena(const View *v)
 {
     static const uint8_t black[3] = {0, 0, 0};
@@ -8823,7 +8860,8 @@ static void draw_survival_arena(const View *v)
         ang = 2 * 3.14159265f * t * spin_dir;
         if (t < 0.5f) shown = spin_from;
     }
-    const Image *pic = &arena_pic[shown <= BATTLE_ARENAS + BATTLE_SECRET_ARENAS ? shown : 0];
+    const Image *mod = shown >= ARENA_MOD_BASE ? mod_arena_board(shown) : NULL; /* (a mod arena's own, the user's 2026-12-16) */
+    const Image *pic = mod ? mod : &arena_pic[shown <= BATTLE_ARENAS + BATTLE_SECRET_ARENAS ? shown : 0];
     int full = S(v, SURVIVAL_PIC_W), h = full / 2, cx = X(v, 320), cy = Y(v, SURVIVAL_PIC_Y) + h / 2;
     if (ang == 0) {
         if (!pic->px) draw_fill(v->c, cx - full / 2, cy - h / 2, full, h, black, 255);
