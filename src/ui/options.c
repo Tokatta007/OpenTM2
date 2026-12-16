@@ -3075,6 +3075,14 @@ static const ProfileSave *net_tour_save_loaded(void) /* (host) the save being co
     }
     return sv;
 }
+/* A dedicated server has no saves and no big mods: its Co-op Tournament is NEW or CUSTOM (its host's, or the server being made) */
+static int net_dedicated_game(void);
+static void net_tour_ded_fix(void)
+{
+    if (!net_dedicated_game()) return;
+    if (net_tour_custom == TOUR_PACK) net_tour_custom = 0;
+    net_tour_loading = 0;
+}
 static int net_tour_load_level(void) { return net_tour_save_loaded() ? net_tour_save_loaded()->level : 1; }
 static struct { int game, room, mods, ping, hide_private, sort; } net_filter = {0, 0, 0, 0, 0, 0}; /* game: the mode filter's */
 typedef struct {
@@ -3332,6 +3340,7 @@ static void set_net_server(int a, int v)
             for (int k = 0; k < PROFILE_SAVES; k++) any |= !net_tour_slot_why(k);
             if (!any) v = net_tour_custom ? 0 : 2; /* (from CUSTOM going left: NEW; from NEW going right: CUSTOM) */
         }
+        if ((v == 1 || v == 3) && net_dedicated_game()) v = net_tour_custom ? 0 : 2; /* (a dedicated server: NEW or CUSTOM) */
         net_tour_custom = v == 2 ? TOUR_CUSTOM : v == 3 ? TOUR_PACK : 0;
         if (v == 3) net_pack_pick(net_pack_index()), net_pack_from_set(net_pack_from(NULL));
         net_tour_loading = v == 1;
@@ -3887,6 +3896,7 @@ static void net_send_settings(void) /* (host) the game as it is now; (a dedicate
     s.countdown = net_countdown;
     s.story_n = net_story_n;
     s.tour_dec_n = net_tour_dec.n, s.tour_dec_level = net_tour_dec.level, s.tour_dec_kind = net_tour_dec.kind, s.tour_dec = net_tour_dec.choice;
+    net_tour_ded_fix();
     s.tour_custom = net_server.game == NET_GAME_TOURNAMENT ? net_tour_custom : 0;
     int packed = s.tour_custom == TOUR_PACK && net_pack_open(net_pack_uid);
     memset(s.tour_pack_skin, -1, sizeof s.tour_pack_skin);
@@ -4263,6 +4273,9 @@ static void net_owner_frame(Lobby *l)
     if (am && test_arena >= 0 && SDL_GetTicks() >= test_arena_at && !netplay_in_match()) {
         battle_match()->arena = test_arena;
         if (getenv("TM2PC_NET_TEST_OWNER_TEAMS")) battle_match()->teams = atoi(getenv("TM2PC_NET_TEST_OWNER_TEAMS")); /* (and Teams) */
+        if (getenv("TM2PC_NET_TEST_OWNER_PLAY")) net_server.game = atoi(getenv("TM2PC_NET_TEST_OWNER_PLAY")); /* (and the game:
+                                                                              * NET_GAME_*, 1 the Co-op Tournament) */
+        if (getenv("TM2PC_NET_TOUR_CUSTOM")) net_tour_custom = TOUR_CUSTOM;
         test_arena = -1;
         fprintf(stderr, "network: (test) the owner's arena %d\n", battle_match()->arena);
         if (!getenv("TM2PC_NET_TEST_OWNER_QUIET")) net_owner_send(); /* (QUIET: left to the change check, as a page's change) */
@@ -4980,6 +4993,7 @@ static struct {
 } pool;
 static char pool_text[40];
 static const char *pool_values[2] = {"THIS PC", pool_text};
+static int net_dedicated_game(void) { return main_dedicated || net_owner() || (!net_in_server && !net_lan && pool.pick); }
 static int get_pool(int a) { (void)a; return pool.pick; }
 static void set_pool(int a, int v) { (void)a; pool.pick = v; rebuild_page = 1; } /* (Create server: gray with none free) */
 static int dim_pool(int a, int v) { (void)a; return v && !pool.free_n; }
@@ -6687,7 +6701,9 @@ static void build(PageId page)
         static const char *const new_load[4] = {"NEW", "LOAD", "CUSTOM", "MOD"};
         int packs[NET_PACKS_MAX], packs_n = net_packs(packs);
         if (net_tour_custom == TOUR_PACK && !packs_n) net_tour_custom = 0; /* (its mod off since) */
-        add_choice("Tournament", packs_n ? "NEW, LOAD (one saved online), CUSTOM (your own stages), or MOD (a Mod Tournament)."
+        net_tour_ded_fix();
+        add_choice("Tournament", net_dedicated_game() ? "NEW: from level 1. CUSTOM: your own stages. LOAD and MOD need a server on your own PC."
+                   : packs_n ? "NEW, LOAD (one saved online), CUSTOM (your own stages), or MOD (a Mod Tournament)."
                    : "NEW: from level 1. LOAD: one saved online, same players and cars (only with such a save). CUSTOM: your own stages.",
                    get_net_server, set_net_server, NS_TOUR_MODE, new_load, packs_n ? 4 : 3);
         static char slot_desc[240];
@@ -18679,17 +18695,43 @@ static void pack_stage_hold(int msg) /* the picture on screen kept until the nex
 enum { STORY_MIN = 120 };
 static uint16_t pm_prev[4]; /* (the online menu's held buttons, below) */
 static int pm_test_open; /* tests: TM2PC_TEST_STORY_MENU=N, the online menu opened after story screen N */
+/* Where a match waits for the host's press (a story text, the choice between a tournament's levels), a dedicated server
+ * has nobody to press: the player hosting it chooses, the server takes it (LOBBY_OWN_PICK: which wait, its number, its
+ * kind, the choice) and tells everyone as a host does; nobody left on it: on, by itself. */
+enum { PICK_STORY = 1, PICK_LEVEL = 2 };
+static void owner_pick_send(Lobby *l, int what, int n, int kind, int choice)
+{
+    const uint8_t d[LOBBY_PICK_BYTES] = {(uint8_t)what, (uint8_t)n, (uint8_t)kind, (uint8_t)choice};
+    lobby_owner_ask(l, LOBBY_OWN_PICK, d, (int)sizeof d);
+}
+static int owner_pick_taken(Lobby *l, int what, int n, int kind) /* (the server) the choice for this wait: >= 0 */
+{
+    uint8_t d[LOBBY_PICK_BYTES];
+    return lobby_owner_pick(l, d) && d[0] == what && d[1] == (uint8_t)n && d[2] == (uint8_t)kind ? d[3] : -1;
+}
+static const char *match_host_name(void) /* (for WAITING FOR) the host's player, or a dedicated server's */
+{
+    Lobby *l = netplay_lobby();
+    const char *h = l && lobby_owner(l) >= 0 ? lobby_view(l)->m[lobby_owner(l)].p[0].name : match_human_name(0);
+    return h && h[0] ? h : "PLAYER 1";
+}
 static void story_wait(void (*draw)(int mode))
 {
     int online = (net_tour_on || net_custom_coop()) && netplay_in_match();
     story_idx++;
     draw(0);
     for (int f = 0; f < STORY_MIN; f++) { rt_vblank(); if (online) netplay_poll(); }
-    int shown = -1, key;
+    int shown = -1, owner = -1, key;
     uint16_t prev = 0xFFFF;
     for (;;) {
         Lobby *l = online ? netplay_lobby() : NULL;
-        int host = !online || !l || lobby_is_host(l);
+        int serves = main_dedicated && l && lobby_is_host(l), host = !online || !l || lobby_is_host(l) || lobby_is_owner(l);
+        if (serves && (owner_pick_taken(l, PICK_STORY, story_idx, 0) >= 0 || lobby_owner(l) < 0)) {
+            fprintf(stderr, "story: screen %d: on (the server's host)\n", story_idx);
+            net_story_n = story_idx;
+            net_send_settings();
+            break;
+        }
         if (!host) {
             const LobbyView *v = lobby_view(l);
             if (v->settings_len == (int)sizeof(NetSettings) && ((const NetSettings *)v->settings)->story_n >= story_idx) {
@@ -18697,11 +18739,11 @@ static void story_wait(void (*draw)(int mode))
                 break;
             }
         }
-        if (shown != (host ? 1 : 2)) {
+        if (shown != (host ? 1 : 2) || (l && owner != lobby_owner(l))) { /* (the server's host left: the next one's name) */
             shown = host ? 1 : 2;
+            owner = l ? lobby_owner(l) : -1;
             if (!host) {
-                const char *h = match_human_name(0);
-                snprintf(story_wait_text, sizeof story_wait_text, "WAITING FOR %s", h && h[0] ? h : "PLAYER 1");
+                snprintf(story_wait_text, sizeof story_wait_text, "WAITING FOR %s", match_host_name());
                 upper(story_wait_text);
             }
             draw(shown);
@@ -18716,6 +18758,7 @@ static void story_wait(void (*draw)(int mode))
             if (getenv("TM2PC_TEST_STORY_MENU") && atoi(getenv("TM2PC_TEST_STORY_MENU")) == story_idx) pm_test_open = 1; /* (the press that went on, still held, does not open the
                                                               * online menu in the next battle: Mohamed's Start, 2026-11-24) */
             if (online && l) {
+                if (lobby_is_owner(l)) owner_pick_send(l, PICK_STORY, story_idx, 0, 0);
                 net_story_n = story_idx;
                 net_send_settings();
                 for (int f = 0; f < 20; f++) { rt_vblank(); netplay_poll(); } /* (the press out to the others) */
@@ -19062,7 +19105,7 @@ static int tour_sure(void)
 }
 /* An online tournament's choice after level `level` (kind 0 won, 1 lost): the host's menu, a machine the host's
  * (TOUR_DEC_*; -1 this machine left the server) */
-static int tour_wait_level, tour_wait_kind, tour_wait_got;
+static int tour_wait_level, tour_wait_kind, tour_wait_got, tour_wait_owner; /* (_owner: a dedicated server's host as the wait began) */
 static int tour_wait_poll(void) /* (a machine waiting, each frame) the host's choice for its level and kind: >= 0 */
 {
     Lobby *l = netplay_lobby();
@@ -19076,6 +19119,7 @@ static int tour_wait_poll(void) /* (a machine waiting, each frame) the host's ch
         tour_wait_got = ns->tour_dec;
         return 0;
     }
+    if (lobby_owner(l) != tour_wait_owner) { tour_wait_got = -2; return 0; } /* (a dedicated server's host left: the next one) */
     return -1;
 }
 static void save_online_who(void) /* the save being made: an online one, its players' names and profiles online */
@@ -19130,6 +19174,35 @@ static int net_tour_choose(int level, int kind)
     for (;;) {
         Lobby *l = netplay_lobby();
         if (!l) return kind ? TOUR_DEC_QUIT : TOUR_DEC_EXIT;
+        if (main_dedicated && lobby_is_host(l)) { /* (the player hosting it chooses) */
+            int choice;
+            while ((choice = owner_pick_taken(l, PICK_LEVEL, level, kind)) < 0 && lobby_owner(l) >= 0) ui_vsync();
+            if (choice != TOUR_DEC_CONTINUE && choice != TOUR_DEC_RESTART) choice = kind ? TOUR_DEC_QUIT : TOUR_DEC_EXIT;
+            fprintf(stderr, "tournament: its host's choice after level %d: %d\n", level, choice);
+            net_tour_dec.n++, net_tour_dec.level = level, net_tour_dec.kind = kind, net_tour_dec.choice = choice;
+            net_send_settings();
+            for (int i = 0; i < 30; i++) ui_vsync();
+            return choice;
+        }
+        if (lobby_is_owner(l)) { /* (a dedicated server's host: the choice, sent to it; no SAVE: a server loads none) */
+            int choice;
+            tour_wait_level = level, tour_wait_kind = kind, tour_wait_got = -1, tour_wait_owner = lobby_owner(l);
+            do {
+                menu_items_y = kind ? 140 : 172;
+                tmenu_poll = tour_wait_poll;
+                tmenu_inert = -1;
+                choice = tournament_menu(kind ? "GAME OVER" : "", kind ? lost : won, 2);
+                tmenu_poll = NULL;
+                menu_items_y = 140;
+                menu_keep_frame = 1;
+            } while (choice == 1 && !tour_sure());
+            if (choice < 1000) {
+                owner_pick_send(l, PICK_LEVEL, level, kind, choice ? (kind ? TOUR_DEC_QUIT : TOUR_DEC_EXIT) : kind ? TOUR_DEC_RESTART : TOUR_DEC_CONTINUE);
+                while (tour_wait_poll() < 0) ui_vsync();
+            }
+            if (tour_wait_got == -2) continue;
+            return tour_wait_got;
+        }
         if (lobby_is_host(l)) {
             int choice;
             for (;;) {
@@ -19155,10 +19228,9 @@ static int net_tour_choose(int level, int kind)
         }
         /* a machine: a menu as the host's, where the host's is: WAITING FOR <host> (X does nothing) and QUIT (leaves the
          * server, asked again); the host's choice for this level closes it (the user's, 2026-11-05) */
-        tour_wait_level = level, tour_wait_kind = kind, tour_wait_got = -1;
-        const char *host = match_human_name(0);
+        tour_wait_level = level, tour_wait_kind = kind, tour_wait_got = -1, tour_wait_owner = lobby_owner(l);
         static char waiting[48];
-        snprintf(waiting, sizeof waiting, "WAITING FOR %s", host && host[0] ? host : "PLAYER 1");
+        snprintf(waiting, sizeof waiting, "WAITING FOR %s", match_host_name());
         upper(waiting);
         const char *items[2] = {waiting, "QUIT"};
         tmenu_poll = tour_wait_poll;

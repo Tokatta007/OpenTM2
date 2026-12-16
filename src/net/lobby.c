@@ -86,6 +86,7 @@ struct Lobby {
     uint8_t own_settings[LOBBY_OWN_MAX];
     int own_starts;                             /* (host) the owner's Starts not taken yet */
     int own_scrambles;                          /* (host) the owner's Scramble teams not taken yet */
+    uint8_t own_pick[LOBBY_PICK_BYTES], own_picked; /* (host) the owner's last choice between levels, not taken yet */
 };
 static uint16_t lan_port(void) { return getenv("TM2PC_NET_LAN_PORT") ? (uint16_t)atoi(getenv("TM2PC_NET_LAN_PORT")) : UDP_LAN_PORT; }
 static const uint8_t ASK[4] = {'T', 'M', '2', 'Q'}, ANSWER[4] = {'T', 'M', '2', 'A'};
@@ -462,6 +463,7 @@ static void owner_asked(Lobby *l, int from, int kind, const uint8_t *d, int len)
     if (kind == LOBBY_OWN_SETTINGS && len > 0 && len <= LOBBY_OWN_MAX) memcpy(l->own_settings, d, (size_t)len), l->own_len = len;
     else if (kind == LOBBY_OWN_START) l->own_starts++;
     else if (kind == LOBBY_OWN_SCRAMBLE) l->own_scrambles++;
+    else if (kind == LOBBY_OWN_PICK && len == LOBBY_PICK_BYTES) memcpy(l->own_pick, d, LOBBY_PICK_BYTES), l->own_picked = 1;
     else if ((kind == LOBBY_OWN_KICK || kind == LOBBY_OWN_BAN) && len >= 1 && d[0] != from && d[0] != l->node) {
         fprintf(stderr, "lobby: the owner (machine %d) %s machine %d\n", from, kind == LOBBY_OWN_BAN ? "bans" : "kicks", d[0]);
         if (kind == LOBBY_OWN_BAN) lobby_ban(l, d[0]);
@@ -495,6 +497,13 @@ void lobby_set_server_name(Lobby *l, const char *name)
     if (!l || !l->host || !name || !name[0] || !strcmp(l->view.server, name)) return;
     snprintf(l->view.server, sizeof l->view.server, "%s", name);
     l->dirty = 1;
+}
+int lobby_owner_pick(Lobby *l, uint8_t pick[LOBBY_PICK_BYTES])
+{
+    if (!l || !l->own_picked) return 0;
+    memcpy(pick, l->own_pick, LOBBY_PICK_BYTES);
+    l->own_picked = 0;
+    return 1;
 }
 int lobby_owner_take(Lobby *l, int *kind, void *data, int max)
 {

@@ -138,10 +138,13 @@ void lobby_set_skin(Lobby *l, int local, int skin); /* their car's skin (the ser
  * bans and the hand-over, which the lobby does itself. Every machine sees the owner in LobbyView.owner. */
 enum { LOBBY_OWN_SETTINGS = 1, LOBBY_OWN_START = 2, LOBBY_OWN_KICK = 3, LOBBY_OWN_BAN = 4, LOBBY_OWN_HAND = 5,
        LOBBY_OWN_SCRAMBLE = 6, /* (Scramble teams: the host's UI deals the teams, as its own button) */
+       LOBBY_OWN_PICK = 7, /* (a match on: its choice where a host's is asked for, between a tournament's levels) */
        LOBBY_OWN_MAX = 16000 }; /* (LOBBY_OWN_MAX: the most bytes of one ask, or of the host's reply) */
 void lobby_set_dedicated(Lobby *l, int on);  /* (host) a dedicated server: an owner chosen */
 int lobby_owner(const Lobby *l);             /* the owner's node (-1 none) */
 int lobby_is_owner(const Lobby *l);          /* this machine is the owner */
+enum { LOBBY_PICK_BYTES = 4 };
+int lobby_owner_pick(Lobby *l, uint8_t pick[LOBBY_PICK_BYTES]); /* (host) the owner's last LOBBY_OWN_PICK, taken: 1 */
 void lobby_owner_ask(Lobby *l, int kind, const void *data, int len); /* (the owner) to the host; KICK/BAN/HAND: data a node byte */
 int lobby_owner_take(Lobby *l, int *kind, void *data, int max); /* (host) the owner's next SETTINGS / SCRAMBLE / START ask; (the
                                                                  * owner) the host's reply (SETTINGS): its length (0: none) */
