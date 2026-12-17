@@ -33,7 +33,7 @@ def cut(src, start, end, dest):
     fades = 'fade=in:st=0:d=0.25,fade=out:st=%.3f:d=0.5' % (d - 0.5)
     subprocess.run(['ffmpeg', '-v', 'error', '-ss', '%.3f' % start, '-t', '%.3f' % d, '-i', src, '-map', '0:v:0',
                     '-map', '0:a:0', '-vf', 'scale=854:480,fps=30000/1001,' + fades, '-af', 'a' + fades.replace(',', ',a'),
-                    '-c:v', 'mpeg1video', '-b:v', '1500k', '-maxrate', '2500k', '-bufsize', '1835k', '-c:a', 'mp2',
+                    '-c:v', 'mpeg1video', '-b:v', '1150k', '-maxrate', '2500k', '-bufsize', '1835k', '-c:a', 'mp2',
                     '-b:a', '160k', '-ar', '44100', '-f', 'mpeg', '-y', dest], check=True)
 
 
