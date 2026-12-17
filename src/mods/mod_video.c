@@ -5,7 +5,7 @@
  *
  * The file comes from a mod (perhaps downloaded from a server), so it is checked before it is played
  * (mod_video_check: the same checks as tm2pc --check-mod): MPEG-1 video (not MPEG-2), at most 854 x 480, at most
- * 2 minutes, its sound (if any) MP2. */
+ * 3 minutes, its sound (if any) MP2. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +15,7 @@
 #include "runtime/runtime.h"
 #include "mods.h"
 
-enum { VIDEO_W = 854, VIDEO_H = 480, VIDEO_SECONDS = 120 };
+enum { VIDEO_W = 854, VIDEO_H = 480, VIDEO_SECONDS = 180 };
 
 /* MPEG-2 video has a sequence extension (start code 000001B5) after its sequence header: MPEG-1 has none */
 static int mpeg2_video(FILE *f)

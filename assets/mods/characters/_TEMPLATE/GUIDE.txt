@@ -45,7 +45,7 @@ Optional:
     scream.wav       its driver's death scream (see "Sounds")
     ending.txt       the story shown when it wins the tournament (see "The ending")
     ending.bmp       the ending's picture: 640 x 480, or 16:9 (see "The ending")
-    ending.mpg       the ending's video: MPEG-1, at most 2 minutes (see "The video")
+    ending.mpg       the ending's video: MPEG-1, at most 3 minutes (see "The video")
 
 The name shown in car select and in matches is [mod] name. The car-select font has no round brackets: "(" and ")"
 show as square ones.
@@ -237,8 +237,9 @@ ffmpeg may say "VBV buffer size not set, using default size": that is fine.
 The limits:
     picture         MPEG-1 (not MPEG-2: ffmpeg's -c:v mpeg1video, not mpeg2video), at most 854 x 480
     sound           MP2 (not MP3 or AAC), or none
-    length          at most 2 minutes
-    file            at most 40 MB (2 minutes with the command above: about 33 MB)
+    length          at most 3 minutes
+    file            at most 40 MB (2 minutes with the command above: about 33 MB; for a longer video use
+                    -b:v 1500k, about 12 MB a minute)
 
 OpenTM2.exe --check-mod tells you when the video breaks a rule ("is MPEG-2 video", "has sound that is not MP2",
 "is 1280 x 720", ...). A video that breaks one is never played (the page is shown instead).

@@ -283,7 +283,7 @@ A character, a skin, or a tournament pack (per driver) may have an ending. Which
 
 - **A movie:** `ending.mpg`, MPEG-1 video with MP2 sound in an MPEG program stream (the user's choice, 2026-10-30):
   made from any video with one ffmpeg command (the character guide's "The video"), decoded by pl_mpeg
-  (`third_party/pl_mpeg`, MIT, one header; MPEG-1's patents have expired). At most 854 x 480, 2 minutes, 40 MB;
+  (`third_party/pl_mpeg`, MIT, one header; MPEG-1's patents have expired). At most 854 x 480, 3 minutes, 40 MB;
   checked before it is played (`src/mods/mod_video.c`: MPEG-2 video, other sound, too large or too long refused, the
   page shown instead). Its sound goes through the movies' XA stream at its own rate. Built 2026-10-30.
 - **And a page:** `ending.bmp` (640 x 480 or 16:9; else the driver's portrait) with "<name> wins" and the text of

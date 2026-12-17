@@ -39,7 +39,7 @@ Optional. Each driver can have an ending, shown when a player wins the last stag
 For the name sweet-tooth, the files in your folder are:
 
     ending_sweet-tooth.txt          the story: its lines roll up the screen as you wrote them (about 30 letters a line)
-    ending_sweet-tooth.mpg          a video, at most 2 minutes (characters/_TEMPLATE/GUIDE.txt, "The ending", says how
+    ending_sweet-tooth.mpg          a video, at most 3 minutes (characters/_TEMPLATE/GUIDE.txt, "The ending", says how
                                     to make one). With a story too, the video plays first
     ending_sweet-tooth.bmp          the picture behind the story, 640 x 480. Without it: ending.bmp, for every driver
 
