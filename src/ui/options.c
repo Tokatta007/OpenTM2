@@ -4549,11 +4549,14 @@ static int net_sync(void)
             humans_local_table(p, t);
             lobby_set_table(l, p, t);
         }
-    if (getenv("TM2PC_NET_CAR")) { /* tests, trailer footage: this PC's players' cars ("7,3,6,11") */
+    if (getenv("TM2PC_NET_CAR")) { /* tests, trailer footage: this PC's players' cars ("7,3,6,11"; a skin by its number) */
         const char *q = getenv("TM2PC_NET_CAR");
         static int given[4]; /* (once each: a car Drivers has off goes to Random, below, and stays) */
         for (int p = 0; p < 4 && *q; p++) {
-            if (net_car[p] < 0 && !given[p]) net_car[p] = atoi(q), given[p] = 1;
+            if (net_car[p] < 0 && !given[p]) {
+                net_car[p] = atoi(q), given[p] = 1;
+                if (net_car[p] >= 0x20 && mod_is_look(net_car[p])) net_skin[p] = net_car[p], net_car[p] = mod_car_base(net_skin[p]);
+            }
             q += strcspn(q, ",");
             if (*q == ',') q++;
         }
@@ -14147,6 +14150,8 @@ int vp_versus_boss_driver(void); /* vplus/fixes.c: a Versus Tournament's boss ro
 enum { AW_KILLS, AW_DAMAGE, AW_DEATHS, AWARDS };
 static int versus_aw[AWARDS][2][16];
 static int versus_podium, versus_final_champ = -1, versus_final_champ_ai = -1;
+static int versus_final_look = -1; /* the champion's skin or character (its car number), -1 none: the one they came in with (a boss round's
+                                    * driver is in the boss's car, the podium's round has no skins) */
 static int stats_duel_w = -1, stats_duel_b = -1, stats_duel_b2 = -1; /* (v1.1.0's stats) the boss round just played: its winner and the boss's
                                                    * driver, for its report (the next round's boss state is set earlier) */
 static char versus_final_title[64];
@@ -14582,6 +14587,9 @@ static void versus_stage_end(void)
     }
     if (last && !getenv("TM2PC_TEST_NO_PODIUM")) { /* the podium next (its round, its scene), then the final standings */
         versus_final_champ = versus_champion, versus_final_champ_ai = versus_champion_ai;
+        const LobbyView *lv = netplay_lobby() ? lobby_view(netplay_lobby()) : NULL;
+        versus_final_look = versus_champion < 0 || versus_champion >= 16 ? -1
+                          : lv ? lobby_mods_skin_number(lv->start.skin[versus_champion]) : lobby_skin[versus_champion & 3];
         snprintf(versus_final_title, sizeof versus_final_title, "%s", results_title_tour);
         versus_podium_cast();
         versus_champion = versus_champion_ai = -1;
@@ -14930,14 +14938,24 @@ static void versus_podium_show(void)
     if (own_song) { cd_audio_fade_stop(); menu_loop_start(); } /* (its own song over with the standings: the menus' music on) */
     if (!battle_tour()->versus_no_ending && (versus_final_champ >= 0 || versus_final_champ_ai >= 0)) {
         /* the champion's ending, every machine at once after the same standings (the user's 2026-12-01, Enough Boxes's
-         * idea; the host's Winner's ending, on by default): their car's (a skin's: its car's; a mod character's: its own
-         * page), nothing unlocked; each one's own skip (X or Start) */
+         * idea; the host's Winner's ending, on by default): their car's (a mod character's: its own; a skin's: its own if it
+         * has one, else its car's; the user's 2026-12-16), nothing unlocked; each one's own skip (X or Start). The game's
+         * tournament plays a skin's car's movie always (mod_cars.c), a tournament pack the pack's (pack_ending_of) */
         int car = versus_final_champ >= 0 ? (versus_final_champ < 16 ? trun.car[versus_final_champ] : -1)
                 : versus_final_champ_ai < versus_cpu_n ? versus_cpu[versus_final_champ_ai] : -1;
         fprintf(stderr, "versus tournament: the winner's ending (car %d)\n", car);
+        if (versus_final_champ >= 0 && car >= 0 && car < 0x20) { /* (a player's skin or character: kept apart from its base car) */
+            if (versus_final_look >= 0x20 && mod_car_base(versus_final_look) == car) car = versus_final_look;
+        }
+        char own[700];
+        int mod_car_picture(int number, const char *file, char *path, int size);
+        if (car >= 0x20 && !mod_car_is_character(car) && !mod_car_picture(car, "ending.mpg", own, sizeof own) &&
+            !mod_car_picture(car, "ending.txt", own, sizeof own) && !mod_car_picture(car, "ending.bmp", own, sizeof own)) {
+            car = mod_car_base(car);
+            fprintf(stderr, "versus tournament: a skin without an ending: its car's (%d)\n", car);
+        }
         if (car >= 0x20) {
             char video[700];
-            int mod_car_picture(int number, const char *file, char *path, int size);
             int has_video = mod_car_picture(car, "ending.mpg", video, sizeof video);
             if (has_video) movie_begin();
             ui_mod_ending(car);
@@ -22684,6 +22702,7 @@ static void wrap_lines(const char *text, int maxw, int size, char lines[][160], 
         if (!*p) break;
     }
 }
+static int ending_long; /* the last page composed: its story has more lines than fit (ui_mod_ending rolls it) */
 int mod_ending_compose(int number, Image *canvas_out, int cw, int ch) /* (tests: ui_shot) */
 {
     const char *mod_car_name(int number);
@@ -22697,6 +22716,7 @@ int mod_ending_compose(int number, Image *canvas_out, int cw, int ch) /* (tests:
     int ox = (int)((canvas.w - 640 * k) / 2), oy = (int)((canvas.h - 480 * k) / 2);
     char path[700];
     Image pic = {0};
+    ending_long = 0;
     if (mod_car_picture(number, "ending.bmp", path, sizeof path)) pic = image_load_bmp(path);
     int text_x = ox + (int)(48 * k), text_w = (int)(544 * k), text_y = oy + (int)(300 * k);
     if (pic.px) { /* the picture, the text over its lower part darkened */
@@ -22726,10 +22746,13 @@ int mod_ending_compose(int number, Image *canvas_out, int cw, int ch) /* (tests:
         }
     }
     if (story) {
-        static char lines[24][160];
+        static char lines[64][160];
         int n = 0, line_h = (int)(bs * 1.35f), y = text_y + (int)(ts * 1.6f);
         int room = (oy + (int)(440 * k) - y) / (line_h > 0 ? line_h : 1);
-        wrap_lines(story, text_w, bs, lines, room < 24 ? (room > 0 ? room : 0) : 24, &n);
+        wrap_lines(story, text_w, bs, lines, 64, &n);
+        while (n && !lines[n - 1][0]) n--;
+        ending_long = n > room;
+        if (n > room) n = room > 0 ? room : 0;
         for (int i = 0; i < n; i++, y += line_h) text_draw(&canvas, lines[i], text_x, y, bs, WHITE);
         free(story);
     }
@@ -22832,6 +22855,21 @@ void ui_mod_ending(int number)
     PsyzSize size = Psyz_VideoGetDisplaySize();
     Image canvas = {0};
     if (!mod_ending_compose(number, &canvas, size.w, size.h)) return;
+    if (ending_long && mod_car_picture(number, "ending.txt", path, sizeof path)) { /* too long for the page: it rolls up
+                                                              * over the picture, as a tournament pack's, over the menus' loop */
+        void cd_audio_game_off(int on); /* runtime/cd_audio.c */
+        char pic[700];
+        int loop = !menu_music;
+        if (!mod_car_picture(number, "ending.bmp", pic, sizeof pic)) pic[0] = 0;
+        image_free(&canvas);
+        fprintf(stderr, "ending: its story rolls\n");
+        cd_audio_game_off(1);
+        if (loop) menu_loop_start();
+        ending_scroll(path, pic, 0);
+        if (loop) menu_loop_stop_all(1);
+        cd_audio_game_off(0);
+        return;
+    }
     if (getenv("TM2PC_ENDING_SHOT")) image_save_bmp(&canvas, getenv("TM2PC_ENDING_SHOT"));
     Psyz_VideoSetDisplayRGB24Fill(1);
     Psyz_VideoSetDisplayRGB24(canvas.px, canvas.w, canvas.h);
@@ -22858,7 +22896,13 @@ void ui_MoviePlayEnding(CPU *c) /* moviePlayEnding(settings, name, frames, wide,
     void interp_snap(void), interp_frame_start(void); /* vplus/interp.c */
     interp_snap();
     interp_frame_start();
-    if (number < 0) { F_8012B898_orig(c); return; }
+    if (number < 0) {
+        char movie[48] = "";
+        for (int i = 0; c->r[5] && i < 47 && (movie[i] = (char)mem_r8(c, c->r[5] + (uint32_t)i)) != 0; i++) ;
+        fprintf(stderr, "ending: the game's movie %s\n", movie);
+        F_8012B898_orig(c);
+        return;
+    }
     ui_mod_ending(number);
     c->r[2] = 0;
 }

@@ -271,7 +271,15 @@ games (Mr. Grimm without his sidecar, TM1's Sweet Tooth...) is a skin (section 5
 
 ## 6. Endings
 
-A character (or a tournament pack, per character) may have an ending:
+A character, a skin, or a tournament pack (per driver) may have an ending. Which one plays depends on the tournament
+(the user, 2026-12-16):
+
+| Tournament | Ending |
+|---|---|
+| The game's (co-op too) | the car's, whatever its skin; a character's: its own |
+| Versus | the champion's skin's if it has one, else its car's; a character's: its own |
+| A tournament pack | the pack's for that driver (section 7), never the car's or the skin's |
+
 
 - **A movie:** `ending.mpg`, MPEG-1 video with MP2 sound in an MPEG program stream (the user's choice, 2026-10-30):
   made from any video with one ffmpeg command (the character guide's "The video"), decoded by pl_mpeg
@@ -280,6 +288,9 @@ A character (or a tournament pack, per character) may have an ending:
   page shown instead). Its sound goes through the movies' XA stream at its own rate. Built 2026-10-30.
 - **And a page:** `ending.bmp` (640 x 480 or 16:9; else the driver's portrait) with "<name> wins" and the text of
   `ending.txt`; after a movie only when there is an `ending.txt`. Without either file, the portrait and "<name> wins".
+  A text too long for the page rolls up over the picture instead, as a tournament pack's does.
+- **A skin's** is the same files, all optional. It is seen after a Versus Tournament only, so nothing unlocks it and
+  Options > Movies does not list it.
 
 **Endings unlock only inside their mod:** winning a mod tournament never unlocks the original game's endings or its
 characters.

@@ -77,6 +77,21 @@ def bmp(pic):
     return head + info + bytes(body)
 
 
+# ---- text ----
+
+def ending_text(data):
+    """UATEXT/CARENDnn.TXT: a first line with the number of lines ("56 L"; the
+    credits, centered, "158 C"), then the lines as they roll up"""
+    lines = [l.rstrip() for l in data.decode('ascii', 'replace').replace('\r', '').split('\n')]
+    if lines and lines[0].split()[1:] in (['L'], ['C']):
+        lines = lines[1:]
+    while lines and not lines[0]:
+        lines.pop(0)
+    while lines and not lines[-1]:
+        lines.pop()
+    return '\n'.join(lines) + '\n'
+
+
 # ---- sound: a VAB program ("pBAV") to a WAV ----
 
 FILTERS = ((0, 0), (60, 0), (115, -52), (98, -55), (122, -60))

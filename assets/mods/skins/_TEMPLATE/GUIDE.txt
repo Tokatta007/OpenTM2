@@ -32,6 +32,12 @@ Optional pictures (BMP; without them the car's own are shown):
     carinfo.bmp      the CAR INFO screen (the car's ratings and story): 640 x 480
     plate.bmp        the car's picture in the match line-up and the lobby: 128 x 64, or larger in the same shape
 
+Optional, its own ending (without one, its car's plays):
+    ending.mpg       a video; ending.bmp, a picture; ending.txt, the text over it. The character guide's "The ending"
+                     and "The video" say how to make them (../../characters/_TEMPLATE/GUIDE.txt)
+It plays when the skin wins a Versus Tournament. The regular tournament always plays the car's own ending, and a mod
+tournament plays its own.
+
 Both car.dmd and car.tms are needed. A skin that only recolors the car still ships the car's own car.dmd beside its
 new car.tms.
 

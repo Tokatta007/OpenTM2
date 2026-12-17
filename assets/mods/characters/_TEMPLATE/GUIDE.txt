@@ -216,6 +216,9 @@ An ending can be a video, a page, or both:
 - The page: ending.bmp (else its portrait), "<NAME> WINS", and the text of ending.txt (a few short paragraphs; a
   blank line between them). With a video, the page follows only when there is an ending.txt.
 - Without either, the page shows its portrait and "<NAME> WINS".
+- A text too long for the page rolls up over the picture instead.
+
+It also plays when your character wins a Versus Tournament. A mod tournament plays its own endings.
 
 The video
 ---------

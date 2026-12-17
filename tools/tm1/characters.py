@@ -170,6 +170,10 @@ def pictures(src, out, card, bio, portrait):
     write(out, 'portrait_2.bmp', face)
     story = media.tim_picture(src.tm1('UABIOS/SCNDB%02d.TIM' % bio))
     write(out, 'carinfo.bmp', media.bmp(media.scale(story, 640, 480)))
+    # its ending, TM1's text over Calypso's picture: after a Versus Tournament (a character's, after the game's
+    # tournament too). TM1's own tournament has its copy (tournament.py).
+    write(out, 'ending.txt', media.ending_text(src.tm1('UATEXT/CAREND%02d.TXT' % bio)).encode('ascii', 'replace'))
+    write(out, 'ending.bmp', media.bmp(media.scale(media.tim_picture(src.tm1('UASCREEN/SCRNCALY.TIM')), 320, 240)))
 
 
 def model(src, out, car, kind, level, key_base, fit=False, shot=None, flames_from=None, flames_at=None, ice=None,
