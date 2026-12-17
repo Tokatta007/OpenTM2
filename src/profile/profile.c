@@ -489,12 +489,19 @@ void profile_preview_save(int slot, int level, int players, const int *cars, int
     snprintf(v->when, sizeof v->when, "2026-10-06 12:00");
 }
 
+/* a player's mod car in a save: its mod's uid, or the port's own mark (Dark Tooth's second phase, "@dark-tooth-phase-2":
+ * refused here until 2026-12-16, so a loaded run came back on his first phase after all) */
+static int skin_mark_ok(const char *t)
+{
+    return (strlen(t) == 32 && strspn(t, "0123456789abcdef") == 32) ||
+           (t[0] == '@' && strlen(t) < 40 && strspn(t + 1, "abcdefghijklmnopqrstuvwxyz0123456789-") == strlen(t + 1));
+}
 void profile_set_tournament_save_skins(int slot, const char (*skins)[40])
 {
     if (slot < 0 || slot >= PROFILE_SAVES || !saves[slot].used || !skins) return;
     int any = 0;
     for (int p = 0; p < PROFILE_SAVE_PLAYERS; p++) {
-        int ok = strlen(skins[p]) == 32 && strspn(skins[p], "0123456789abcdef") == 32; /* (a uid, or none) */
+        int ok = skin_mark_ok(skins[p]);
         snprintf(saves[slot].skin[p], sizeof saves[slot].skin[p], "%s", ok ? skins[p] : "");
         any |= ok;
     }
@@ -523,8 +530,7 @@ static void load_save_key(int slot, const char *key, const char *val)
     else if (!strcmp(key, "saved")) snprintf(v->when, sizeof v->when, "%s", val);
     else if (!strcmp(key, "check")) snprintf(save_checks[slot], sizeof save_checks[slot], "%s", val);
     else if (!strcmp(key, "online")) v->online = !SDL_strcasecmp(val, "yes");
-    else if (!strncmp(key, "skin", 4) && key[4] >= '1' && key[4] < '1' + PROFILE_SAVE_PLAYERS && !key[5] && strlen(val) == 32 &&
-             strspn(val, "0123456789abcdef") == 32) /* (a player's mod car: its uid) */
+    else if (!strncmp(key, "skin", 4) && key[4] >= '1' && key[4] < '1' + PROFILE_SAVE_PLAYERS && !key[5] && skin_mark_ok(val)) /* (a player's mod car) */
         snprintf(v->skin[key[4] - '1'], sizeof v->skin[0], "%s", val);
     else if (!strncmp(key, "player", 6) && key[6] >= '1' && key[6] < '1' + PROFILE_SAVE_PLAYERS && !key[7]) {
         v->ident = 1; /* (a seat's profile, or "guest") */
