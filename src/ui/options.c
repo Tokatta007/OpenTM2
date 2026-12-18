@@ -74,6 +74,8 @@ static void ui_vsync(void) /* presents (and handles window events); tests: the l
     rt_heartbeat++; rt_live_shot(); netplay_poll();
     void gpu_escape_frame(void); /* runtime/gpu_psyz.c: Escape's "Quit?" on these screens too */
     gpu_escape_frame();
+    void gpu_pointer_frame(void); /* and the mouse pointer, hidden while still and back when it moves */
+    if (!main_dedicated) gpu_pointer_frame();
 } /* (presents (and handles window events); tests: the
                                                                                     * live shot; a server's packets */
 
@@ -2793,8 +2795,11 @@ static int tour_rules_mine(void)
     for (int k = 0; k < 3; k++) r |= (vp_value(tour_rule_ids[k]) != 0) << k;
     return r;
 }
+static int net_rules_match; /* online: the match's, set as it starts: the same on every machine until it ends, whatever
+                             * changes meanwhile (a new host with its own saves and settings) */
 static int net_rules_now(void) /* online: the tournament's (the host's save's, the host's pick, a joiner the host's) */
 {
+    if (netplay_in_match() && net_rules_match) return net_rules_match;
     const ProfileSave *sv = net_tour_save_loaded();
     if (net_server.host && sv && (sv->rules & 8)) return sv->rules;
     return net_server.tour_rules & 8 ? net_server.tour_rules : tour_rules_mine();
@@ -4378,6 +4383,10 @@ static int net_launch(void)
     SDL_srand(s->seed); /* the match's random picks (a random arena, random opponents) the same on every machine */
     lobby_next = GA(0x80131EECu); /* as after car select: on to the opponents */
     tour_level_secs = 0;
+    net_rules_match = 0;
+    net_rules_match = !lobby_is_host(l) && (ns.tour_rules & 8) ? ns.tour_rules : net_rules_now();
+    if (net_match_game == NET_GAME_TOURNAMENT) fprintf(stderr, "tournament rules: lives per %s, modern lives %s, round restarts %s\n", net_rules_match & 1 ? "level" : "tournament",
+                             net_rules_match & 2 ? "on" : "off", net_rules_match & 4 ? "off" : "on");
     if (!netplay_match_begin()) {
         battle_match_override(NULL);
         battle_type_override(NULL);
@@ -6989,8 +6998,8 @@ static void build(PageId page)
                                 : i == BIND_SCOREBOARD ? "Hold it in a battle to see the scores. Works on every controller."
                                 : i == BIND_PTT ? "Online: hold it to talk (voice chat). No controller button by default."
                                 : i == BIND_QUIT ? "Asks to quit OpenTM2. Escape by default; no controller button by default."
-                                : i == BIND_TEXT_CHAT ? "Online: opens the chat's keyboard in a match. Start sends, and you're "
-                                                        "back in the game. T by default."
+                                : i == BIND_TEXT_CHAT ? "Online: opens the chat's keyboard, in the lobby or a match. Start sends. "
+                                                        "T by default."
                                                 : "Custom music on Random or In order. No controller button by default.",
                                 get_extra_button, set_extra_button, i, bind_button_names, BIND_BUTTONS_ALL + 1);
             r->tiny = 1;
@@ -8190,8 +8199,9 @@ static void draw_naming_at(const View *v, int GRID_X, int NAME_Y, int GRID_Y, in
         }
     }
     if (!full) return;
-    draw_description(v, naming.message ? naming.message
-                                        : "Type on the keyboard, or pick letters. Up to 16 characters.");
+    char hint[72];
+    snprintf(hint, sizeof hint, "Type on the keyboard, or pick letters. Up to %d characters.", naming.max ? naming.max : 16);
+    draw_description(v, naming.message ? naming.message : hint);
     /* Square erases too; O erases, and goes back once there is nothing to erase */
     static const char *const legend[] = {CROSS " = TYPE", CIRCLE " = ERASE", "START = DONE"};
     draw_legend(v, legend, 3);
@@ -10979,6 +10989,21 @@ static int run(PageId start)
             }
             if (!busy && m.click == 2) pressed |= B_CIRCLE;
             if (!busy && m.wheel) pressed |= m.wheel > 0 ? B_UP : B_DOWN;
+        }
+        { /* the lobby: In-game chat's button (Controls; T by default) opens the chat, as Square does */
+            int input_text_chat_held(void), input_new_key(void); /* runtime/input.c */
+            static int tc_was = 1; /* (held on the way in: not a press) */
+            static int test = -1, lobby_frames; /* tests: TM2PC_TEST_LOBBY_CHAT=N, pressed on the lobby's Nth frame */
+            int here = page == PAGE_NET_SERVER && netplay_lobby() != NULL;
+            if (test < 0) test = getenv("TM2PC_TEST_LOBBY_CHAT") ? atoi(getenv("TM2PC_TEST_LOBBY_CHAT")) : 0;
+            int held = here && (input_text_chat_held() || (test > 0 && ++lobby_frames == test));
+            if (held && !tc_was && !naming.active) {
+                pressed = B_SQUARE;
+                input_new_key(); /* (the T that opened it not typed into it) */
+                dirty = 1;
+                if (test) fprintf(stderr, "lobby: the chat's button\n");
+            }
+            tc_was = here ? held : 1;
         }
         if (page == PAGE_NET_VOTE) { /* the cards side by side: Left and Right choose */
             if (pressed & B_LEFT) pressed = (uint16_t)((pressed & ~B_LEFT) | B_UP);

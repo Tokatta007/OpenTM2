@@ -355,6 +355,29 @@ static void apply_resolution(void)
 
 void video_settings_changed(void) { apply_resolution(); apply_window_mode(); }
 
+/* the mouse pointer: hidden after 3 seconds without moving, back when it moves. Each VBlank, and each frame of the menus
+ * (ui/options.c ui_vsync), where no VBlank runs: hidden in a match, it stayed hidden in the lobby (Noopy's report) */
+void gpu_pointer_frame(void)
+{
+    static float mx = -1, my = -1;
+    static uint64_t moved;
+    static int hidden, log = -1;
+    if (log < 0) log = getenv("TM2PC_POINTER_LOG") != NULL;
+    float x, y;
+    uint64_t now = SDL_GetTicks();
+    SDL_GetMouseState(&x, &y);
+    if (x != mx || y != my) {
+        if (hidden) { SDL_ShowCursor(); if (log) fprintf(stderr, "pointer: shown\n"); }
+        hidden = 0;
+        moved = now;
+        mx = x; my = y;
+    } else if (!hidden && now - moved >= 3000) {
+        SDL_HideCursor();
+        hidden = 1;
+        if (log) fprintf(stderr, "pointer: hidden\n");
+    }
+}
+
 static void resolution_vblank(void)
 {
     /* the driver's vsync: on with Uncapped (frames held to the display's refresh, vplus/interp.c), and with Original
@@ -438,19 +461,7 @@ static void resolution_vblank(void)
         SDL_free(ds);
         SDL_free(ws);
     }
-    { /* the mouse pointer: hidden after 3 seconds without moving, back when it moves */
-        static float mx = -1, my = -1;
-        static unsigned still;
-        float x, y;
-        SDL_GetMouseState(&x, &y);
-        if (x != mx || y != my) {
-            if (still >= 180) SDL_ShowCursor();
-            still = 0;
-            mx = x; my = y;
-        } else if (still < 180 && ++still == 180) {
-            SDL_HideCursor();
-        }
-    }
+    gpu_pointer_frame();
     static int rw = -1, rh; /* tests: TM2PC_TEST_RESIZE=960x720@2000, the window resized at that frame */
     static unsigned rat;
     if (rw < 0) {
