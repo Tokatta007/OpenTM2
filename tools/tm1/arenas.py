@@ -2176,6 +2176,44 @@ class Tm1Ground:
         return low - 960 if low - self.sec[-1]['floor'] > 2000 else None
 
 
+def through_walls(gd, boxes):
+    """the route links that run into a wall box kept (taller than a wheel climbs over the link) left out, a node's
+    last link kept: TM1's computer cars drove some through solid things (Suburbs' statue block, 384 high: Spectre
+    drove into it over and over, the user's TM1 playtest 4, 2026-12-17). Returns how many."""
+    feet = []
+    for data, pts in boxes:
+        ring = sorted({(round(p[0]), round(p[1])) for p in pts})
+        cx, cy = sum(q[0] for q in ring) / len(ring), sum(q[1] for q in ring) / len(ring)
+        ring.sort(key=lambda q: math.atan2(q[1] - cy, q[0] - cx))
+        zs = [p[2] for p in pts]
+        feet.append((ring, min(zs), max(zs), min(q[0] for q in ring), min(q[1] for q in ring), max(q[0] for q in ring),
+                     max(q[1] for q in ring)))
+
+    def blocked(a, b):
+        if abs(a['z'] - b['z']) > STEP:  # (a drop or a jump: a car leaves the edge, not the straight line)
+            return False
+        n = max(2, int(math.hypot(b['x'] - a['x'], b['y'] - a['y']) / 48))
+        for i in range(1, n):
+            t = i / n
+            x, y, z = (a[k] + (b[k] - a[k]) * t for k in ('x', 'y', 'z'))
+            for ring, z0, z1, x0, y0, x1, y1 in feet:
+                if x0 <= x <= x1 and y0 <= y <= y1 and z0 < z + 100 and z1 > z + CLIMB and point_in(x, y, ring):
+                    return True
+        return False
+    cut = 0
+    for p in gd.nodes:
+        if abs(p['x']) > 30000 or abs(p['y']) > 30000:
+            continue
+        keep = [k for k in p['links'] if not blocked(p, gd.nodes[k])]
+        if keep and len(keep) < len(p['links']):
+            cut += len(p['links']) - len(keep)
+            for k in set(p['links']) - set(keep):
+                q = gd.nodes[k]
+                print(f"  route link {p['x']},{p['y']},{p['z']} to {q['x']},{q['y']},{q['z']} through a wall: left out")
+            p['links'] = keep
+    return cut
+
+
 def seg_dist(p, a, b):
     dx, dy = b[0] - a[0], b[1] - a[1]
     ln = dx * dx + dy * dy
@@ -2253,6 +2291,9 @@ def convert(tm1, tm2, level, mods, ground, sky):
         print(f'  {len(stands)} health stands: {len(step)} steps and ramps left out with them')
     links = [((p['x'], p['y'], p['z']), (q['x'], q['y'], q['z'])) for p in gd.nodes for q in (gd.nodes[k] for k in p['links'])]
     boxes = wall_boxes([p for p in polys if p[0] == 1], gd.wall_floor, links, OPENINGS.get(level, ()))
+    cut = through_walls(gd, boxes)
+    if cut:
+        print(f'  {cut} route links through a wall left out')
     floors = ', '.join(str(s['floor']) for s in gd.sec)
     print(f'  {len(gd.sec)} sections (floors {floors}), {len(gd.surfs) - gd.curbs} ramps and decks, {gd.curbs} curbs, {len(polys)} polygons, '
           f'{len(boxes)} wall boxes')

@@ -6048,7 +6048,7 @@ void F_800E8A84_orig(CPU *c);
 /* And a car that stays far from its target (HIDE_FAR units) for HIDE_TICKS comes out and fights until it is near
  * (HIDE_NEAR): the last car of a TM1 stage kept away for 15 minutes (the user's playtest, 2026-12-16: "after a minute or
  * two of hiding"). In game ticks, 60 a second, a car's own count. */
-enum { HIDE_FAR = 2400, HIDE_NEAR = 1200, HIDE_TICKS = 60 * 60 };
+enum { HIDE_FAR = 2400, HIDE_NEAR = 1200, HIDE_TICKS = 30 * 60 }; /* (30 s: the user's TM1 playtest 4, 2026-12-17) */
 static int hide_ticks[CARS_MAX];
 static int hide_over(uint32_t rec) /* a step of it: 1 its hiding time is over */
 {
@@ -6075,6 +6075,10 @@ void vp_AiUpdateMood(CPU *c)
         mem_w8(&M.cpu, rec + 0x01, 1);                             /* hunt, */
         mem_w16(&M.cpu, rec + 0x12, mem_r16(&M.cpu, rec + 0x582)); /* for its hunt time */
         mem_w16(&M.cpu, rec + 0x10, 0);
+        /* (its patience, +0x588, back as the game's own hunt order gives it (world_update.c: 100): below 0 the mood
+         * went to 2 again the next frame, its clock reset every frame, and the car kept away all match on TM1's
+         * Warehouse and Freeway: the user's TM1 playtest 4, 2026-12-17) */
+        if ((int16_t)mem_r16(&M.cpu, rec + 0x588) < 0) mem_w16(&M.cpu, rec + 0x588, 100);
     }
     if (retail || !battle_rules() || mem_r8(&M.cpu, rec + 0x01) != 3) return;
     int again = was == 3 && mem_r16(&M.cpu, rec + 0x10) == 0; /* (the clock just reset: a new roll, flee after a flee) */
