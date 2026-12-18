@@ -752,6 +752,32 @@ def flames_up(root, t16):
     root.walk(lambda n: n.walk(turn) if n.op == 9 and n.id == t16 + 6 else None)
 
 
+def flames_turn_out(root, t16, degrees):
+    """the turbo flames turned out from straight back, each to its own side (a V), about its own place: each flame
+    place's contents its own copy (the two sides may share one mesh), its back (-y) turned toward its side's x"""
+    def turn(n, a):
+        if n.op == 0:
+            c, s = math.cos(a), math.sin(a)
+            n.mesh.verts = [(round(x * c - y * s), round(x * s + y * c), z) for x, y, z in n.mesh.verts]
+            n.mesh.norms = [(round(x * c - y * s), round(x * s + y * c), z) for x, y, z in n.mesh.norms]
+
+    def places(n, seen):
+        if n is None or id(n) in seen:
+            return
+        seen.add(id(n))
+        if n.op == 4:
+            x = struct.unpack_from('<i', n.hdr, 4)[0]
+            a = math.radians(degrees) * (1 if x >= 0 else -1)
+            n.kids = [clone(k) for k in n.kids]
+            for k in n.kids:
+                k.walk(lambda m: turn(m, a))
+            return
+        for k in n.kids:
+            places(k, seen)
+    seen = set()
+    root.walk(lambda n: places(n, seen) if n.op == 9 and n.id == t16 + 6 else None)
+
+
 def red_tim(tim):
     """a TIM's CLUT colors as red (each color's brightness in red, a little in green), drawn solid (the flame's blending
     adds its colors to what is behind it, so red over a bright sky showed yellow); its faint colors see-through"""
@@ -1063,7 +1089,7 @@ def texture_flat_green(root, body, u, v):
 
 def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, log=print, fit=False, shot=None,
               shot_size=1.0, flames_from=None, flames_at=None, ice=None, flames_shift=None, flames_red_up=False,
-              fit_middle=None, flames_move=None, beam=None, flat_green=None, keep_height=False):
+              fit_middle=None, flames_move=None, beam=None, flat_green=None, keep_height=False, flames_v=None):
     """(car.dmd bytes, car.tms bytes, notes) for TM2 car type tm2_type (0..14) with TM1 car tm1_kind's look"""
     r2 = Tm2Reader(tm2_dmd)
     r2.resolve_chains()
@@ -1133,6 +1159,8 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
         box2 = borrow_flames(root, t16, flames_from, pack, converted) if flames_from else None
         flames_to_back(root, t16, *bbox([tm1_stage0], near=True), *(box2 or bbox([sw2.kids[0]], near=True)), at=flames_at,
                        shift=flames_shift)
+        if flames_v:  # (Pit Viper: out in a V along her pipes)
+            flames_turn_out(root, t16, flames_v)
         if flames_red_up:  # (Darkside: up out of his stacks, and red for his overdrive)
             flames_up(root, t16)
             add_red_flames(root, t16, tm2_tms, pack, converted)

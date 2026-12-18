@@ -92,6 +92,9 @@ ICE = {'pit-viper': 6}  # (frame 4 too small, 9 a big cube: between, the user's 
 # Yellow Jacket's back out of his bumper; Darkside's point up out of his stacks, with a red copy for his overdrive
 FLAMES_SHIFT = {'pit-viper': (3, -14, -16), 'yellow-jacket': (0, -16, 0)}  # (Pit Viper's back 14 and out 3, to her pipes' ends: the user's 2026-12-17)
 FLAMES_RED_UP = {'darkside'}
+# turbo flames turned out from straight back by these degrees, each to its own side (a V: Pit Viper's out along her
+# pipes, the user's TM1 playtest 4, 2026-12-18)
+FLAMES_V = {'pit-viper': 25}
 # turbo flames (the user's 2026-12-11): Yellow Jacket's straight back as Crimson Fury's (Spectre's, not his base
 # Roadkill's, which point out of its sides); Darkside's out of the tops of his two stacks (x out, y forward, z up)
 FLAMES_FROM = {'yellow-jacket': 'Spectre'}
@@ -122,9 +125,10 @@ BASE_SIZE = {'Hammerhead': (86, 64, 76, 33), 'Outlaw 2': (52, 58, 62, 32), 'Thum
 # Spectre, Pit Viper ~ Grasshopper
 # stats set by hand after a side-by-side with the base cars (the rest are TM1's own): Crimson Fury's health between
 # Twister (75) and Spectre (90); Pit Viper with Grasshopper's mass and steering; Yellow Jacket closer to Roadkill;
-# Darkside lighter and less nimble than TM1 makes him
+# Darkside lighter and less nimble than TM1 makes him; Pit Viper's slide speed Grasshopper's and 100 health (she slid
+# too much: the user's TM1 playtest 4, 2026-12-18)
 SET = {'crimson-fury': {'hp': 85},
-       'pit-viper': {'ms': 15, 'sr': 5},
+       'pit-viper': {'ms': 15, 'sr': 5, 'sl': 90, 'hp': 100},
        'yellow-jacket': {'hp': 100, 'ac': 6, 'ms': 28, 'sl': 75},
        'darkside': {'hp': 125, 'ms': 40, 'br': 3, 'sr': 4}}
 
@@ -185,7 +189,7 @@ def pictures(src, out, card, bio, portrait):
 
 def model(src, out, car, kind, level, key_base, fit=False, shot=None, flames_from=None, flames_at=None, ice=None,
           flames_shift=None, flames_red_up=False, fit_middle=None, flames_move=None, beam=None, flat_green=None,
-          keep_height=False):
+          keep_height=False, flames_v=None):
     code = TM2_CODE[car]
     if flames_from:
         f = TM2_CODE[flames_from]
@@ -199,7 +203,8 @@ def model(src, out, car, kind, level, key_base, fit=False, shot=None, flames_fro
                                           fit=fit, shot=shot and shot[0], shot_size=shot[1] if shot else 1.0,
                                           flames_from=flames_from, flames_at=flames_at, ice=ice,
                                           flames_shift=flames_shift, flames_red_up=flames_red_up, fit_middle=fit_middle,
-                                          flames_move=flames_move, beam=beam, flat_green=flat_green, keep_height=keep_height)
+                                          flames_move=flames_move, beam=beam, flat_green=flat_green, keep_height=keep_height,
+                                          flames_v=flames_v)
     write(out, 'car.dmd', dmd)
     tms, notes['team_paint'] = team_paint.apply(os.path.basename(out)[4:], tms)  # (tm1-...)
     write(out, 'car.tms', tms)
@@ -261,7 +266,7 @@ def make_character(src, mods, c):
     notes = model(src, out, base, kind, level, 0x54000000 | (kind << 16), shot=SHOTS.get(ident),
                   flames_from=FLAMES_FROM.get(ident), flames_at=FLAMES_AT.get(ident), ice=ICE.get(ident),
                   flames_shift=FLAMES_SHIFT.get(ident), flames_red_up=ident in FLAMES_RED_UP,
-                  beam=BEAMS.get(ident))
+                  beam=BEAMS.get(ident), flames_v=FLAMES_V.get(ident))
     pictures(src, out, card, bio, portrait)
     write(out, 'special.wav', media.vab_program(src.tm1('SND/UACORE.VAB'), sound))
     text = HEAD.format(id='tm1-' + ident, uid=uid(ident), name=name, kind='character', sound=' and sound')
