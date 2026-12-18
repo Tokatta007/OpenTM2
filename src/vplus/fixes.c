@@ -7915,27 +7915,36 @@ void F_80121A2C_orig(CPU *c);
  * own CLUT in its bank (portTexBanks.body_clut / body_bank, uploaded by portTexLoadImage); else where its first texture
  * slot put it (vramTexSlots, 20 bytes a slot: x +12, y +16; a group's slots group * stride: 20 retail, 32 with the
  * decomp's TM2_PORT_CARS) */
-static int team_clut_upload(uint32_t pal, int group)
+static uint32_t tex_banks, tex_load, tex_stride = 0xFFFFFFFFu;
+/* where a load group's body CLUT is: its x, y and bank (0: VRAM itself); 0 if nowhere */
+int vp_car_body_clut(int group, int *px, int *py, int *pbank)
 {
-    static uint32_t tb = 1, up, stride;
-    if (tb == 1) {
-        tb = port_sym("portTexBanks");
-        up = port_sym("portTexLoadImage");
-        stride = port_sym("portCarDmdArea") ? 32 : 20;
+    if (tex_stride == 0xFFFFFFFFu) {
+        tex_banks = port_sym("portTexBanks");
+        tex_load = port_sym("portTexLoadImage");
+        tex_stride = port_sym("portCarDmdArea") ? 32 : 20;
     }
     int x, y, bank = 0;
-    if (tb && up && mem_r32(&M.cpu, tb)) { /* banks live */
-        uint16_t id = (uint16_t)mem_r16(&M.cpu, tb + 0x310 + 2u * (uint32_t)group);
-        bank = mem_r8(&M.cpu, tb + 0x390 + (uint32_t)group);
+    if (tex_banks && tex_load && mem_r32(&M.cpu, tex_banks)) { /* banks live */
+        uint16_t id = (uint16_t)mem_r16(&M.cpu, tex_banks + 0x310 + 2u * (uint32_t)group);
+        bank = mem_r8(&M.cpu, tex_banks + 0x390 + (uint32_t)group);
         x = (id & 0x3F) * 16;
         y = id >> 6;
     } else {
         uint32_t slots = mem_r32(&M.cpu, GA(0x80181034u));
         if (!slots) return 0;
-        x = (int)mem_r32(&M.cpu, slots + 20u * stride * (uint32_t)group + 12);
-        y = (int)mem_r32(&M.cpu, slots + 20u * stride * (uint32_t)group + 16);
+        x = (int)mem_r32(&M.cpu, slots + 20u * tex_stride * (uint32_t)group + 12);
+        y = (int)mem_r32(&M.cpu, slots + 20u * tex_stride * (uint32_t)group + 16);
     }
     if (x < 0 || x > 1024 - 256 || y < 0 || y >= 512) return 0;
+    *px = x, *py = y, *pbank = bank;
+    return 1;
+}
+static int team_clut_upload(uint32_t pal, int group)
+{
+    int x, y, bank;
+    if (!vp_car_body_clut(group, &x, &y, &bank)) return 0;
+    uint32_t up = tex_load;
     const uint32_t rect = DM_TEXT + 0x3F0; /* a RECT: x, y, w, h */
     mem_w16(&M.cpu, rect, (uint16_t)x);
     mem_w16(&M.cpu, rect + 2, (uint16_t)y);
@@ -7947,8 +7956,17 @@ static int team_clut_upload(uint32_t pal, int group)
         guest_call(GA(0x801416F4u), rect, pal, 0, 0); /* LoadImage */
         guest_call(GA(0x801414CCu), 0, 0, 0, 0);      /* DrawSync */
     }
-    if (getenv("TM2PC_TEAM_DEBUG")) fprintf(stderr, "team colors: palette over the car's own at %d,%d (bank %d)\n", x, y, bank);
+    static int dbg = -1; /* (each frame of a poison: no getenv each time) */
+    if (dbg < 0) dbg = getenv("TM2PC_TEAM_DEBUG") != NULL;
+    if (dbg) fprintf(stderr, "team colors: palette over the car's own at %d,%d (bank %d)\n", x, y, bank);
     return 1;
+}
+/* a load group's body CLUT written over (256 colors; vplus/mod_specials.c: a poisoned car's green) */
+int vp_car_body_clut_put(const uint16_t *pal, int group)
+{
+    const uint32_t buf = DM_TEXT + 0x400; /* (team_clut_upload's 512 bytes: used only while cars load) */
+    for (uint32_t i = 0; i < 256; i++) mem_w16(&M.cpu, buf + 2 * i, pal[i]);
+    return team_clut_upload(buf, group);
 }
 /* Before the texture goes up: the parts that keep their own colors (team_split, team_masks.py) get copies
  * of the paint colors they share with the rest, in entries freed by merging near-identical colors; so the

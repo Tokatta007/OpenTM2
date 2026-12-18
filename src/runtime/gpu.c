@@ -667,6 +667,13 @@ static void line(const uint32_t *w, int n)
     gpu_backend->command(w, n);
 }
 
+/* a rectangle of VRAM, or of a texture bank's (bank > 0), read now (vplus/mod_specials.c: a car's palette) */
+void gpu_vram_read_bank(int bank, int x, int y, int w, int h, uint16_t *p)
+{
+    if (bank && gpu_backend->download_bank) gpu_backend->download_bank(bank, x, y, w, h, p);
+    else if (!bank) gpu_backend->download(x, y, w, h, p);
+}
+
 static void begin_transfer(void)
 {
     int x = cmd[1] & 1023, y = (cmd[1] >> 16) & 511;

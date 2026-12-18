@@ -153,29 +153,14 @@ static int red_flames(int s) /* an overdrive with its own red flame (the turbo s
     return st && st->port_special == MOD_PS_OVERDRIVE && turbo_child(s, 2);
 }
 
-/* the venom's look on a poisoned car (the user's 2026-12-11): the freeze's ice block, green, an early frame of its
- * forming (the shooter's car file: the turbo switch's fourth step, tools/tm1), in the car's ice record (portCarGroups
- * .freeze: its held step, child 2) for the poison's time; the record's own back after */
+/* the venom's look until 2026-12-18 (the user's 2026-12-11): the freeze's ice block, green, in the car's ice record
+ * (portCarGroups .freeze: its held step, child 2); now its green palette (tint_on, below). ice_off: the record's own
+ * back, should a kept state still hold one */
 static int frozen_now(int v) /* (a freeze's ice on the car: the game's own, its time its own) */
 {
     int human = 0;
     uint32_t rec = rec_of_slot(v, &human);
     return rec && mem_r8(&M.cpu, rec + O_FROZEN(human));
-}
-static void ice_on(int v, int shooter)
-{
-    uint32_t key = slot_key(v), node = turbo_child(shooter, 3);
-    if (!key || (key >> 4) >= 48 || !node || frozen_now(v)) return; /* (frozen: after its freeze, below) */
-    uint32_t rec = car_groups() + 0xF08 + 264u * (key >> 4);
-    if (!sp[v].ice_was) sp[v].ice_was = mem_r32(&M.cpu, rec + 0x18);
-    if (!sp[v].ice_was) return;
-    mem_w32(&M.cpu, rec + 0x18, node);
-    guest_call(GA(0x80124C00u), key, 2, 0, 0); /* carFreezeSetState: held */
-}
-static void ice_hold(int v) /* (each frame: the freeze's own countdown sets its melt) */
-{
-    uint32_t key = slot_key(v);
-    if (sp[v].ice_was && key) guest_call(GA(0x80124C00u), key, 2, 0, 0);
 }
 static void ice_off(int v)
 {
@@ -187,6 +172,51 @@ static void ice_off(int v)
         if (!frozen_now(v)) guest_call(GA(0x80124C00u), key, 0, 0, 0); /* (a freeze's ice stays, its time its own) */
     }
     sp[v].ice_was = 0;
+}
+
+/* the venom's look on a poisoned car (the user's TM1 playtest 4, 2026-12-18, in place of the green ice: on some cars it
+ * covered only the front): its body palette green while poisoned. Written in the game's frame, the same on every
+ * machine (the banks are the match's state); the car's own palette kept out of the rolled-back state, put back after,
+ * only over our green (not over a car loaded since) */
+int vp_car_body_clut(int group, int *px, int *py, int *pbank); /* vplus/fixes.c */
+int vp_car_body_clut_put(const uint16_t *pal, int group);
+void gpu_vram_read_bank(int bank, int x, int y, int w, int h, uint16_t *p); /* runtime/gpu.c */
+int vp_round_frames(void); /* vplus/fixes.c */
+static int test_on = -1, log_on; /* (tests: TM2PC_TEST_SPECIAL_FIRE, TM2PC_SPECIALS_LOG) */
+static struct { uint8_t have, green; int32_t group; uint16_t own[256], tint[256]; } pal[SLOTS];
+static int slot_group(int s) { return car_groups() ? (int)mem_r32(&M.cpu, car_groups() + 4u * (uint32_t)s) : -1; }
+static uint16_t green_of(uint16_t c)
+{
+    if (!(c & 0x7FFF)) return c; /* (see-through) */
+    int r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31, l = (r * 77 + g * 150 + b * 29) >> 8;
+    int nr = l * 3 / 10, ng = l * 8 / 10 + 7, nb = l * 2 / 10;
+    if (ng > 31) ng = 31;
+    uint16_t o = (uint16_t)(nr | ng << 5 | nb << 10);
+    return (uint16_t)((o ? o : 0x0020) | (c & 0x8000));
+}
+static void tint_on(int s)
+{
+    int group = slot_group(s), x, y, bank;
+    if (group < 0 || !vp_car_body_clut(group, &x, &y, &bank)) return;
+    if (!pal[s].have || pal[s].group != group) {
+        gpu_vram_read_bank(bank, x, y, 256, 1, pal[s].own);
+        for (int i = 0; i < 256; i++) pal[s].tint[i] = green_of(pal[s].own[i]);
+        pal[s].have = 1, pal[s].group = group;
+    }
+    vp_car_body_clut_put(pal[s].tint, group);
+    pal[s].green = 1;
+}
+static void tint_off(int s)
+{
+    if (!pal[s].green) return;
+    pal[s].green = 0;
+    int x, y, bank;
+    uint16_t now[256];
+    if (pal[s].group != slot_group(s) || !vp_car_body_clut(pal[s].group, &x, &y, &bank)) return;
+    gpu_vram_read_bank(bank, x, y, 256, 1, now);
+    int back = !memcmp(now, pal[s].tint, sizeof now);
+    if (back) vp_car_body_clut_put(pal[s].own, pal[s].group);
+    if (log_on) fprintf(stderr, "specials: frame %d slot %d green off (%s)\n", vp_round_frames(), s, back ? "its own colors back" : "not ours: left");
 }
 
 static void boost_end(int s, uint32_t rec, int human)
@@ -234,7 +264,6 @@ int mod_specials_beam(uint32_t obj) /* (vplus/interp.c) */
 static int has_beam(int s) { return turbo_child(s, 2 + BEAM_N - 1) != 0; }
 
 int vp_round_serial(void), vp_round_frames(void); /* vplus/fixes.c */
-static int test_on = -1, log_on;
 
 /* the molotov: shot i in flight is one (its thrower's slot + 1); blast: a burst this frame, pushed after the shot's own
  * hit (whose smaller push would replace it); fire_hold: frames ground fire i is still held */
@@ -439,7 +468,8 @@ static int32_t ai_last[SLOTS]; /* (mod_specials_ai_wait) */
 static int round_seen; /* (vp_round_serial: a round started, everything over) */
 void mod_specials_reset(void) /* a battle starts or ends */
 {
-    for (int s = 0; s < SLOTS; s++) ice_off(s);
+    for (int s = 0; s < SLOTS; s++) ice_off(s), tint_off(s);
+    memset(pal, 0, sizeof pal);
     memset(sp, 0, sizeof sp);
     memset(vshot, 0, sizeof vshot);
     memset(beam, 0, sizeof beam);
@@ -620,7 +650,6 @@ void mod_specials_hit(int shooter_slot, int victim_id, int victim_slot, int type
     sp[victim_slot].acc = 0;
     sp[victim_slot].from = (int16_t)shooter_slot;
     sp[victim_slot].id = (int16_t)victim_id;
-    ice_on(victim_slot, shooter_slot);
     if (log_on) fprintf(stderr, "specials: frame %d slot %d venom on slot %d\n", vp_round_frames(), shooter_slot, victim_slot);
 }
 
@@ -1082,12 +1111,13 @@ void mod_specials_frame(void)
                         mem_r8(&M.cpu, rec + O_STATE(human) + 0xB), mem_r8(&M.cpu, rec + O_STATE(human) + 0xC));
         }
     for (int s = 0; s < SLOTS; s++) {
+        if (pal[s].green && !sp[s].slow) tint_off(s); /* (its poison over: also when a rollback took it back) */
         if (!sp[s].boost && !sp[s].mass && !sp[s].slow && !sp[s].fade && !sp[s].again_left) continue;
         int human = 0;
         uint32_t rec = rec_of_slot(s, &human);
         if (!rec || mem_r8(&M.cpu, rec + O_DEAD(human))) { /* (gone or wrecked: over) */
             boost_end(s, rec, human);
-            ice_off(s);
+            ice_off(s), tint_off(s);
             memset(&sp[s], 0, sizeof sp[s]);
             continue;
         }
@@ -1110,11 +1140,8 @@ void mod_specials_frame(void)
             /* the poison and a freeze each on their own time (the user's 2026-12-17: a freeze on a poisoned car ended
              * both, and a poisoned car frozen thawed at once: they shared the ice): frozen, the freeze's own ice; the
              * green back after it, while poisoned */
-            int frozen = mem_r8(&M.cpu, rec + O_FROZEN(human)) != 0;
-            if (frozen && sp[s].ice_was) ice_off(s);
-            else if (!frozen && !sp[s].ice_was) ice_on(s, sp[s].from);
-            if (sp[s].ice_was) ice_hold(s);
-            else if (sp[s].slow % 3 == 0) { /* the venom's look: green smoke off the car (the game's tinted smoke, as its pink
+            tint_on(s); /* (its green: frozen too, the freeze's own ice over it) */
+            if (sp[s].slow % 3 == 0) { /* the venom's look: green smoke off the car (the game's tinted smoke, as its pink
                                         * and red bursts: fxSpriteSpawn's kind 16 with its color on, no sound) */
                 uint32_t o = guest_call7(GA(0x80110918u), rec + (human ? 0x6FCu : 0x73Cu), 16, 2, 16, GA(0x80187064u), 1, 0);
                 if (o) {
@@ -1130,7 +1157,7 @@ void mod_specials_frame(void)
                 guest_call5(GA(0x800E5628u), (uint32_t)sp[s].id, 1, 0, 2, (uint32_t)(int32_t)sp[s].from); /* carApplyDamage */
                 poisoning = 0;
             }
-            if (!--sp[s].slow) sp[s].rate = 0, sp[s].acc = 0, ice_off(s);
+            if (!--sp[s].slow) sp[s].rate = 0, sp[s].acc = 0, ice_off(s), tint_off(s);
         }
     }
 }
