@@ -857,6 +857,8 @@ static int special_runs(CPU *c, uint32_t car, int h, int who)
 {
     uint32_t type = mem_r32(c, car + 0x90) & 0xFF;
     if (type != 0xA0u && type != 0x60u) return 0;
+    int mod_specials_own(int slot); /* vplus/mod_specials.c */
+    if (mod_specials_own((int16_t)mem_r16(c, car + 4))) return 0; /* (Pit Viper on Grasshopper: her venom is no leap, the user's 2026-12-17) */
     static uint32_t key_fn = 1, sel_fn, rest_fn;
     if (key_fn == 1) key_fn = port_sym("portCarKey"), sel_fn = port_sym("portCarSpecialSelect"), rest_fn = port_sym("portCarSpecialRestore");
     int slot = (int16_t)mem_r16(c, car + 4);

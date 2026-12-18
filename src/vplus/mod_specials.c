@@ -90,6 +90,11 @@ static const ModStats *stats_of(int slot)
     const Mod *m = i >= 0 ? mods_get(i) : NULL;
     return m && m->kind == MOD_CHARACTER ? &m->stats : NULL;
 }
+int mod_specials_own(int slot) /* 1: the car's special is the port's own, not its base car's (vplus/four.c: no far camera) */
+{
+    const ModStats *st = stats_of(slot);
+    return st && st->port_special != MOD_PS_NONE;
+}
 static int humans_now(void)
 {
     int n = (int)mem_r32(&M.cpu, GA(0x80181014u)); /* humanCarTotal */
@@ -151,10 +156,16 @@ static int red_flames(int s) /* an overdrive with its own red flame (the turbo s
 /* the venom's look on a poisoned car (the user's 2026-12-11): the freeze's ice block, green, an early frame of its
  * forming (the shooter's car file: the turbo switch's fourth step, tools/tm1), in the car's ice record (portCarGroups
  * .freeze: its held step, child 2) for the poison's time; the record's own back after */
+static int frozen_now(int v) /* (a freeze's ice on the car: the game's own, its time its own) */
+{
+    int human = 0;
+    uint32_t rec = rec_of_slot(v, &human);
+    return rec && mem_r8(&M.cpu, rec + O_FROZEN(human));
+}
 static void ice_on(int v, int shooter)
 {
     uint32_t key = slot_key(v), node = turbo_child(shooter, 3);
-    if (!key || (key >> 4) >= 48 || !node) return;
+    if (!key || (key >> 4) >= 48 || !node || frozen_now(v)) return; /* (frozen: after its freeze, below) */
     uint32_t rec = car_groups() + 0xF08 + 264u * (key >> 4);
     if (!sp[v].ice_was) sp[v].ice_was = mem_r32(&M.cpu, rec + 0x18);
     if (!sp[v].ice_was) return;
@@ -173,7 +184,7 @@ static void ice_off(int v)
     uint32_t rec = key && (key >> 4) < 48 ? car_groups() + 0xF08 + 264u * (key >> 4) : 0;
     if (rec && mem_r32(&M.cpu, rec + 0x18) == turbo_child(sp[v].from, 3)) { /* (still ours: not a new battle's record) */
         mem_w32(&M.cpu, car_groups() + 0xF08 + 264u * (key >> 4) + 0x18, sp[v].ice_was);
-        guest_call(GA(0x80124C00u), key, 0, 0, 0);
+        if (!frozen_now(v)) guest_call(GA(0x80124C00u), key, 0, 0, 0); /* (a freeze's ice stays, its time its own) */
     }
     sp[v].ice_was = 0;
 }
@@ -1096,6 +1107,12 @@ void mod_specials_frame(void)
         if (sp[s].boost > 1 && !human && sp[s].boost_on && car_ahead(rec, 0, s, 4000) < 0.5) sp[s].boost = 1; /* (a computer car past its target: over) */
         if (sp[s].boost && !--sp[s].boost) boost_end(s, rec, human);
         if (sp[s].slow) {
+            /* the poison and a freeze each on their own time (the user's 2026-12-17: a freeze on a poisoned car ended
+             * both, and a poisoned car frozen thawed at once: they shared the ice): frozen, the freeze's own ice; the
+             * green back after it, while poisoned */
+            int frozen = mem_r8(&M.cpu, rec + O_FROZEN(human)) != 0;
+            if (frozen && sp[s].ice_was) ice_off(s);
+            else if (!frozen && !sp[s].ice_was) ice_on(s, sp[s].from);
             if (sp[s].ice_was) ice_hold(s);
             else if (sp[s].slow % 3 == 0) { /* the venom's look: green smoke off the car (the game's tinted smoke, as its pink
                                         * and red bursts: fxSpriteSpawn's kind 16 with its color on, no sound) */

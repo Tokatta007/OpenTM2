@@ -62,12 +62,15 @@ CHARACTERS = [
 # and 3 damage a second), Crimson Fury's laser a straight, very fast shot of 21 (900 a frame)
 # drawn as a beam (BEAMS), Yellow Jacket's molotov (the port's: a napalm whose
 # fire reaches 1.5 times as far (it looks twice as wide) and burns on the ground twice as long, with a blast of 15 that
-# pushes cars away; its homing between a napalm's, 7 at speed 30, and the Mega Napalm's, 50 at 75: the user's 2026-12-16)
+# pushes cars away; its homing between a napalm's, 7 at speed 30, and the Mega Napalm's, 50 at 75: the user's 2026-12-16;
+# toned down 2026-12-17, below)
 SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 'special_life': 240, 'special_turn': 1,
                                     'special_steps': 6,  # (twice the first draft's: the user's 2026-12-17)
                                     'special_trail': '0, 0, 0'},
-                   'yellow-jacket': {'special_damage': 15, 'special_blast_damage': 15, 'special_fire_radius': 150, 'special_fire_time': 200,
-                                     'special_push': 600, 'special_turn': 20, 'special_speed': 50},
+                   # (the user's 2026-12-17, too strong: its fire's spread 150 -> 130, its blast 15 -> 10 and push 600 -> 450;
+                   # its homing a quarter of the way from a napalm's to the Mega Napalm's, not half: 20 -> 18, 50 -> 41)
+                   'yellow-jacket': {'special_damage': 15, 'special_blast_damage': 10, 'special_fire_radius': 130, 'special_fire_time': 200,
+                                     'special_push': 450, 'special_turn': 18, 'special_speed': 41},
                    'pit-viper': {'special_damage': 3, 'special_speed': 100, 'special_turn': 4, 'special_slow': 40,
                                  'special_slow_time': 100, 'special_poison': 3},
                    'darkside': {'special_boost_time': 20, 'special_boost_ramp': 25, 'special_boost_fade': 25,
@@ -84,10 +87,10 @@ BEAMS = {'crimson-fury': 9}
 # Yellow Jacket yellow, Pit Viper green
 RADAR = {'darkside': (40, 40, 40), 'crimson-fury': (255, 30, 30), 'yellow-jacket': (255, 230, 0), 'pit-viper': (40, 255, 40)}
 # the venom's poisoned look (the user's 2026-12-11): the freeze's ice block, green, held at an early frame of its forming
-ICE = {'pit-viper': 9}
+ICE = {'pit-viper': 6}  # (frame 4 too small, 9 a big cube: between, the user's 2026-12-17)
 # the turbo flames' places moved (x out, y forward, z up; the user's 2026-12-11 photos): Pit Viper's down to her engine,
 # Yellow Jacket's back out of his bumper; Darkside's point up out of his stacks, with a red copy for his overdrive
-FLAMES_SHIFT = {'pit-viper': (0, 0, -16), 'yellow-jacket': (0, -16, 0)}
+FLAMES_SHIFT = {'pit-viper': (3, -14, -16), 'yellow-jacket': (0, -16, 0)}  # (Pit Viper's back 14 and out 3, to her pipes' ends: the user's 2026-12-17)
 FLAMES_RED_UP = {'darkside'}
 # turbo flames (the user's 2026-12-11): Yellow Jacket's straight back as Crimson Fury's (Spectre's, not his base
 # Roadkill's, which point out of its sides); Darkside's out of the tops of his two stacks (x out, y forward, z up)
