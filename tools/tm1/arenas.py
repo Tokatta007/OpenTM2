@@ -816,8 +816,11 @@ def wall_boxes(polys, floor, links=(), ways=()):
                 deep = max(gap, 16)
         lo, hi = (c - deep, c) if w[7] > 0 else (c, c + deep)
         n, t, z = (nx, ny, 0.0), (-ny, nx, 0.0), (0.0, 0.0, 1.0)
-        rows = [(n, -lo), (t, -(t0 - 8)), (z, -(z0 - 64)),
-                ((-nx, -ny, 0.0), hi), ((ny, -nx, 0.0), t1 + 8), ((0.0, 0.0, -1.0), z1 - 8)]
+        # its ends at the wall's own: 8 past them, an end stood out in front of the next piece where a wall turns
+        # (Freeway's bypass curves: a car along the wall caught on each corner, invisible walls; the user's TM1
+        # playtest 4, 2026-12-17)
+        rows = [(n, -lo), (t, -t0), (z, -(z0 - 64)),
+                ((-nx, -ny, 0.0), hi), ((ny, -nx, 0.0), t1), ((0.0, 0.0, -1.0), z1 - 8)]
         corners = [lo, hi]
         pts = [(cn * nx - tt * ny, cn * ny + tt * nx, zz) for cn in corners for tt in (t0, t1) for zz in (z0, z1)]
         boxes.append((box_rows(rows), pts))
