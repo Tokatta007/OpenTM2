@@ -194,6 +194,9 @@ enum { SHOTS_MAX = 64 };
 static struct { int32_t on, pos[3], car, human, tail; } vshot[SHOTS_MAX]; /* (tail: frames its trail is still held at the car) */
 static int8_t fast[SHOTS_MAX]; /* special_steps: a shot's extra moves a frame (its type, to know it is still the same shot) */
 static int16_t fast_type[SHOTS_MAX];
+static uint32_t fast_obj[SHOTS_MAX]; /* (its object, its life a frame ago: the slot's next shot, of the same type and
+                                      * perhaps the same object, is not sped up: its life starts over, higher) */
+static int16_t fast_life[SHOTS_MAX];
 static void venom_puffs(void);
 static void venom_tail(int i);
 
@@ -202,9 +205,14 @@ static void venom_tail(int i);
  * the longest of BEAM_LENS (the turbo switch's third step on) that does not start before the car it left; BEAM_LINGER
  * frames more where it ended (a near hit is over before it was ever drawn). It flies in short moves, so it passes
  * through no car between two of its hit tests, and a car that drives into the beam behind its front is hit too */
-enum { BEAM_N = 10, BEAM_LINGER = 3, BEAM_MOVE = 50, BEAM_MUZZLE = -110, BEAM_REACH = 60 };
+/* (BEAM_MUZZLE: the beam's start from where the shot leaves, the car's middle: at its bumper, front or back for a rear
+ * shot; the user's 2026-12-17: it started behind the car) */
+enum { BEAM_N = 10, BEAM_LINGER = 3, BEAM_MOVE = 50, BEAM_MUZZLE = 90, BEAM_REACH = 60 };
 static const int16_t BEAM_LENS[BEAM_N] = {150, 300, 480, 700, 930, 1380, 1830, 2280, 2730, 3000};
-static struct { int32_t on, slot, left, from[3]; } beam[SHOTS_MAX]; /* (from: where it left the car) */
+/* (from: where it left the car; obj, type: the shot it is, ended: its flight over. The game gives its slot to the next
+ * shot fired, often a computer car's homing missile: the beam stayed on that one, drawn from another place and homing
+ * into a car, the user's 2026-12-17) */
+static struct { int32_t on, slot, left, from[3], ended, type; uint32_t obj; } beam[SHOTS_MAX];
 int mod_specials_beam(uint32_t obj) /* (vplus/interp.c) */
 {
     for (int i = 0; i < SHOTS_MAX; i++)
@@ -549,12 +557,18 @@ void mod_specials_shot(uint32_t car, int human, int idx)
             guest_call(GA(0x800D8A7Cu), (uint32_t)idx, 0, 0, 0);
     }
     if (idx >= 0 && idx < SHOTS_MAX) molotov[idx] = (int8_t)(st->port_special == MOD_PS_MOLOTOV && type == 15 ? s + 1 : 0);
+    if (idx >= 0 && idx < SHOTS_MAX) fast[idx] = 0, fast_obj[idx] = obj, fast_life[idx] = (int16_t)r16(rec + 4);
     if (st->shot_steps > 1 && idx >= 0 && idx < SHOTS_MAX) fast[idx] = (int8_t)(st->shot_steps - 1), fast_type[idx] = (int16_t)type;
     if (idx >= 0 && idx < SHOTS_MAX) {
         beam[idx].on = model && !keep && in_ram(obj) && has_beam(s);
         if (beam[idx].on) {
-            beam[idx].slot = s, beam[idx].left = BEAM_LINGER;
+            beam[idx].slot = s, beam[idx].left = BEAM_LINGER, beam[idx].ended = 0, beam[idx].obj = obj, beam[idx].type = type;
             for (uint32_t a = 0; a < 3; a++) beam[idx].from[a] = (int32_t)mem_r32(&M.cpu, obj + 0xA8 + 4 * a);
+            if (log_on) {
+                uint32_t p = car + (human ? 0x6FCu : 0x73Cu);
+                fprintf(stderr, "specials: beam %d from %d %d %d, its car at %d %d %d\n", idx, beam[idx].from[0], beam[idx].from[1],
+                        beam[idx].from[2], (int)mem_r32(&M.cpu, p), (int)mem_r32(&M.cpu, p + 4), (int)mem_r32(&M.cpu, p + 8));
+            }
             fast[idx] = (int8_t)(st->shot_steps * 150 / BEAM_MOVE - 1), fast_type[idx] = (int16_t)type;
             w16(rec + 6, BEAM_MOVE);
             mem_w32(&M.cpu, rec + 0x38, 0); /* (no target: straight) */
@@ -757,7 +771,7 @@ void mod_specials_test_input(uint32_t rec) /* (vplus/four.c, after player 1's re
             if (r16(rec + 0x7C8 + 0x0E) < 1) w16(rec + 0x7C8 + 0x0E, 1);
             mem_w8(&M.cpu, rec + 0x7C8 + 0x0D, 0); /* (the special selected, fire pressed) */
             mem_w8(&M.cpu, rec + 0xD0 + 0x1A, 1);
-            fprintf(stderr, "specials: frame %d player 1 fires\n", test_frame);
+            fprintf(stderr, "specials: frame %d player 1 fires (VBlank %llu)\n", test_frame, (unsigned long long)M.vblanks);
         }
 }
 
@@ -919,8 +933,12 @@ static double dist3(const int32_t *a, const int32_t *b)
 static void beam_frame(int i)
 {
     uint32_t rec = GA(0x801A5B08u) + 980u * (uint32_t)i, obj = mem_r32(&M.cpu, rec + 0x34);
-    int s = beam[i].slot, flying = r16(rec + 4) > 0;
+    int s = beam[i].slot, flying = !beam[i].ended && r16(rec + 4) > 0;
     if (!in_ram(obj)) { beam[i].on = 0; return; }
+    if (obj != beam[i].obj || (beam[i].ended && r16(rec + 4) > 0) || r16(rec + 2) != beam[i].type) { /* (another shot's now) */
+        beam[i].on = 0, fast[i] = 0;
+        return;
+    }
     int32_t at[3], now[3];
     for (uint32_t a = 0; a < 3; a++) at[a] = (int32_t)mem_r32(&M.cpu, obj + 0xA8 + 4 * a);
     double gone = dist3(at, beam[i].from), dir[3];
@@ -949,6 +967,7 @@ static void beam_frame(int i)
         if (log_on) fprintf(stderr, "specials: frame %d shot %d's beam hit a car %.0f behind its front\n", vp_round_frames(), i, along);
         flying = 0, fast[i] = 0;
     }
+    if (!flying) beam[i].ended = 1;
     if (!flying && beam[i].left-- <= 0) {
         if (r16(rec + 4) <= 0) mem_w32(&M.cpu, obj + 8, 0);
         beam[i].on = 0;
@@ -956,7 +975,7 @@ static void beam_frame(int i)
     }
     for (uint32_t a = 0; a < 3; a++) now[a] = (int32_t)mem_r32(&M.cpu, obj + 0xA8 + 4 * a);
     gone = dist3(now, beam[i].from);
-    double len = gone - BEAM_MUZZLE; /* (its start inside the car) */
+    double len = gone - BEAM_MUZZLE; /* (its start at the bumper) */
     int k = 0;
     while (k < BEAM_N - 1 && BEAM_LENS[k + 1] <= len) k++;
     mem_w32(&M.cpu, obj + 8, 1); /* (drawn, at its end too) */
@@ -1001,6 +1020,8 @@ void mod_specials_frame(void)
         if (!fast[i]) continue;
         uint32_t rec = GA(0x801A5B08u) + 980u * (uint32_t)i;
         int life = r16(rec + 4);
+        if (mem_r32(&M.cpu, rec + 0x34) != fast_obj[i] || life > fast_life[i]) { fast[i] = 0; continue; }
+        fast_life[i] = (int16_t)life;
         for (int k = 0; k < fast[i] && r16(rec + 2) == fast_type[i] && r16(rec + 4) > 0; k++) {
             if (beam[i].on) w16(rec + 4, life), w16(rec + 6, BEAM_MOVE);
             guest_call(GA(0x800DB110u), rec, 0, 0, 0); /* weaponProjectileUpdate */

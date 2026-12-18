@@ -59,12 +59,12 @@ CHARACTERS = [
 ]
 # the specials (drafts, the user's designs 2026-12-11): Darkside's overdrive (the port's: a second at twice his turbo's
 # top speed, reached in a quarter of it, with twice his mass; his first ram uses it up, counts as a side hit from any angle, up to 1.2 times by his speed and the car's weight, and knocks the car away; 35 s to recharge), Pit Viper's venom (the port's: a lightly homing shot of 3, then 5 s at 60% of top speed
-# and 3 damage a second), Crimson Fury's laser a straight, very fast shot of 21
+# and 3 damage a second), Crimson Fury's laser a straight, very fast shot of 21 (900 a frame)
 # drawn as a beam (BEAMS), Yellow Jacket's molotov (the port's: a napalm whose
 # fire reaches 1.5 times as far (it looks twice as wide) and burns on the ground twice as long, with a blast of 15 that
 # pushes cars away; its homing between a napalm's, 7 at speed 30, and the Mega Napalm's, 50 at 75: the user's 2026-12-16)
 SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 'special_life': 240, 'special_turn': 1,
-                                    'special_steps': 3,
+                                    'special_steps': 6,  # (twice the first draft's: the user's 2026-12-17)
                                     'special_trail': '0, 0, 0'},
                    'yellow-jacket': {'special_damage': 15, 'special_blast_damage': 15, 'special_fire_radius': 150, 'special_fire_time': 200,
                                      'special_push': 600, 'special_turn': 20, 'special_speed': 50},
@@ -102,6 +102,8 @@ SKIN_MIDDLE = {'mr-grimm': 0}
 # the boss car's)
 SKIN_SOUNDS = {'sweet-tooth': 41, 'outlaw': 39, 'thumper': 49, 'warthog': 48, 'mr-grimm': 47, 'spectre': 50,
                'hammerhead': 45, 'roadkill': 44, 'minion': 56}
+# dB louder: quiet beside the others in car select (the user's 2026-12-17)
+SKIN_SOUNDS_LOUDER = {'warthog': 4.0, 'thumper': 4.0, 'spectre': 6.0}
 SKIN_FLAMES_MOVE = {'mr-grimm': (10, 0, 0)}
 # Minion TM1 not raised to TM2 Minion's lowest point: its own lowest is 9 under its wheels, and raised it stood 9 over
 # the floor, high and big on car select (the user's 2026-12-14)
@@ -236,7 +238,8 @@ def make_skin(src, mods, s):
     if card:
         pictures(src, out, card, bio, portrait)
     if ident in SKIN_SOUNDS:  # its own special sound, TM1's (the user's 2026-12-14: Warthog TM1 played TM2's)
-        write(out, 'special.wav', media.vab_program(src.tm1('SND/UACORE.VAB'), SKIN_SOUNDS[ident]))
+        write(out, 'special.wav', media.vab_program(src.tm1('SND/UACORE.VAB'), SKIN_SOUNDS[ident],
+                                                    louder=SKIN_SOUNDS_LOUDER.get(ident, 0.0)))
     text = HEAD.format(id='tm1-' + ident, uid=uid(ident), name=name, kind='skin', sound=' and sound' if ident in SKIN_SOUNDS else '')
     text += '\n[skin]\ncar = %s\n' % car
     if ident != 'minion':

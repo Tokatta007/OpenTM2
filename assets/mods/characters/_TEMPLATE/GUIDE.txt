@@ -137,7 +137,7 @@ The special:
     special_fire_time = 100..600    molotov: how long it burns on the ground, in frames (200, 10 seconds; napalm's: 100)
     special_push = 0..1000          molotov: its blast's push on cars near it (600; a 25-damage missile's: 280)
     special_trail = r, g, b         its missile's trail color, 0..255 each (a missile's own; venom's green)
-    special_steps = 1..4            its shots move this many times a frame, past the game's top shot speed (1);
+    special_steps = 1..8            its shots move this many times a frame, past the game's top shot speed (1);
                                     special_life counts that many a frame
     ai_special_ahead = 1..100       computer drivers: their chance (percent) to fire it at a car ahead
     ai_special_behind = 1..100      ... and at a car behind (else the special's own habits)

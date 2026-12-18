@@ -1,5 +1,6 @@
 """Pictures and sounds from the TM1 disc for OpenTM2 mods: TIM pictures to BMP files (scaled and cropped) and a VAB
 program to a WAV file. Standard library only; the TIM reading is tools/disc/tim.py's."""
+import math
 import os
 import struct
 import sys
@@ -119,9 +120,9 @@ def adpcm(data):
     return out
 
 
-def vab_program(vab, program, note=60, rate=22050, seconds=6.0):
+def vab_program(vab, program, note=60, rate=22050, seconds=6.0, louder=0.0):
     """the program's tones for `note` mixed into one mono 16-bit WAV (the tones' pitch, volume and the program's
-    volume), at most `seconds` long"""
+    volume), at most `seconds` long; `louder`: dB more, its peaks rounded off rather than clipped"""
     if vab[:4] != b'pBAV':
         raise ValueError('not a VAB')
     ps, _ts, vs = struct.unpack_from('<HHH', vab, 0x12)
@@ -160,6 +161,15 @@ def vab_program(vab, program, note=60, rate=22050, seconds=6.0):
             i += 1
             pos += step
         longest = max(longest, i)
+    if louder:
+        g, knee = 10 ** (louder / 20), 24000.0
+        top = 32767.0 - knee
+        for i in range(longest):
+            v = mix[i] * g
+            a = abs(v)
+            if a > knee:
+                v = math.copysign(knee + top * math.tanh((a - knee) / top), v)
+            mix[i] = v
     pcm = struct.pack('<%dh' % longest, *(max(-32768, min(32767, int(v))) for v in mix[:longest]))
     return wav(pcm, rate)
 
