@@ -2705,7 +2705,10 @@ void vp_ScheduleEvent(CPU *c) /* rtScheduleEvent(value, delay) */
                 break;
             }
             if (duo && lives_round == 1 && life[i].left <= 0) { death_delay = c->r[5]; duo_player_out(i); continue; } /* out: watches */
-            if (lives_round == 1 && life[i].left <= 0 && mode == 3 && humans == 1 && !ui_survival() && spectate_possible()) {
+            /* (a custom tournament's or a Mod Tournament's stage, alone: its end, as the game's tournament: the user's
+             * 2026-12-17, out on City Park alone it went on watching) */
+            int ui_custom_tour_on(void);
+            if (lives_round == 1 && life[i].left <= 0 && mode == 3 && humans == 1 && !ui_survival() && !ui_custom_tour_on() && spectate_possible()) {
                 spectate_at = vp_gv() + c->r[5]; /* out: the wreck, then watch the rest (Survival alone: the run ends) */
                 return;
             }

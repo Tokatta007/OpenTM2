@@ -13221,6 +13221,10 @@ int ui_tour_lives(int p) /* fixes.c, at a stage's start: a player's lives (0: no
         return vp_versus_duelist(p) ? 1 : 1 + (battle_tour()->versus_lives > 0 ? battle_tour()->versus_lives : 0);
     if (p > 3) return 0;
     if (trun.duel || trun.versus) return 1; /* the final battle: one life each */
+    /* a pack's boss stage: the lives its level's stage left (the same level, as TM1's Minion battle: the user's
+     * 2026-12-17, two lives lost in level 6, all back at its boss); a retry of it, the starting lives (trun.lives) */
+    if (trun.pack && trun.stage >= 0 && trun.stage < TOUR_STAGES_MAX && pack_boss_level[trun.stage] && trun.lives[p] > 0)
+        return trun.lives[p];
     return vp_on(VP_LIVES_PER_LEVEL) ? tour_start_lives() : trun.lives[p] > 0 ? trun.lives[p] : 1;
 }
 static void tour_stage_setup(void)
