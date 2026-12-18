@@ -1140,16 +1140,8 @@ void mod_specials_frame(void)
             /* the poison and a freeze each on their own time (the user's 2026-12-17: a freeze on a poisoned car ended
              * both, and a poisoned car frozen thawed at once: they shared the ice): frozen, the freeze's own ice; the
              * green back after it, while poisoned */
-            tint_on(s); /* (its green: frozen too, the freeze's own ice over it) */
-            if (sp[s].slow % 3 == 0) { /* the venom's look: green smoke off the car (the game's tinted smoke, as its pink
-                                        * and red bursts: fxSpriteSpawn's kind 16 with its color on, no sound) */
-                uint32_t o = guest_call7(GA(0x80110918u), rec + (human ? 0x6FCu : 0x73Cu), 16, 2, 16, GA(0x80187064u), 1, 0);
-                if (o) {
-                    mem_w8(&M.cpu, o + 2, 1);
-                    mem_w8(&M.cpu, o + 3, 60), mem_w8(&M.cpu, o + 4, 230), mem_w8(&M.cpu, o + 5, 40); /* (r, g, b) */
-                    mem_w32(&M.cpu, o + 40, 5); /* (rising) */
-                }
-            }
+            tint_on(s); /* (its green: frozen too, the freeze's own ice over it; no green smoke off it: the green and
+                         * the damage flashes show it, the user's 2026-12-18) */
             sp[s].acc = (int8_t)(sp[s].acc + sp[s].rate);
             for (; sp[s].acc >= 20; sp[s].acc = (int8_t)(sp[s].acc - 20)) {
                 if (mem_r8(&M.cpu, rec + O_SHIELD(human))) continue; /* (a shield blocks it) */
