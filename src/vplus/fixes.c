@@ -611,7 +611,7 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
                     (int8_t)mem_r8(c, ROUTE_NODES + 24u * (uint32_t)i + 22));
     }
     if (getenv("TM2PC_SPAWN_TRACE")) fprintf(stderr, "spawn: the game picked node %d (from %08X)\n", id, pick_ra);
-    if (!vp_on(VP_SPAWN_SPACING) || id < 0 || n <= 0 || n > 400 || count <= 0 || count > 15) return;
+    if (!(vp_on(VP_SPAWN_SPACING) || vp_online_rules()) || id < 0 || n <= 0 || n > 400 || count <= 0 || count > 15) return;
     int32_t x, y;
     /* the decomp's start along a route link (request 85, portStartLink: set, x, y, ...): the car's start puts it there,
      * the pick's node its first; kept */

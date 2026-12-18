@@ -324,6 +324,7 @@ static void save_who_text(const ProfileSave *sv, char *out, size_t n) /* "TOKATT
     for (int p = 0; p < sv->players && p < PROFILE_SAVE_PLAYERS && at < n; p++)
         at += (size_t)snprintf(out + at, n - at, "%s%s", p ? ", " : "", sv->who[p][0] ? sv->who[p] : "a guest");
 }
+static int tour_level_secs; /* (a tournament level's rounds so far, their seconds: ui_MainLoop) */
 static int play_players = 1; /* Local Play: how many are playing (signed in); a save loads with as many */
 static int group_players = 2; /* the 2, 3 or 4 Players menu chosen */
 static char sp_extra_name[2][64]; /* players 3 and 4: the profile each signed in as ("" a guest) */
@@ -406,7 +407,7 @@ typedef enum { PAGE_MAIN, PAGE_GAMEPLAY, PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, 
                PAGE_BATTLE_PICKUPS, PAGE_BATTLE_HAZARDS, PAGE_NETWORK, PAGE_PASSWORD, PAGE_SURVIVAL, PAGE_HUD, PAGE_LOBBY, PAGE_BATTLE_JUGG, PAGE_BATTLE_GUN, PAGE_BATTLE_HUNTED, PAGE_BATTLE_KOTH, PAGE_MATCH_TEAMS, PAGE_STATS, PAGE_CUSTOM_TOUR, PAGE_TOUR_DRIVERS,
                PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_FILTERS, PAGE_NET_HOST, PAGE_NET_TOUR, PAGE_NET_VERSUS, PAGE_NET_SERVER,
                PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_REPLAYS, PAGE_REPLAY, PAGE_TOUR_PLAYER_DRIVERS,
-               PAGE_PROFILE_COPY, PAGE_PROFILE_FROM, PAGE_COUNT } PageId;
+               PAGE_PROFILE_COPY, PAGE_PROFILE_FROM, PAGE_TOUR_RULES, PAGE_COUNT } PageId;
 #define NET_PAGE(p) ((p) == PAGE_NETWORK || ((p) >= PAGE_NET_MODE && (p) <= PAGE_NET_PLAYER))
 #define BATTLE_PAGE(p) ((p) >= PAGE_BATTLE_TYPES && (p) <= PAGE_BATTLE_HAZARDS)
 static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDEO", "AUDIO", "CONTROLS", "VANILLA PLUS",
@@ -417,7 +418,7 @@ static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDE
                                                     "ARENA HAZARDS", "NETWORK PLAY", "PASSWORD", "SURVIVAL", "CUSTOMIZE HUD", "LOBBY", "JUGGERNAUT", "GUN GAME", "HUNTED", "KING OF THE HILL", "TEAMS", "STATS", "CUSTOM TOURNAMENT", "CPU DRIVERS",
                                                     "ONLINE", "SERVERS", "FILTERS", "HOST SERVER", "CO-OP TOURNAMENT", "VERSUS TOURNAMENT",
                                                     "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS", "REPLAYS", "REPLAY", "PLAYER DRIVERS",
-                                                    "COPY SETTINGS?", "COPY FROM"};
+                                                    "COPY SETTINGS?", "COPY FROM", "TOURNAMENT RULES"};
 /* Where O goes back to from each page (the main page closes the pages). */
 static const PageId page_parent[PAGE_COUNT] = {
     PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_AUDIO, PAGE_CONTROLS, PAGE_MAIN, PAGE_PROFILES,
@@ -429,7 +430,7 @@ static const PageId page_parent[PAGE_COUNT] = {
     PAGE_NETWORK, PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_MODE, PAGE_NET_HOST, PAGE_NET_HOST, PAGE_NET_MODE, PAGE_NET_HOST,
     PAGE_NET_SERVER, PAGE_LOBBY, PAGE_NET_SERVER, PAGE_NET_MODE, PAGE_MAIN, PAGE_MAIN, PAGE_NET_SERVER, PAGE_MAIN, PAGE_LOBBY,
     PAGE_MOVIE_LIST, PAGE_MAIN, PAGE_MODS, PAGE_MAIN, PAGE_REPLAYS, PAGE_CUSTOM_TOUR,
-    PAGE_PROFILE, PAGE_PROFILE_COPY,
+    PAGE_PROFILE, PAGE_PROFILE_COPY, PAGE_TOURNAMENT,
 };
 enum { PAGE_NONE = -1, PAGE_MOVIES = -2, PAGE_ACTION = -3 }; /* ROW_PAGE targets that are not pages here (PAGE_ACTION: the row's act) */
 
@@ -1684,6 +1685,10 @@ static int tourney_pick;              /* car select of a 3-4 player tournament: 
 static int survival_pick; /* 3-4 player Survival: every player picks in the live car select */
 static uint32_t lobby_next;           /* the screen car select went on to (the match goes on from it) */
 int ui_battle_live(void) { return battle_live; }
+int ui_battle_rule(int id) /* vplus.c: a Challenge Match's Deadly fire and No wall damage (never online: vp_on) */
+{
+    return battle_live && (id == VP_FIRE_KILLS ? battle_match()->fire_kills : battle_match()->no_wall_damage);
+}
 
 static void upper(char *t) { for (; *t; t++) *t = (char)toupper((unsigned char)*t); }
 
@@ -2023,9 +2028,11 @@ static void set_driver(int a, int v)
     m->drivers = d;
     rebuild_page = 1; /* the group row follows */
 }
-enum { MR_AI_TARGETS, MR_HAZARDS, MR_DESTRUCTIBLES, MR_FALLOFF };
+enum { MR_AI_TARGETS, MR_HAZARDS, MR_DESTRUCTIBLES, MR_FALLOFF, MR_FIRE_KILLS, MR_NO_WALL_DAMAGE };
 static int get_match_rule(int a)
 {
+    if (a == MR_FIRE_KILLS) return battle_match()->fire_kills;
+    if (a == MR_NO_WALL_DAMAGE) return battle_match()->no_wall_damage;
     const GameType *t = battle_match_type();
     return a == MR_AI_TARGETS ? t->ai_targets : a == MR_HAZARDS ? t->hazards != 0 : a == MR_DESTRUCTIBLES ? t->destructibles != 0
            : t->falloff;
@@ -2036,6 +2043,8 @@ static void set_match_rule(int a, int v)
     if (a == MR_AI_TARGETS) m->ai_targets = v;
     else if (a == MR_HAZARDS) m->hazards = v ? (1u << HAZARD_COUNT) - 1 : 0; /* (all together for now; per arena later) */
     else if (a == MR_DESTRUCTIBLES) m->destructibles = v ? (1u << DEST_COUNT) - 1 : 0;
+    else if (a == MR_FIRE_KILLS) battle_match()->fire_kills = v;
+    else if (a == MR_NO_WALL_DAMAGE) battle_match()->no_wall_damage = v;
     else m->falloff = v;
     rebuild_page = 1;
 }
@@ -2500,6 +2509,12 @@ static void build_battle(PageId page)
         }
         add_choice("Falling off map", "Death, or back on the map with that much damage, or no penalty.", get_match_rule,
                    set_match_rule, MR_FALLOFF, fall_values, FALL_COUNT);
+        if (!net_hosting) { /* (never online) */
+            add_choice("Deadly fire", "A car on fire can burn to death, as in Twisted Metal 3 and 4. Never online.",
+                       get_match_rule, set_match_rule, MR_FIRE_KILLS, onoff_values, 2);
+            add_choice("No wall damage", "Crashing into a wall doesn't hurt your car. Never online.", get_match_rule,
+                       set_match_rule, MR_NO_WALL_DAMAGE, onoff_values, 2);
+        }
         break;
     default:
         break;
@@ -2591,6 +2606,7 @@ static void set_tour(int a, int v)
     changed |= SAVE_BATTLE;
 }
 static int net_hosting_versus(void); /* (below, with the server's settings) */
+static void add_tour_rule_rows(const ProfileSave *sv, int online); /* (below) */
 static void add_tour_rows(void)
 {
     const CustomTour *t = battle_tour();
@@ -2649,6 +2665,9 @@ static void add_tour_rows(void)
                    "(3 players: 2, 4 players: 1).", get_tour, set_tour, 4 << 2, player_lives_values, TOUR_LIVES_MAX + 1)->small = 1;
         add_choice("Computer car lives", "Each computer car's lives in a stage (the tournament's: 1).", get_tour, set_tour,
                    5 << 2, cpu_lives_values, TOUR_LIVES_MAX)->small = 1;
+        int from = row_count;
+        add_tour_rule_rows(NULL, net_hosting); /* (its Tournament Rules: lives per stage or carried, modern lives, no restarts) */
+        for (int i = from; i < row_count; i++) rows[i].small = 1;
     }
     add_page("Start", PAGE_ACTION, "Choose your car and play the first stage. No endings are unlocked with Custom Tournament.");
     rows[row_count - 1].small = 1;
@@ -2702,6 +2721,8 @@ static struct {
                                      * alone uses it */
     int coop_ranked;                /* (host) Co-op Tournament and Survival: Ranked (their runs to the website's stats), off by
                                      * default (the user's 2026-11-28: the host opts in; off, the lobby's corner says nothing) */
+    int tour_rules;                 /* Co-op Tournament's Tournament Rules: 8 | bits (tour_rule_ids); 0 this machine's own; a
+                                     * joiner: the host's */
 } net_server = {"", 0, NET_GAME_CHALLENGE, 8, 15, 1, 0, 1, 1, 0, 0, 0, 0, 0, NULL, ""};
 static char net_join_where[64], net_join_password[LOBBY_PASSWORD]; /* a private server's join: where, the password typed */
 static char net_last_join[64];        /* the address last joined (a refusal for its password: typed, then again) */
@@ -2762,6 +2783,32 @@ static void net_tour_ded_fix(void)
     net_tour_loading = 0;
 }
 static int net_tour_load_level(void) { return net_tour_save_loaded() ? net_tour_save_loaded()->level : 1; }
+/* Tournament Rules (the user's 2026-12-18: the tournament's, before car select, the same for every player; online the
+ * host's): lives per level, modern tournament lives, no round restarts. Kept as 8 | a bit each (tour_rule_ids' order) */
+static const VpChangeId tour_rule_ids[3] = {VP_LIVES_PER_LEVEL, VP_COOP_SPECTATE, VP_NO_ROUND_RESTARTS};
+static int tour_local_rules; /* a loaded save's (8 | bits), 0 none: this machine's own settings (the Tournament Rules page's) */
+static int tour_rules_mine(void)
+{
+    int r = 8;
+    for (int k = 0; k < 3; k++) r |= (vp_value(tour_rule_ids[k]) != 0) << k;
+    return r;
+}
+static int net_rules_now(void) /* online: the tournament's (the host's save's, the host's pick, a joiner the host's) */
+{
+    const ProfileSave *sv = net_tour_save_loaded();
+    if (net_server.host && sv && (sv->rules & 8)) return sv->rules;
+    return net_server.tour_rules & 8 ? net_server.tour_rules : tour_rules_mine();
+}
+int ui_tour_rule(int id) /* vplus.c: a tournament's rule now (-1: not a tournament's, the setting's own) */
+{
+    int mode = mem_r8(&M.cpu, GA(0x8016475Cu)); /* (SETTINGS_BLOCK) */
+    int tour_custom_on(void); /* (below: a Custom Tournament's stage, its lives per level too) */
+    if (mode != 1 && mode != 2 && !tour_custom_on()) return -1;
+    int r = netplay_in_match() ? net_rules_now() : tour_local_rules;
+    for (int k = 0; k < 3; k++)
+        if (tour_rule_ids[k] == id && (r & 8)) return r >> k & 1;
+    return -1;
+}
 static struct { int game, room, mods, ping, hide_private, sort; } net_filter = {0, 0, 0, 0, 0, 0}; /* game: the mode filter's */
 typedef struct {
     char name[40], host[24];
@@ -2833,7 +2880,7 @@ static char net_text[4][48];        /* rows' values */
 static const char *const net_text_ptr[2] = {net_text[0], net_text[2]};
 static const char *const net_blank[1] = {""};
 enum { NS_MAX_PLAYERS, NS_BOTS, NS_REPLACE, NS_VISIBILITY, NS_VOICE, NS_TOUR_DIFFICULTY, NS_FIXED_CPUS, NS_TEAM_MODE, NS_KILL_CAM,
-       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS, NS_LAG, NS_COOP_RANKED };
+       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS, NS_LAG, NS_COOP_RANKED, NS_TOUR_RULE0, NS_TOUR_RULE1, NS_TOUR_RULE2 };
 int ui_net_lag_wait(void); /* (net/game_tm2.c: the host's Laggy players) */
 /* A Challenge Match's slots (the user's, 2026-11-11): Slots (2-16) = Human only + CPU only + CPU / Open, always. As the
  * server has them: CPU only = fixed_cpus, CPU / Open = bots (a player joining takes one, Human only first), the players'
@@ -2921,6 +2968,7 @@ static int get_net_server(int a)
         return vp_value(VP_FINAL_KILL_CAM) & 3;
     case NS_LAG: return net_server.lag_wait;
     case NS_COOP_RANKED: return net_server.coop_ranked;
+    case NS_TOUR_RULE0: case NS_TOUR_RULE1: case NS_TOUR_RULE2: return net_rules_now() >> (a - NS_TOUR_RULE0) & 1;
     case NS_TOUR_LOAD: return net_tour_slot;
     case NS_TOUR_MODE: return net_tour_custom ? 2 : net_tour_loading;
     case NS_SLOTS: { int x[3]; net_slots_get(x); return x[0] + x[1] + x[2] - 2; }
@@ -2959,6 +3007,11 @@ static void set_net_server(int a, int v)
         break;
     case NS_LAG: net_server.lag_wait = v; break;
     case NS_COOP_RANKED: net_server.coop_ranked = v; break;
+    case NS_TOUR_RULE0: case NS_TOUR_RULE1: case NS_TOUR_RULE2: {
+        int bit = 1 << (a - NS_TOUR_RULE0);
+        net_server.tour_rules = v ? net_rules_now() | bit : net_rules_now() & ~bit;
+        break;
+    }
     case NS_TOUR_LOAD: /* (a save: its difficulty too) */
         net_tour_slot = v;
         if (net_tour_save_loaded()) net_server.tour_difficulty = net_tour_save_loaded()->difficulty % 3;
@@ -3216,6 +3269,7 @@ typedef struct {
     int lag_wait;                               /* the host's Laggy players (0 PLAY ON, 1 WAIT): the lobby shows it */
     int visibility;                             /* the host's Public (0) or Private (1): a private server is Unranked */
     int coop_ranked;                            /* the host's Ranked for Co-op Tournament and Survival */
+    int tour_rules;                             /* Co-op Tournament: its Tournament Rules, 8 | bits (tour_rule_ids) */
 } NetSettings;
 _Static_assert(sizeof(NetSettings) <= LOBBY_SETTINGS_MAX, "the settings sent fit the lobby's");
 /* a Versus Tournament's server: the host's setup (a joiner: as the host sends it), NULL another game. Its players' cars
@@ -3509,6 +3563,7 @@ static void net_send_settings(void) /* (host) the game as it is now; (a dedicate
     s.survival_arena = survival_arena;
     s.survival_boss = survival_boss_pick;
     s.tour_difficulty = net_server.tour_difficulty;
+    s.tour_rules = net_rules_now();
     s.voice = net_server.voice;
     s.kill_cam = lobby_is_owner(l) && net_owner_kept.kill_cam >= 1 ? net_owner_kept.kill_cam /* (the owner's choice) */
                  : 1 + (vp_value(VP_FINAL_KILL_CAM) & 3);
@@ -3605,7 +3660,7 @@ static uint32_t net_owner_hash(void)
     OH(net_server.password, sizeof net_server.password);
     int w[] = {net_server.game, net_server.max_players, net_server.bots, net_server.visibility, net_server.voice,
                net_server.tour_difficulty, net_server.fixed_cpus, net_server.team_mode, net_server.lag_wait,
-               net_server.coop_ranked, net_owner_kept.kill_cam, survival_arena, survival_boss_pick, net_tour_custom,
+               net_server.coop_ranked, net_server.tour_rules, net_owner_kept.kill_cam, survival_arena, survival_boss_pick, net_tour_custom,
                net_pl.on, net_pl.vote, net_pl.n, net_pl.first};
     OH(w, sizeof w);
     for (int i = 0; i < net_pl.n && i < NET_PLAYLIST_MAX; i++) { OH(&net_pl.e[i].match, sizeof(MatchSetup)); OH(&net_pl.e[i].type, sizeof(GameType)); }
@@ -3628,6 +3683,7 @@ static void net_take_settings(const NetSettings *s) /* the game of these setting
     net_server.voice = s->voice;
     net_server.lag_wait = s->lag_wait;
     net_server.tour_difficulty = s->tour_difficulty;
+    net_server.tour_rules = s->tour_rules & 8 ? s->tour_rules & 15 : 0;
     net_server.coop_ranked = s->coop_ranked;
     survival_arena = s->survival_arena;
     survival_boss_pick = s->survival_boss;
@@ -3660,6 +3716,7 @@ static void ded_defaults_back(Lobby *l) /* nobody in: the server's own settings 
     net_server.game = ded_def.game, net_server.max_players = ded_def.max_players, net_server.bots = ded_def.bots;
     net_server.replace = ded_def.replace, net_server.visibility = ded_def.visibility, net_server.voice = ded_def.voice;
     net_server.tour_difficulty = ded_def.tour_difficulty, net_server.fixed_cpus = ded_def.fixed_cpus;
+    net_server.tour_rules = 0; /* (the server's own again) */
     net_server.team_mode = ded_def.team_mode, net_server.lag_wait = ded_def.lag_wait, net_server.coop_ranked = ded_def.coop_ranked;
     survival_arena = ded_def.survival_arena, survival_boss_pick = ded_def.survival_boss, net_tour_custom = ded_def.tour_custom;
     net_pl = ded_def.pl;
@@ -4207,6 +4264,7 @@ static int net_sync(void)
             net_server.team_mode = s->team_mode;
             net_server.bots = s->bots;
             net_server.voice = s->voice;
+            net_server.tour_rules = s->tour_rules & 8 ? s->tour_rules & 15 : 0; /* (the host's Tournament Rules) */
             if (net_host_kill_cam != (s->kill_cam >= 1 && s->kill_cam <= 4 ? s->kill_cam - 1 : -1))
                 fprintf(stderr, "network: the host's kill cam: %d shots\n", s->kill_cam - 1);
             net_host_kill_cam = s->kill_cam >= 1 && s->kill_cam <= 4 ? s->kill_cam - 1 : -1;
@@ -4319,6 +4377,7 @@ static int net_launch(void)
     }
     SDL_srand(s->seed); /* the match's random picks (a random arena, random opponents) the same on every machine */
     lobby_next = GA(0x80131EECu); /* as after car select: on to the opponents */
+    tour_level_secs = 0;
     if (!netplay_match_begin()) {
         battle_match_override(NULL);
         battle_type_override(NULL);
@@ -5866,6 +5925,30 @@ static void lobby_cpu_remove(void)
     changed |= SAVE_BATTLE;
     fprintf(stderr, "lobby: computer car %d removed (%d left)\n", lobby_cpu + 1, m->opponents);
 }
+static int tour_rules_next; /* the Tournament Rules page's last row: 0 Start (a new tournament), 1 the password */
+/* the three Tournament Rules rows: online the host's (NS_TOUR_RULEx), else this machine's settings; a save's shown, locked */
+static void add_tour_rule_rows(const ProfileSave *sv, int online)
+{
+    static const char *const lives_shown[2] = {"PER TOURNAMENT", "PER LEVEL"};
+    static const char *const desc[3] = {
+        "PER LEVEL: 2 extra lives at the start of every level (3 players: 1, 4 players: 0). PER TOURNAMENT: 3 lives for "
+        "the whole run.",
+        "Game over only when every player is out of lives. Off: one death with no lives left is game over.",
+        "A player who loses a life comes back on their own; the round doesn't start over."};
+    for (int k = 0; k < 3; k++) {
+        const char *const *values = k == 0 ? lives_shown : onoff_values;
+        const char *name = vp_changes[tour_rule_ids[k]].name;
+        if (sv && (sv->rules & 8)) {
+            add_locked(name, "The saved tournament's.", values[sv->rules >> k & 1]);
+        } else if (k == 1 && !online && play_players < 2) {
+            add_locked(name, "With 2 or more players.", values[vp_value(tour_rule_ids[k]) != 0]); /* (one player: no others) */
+        } else if (online) {
+            add_choice(name, desc[k], get_net_server, set_net_server, NS_TOUR_RULE0 + k, values, 2);
+        } else {
+            add_choice(name, desc[k], get_change, set_change, tour_rule_ids[k], values, 2);
+        }
+    }
+}
 static void build(PageId page)
 {
     row_count = 0;
@@ -6258,6 +6341,7 @@ static void build(PageId page)
         else
             add_choice("Difficulty", "The tournament's: the players together against the computer cars, as the co-op tournament.",
                        get_net_server, set_net_server, NS_TOUR_DIFFICULTY, difficulty_values, 3);
+        add_tour_rule_rows(net_tour_loading ? net_tour_save_loaded() : NULL, 1);
         add_page("Done", PAGE_ACTION, "Back to the server's settings.");
         rows[row_count - 1].act = ACT_NET_BACK;
         break;
@@ -6365,12 +6449,24 @@ static void build(PageId page)
         }
         break;
     case PAGE_TOURNAMENT:
-        add_page("New Tournament", PAGE_ACTION, "Begin a new tournament.");
-        rows[row_count - 1].act = ACT_NEW_TOURNAMENT;
+        add_page("New Tournament", PAGE_TOUR_RULES, "Begin a new tournament: its rules, then car select.");
+        rows[row_count - 1].arg = 0;
         add_page("Load Tournament", PAGE_LOAD, "Load a previously saved tournament.");
-        if (!vp_on(VP_PASSWORDS_OFF) && play_players == 1)
-            add_page("Password", PAGE_PASSWORD, "Go on from a level with its password.");
+        if (!vp_on(VP_PASSWORDS_OFF) && play_players == 1) {
+            add_page("Password", PAGE_TOUR_RULES, "Go on from a level with its password (its rules first).");
+            rows[row_count - 1].arg = 1;
+        }
         add_page("Custom Tournament", PAGE_CUSTOM_TOUR, "Your own tournament: its arenas, enemies, difficulty and lives.");
+        break;
+    case PAGE_TOUR_RULES: /* (the user's 2026-12-18: before car select, the tournament's own; then Start or the password) */
+        add_tour_rule_rows(NULL, 0);
+        if (tour_rules_next == 1) {
+            add_page("Password", PAGE_PASSWORD, "Enter the level's password.");
+        } else {
+            add_page("Start", PAGE_ACTION, "Begin the tournament: car select.");
+            rows[row_count - 1].act = ACT_NEW_TOURNAMENT;
+        }
+        for (int i = 0; i < row_count; i++) rows[i].small = 1; /* (the rules' names whole) */
         break;
     case PAGE_PASSWORD: /* drawn as its six symbols (draw_password) */
         add_page("Password", PAGE_ACTION, "Up and Down: a symbol. Left and Right: the next one. X: go.");
@@ -6933,7 +7029,7 @@ static void build(PageId page)
         for (int cat = 0; cat < VP_CAT_COUNT; cat++) {
             int any = 0;
             for (int i = 0; i < VP_COUNT; i++) any |= vp_changes[i].category == cat;
-            if (!any) continue;
+            if (!any || cat == VP_CAT_TOURNAMENT || cat == VP_CAT_OPTIONAL) continue; /* (their own pages) */
             add(ROW_HEADER, vp_category_names[cat], NULL);
             for (int k = 0; k < VP_COUNT; k++) {
                 int i = vp_menu_order[k];
@@ -11613,6 +11709,8 @@ static int run(PageId start)
                                                     saving.online, (const char (*)[32])saving.who,
                                                     saving.online ? (const unsigned char (*)[8])saving.ids : NULL);
                     profile_set_tournament_save_skins(r->arg, (const char (*)[40])saving.skins);
+                    profile_set_tournament_save_rules(r->arg, saving.online ? net_rules_now()
+                                                      : tour_local_rules & 8 ? tour_local_rules : tour_rules_mine());
                     saving.saved = r->arg + 1;
                     fprintf(stderr, "tournament: saved in slot %d (level %d)\n", r->arg + 1, saving.level);
                     menu_sound(1);
@@ -11703,6 +11801,7 @@ static int run(PageId start)
                 opened_from[r->page] = sel;
                 came_from[r->page] = (int)page;
                 if (r->page == PAGE_MOD_LIST) mod_list_kind = r->arg; /* (Options > Mods: the kind chosen) */
+                if (r->page == PAGE_TOUR_RULES) tour_rules_next = r->arg; /* (then a new tournament, or the password) */
                 if (r->page == PAGE_REPLAY) rp_sel = r->arg, rp_from = 0; /* (Options > Replays: the one chosen, from its start) */
                 if (r->page == PAGE_CONTROLS && (page == PAGE_LOBBY_PLAYER || page == PAGE_NET_PLAYER)) { /* a lobby's: that
                                                                      * player's controls; Back to their page, then the lobby */
@@ -11713,6 +11812,7 @@ static int run(PageId start)
                 menu_sound(1);
                 build(page);
                 sel = page == PAGE_BATTLE_TYPES ? battle_types_row() : first_selectable();
+                if (page == PAGE_TOUR_RULES) sel = row_count - 1; /* (on Start: the rules as they are, one press) */
                 scroll = 0;
                 dirty = 1;
             } else if (pressed & (B_CIRCLE | B_SELECT)) {
@@ -13197,6 +13297,7 @@ static struct {
     int car[16];                       /* (versus) each human's own car (a boss stage's driver gets the boss's) */
 } trun;
 static int tour_running(void) { return trun.on; }
+int tour_custom_on(void) { return trun.on && !trun.versus; } /* (ui_tour_rule: a Custom Tournament's Tournament Rules) */
 static void carry_clear(void);
 static CustomTour versus_tour;         /* (versus) the host's setup */
 static int versus_cpu[BATTLE_OPPONENT_SLOTS], versus_cpu_n; /* (versus) the first stage's computer cars, the same in
@@ -13221,10 +13322,6 @@ int ui_tour_lives(int p) /* fixes.c, at a stage's start: a player's lives (0: no
         return vp_versus_duelist(p) ? 1 : 1 + (battle_tour()->versus_lives > 0 ? battle_tour()->versus_lives : 0);
     if (p > 3) return 0;
     if (trun.duel || trun.versus) return 1; /* the final battle: one life each */
-    /* a pack's boss stage: the lives its level's stage left (the same level, as TM1's Minion battle: the user's
-     * 2026-12-17, two lives lost in level 6, all back at its boss); a retry of it, the starting lives (trun.lives) */
-    if (trun.pack && trun.stage >= 0 && trun.stage < TOUR_STAGES_MAX && pack_boss_level[trun.stage] && trun.lives[p] > 0)
-        return trun.lives[p];
     return vp_on(VP_LIVES_PER_LEVEL) ? tour_start_lives() : trun.lives[p] > 0 ? trun.lives[p] : 1;
 }
 static void tour_stage_setup(void)
@@ -14302,6 +14399,8 @@ static uint32_t local_play_from(int two_menu)
             loaded.car = loaded.cars[0];
         }
     }
+    /* the Tournament Rules: a loaded save's (one from before them: the player's own, as a new one's) */
+    tour_local_rules = r >= LOCAL_LOAD && r < LOCAL_LOAD + PROFILE_SAVES && (loaded.rules & 8) ? loaded.rules : 0;
     if (r == LOCAL_PASSWORD) { /* as a save of that level: 1 player, its car, this difficulty */
         loaded.used = 1;
         loaded.players = 1;
@@ -18221,6 +18320,7 @@ static void net_tour_save(void) /* (host) SAVE between levels: the next level, e
         profile_set_tournament_save_who(slot, saving.level, saving.players, saving.cars, saving.difficulty, 1,
                                         (const char (*)[32])saving.who, (const unsigned char (*)[8])saving.ids);
         profile_set_tournament_save_skins(slot, (const char (*)[40])saving.skins);
+        profile_set_tournament_save_rules(slot, net_rules_now());
         saving.saved = slot + 1;
     } else run(PAGE_LOAD);
     saving.active = 0;
@@ -18328,7 +18428,12 @@ static void tournament_after(CPU *c, uint32_t next, int mode, int level)
     if (runner_result == RUNNER_LOST && next == TITLE_SCREEN) menu_frame_from(&msg_frame);     /* the battle, before GAME OVER */
     int online = net_tour_on && netplay_in_match();
     int won_now = next == NEXT_LEVEL_SCREEN && runner_result == RUNNER_WON, lost_now = runner_result == RUNNER_LOST && next == TITLE_SCREEN;
-    if (online && won_now && netplay_lobby()) net_record_send(1, level, 0, 1, match_seconds()); /* (v1.1.0: the level's time) */
+    /* the level's time: every round of it, its boss's too (Amazonia's record was the Minion fight alone, 1:04), and
+     * Hong Kong's, whose win goes on to the ending, not the next level's screen (it was never sent; the user's
+     * 2026-12-18) */
+    int won_last = runner_result == RUNNER_WON && next == TITLE_SCREEN && level == 8;
+    if (online && (won_now || won_last) && netplay_lobby()) net_record_send(1, level, 0, 1, tour_level_secs);
+    tour_level_secs = 0;
     if (online && (won_now || lost_now)) { /* online: no saves; player 1 chooses, the others follow */
         int choice = net_tour_choose(level, won_now ? 0 : 1);
         if (choice == TOUR_DEC_CONTINUE) {
@@ -21622,6 +21727,8 @@ void ui_MainLoop(CPU *c) /* rtMainLoop: one round, its result */
     if (duel_active) fprintf(stderr, "co-op: the duel's round starts\n");
     wide_round(1); /* widescreen: the round shown stretched (its views squeezed, vplus/wide.c) */
     F_800D1318_orig(c); /* (the stretch stays on to the session's end: its end texts over the frozen battle, wide) */
+    if (!battle_live && !duel_active && (mem_r8(&M.cpu, SETTINGS_BLOCK) == 1 || mem_r8(&M.cpu, SETTINGS_BLOCK) == 2))
+        tour_level_secs += match_seconds(); /* (a tournament level: its rounds' time, the boss's and restarts' too) */
     { /* the battle's in-between frames forgotten: the boss phases load the arena and cars again next, and at 60 FPS /
        * uncapped the redraws went on with the finished battle's poses over the files being replaced (decomp request
        * 122: Dark Tooth's and Minion's broken meshes) */
