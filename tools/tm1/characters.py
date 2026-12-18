@@ -90,11 +90,11 @@ RADAR = {'darkside': (40, 40, 40), 'crimson-fury': (255, 30, 30), 'yellow-jacket
 ICE = {'pit-viper': 6}  # (frame 4 too small, 9 a big cube: between, the user's 2026-12-17)
 # the turbo flames' places moved (x out, y forward, z up; the user's 2026-12-11 photos): Pit Viper's down to her engine,
 # Yellow Jacket's back out of his bumper; Darkside's point up out of his stacks, with a red copy for his overdrive
-FLAMES_SHIFT = {'pit-viper': (3, -14, -16), 'yellow-jacket': (0, -16, 0)}  # (Pit Viper's back 14 and out 3, to her pipes' ends: the user's 2026-12-17)
+FLAMES_SHIFT = {'pit-viper': (3, -11, -9), 'yellow-jacket': (0, -16, 0)}  # (Pit Viper's at her pipes' tips: the user's 2026-12-17, -18)
 FLAMES_RED_UP = {'darkside'}
-# turbo flames turned out from straight back by these degrees, each to its own side (a V: Pit Viper's out along her
-# pipes, the user's TM1 playtest 4, 2026-12-18)
-FLAMES_V = {'pit-viper': 25}
+# turbo flames pointing up, leaned (out to each its own side, back) by these degrees (a V: Pit Viper's up and out along
+# her two exhaust pipes, from (+-5, -25, 14) to their tips at (+-10, -30, 23); the user's TM1 playtest 4, 2026-12-18)
+FLAMES_V = {'pit-viper': (12, 8)}
 # turbo flames (the user's 2026-12-11): Yellow Jacket's straight back as Crimson Fury's (Spectre's, not his base
 # Roadkill's, which point out of its sides); Darkside's out of the tops of his two stacks (x out, y forward, z up)
 FLAMES_FROM = {'yellow-jacket': 'Spectre'}
