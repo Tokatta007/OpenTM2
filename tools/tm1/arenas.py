@@ -587,7 +587,7 @@ def merge_stacked(segs):
     same heights and touching spans) joined, until none do: a tall facade of stacked polygons becomes one box"""
     planes = {}
     for s in segs:
-        planes.setdefault((round(s[4] * 256), round(s[5] * 256), round(s[6] / 16)), []).append(list(s))
+        planes.setdefault((round(s[4] * 256), round(s[5] * 256), round(s[6] / 16), s[7]), []).append(list(s))
     out = []
     for group in planes.values():
         changed = True
@@ -620,7 +620,7 @@ def crosses(w, links):
     """the level route links (two (x, y, z) points each; a sloped one may be a jump) that a car driving them would meet
     wall w (t0, t1, z0, z1, nx, ny, c) in: crossing its plane inside its length, a car's height over them meeting its
     height"""
-    t0, t1, z0, z1, nx, ny, c = w
+    t0, t1, z0, z1, nx, ny, c = w[:7]
     out = []
     for a, b in links:
         if abs(a[2] - b[2]) > STEP:
@@ -729,7 +729,7 @@ def opened(walls, ways):
     for a, b in ways:
         new = []
         for w in walls:
-            t0, t1, z0, z1, nx, ny, c = w
+            t0, t1, z0, z1, nx, ny, c = w[:7]
             ds = [nx * p[0] + ny * p[1] - c for p in (a, b)]
             ts = sorted(-ny * p[0] + nx * p[1] for p in (a, b))
             if max(map(abs, ds)) > 16 or ts[1] <= t0 or ts[0] >= t1 or b[2] <= z0 or a[2] >= z1:
@@ -739,7 +739,7 @@ def opened(walls, ways):
             for p, q, lo, hi in ((t0, ts[0] - 8, z0, z1), (ts[1] + 8, t1, z0, z1), (ts[0] - 8, ts[1] + 8, b[2] + 72, z1),
                                  (ts[0] - 8, ts[1] + 8, z0, a[2] - 8)):
                 if q - p > 24 and hi - lo > 24:
-                    new.append([p, q, lo, hi, nx, ny, c])
+                    new.append([p, q, lo, hi, nx, ny, c, w[7]])
         walls = new
     return walls
 
@@ -769,12 +769,14 @@ def wall_boxes(polys, floor, links=(), ways=()):
             continue
         h = math.hypot(n[0], n[1])
         nx, ny = n[0] / h, n[1] / h
+        # (the side it is seen from: against its corners' turn, as TM1's ground, seen from above, turns downward)
+        face = -1 if n[0] * nx + n[1] * ny > 0 else 1
         if nx < -1e-6 or (abs(nx) < 1e-6 and ny < 0):
-            nx, ny = -nx, -ny
+            nx, ny, face = -nx, -ny, -face
         c = sum(nx * v[0] + ny * v[1] for v in vs) / len(vs)
         ts = [-ny * v[0] + nx * v[1] for v in vs]
-        key = (round(nx * 256), round(ny * 256), round(c / 16))
-        walls.setdefault(key, []).append([min(ts), max(ts), min(zs), max(zs), nx, ny, c])
+        key = (round(nx * 256), round(ny * 256), round(c / 16), face)
+        walls.setdefault(key, []).append([min(ts), max(ts), min(zs), max(zs), nx, ny, c, face])
     out = []
     for key, segs in walls.items():
         segs.sort()
@@ -797,15 +799,26 @@ def wall_boxes(polys, floor, links=(), ways=()):
                                          abs(v[6] - w[6] * (v[4] * w[4] + v[5] * w[5])) < SOLID for v, hv in zip(out, hits))]
         if hw:
             hit = hw[0]
-            t0, t1, z0, z1, nx, ny, c = w
+            t0, t1, z0, z1, nx, ny, c = w[:7]
             print(f'  wall at {round(nx * c - ny * t0)},{round(ny * c + nx * t0)} to {round(nx * c - ny * t1)},'
                   f'{round(ny * c + nx * t1)} ({round(z0)}..{round(z1)}) left out: route {hit[0]} to {hit[1]} crosses it')
             continue
-        t0, t1, z0, z1, nx, ny, c = w
+        t0, t1, z0, z1, nx, ny, c = w[:7]
+        # behind the face it is seen from, its whole thickness: a box half in front made a way between two walls
+        # narrower than drawn (Park's alleys under the buildings, 162 wide, were 66: the user's playtest, 2026-12-17)
+        # (no deeper than the wall: a thin one's other face, facing the other way, behind it within the box's depth)
+        deep = 2 * WALL_HALF
+        for v in out:
+            if v[7] != -w[7] or abs(v[4] * nx + v[5] * ny) < 0.99 or v[1] <= t0 or v[0] >= t1 or v[3] <= z0 or v[2] >= z1:
+                continue
+            gap = (c - v[6] * (v[4] * nx + v[5] * ny)) * w[7]
+            if 0 < gap < deep:
+                deep = max(gap, 16)
+        lo, hi = (c - deep, c) if w[7] > 0 else (c, c + deep)
         n, t, z = (nx, ny, 0.0), (-ny, nx, 0.0), (0.0, 0.0, 1.0)
-        rows = [(n, -(c - WALL_HALF)), (t, -(t0 - 8)), (z, -(z0 - 64)),
-                ((-nx, -ny, 0.0), c + WALL_HALF), ((ny, -nx, 0.0), t1 + 8), ((0.0, 0.0, -1.0), z1 - 8)]
-        corners = [(c + a * WALL_HALF) for a in (-1, 1)]
+        rows = [(n, -lo), (t, -(t0 - 8)), (z, -(z0 - 64)),
+                ((-nx, -ny, 0.0), hi), ((ny, -nx, 0.0), t1 + 8), ((0.0, 0.0, -1.0), z1 - 8)]
+        corners = [lo, hi]
         pts = [(cn * nx - tt * ny, cn * ny + tt * nx, zz) for cn in corners for tt in (t0, t1) for zz in (z0, z1)]
         boxes.append((box_rows(rows), pts))
     return boxes
@@ -1253,6 +1266,43 @@ class Converter:
               f'(over {max(under)})')
         return None
 
+    def to_underside(self, box, t):
+        """a TM2 box (bytes; t: its translation) whose bottom is under a drawn underside over its middle (a deck's,
+        seen from under it) raised to that underside: TM1's volume under Park's bridges reached 110 below the drawn
+        deck, and a car jumping out of the river hit it (the user's playtest, 2026-12-17)"""
+        n = box[4]
+        rows = struct.unpack_from('<9h', box, 0x10) + struct.unpack_from('<9h', box, 0x30)
+        lims = list(struct.unpack_from('<3i', box, 0x24) + struct.unpack_from('<3i', box, 0x44))
+        lo, hi, bot = [None] * 3, [None] * 3, None
+        for i in range(n):  # (inside: row . (p - t) / 4096 + lim >= 0)
+            r = rows[3 * i:3 * i + 3]
+            k = max(range(3), key=lambda c: abs(r[c]))
+            if abs(r[k]) < 4000:  # (nearly upright sides are fine: Park's tilt 146 in 4096)
+                return box
+            if r[k] > 0:
+                lo[k] = t[k] - lims[i]
+                bot = i if k == 2 else bot
+            else:
+                hi[k] = t[k] + lims[i]
+        if bot is None or None in lo or None in hi:
+            return box
+        cx, cy = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
+        seen = [z_at(nn, d, cx, cy) for vs, (nn, d) in getattr(self, 'ceilings', ()) if point_in(cx, cy, vs)]
+        seen = [z for z in seen if lo[2] + 16 < z < hi[2] + 16]
+        if not seen:
+            return box
+        z = min(seen)
+        if z >= hi[2] - 8:  # (all of it under the underside, nothing drawn: Park's, 120..232 under its 234; the deck's
+            print(f'  box at {lo[0]:.0f}..{hi[0]:.0f}, {lo[1]:.0f}..{hi[1]:.0f} ({lo[2]:.0f}..{hi[2]:.0f}): left out '
+                  f'(under the drawn underside {z:.0f})')  # own box, ground_boxes, is the solid one)
+            return None
+        lims[bot] = int(t[2] - z)
+        b = bytearray(box)
+        struct.pack_into('<3i', b, 0x24, *lims[:3])
+        struct.pack_into('<3i', b, 0x44, *lims[3:])
+        print(f'  box at {lo[0]:.0f}..{hi[0]:.0f}, {lo[1]:.0f}..{hi[1]:.0f}: its bottom {lo[2]:.0f} up to the drawn underside {z:.0f}')
+        return bytes(b)
+
     def model(self, remap, add_boxes):
         """the DMD: TM1's roots converted, the wall boxes (add_boxes(out) -> their group addresses) under the
         environment root, then Holland's shared roots"""
@@ -1278,6 +1328,7 @@ class Converter:
         cp.plan(list(models.values()) + [den.roots[i] for i in (2, 3, 4)])
         conv = {}
         npick = [0]
+        picked = set()
         kinds = pickup_kinds(m1, roots1)
         vol_t, seen_t = {}, set()
 
@@ -1374,7 +1425,10 @@ class Converter:
             if mode[0] == 'draw' and op in (7, 8) or mode[0] == 'hit' and op == 0 and m1.u16(o + 0x16) == 1:
                 return 0
             pick = kinds.get(o, PICKUPS.get(kind)) or STAND_HEALTH.get(kind)
+            if pick and o in picked:  # (a health stand is in the drawn tree and the solid one: one pickup, the user's
+                return 0              # playtest 2026-12-17, two at each of Freeway's stands)
             if pick and npick[0] < 50 and pick in models:
+                picked.add(o)
                 npick[0] += 1
                 child = cp.copy(models[pick])
                 t = struct.unpack_from('<3i', m1.d, o + 4) if op == 4 else (0, 0, 0)
@@ -1519,7 +1573,9 @@ class Converter:
                 struct.pack_into('<BBHBbBB', b, 0, 8, 0xFF, 0, m1.u8(o + 4), m1.s8(o + 5), 0, 0)
                 struct.pack_into('<9hH3i', b, 0x10, *rows[:9], 0, *lims[:3])
                 struct.pack_into('<9hH3i', b, 0x30, *rows[9:], 0, *lims[3:])
-                b = b if in_target[0] else self.car_room(bytes(b), vol_t.get(o, (0, 0, 0)))
+                if not in_target[0]:
+                    b = self.to_underside(bytes(b), vol_t.get(o, (0, 0, 0)))
+                    b = b and self.car_room(b, vol_t.get(o, (0, 0, 0)))
                 if b is None:
                     conv[o] = 0
                     return 0
@@ -1704,6 +1760,7 @@ def box_groups(out_boxes):
 
 # ------------------------------------------------------------------ solid ground
 CLIMB = 120   # a car gets up a side this high (TM2's wheel step)
+DECK_MIN = 32  # a deck drawn thinner than SLAB: its box no thinner than this
 SLAB = 96     # a deck's, ramp's, or raised floor's thickness (a shot moves 75 at most between two of its tests)
 DEEP = 2000   # the ground's
 
@@ -1808,7 +1865,16 @@ def ground_boxes(gd, bbox, links):
         if hit:
             under += 1
             continue
-        boxes.append(solid(a[0], a[1], b[0], b[1], top - (12 if gx or gy else 4), 0, (gx, gy), SLAB))
+        # (a deck drawn thinner, its underside seen from under it: that thick, at least DECK_MIN; a car jumping out of
+        # Park's river hit the bridge's slab 60 under its drawn underside: the user's playtest, 2026-12-17)
+        thick = SLAB
+        if not (gx or gy):
+            cx, cy = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+            seen = [z_at(n, d, cx, cy) for vs, (n, d) in gd.ceilings if point_in(cx, cy, vs)]
+            seen = [z for z in seen if top - SLAB < z < top]
+            if seen:
+                thick = max(DECK_MIN, top - 4 - max(seen))
+        boxes.append(solid(a[0], a[1], b[0], b[1], top - (12 if gx or gy else 4), 0, (gx, gy), thick))
     print(f'  solid ground: {floor_n} floor, {raised_n} raised floors, {len(boxes) - floor_n - raised_n} decks and ramps '
           f'({under} left out: a route under them)')
     return boxes
@@ -1919,6 +1985,7 @@ class Tm1Ground:
         last = self.sec[-1]
         last.update(x=-32000, y=-32000, w=64000, l=64000)  # (TM1's catch-all covers the level; this, everything)
         self.ground = [(vs, plane(vs)) for _, vs in polys if abs((plane(vs) or ((0, 0, 0), 0))[0][2]) > FLAT]
+        self.ceilings = [(vs, pl) for vs, pl in self.ground if pl[0][2] > FLAT]  # (seen from under: undersides)
         self.surfs = [self._bridge(b) for b in data['bridges'] if b['w'] > 0 and b['l'] > 0]
         # curbs: raised rectangles (sidewalk blocks) over the floor under them
         for c in data.get('curbs', []):
@@ -2203,6 +2270,7 @@ def convert(tm1, tm2, level, mods, ground, sky):
             addrs.append(out.add(struct.pack('<BBH3iiBBH', 1, 0, 0, *(int(v) for v in c), int(r), len(ba), 2, 0) +
                                  b''.join(struct.pack('<I', a) for a in ba)))
         return addrs
+    cv.ceilings = gd.ceilings
     cv.decks = [(s['x'], s['y'], s['x'] + s['w'], s['y'] + s['l'], max(s['h'])) for s in gd.surfs] + \
         [(s['x'], s['y'], s['x'] + s['w'], s['y'] + s['l'], s['floor']) for s in gd.sec]
     dmd = cv.model(remap, add_boxes)
