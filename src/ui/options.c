@@ -14426,6 +14426,11 @@ static uint32_t local_play_from(int two_menu)
     }
     /* the Tournament Rules: a loaded save's (one from before them: the player's own, as a new one's) */
     tour_local_rules = r >= LOCAL_LOAD && r < LOCAL_LOAD + PROFILE_SAVES && (loaded.rules & 8) ? loaded.rules : 0;
+    { /* (the log: which rules, and whose) */
+        int rules = tour_local_rules ? tour_local_rules : tour_rules_mine();
+        fprintf(stderr, "tournament rules: %s, lives per %s, modern lives %s, round restarts %s\n", tour_local_rules ? "the save's" : "this machine's",
+                rules & 1 ? "level" : "tournament", rules & 2 ? "on" : "off", rules & 4 ? "off" : "on");
+    }
     if (r == LOCAL_PASSWORD) { /* as a save of that level: 1 player, its car, this difficulty */
         loaded.used = 1;
         loaded.players = 1;
