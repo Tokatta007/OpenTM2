@@ -390,6 +390,7 @@ class Converter:
         self.parts = tm2_parts        # the TM2 car's +2 transform nodes: [(t, secondary id)]
         self.memo = {}
         self.dropped = 0
+        self.wheels = set()           # TM1's wheel nodes (its +2) the TM2 car has no place for: id()s, for wheels_only
 
     def convert(self, o):
         """a TM2 node for the TM1 node at o (None to leave it out)"""
@@ -406,6 +407,7 @@ class Converter:
         ident = 0
         if rel == 2 and op == self.part_op:
             ident = self.type16 + 2
+        wheel = rel == 2 and not ident
         if op == 0:
             n = Node(0, d[o:o + 0x2C])
             v, nm, prims = self.r.mesh_raw(o)
@@ -434,6 +436,8 @@ class Converter:
             self.memo[o] = None
             return None
         n.id = ident
+        if wheel:  # (TM1's tire switch on a TM2 car with spinning parts, Hammerhead's: still wheels, kept whole)
+            self.wheels.add(id(n))
         if op == 5 and ident and self.parts:  # a spinning part: the TM2 car's part number of the nearest place
             t = struct.unpack_from('<3i', d, o + 0x18)
             best = min(self.parts, key=lambda q: sum((a - b) ** 2 for a, b in zip(q[0], t)))
@@ -621,9 +625,14 @@ def clone(n, memo=None):
     return c
 
 
+WHEELS = set()  # (TM1's own wheel nodes the TM2 car has no id for, id()s: Converter.wheels, while a car is built)
+
+
 def is_wheels(node, t16):
     """a node of the car's wheels: its tire switch or spinning parts (+2), or a detail switch holding one"""
-    return node.id == t16 + 2 or (node.op == 2 and any(k is not None and k.id == t16 + 2 for k in node.kids))
+    def one(k):
+        return k is not None and (k.id == t16 + 2 or id(k) in WHEELS)
+    return one(node) or (node.op == 2 and any(one(k) for k in node.kids))
 
 
 def wheels_only(content, t16):
@@ -1147,6 +1156,8 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
         # car in four, wreck_pieces) and a second root id (Minion's last stage)
         for ident, n in ids.items():
             if n.op == 1 and ident == t16 + 5:
+                WHEELS.clear()
+                WHEELS.update(conv.wheels)
                 wheels = wheels_only(content, t16)
                 pieces = wreck_pieces(content, t16=t16) or [offset([group(content)], (0, 0, 0))]
                 content = ([wheels] if wheels is not None else []) + [group(pieces, ident=ident, sub=u16(n.hdr, 0x16))]
