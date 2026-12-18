@@ -1520,8 +1520,14 @@ class Converter:
                     if poly_verts(m1, p) == 4 and flat_start(m1, vp, p):
                         turn_quad(rec)
                         self.turned += 1
+                    kind = struct.unpack_from('<I', rec, 12)[0] >> 16 & 7
                     if renum:
-                        struct.pack_into('<4h', rec, 4, *(renum.get(k, k) for k in struct.unpack_from('<4h', rec, 4)))
+                        struct.pack_into('<4h', rec, 4, *(renum.get(k, k) if kind in (3, 4) or i == 0 else k
+                                                          for i, k in enumerate(struct.unpack_from('<4h', rec, 4))))
+                    if kind == 1:  # (a beam: TM1's +8 is its half length, as TM2's; TM2 draws the half length the
+                        # whole, so doubled: the U-GAS sign's post on Suburbs was two short pieces with a gap, under
+                        # the sign in the air; the user's TM1 playtest 4, 2026-12-17)
+                        struct.pack_into('<h', rec, 8, max(-32768, min(32767, 2 * struct.unpack_from('<h', rec, 8)[0])))
                     data += rec
                 mesh_a = BASE + len(out.b)
                 mesh = struct.pack('<BBHIIIII', 0, 0xFF, 0, v, n, mesh_a + 0x2C, m1.s32(o + 0x10) + more, 0x00010000) + \
