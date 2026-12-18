@@ -85,6 +85,9 @@ def ending_text(data):
     lines = [l.rstrip() for l in data.decode('ascii', 'replace').replace('\r', '').split('\n')]
     if lines and lines[0].split()[1:] in (['L'], ['C']):
         lines = lines[1:]
+    # TM1's marks: "@S" alone, where its scene changes to the car driving off (a blank line here); in the credits, its
+    # font's (R) and (C) as "<." and "@"
+    lines = ['' if l.strip() == '@S' else l.replace('<.', '').replace(' @', ' (c) ') for l in lines]
     while lines and not lines[0]:
         lines.pop(0)
     while lines and not lines[-1]:

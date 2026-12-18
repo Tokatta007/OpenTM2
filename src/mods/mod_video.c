@@ -12,6 +12,7 @@
 #define PL_MPEG_IMPLEMENTATION
 #include "pl_mpeg.h"
 #include <psyz/video.h>
+#include <psyz/spu.h>
 #include "runtime/runtime.h"
 #include "mods.h"
 
@@ -105,7 +106,17 @@ int mod_video_play(const char *path, int (*skip)(void))
     plm_set_loop(plm, 0);
     plm_set_audio_enabled(plm, sound);
     plm_set_video_decode_callback(plm, on_video, &p);
+    /* the SPU's CD input on and at full volume while it plays (the movie's own volume setting still applies,
+     * cd_audio.c): after a battle the game leaves it faded out or off, and the video played silent (the user's
+     * 2026-12-17 TM1 tournament endings); put back after */
+    unsigned short spucnt = Psyz_SpuRead(0x1AA), cd_l = Psyz_SpuRead(0x1B0), cd_r = Psyz_SpuRead(0x1B2);
     if (sound) {
+        fprintf(stderr, "ending video: the SPU's CD input was %s, volume %04x %04x\n", spucnt & 1 ? "on" : "off", cd_l, cd_r);
+        Psyz_SpuWrite(0x1AA, (unsigned short)(spucnt | 0x8001));
+        if (!(spucnt & 1) || cd_l < 0x1000 || cd_r < 0x1000) { /* (else the game's own level, as in the menus) */
+            Psyz_SpuWrite(0x1B0, 0x68D0);
+            Psyz_SpuWrite(0x1B2, 0x68D0);
+        }
         plm_set_audio_decode_callback(plm, on_audio, NULL);
         plm_set_audio_lead_time(plm, 0.25); /* (the sound a little ahead: the ring is never empty) */
         cd_audio_xa_begin();
@@ -117,10 +128,14 @@ int mod_video_play(const char *path, int (*skip)(void))
     char shot_path[600] = "";
     const char *t = getenv("TM2PC_VIDEO_SHOT");
     if (t && sscanf(t, "%ld,%599s", &shot_frame, shot_path) != 2) shot_frame = -1;
+    /* a page's held picture let go first (ui/options.c: its timer would, mid-video, put the display back to the game's
+     * shape: the user's 2026-12-17 endings began 4:3, then went wide); the video's own shape each frame */
+    void ui_movie_start(void);
+    ui_movie_start();
     Psyz_VideoSetDisplayRGB24Fill(1);
     while (!plm_has_ended(plm)) {
         plm_decode(plm, 1.0 / NTSC_VBLANK_HZ);
-        if (p.shown) Psyz_VideoSetDisplayRGB24(p.rgb, p.w, p.h);
+        if (p.shown) Psyz_VideoSetDisplayRGB24Fill(1), Psyz_VideoSetDisplayRGB24(p.rgb, p.w, p.h);
         if (shot_frame >= 0 && p.frames == (uint64_t)shot_frame + 1) {
             FILE *f = fopen(shot_path, "wb"); /* (a 24-bit BMP, bottom-up) */
             if (f) {
@@ -148,7 +163,12 @@ int mod_video_play(const char *path, int (*skip)(void))
         if (skip && skip()) break;
     }
     fprintf(stderr, "ending video: %llu frames shown\n", (unsigned long long)p.frames);
-    if (sound) cd_audio_xa_end();
+    if (sound) {
+        cd_audio_xa_end();
+        Psyz_SpuWrite(0x1B0, cd_l);
+        Psyz_SpuWrite(0x1B2, cd_r);
+        Psyz_SpuWrite(0x1AA, spucnt);
+    }
     plm_destroy(plm);
     free(p.rgb);
     return 1;

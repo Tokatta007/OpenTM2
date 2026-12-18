@@ -110,6 +110,27 @@ int mod_character(int i)
         if (mod_car_is_character(k) && mod_car_on(k) && i-- == 0) return k;
     return -1;
 }
+/* the mod cars with an ending to watch (Movies > Mods): the characters that are on, and the skins that are on with an
+ * ending of their own (ending.mpg or ending.txt; the user's 2026-12-17: the TM1 skins' endings there too), in order */
+int mod_car_picture(int number, const char *file, char *path, int size); /* (below) */
+static int has_ending(int k)
+{
+    char path[700];
+    return mod_car_is_character(k) || mod_car_picture(k, "ending.mpg", path, sizeof path) ||
+           mod_car_picture(k, "ending.txt", path, sizeof path);
+}
+int mod_ending_cars(void)
+{
+    int n = 0;
+    for (int k = FIRST; k < FIRST + mod_cars_count(); k++) n += mod_car_on(k) && has_ending(k);
+    return n;
+}
+int mod_ending_car(int i)
+{
+    for (int k = FIRST; k < FIRST + mod_cars_count(); k++)
+        if (mod_car_on(k) && has_ending(k) && i-- == 0) return k;
+    return -1;
+}
 /* a regular car's skins that are on (not its own look), up to max into out: how many (Random computer drivers' looks) */
 int mod_skins_of(int base, int *out, int max)
 {

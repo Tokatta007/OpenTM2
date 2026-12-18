@@ -498,6 +498,7 @@ static void menu_loop_stop_all(int wait);
 static void movie_begin(void);
 static void movie_end(void);
 void ui_mod_ending(int number); /* (below) a mod character's ending page */
+int mod_ending_cars(void), mod_ending_car(int i); /* vplus/mod_cars.c */
 enum { GT_USER = 100, GT_GUEST = 300 };
 static const GameType *gt_of_arg(int arg) /* ACT_GT_PICK's arg: built in, the profile's, or another signed-in player's */
 {
@@ -2847,12 +2848,23 @@ static void pack_ending_play(int e, int from_menu)
     cd_audio_game_off(0);
 }
 int humans_local_count(void); /* vplus/humans.c */
+/* a pack's ending earned: the mod cars whose ending in this pack it is, earned too (Movies > Mods: their own ending; the
+ * user's 2026-12-17, the TM1 tournament's Crimson Fury still locked there) */
+static void pack_ending_cars_earn(int e, int players)
+{
+    const char *mod_car_uid(int number);
+    for (int i = 0; i < mod_ending_cars(); i++) {
+        int k = mod_ending_car(i);
+        if (pack_ending_of(k) == e) profile_mod_ending_earn_all(players, mod_car_uid(k), car_label(k));
+    }
+}
 static void pack_tour_won(int h)
 {
     int car = mod_cars_human_car(h), e = pack_ending_of(car);
     fprintf(stderr, "tournament pack: won by player %d (%s), ending %s\n", h + 1, car_label(car), e < 0 ? "none" : pack.ending[e].file);
     char key[33];
     if (e >= 0) pack_ending_key(e, key);
+    if (e >= 0) pack_ending_cars_earn(e, netplay_in_match() ? humans_local_count() : play_players);
     if (e >= 0) profile_mod_ending_earn_all(netplay_in_match() ? humans_local_count() : play_players, key, pack.ending[e].driver); /* (every
                                                               * local player's, as the co-op tournament's) */
     pack_ending_play(e < 0 ? PACK_YOU_WON : e, 0);
@@ -2880,13 +2892,18 @@ static void add_pack_rows(void)
                  b >= 0 ? ", then " : "", b >= 0 ? car_label(b) : "", pack.level[s].bosses > 1 ? " and another boss" : "");
         add_locked(label, text[s], a >= 0 ? arena_name(a) : "NOT HERE")->small = 1;
     }
+    /* the endings earned: a mod car's watched again in Movies > Mods (the user's 2026-12-17), not here (one earned
+     * before that earns its cars' now); only one no mod car has (a pack's own for a regular car) stays here */
     int header = 0;
-    for (int e = 0; e < pack.endings_n; e++) { /* the endings earned, to see again (one file: one row) */
-        int again = 0;
+    for (int e = 0; e < pack.endings_n; e++) {
+        int again = 0, cars = 0;
         for (int q = 0; q < e; q++) again |= !strcmp(pack.ending[q].file, pack.ending[e].file);
+        for (int i = 0; i < mod_ending_cars(); i++) cars += pack_ending_of(mod_ending_car(i)) == e;
         char key[33];
         pack_ending_key(e, key);
-        if (again || !profile_mod_ending_earned(key)) continue;
+        if (!profile_mod_ending_earned(key)) continue;
+        if (cars) { pack_ending_cars_earn(e, 1); continue; }
+        if (again) continue;
         if (!header++) add(ROW_HEADER, "Endings", NULL);
         snprintf(ends[e], sizeof ends[e], "%s", pack.ending[e].driver);
         int c = pack_car(pack.ending[e].driver);
@@ -6934,15 +6951,16 @@ static void build(PageId page)
         add_page("Credits", PAGE_ACTION, NULL);
         rows[row_count - 1].act = ACT_MOVIE;
         rows[row_count - 1].arg = MOVIE_CREDITS;
-        if (mod_characters()) { /* the mods' characters' endings (MODDING.md 6), while one is on */
+        if (mod_ending_cars()) { /* the mods' cars' endings (MODDING.md 6), while one is on */
             add_page("Mods", PAGE_MOD_ENDINGS, NULL);
             rows[row_count - 1].arg = MOVIE_MODS;
         }
         break;
     }
-    case PAGE_MOD_ENDINGS: /* the characters' endings, a grid as the drivers' (draw_movie_grid), locked until earned */
-        for (int i = 0; i < mod_characters(); i++) {
-            int number = mod_character(i);
+    case PAGE_MOD_ENDINGS: /* the mod cars' endings (characters', skins' with one), a grid as the drivers'
+                            * (draw_movie_grid), locked until earned */
+        for (int i = 0; i < mod_ending_cars(); i++) {
+            int number = mod_ending_car(i);
             const char *mod_car_uid(int number);
             add_page(car_label(number), profile_mod_ending_earned(mod_car_uid(number)) ? PAGE_ACTION : PAGE_NONE, NULL);
             rows[row_count - 1].act = ACT_MOVIE;
@@ -8451,8 +8469,8 @@ static void draw_movie_grid(const View *v, int sel)
         } else if (r->arg == MOVIE_CREDITS) {
             if (credits_portrait.px)
                 draw_image(v->c, &credits_portrait, 0, 0, (float)credits_portrait.w, (float)credits_portrait.h, x, y, w, h, 0);
-        } else if (r->arg == MOVIE_MODS) { /* the first character's portrait */
-            skin_portrait(v->c, mod_character(0), 0, x, y, w, h);
+        } else if (r->arg == MOVIE_MODS) { /* the first mod car's portrait */
+            skin_portrait(v->c, mod_ending_car(0), 0, x, y, w, h);
         } else if (r->arg >= 0x20) { /* a mod character's: its portrait, LOCKED over it until earned */
             skin_portrait(v->c, r->arg, 0, x, y, w, h);
             if (r->page == PAGE_NONE) {
@@ -8484,10 +8502,12 @@ static void draw_movie_grid(const View *v, int sel)
     char desc[96] = "";
     if (r->page == PAGE_NONE && (r->arg == 12 || r->arg == 13)) /* Sweet Tooth and Minion: kept a secret */
         snprintf(desc, sizeof desc, "???");
+    else if (r->page == PAGE_NONE && r->arg >= 0x20 && !mod_car_is_character(r->arg)) /* (a skin's: a Mod Tournament's) */
+        snprintf(desc, sizeof desc, "Win a Mod Tournament as %s.", car_label(r->arg));
     else if (r->page == PAGE_NONE)
         snprintf(desc, sizeof desc, "Win the tournament as %s on Medium or Hard.", car_label(r->arg));
     else if (r->arg == MOVIE_MODS)
-        snprintf(desc, sizeof desc, "The endings of the mods' characters.");
+        snprintf(desc, sizeof desc, "The endings of the mods' cars.");
     draw_description(v, desc[0] ? desc : NULL);
     static const char *const legend[] = {CROSS " = WATCH", CIRCLE " = BACK"};
     static const char *const legend_back[] = {CIRCLE " = BACK"};
@@ -14117,9 +14137,10 @@ static void tour_stage_end(int r, int mode)
         }
         if (chosen) fprintf(stderr, "custom tournament: quit after stage %d\n", trun.stage + 1);
     } else if (last) {
-        static const char *const finish[1] = {"FINISH"};
+        static const char *const finish[1] = {"FINISH"}, *const prize[1] = {"CLAIM YOUR PRIZE"}; /* (a Mod Tournament won:
+                                                                   * its ending next, the user's 2026-12-17) */
         menu_keep_frame = 1;
-        tournament_menu(results_title_tour, finish, 1);
+        tournament_menu(results_title_tour, trun.pack ? prize : finish, 1);
     }
     if (last && trun.pack && !replay_playing()) { /* the winner's ending (the final battle's, if one is left) */
         int h = 0, ai = -1;
