@@ -7,6 +7,25 @@ The newest update is at the top.
 
 ---
 
+## v1.1.27 (not released yet)
+
+### General (V1.1.27)
+
+- **Spread-out spawns:** now always on online. Before, each player's own setting decided it.
+- **Respawns:** a respawning player can come back at any start point that's nearly as far from the other cars as the farthest one, instead of always the farthest.
+
+### Characters (V1.1.27)
+
+#### Outlaw 2
+
+- **Taser:** no longer goes for a player who's dead or has left, whose car can't be seen. It picks the nearest car still in play.
+
+#### Hammerhead
+
+- **Special:** driving onto a wreck no longer uses it up. He just pushes the wreck aside.
+
+---
+
 ## v1.1.25 (December 16, 2026)
 
 ### Characters (V1.1.25)

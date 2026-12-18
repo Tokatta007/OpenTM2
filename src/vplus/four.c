@@ -812,34 +812,82 @@ void four_special_fired(uint32_t car)
  * pick, a dead human's object gets the leaper's own model id, the pick's "not myself" test then skips it; put back
  * at once. Game state, the same on every machine. */
 void F_8010EF44_orig(CPU *c);
-void vp_HomingLeapInit(CPU *c)
+/* a human car dead, out of lives, or out of play: also from the start (Oaf 2026-12-10: "the invisible ones that stick
+ * around from the beginning of the match"): a record left vacant (a spectator, a player who left: portHumanLeave) or
+ * out (+0x9C) */
+static int human_out_of_play(CPU *c, int i)
 {
-    uint32_t a0 = c->r[4], a1 = c->r[5];
-    int n = (int)guest_call(GA(0x8011CEDCu), 0, 0, 0, 0); /* humanCarCount */
-    uint32_t objs[16], models[16];
-    int k = 0;
-    /* also the cars out of play from the start (Oaf 2026-12-10: "the invisible ones that stick around from the
-     * beginning of the match"): a record left vacant (a spectator, a player who left: portHumanLeave) or out (+0x9C) */
     static uint32_t vacant = 1;
     if (vacant == 1) vacant = port_sym("portHumanVacant");
     uint32_t vmask = vacant ? mem_r32(c, vacant) : 0; /* .mask: bit h, human record h vacant */
-    for (int i = 0; i < n && k < 16; i++) {
-        uint32_t rec = guest_call(GA(0x8011CEE8u), (uint32_t)i, 0, 0, 0); /* humanCarGet */
-        if ((int32_t)mem_r32(c, rec + 0x1F0) > 0 && !mem_r8(c, rec + 0x9C) && !(i < 32 && (vmask >> i) & 1)) continue; /* stats.hp */
-        objs[k] = guest_call(GA(0x8011CB50u), (uint32_t)i, 0, 0, 0); /* humanCarObject */
-        models[k] = mem_r32(c, objs[k] + 0x118); /* .model */
-        k++;
-    }
-    if (k) { /* the leaper's own object (human: .player +0; computer: .index +4) and its model id */
+    uint32_t rec = guest_call(GA(0x8011CEE8u), (uint32_t)i, 0, 0, 0); /* humanCarGet */
+    return (int32_t)mem_r32(c, rec + 0x1F0) <= 0 || mem_r8(c, rec + 0x9C) || (i < 32 && (vmask >> i) & 1); /* stats.hp */
+}
+static int humans_out_objects(CPU *c, uint32_t objs[16])
+{
+    int n = (int)guest_call(GA(0x8011CEDCu), 0, 0, 0, 0), k = 0; /* humanCarCount */
+    for (int i = 0; i < n && k < 16; i++)
+        if (human_out_of_play(c, i)) objs[k++] = guest_call(GA(0x8011CB50u), (uint32_t)i, 0, 0, 0); /* humanCarObject */
+    return k;
+}
+/* a target pick (f, its first argument the picker's record, the second 1 a human's) without the human cars out of play:
+ * their objects get the picker's own id meanwhile, its "not myself" test skips them; put back at once */
+static void pick_without_out(CPU *c, void (*f)(CPU *), const char *what)
+{
+    uint32_t a0 = c->r[4], a1 = c->r[5], a2 = c->r[6], a3 = c->r[7];
+    uint32_t objs[16], ids[16];
+    int k = humans_out_objects(c, objs);
+    if (k) { /* the picker's own object (human: .player +0; computer: .index +4) and its id */
         uint32_t so = a1 ? guest_call(GA(0x8011CB50u), (uint32_t)(int16_t)mem_r16(c, a0), 0, 0, 0)
                          : guest_call(GA(0x8011CB70u), (uint32_t)(int16_t)mem_r16(c, a0 + 4), 0, 0, 0); /* aiCarObject */
         uint32_t own = mem_r32(c, so + 0x118);
-        for (int j = 0; j < k; j++) mem_w32(c, objs[j] + 0x118, own);
-        fprintf(stderr, "leap: %d human car%s out of play left out of the target pick\n", k, k == 1 ? "" : "s");
+        for (int j = 0; j < k; j++) ids[j] = mem_r32(c, objs[j] + 0x118), mem_w32(c, objs[j] + 0x118, own);
+        fprintf(stderr, "%s: %d human car%s out of play left out of the target pick\n", what, k, k == 1 ? "" : "s");
     }
-    c->r[4] = a0, c->r[5] = a1;
-    F_8010EF44_orig(c);
-    for (int j = 0; j < k; j++) mem_w32(c, objs[j] + 0x118, models[j]);
+    c->r[4] = a0, c->r[5] = a1, c->r[6] = a2, c->r[7] = a3;
+    f(c);
+    for (int j = 0; j < k; j++) mem_w32(c, objs[j] + 0x118, ids[j]);
+}
+void vp_HomingLeapInit(CPU *c) { pick_without_out(c, F_8010EF44_orig, "leap"); }
+
+/* weaponTaserTarget (801075C8, Outlaw 2's taser): the nearest car in range, computer cars with health only, but any
+ * human, dead and invisible ones too (Enough Boxes's report). With Outlaw 2's balancing, its later ticks
+ * (portBalanceTaserRetry, in weaponArcsDraw: interp.c) the same way, by place (several shooters there, one id no use):
+ * the out cars' objects far away meanwhile */
+void F_801075C8_orig(CPU *c);
+void vp_TaserTarget(CPU *c)
+{
+    if (vp_online_rules() || vp_on(VP_BAL_OUTLAW2)) pick_without_out(c, F_801075C8_orig, "taser");
+    else F_801075C8_orig(c);
+}
+static uint32_t far_objs[16], far_at[16][3];
+static int far_n;
+void taser_retry_hide(CPU *c)
+{
+    far_n = vp_online_rules() || vp_on(VP_BAL_OUTLAW2) ? humans_out_objects(c, far_objs) : 0;
+    for (int j = 0; j < far_n; j++)
+        for (uint32_t a = 0; a < 3; a++) far_at[j][a] = mem_r32(c, far_objs[j] + 0xA8 + 4 * a), mem_w32(c, far_objs[j] + 0xA8 + 4 * a, 0x3FFFFFFF);
+}
+void taser_retry_show(CPU *c)
+{
+    for (int j = 0; j < far_n; j++)
+        for (uint32_t a = 0; a < 3; a++) mem_w32(c, far_objs[j] + 0xA8 + 4 * a, far_at[j][a]);
+    far_n = 0;
+}
+
+/* carCrashStart (800E6D14): Hammerhead driving up onto a car, his special (a charge each time). Onto a wreck too: the
+ * special wasted on a dead car (Joodeh's report). With his balancing not onto one: 0, the ram as any other car's */
+void F_800E6D14_orig(CPU *c);
+void vp_CarCrashStart(CPU *c)
+{
+    uint32_t car = c->r[4], other = c->r[6];
+    int human = (int)(c->r[5] & 0xFF), other_human = (int)(c->r[7] & 0xFF);
+    if ((vp_online_rules() || vp_on(VP_BAL_HAMMERHEAD)) && (mem_r32(c, car + (human ? 0x90u : 0x30u)) & 0xFF) == 0x20u) {
+        int dead = other_human ? (int32_t)mem_r32(c, other + 0x1F0) <= 0 || mem_r8(c, other + 0x9C)
+                               : (int16_t)mem_r16(c, other + 0x5A0) <= 0;
+        if (dead) { c->r[2] = 0; return; }
+    }
+    F_800E6D14_orig(c);
 }
 
 static int special_runs(CPU *c, uint32_t car, int h, int who)

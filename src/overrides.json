@@ -155,6 +155,8 @@
   "8011ECC4": "wrap:ma_WorldFallDeathZ",
   "8011C530": "wrap:vp_CarViewHotkeys",
   "8010EF44": "wrap:vp_HomingLeapInit",
+  "801075C8": "wrap:vp_TaserTarget",
+  "800E6D14": "wrap:vp_CarCrashStart",
   "80141A30": "wrap:vp_DrawOTag",
   "800FB0B0": "wrap:vp_HudInitPanels",
   "800FAA0C": "wrap:vp_HudInitIcons",
