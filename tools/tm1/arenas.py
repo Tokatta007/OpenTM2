@@ -1661,7 +1661,11 @@ class Converter:
                             b''.join(struct.pack('<I', k) for k in kids))
                 if at != (0, 0, 0):
                     a = out.add(struct.pack('<BBH3iHBB', 4, 0, 0, *at, 0, 1, 0) + struct.pack('<I', a))
-            elif op == 11 and self.stem in ZONES_BOTH:  # (both of its models, always: a group)
+            elif op == 11 and (self.stem in ZONES_BOTH or not node(m1.p(o + 0x0C)) or not node(m1.p(o + 0x10))):
+                # (both of its models, always: a group; and a zone with nothing on one side: its one model, always.
+                # Rooftops' hotel lobby, its trees and its things went while the camera was over the hotel, and the
+                # buildings at its edges while it was out of their boxes, the billboard over one left in the air: the
+                # user's playtest, 2026-12-17)
                 kids = [k for k in (node(m1.p(o + 0x0C)), node(m1.p(o + 0x10))) if k]
                 a = out.add(struct.pack('<BBH3iiBBH', 1, 0, kid, 0, 0, 0, 0xB505, len(kids), 4, 0) +
                             b''.join(struct.pack('<I', k) for k in kids))
