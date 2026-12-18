@@ -442,6 +442,10 @@ class Converter:
             t = struct.unpack_from('<3i', d, o + 0x18)
             best = min(self.parts, key=lambda q: sum((a - b) ** 2 for a, b in zip(q[0], t)))
             struct.pack_into('<H', n.hdr, 0x24, best[1])
+        elif op == 5:  # (not one: no part number. TM1's own value there made TM1 Minion's turret, and a piece in its
+            # body, TM2 Minion's spinning parts 1 and 3: turned with his wheels, the turret pointed off to the side at
+            # times, the user's TM1 playtest 4)
+            struct.pack_into('<H', n.hdr, 0x24, 0)
         self.memo[o] = n
         kids = self.r.children(o)
         if op == 2:
