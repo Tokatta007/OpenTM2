@@ -51,7 +51,8 @@ static struct {
     int8_t boost_on;    /* overdrive: on (its last frame too) */
     int16_t from;       /* the poisoner's slot */
     int16_t id;         /* the poisoned car's object id (carApplyDamage's target) */
-    int16_t from_speed; /* overdrive: the speed it started at */
+    int16_t from_speed; /* overdrive: the speed it started at (along its way: below 0 going the other way) */
+    int8_t dir;         /* overdrive: 1 forward, -1 backward (rear fire) */
     int16_t go[2];      /* overdrive: its speed (game units) along x and y as its step began, before any collision */
     int32_t go_at[2];   /* (and where it was then: at 277 mph a step takes it past a car's middle) */
     int16_t fade;       /* (it is over) frames its extra speed still has */
@@ -525,7 +526,12 @@ int mod_specials_fire(uint32_t car, int human)
     }
     sp[s].boost = st->boost_time;
     sp[s].boost_on = 1, sp[s].fade = 0, sp[s].rammed = 0;
-    sp[s].from_speed = r16(car + O_SPEED(human));
+    /* forward, backing up too; backward only with rear fire (the user's 2026-12-17: backing up, the special shot him
+     * backward). The rear fire flag (weapons +5) is the launch's to clear: no launch here, so cleared here */
+    uint32_t rear = car + (human ? 0x7C8u : 0x808u) + 5;
+    sp[s].dir = mem_r8(&M.cpu, rear) ? -1 : 1;
+    mem_w8(&M.cpu, rear, 0);
+    sp[s].from_speed = (int16_t)(r16(car + O_SPEED(human)) * sp[s].dir);
     overdrive_sound(car, human, s);
     if (log_on) fprintf(stderr, "specials: frame %d slot %d overdrive (mass %d, recharge %d frames)\n", vp_round_frames(), s, r16(car + O_MASS(human)), r16(car + (human ? 0x7C8u : 0x808u) + 0x2C));
     return 1;
@@ -658,22 +664,30 @@ void mod_specials_throttle_end(uint32_t rec, int human, int token)
     if (token & 2) w16(rec + O_FUEL(human), (int16_t)(token >> 8)); /* (the fuel as it was) */
     if (s < 0) return;
     uint32_t fl = rec + O_STATE(human);
-    if ((token & 2) && sp[s].boost && mem_r8(&M.cpu, fl + 4) && !mem_r8(&M.cpu, fl + 7) && !mem_r8(&M.cpu, fl + 0xB)) {
+    const ModStats *bst = sp[s].boost ? stats_of(s) : NULL;
+    if ((token & 2) && bst && bst->boost_ramp > 0 && !mem_r8(&M.cpu, fl + 0xB)) {
+        /* its own way (forward, or back with rear fire), whatever is held, the gas or not, backing up: from where it
+         * started up to its top speed at one even rate, in its ramp's time from the turbo's top speed, up to twice that
+         * from a standstill, more from going the other way (the user's 2026-12-17: from a standstill, or rolling back
+         * off a wall, it was slow, then jumped: it waited for the car to go forward, then caught up with its time) */
+        int cap = turbo_cap(rec, human), top = cap * bst->boost_speed / 100, d = sp[s].dir ? sp[s].dir : 1;
+        int ramp = bst->boost_time * bst->boost_ramp / 100, from = sp[s].from_speed;
+        int frames = ramp + ramp * (cap - (from < 0 ? 0 : from > cap ? cap : from)) / (cap > 0 ? cap : 1);
+        int inc = (top - from) / (frames > 0 ? frames : 1), v = r16(rec + O_SPEED(human)) * d;
+        if (inc < 1) inc = 1;
+        if (v < top) w16(rec + O_SPEED(human), (int16_t)((v + inc < top ? v + inc : top) * d));
+    } else if ((token & 2) && sp[s].boost && mem_r8(&M.cpu, fl + 4) && !mem_r8(&M.cpu, fl + 7) && !mem_r8(&M.cpu, fl + 0xB)) {
         /* past the turbo: the overdrive's own top speed, reached at the turbo's acceleration (tapered as the game's) */
         const ModStats *st = stats_of(s);
         int top = turbo_cap(rec, human) * (st ? st->boost_speed : 100) / 100, v = r16(rec + O_SPEED(human));
         int launch = (int)mem_r32(&M.cpu, rec + O_LAUNCH(human)) * 4, step = launch - (launch - (int)mem_r32(&M.cpu, rec + O_ACCEL_TOP(human))) * v / top;
         step = step * (st ? st->boost_accel : 100) / 100;
-        int ramp = st ? st->boost_time * st->boost_ramp / 100 : 0, k = st ? st->boost_time - sp[s].boost + 1 : 0; /* (k: 1..) */
-        if (ramp > 0) { /* straight up to its top speed in that time, then held there */
-            int from = sp[s].from_speed > 0 ? sp[s].from_speed : 0, to = k >= ramp ? top : from + (top - from) * k / ramp;
-            int up = v + (top - from) / ramp; /* (a wall's hit slowed it: up again no faster than at its start) */
-            if (v < to) w16(rec + O_SPEED(human), up < to ? up : to);
-        } else if (v >= turbo_cap(rec, human) - 1 && v < top) w16(rec + O_SPEED(human), v + (step > 1 ? step : 1) > top ? top : v + (step > 1 ? step : 1));
+        if (v >= turbo_cap(rec, human) - 1 && v < top) w16(rec + O_SPEED(human), v + (step > 1 ? step : 1) > top ? top : v + (step > 1 ? step : 1));
     }
     if (sp[s].fade && !sp[s].boost) { /* just over: what is past the car's own top speed (its turbo's, while on) goes evenly */
         int cap = (token & 4) ? turbo_cap(rec, human) : (int)mem_r32(&M.cpu, rec + O_CAP(human)), v = r16(rec + O_SPEED(human));
         if (v > cap) w16(rec + O_SPEED(human), cap + (v - cap) * (sp[s].fade - 1) / sp[s].fade);
+        else if (v < -cap) w16(rec + O_SPEED(human), -cap + (v + cap) * (sp[s].fade - 1) / sp[s].fade); /* (rear fire's) */
     }
     if (sp[s].slow) {
         int full = (token & 4) ? turbo_cap(rec, human) : (int)mem_r32(&M.cpu, rec + O_CAP(human));
@@ -1049,8 +1063,9 @@ void mod_specials_frame(void)
             int human = 0;
             uint32_t rec = rec_of_slot(s, &human);
             if (rec)
-                fprintf(stderr, "specials: frame %d slot %d boost %d slow %d speed %d cap %d mass %d hp %d fuel %d turbo %d flags %02X%02X%02X\n", test_frame,
-                        s, sp[s].boost, sp[s].slow, r16(rec + O_SPEED(human)), (int)mem_r32(&M.cpu, rec + O_CAP(human)),
+                fprintf(stderr, "specials: frame %d slot %d boost %d slow %d speed %d at %d %d cap %d mass %d hp %d fuel %d turbo %d flags %02X%02X%02X\n", test_frame,
+                        s, sp[s].boost, sp[s].slow, r16(rec + O_SPEED(human)), (int)mem_r32(&M.cpu, rec + (human ? 0x6FCu : 0x73Cu)),
+                        (int)mem_r32(&M.cpu, rec + (human ? 0x700u : 0x740u)), (int)mem_r32(&M.cpu, rec + O_CAP(human)),
                         r16(rec + O_MASS(human)), (int)mem_r32(&M.cpu, rec + (human ? 0x1F0u : 0x5A0u)), r16(rec + O_FUEL(human)),
                         mem_r8(&M.cpu, rec + O_TURBO_IN(human)), mem_r8(&M.cpu, rec + O_STATE(human) + 4),
                         mem_r8(&M.cpu, rec + O_STATE(human) + 0xB), mem_r8(&M.cpu, rec + O_STATE(human) + 0xC));

@@ -92,7 +92,9 @@ FLAMES_RED_UP = {'darkside'}
 # turbo flames (the user's 2026-12-11): Yellow Jacket's straight back as Crimson Fury's (Spectre's, not his base
 # Roadkill's, which point out of its sides); Darkside's out of the tops of his two stacks (x out, y forward, z up)
 FLAMES_FROM = {'yellow-jacket': 'Spectre'}
-FLAMES_AT = {'darkside': (33, -18, 97, -39)}  # (the pipes' tops: y -18, z 99; they are 3 left of the truck's middle)
+# (Darkside's stacks' tops: x +-36, y -18, z 99; the flame's own middle is 3 ahead of its place, and it starts a little
+# into the pipe: centered on each top, a little higher, the user's 2026-12-17)
+FLAMES_AT = {'darkside': (36, -21, 100)}
 # skins (the user's 2026-12-11): Mr. Grimm TM1 as wide as it is long (TM2 Mr. Grimm is wider for his skull box, x 13..31)
 # and on the car's middle, so its two gun pods (x +-20) are at the machine gun's muzzles (x +-13, mirrored each shot);
 # his two flames (TM2's x -15 and -5, left of TM2's bike) moved to either side of its rear wheel

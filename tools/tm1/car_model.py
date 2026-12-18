@@ -621,16 +621,54 @@ def clone(n, memo=None):
     return c
 
 
-def wreck_pieces(content, n=2):
+def is_wheels(node, t16):
+    """a node of the car's wheels: its tire switch or spinning parts (+2), or a detail switch holding one"""
+    return node.id == t16 + 2 or (node.op == 2 and any(k is not None and k.id == t16 + 2 for k in node.kids))
+
+
+def wheels_only(content, t16):
+    """the car's wheels, where they are, without the rest (None if none): the damaged look keeps them whole and
+    turning, as TM2's cars' damaged looks do (the user's 2026-12-17: Darkside's damaged truck lost its back tires,
+    and the wheels left did not turn: they were in the wreck pieces, still pictures, a shared axle's once)"""
+    memo = {}
+
+    def go(node):
+        if id(node) in memo:
+            return memo[id(node)]
+        memo[id(node)] = None
+        if is_wheels(node, t16):
+            memo[id(node)] = node
+            return node
+        if node.op == 0 or not node.kids:
+            return None
+        kept = [go(k) for k in node.kids]
+        if not any(k is not None for k in kept):
+            return None
+        m = Node(node.op, node.hdr)
+        m.id = node.id if node.id != t16 + 5 else 0
+        if node.op == 2:
+            m.kids = [k if k is not None else group([]) for k in kept]
+            m.recs = list(node.recs)
+        else:
+            m.kids = [k for k in kept if k is not None]
+        memo[id(node)] = m
+        return m
+    found = [k for k in (go(c) for c in content) if k is not None]
+    return group(found) if found else None
+
+
+def wreck_pieces(content, n=2, t16=None):
     """the wreck (+5) in n x n pieces, as TM2's in its chunks (each an offset child the game throws off at death): the
     nearest detail's polygons by where they are (front and back, left and right), each piece about its own middle (the
-    user's 2026-12-14: Pit Viper flew off in one piece)"""
+    user's 2026-12-14: Pit Viper flew off in one piece). Not its wheels (t16: the car's, wheels_only's)"""
     items = []  # (op 0 node, its place)
 
     def go(node, t, seen):
-        if id(node) in seen:
+        if (id(node), t) in seen:  # (a part placed twice, a truck's two back axles: each place)
             return
-        seen.add(id(node))
+        seen.add((id(node), t))
+        if t16 is not None and is_wheels(node, t16):
+            return
         if node.op == 0:
             items.append((node, t))
             return
@@ -1109,8 +1147,9 @@ def build_car(tm2_dmd, tm2_tms, tm1_dmd, tm1_tms, tm1_kind, tm2_type, key_base, 
         # car in four, wreck_pieces) and a second root id (Minion's last stage)
         for ident, n in ids.items():
             if n.op == 1 and ident == t16 + 5:
-                pieces = wreck_pieces(content) or [offset([group(content)], (0, 0, 0))]
-                content = [group(pieces, ident=ident, sub=u16(n.hdr, 0x16))]
+                wheels = wheels_only(content, t16)
+                pieces = wreck_pieces(content, t16=t16) or [offset([group(content)], (0, 0, 0))]
+                content = ([wheels] if wheels is not None else []) + [group(pieces, ident=ident, sub=u16(n.hdr, 0x16))]
             elif n.op == 1 and ident == t16:
                 content = [group(content, ident=ident, sub=u16(n.hdr, 0x16))]
         top = Node(1, old.hdr)
