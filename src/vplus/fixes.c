@@ -2816,7 +2816,7 @@ static void place_away(uint32_t rec, int self)
     int count = mem_r8(&M.cpu, GA(0x801B2B55u));
     if (count > 15) count = 15;
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)), ais = (int)mem_r32(&M.cpu, GA(0x8018101Cu)), best = -1;
-    double best_d = -1;
+    double best_d = -1, near_d[15];
     for (int e = 0; e < count; e++) {
         int n = (int16_t)mem_r16(&M.cpu, list + 2u * (uint32_t)e);
         double nx = (int32_t)mem_r32(&M.cpu, nodes + 24u * (uint32_t)n), ny = (int32_t)mem_r32(&M.cpu, nodes + 24u * (uint32_t)n + 4);
@@ -2828,6 +2828,18 @@ static void place_away(uint32_t rec, int self)
             if (d < nearest) nearest = d;
         }
         if (nearest > best_d) { best_d = nearest; best = e; }
+        near_d[e] = nearest;
+    }
+    /* any of the start points nearly as far (half the farthest's distance or more, and 1500 clear): the farthest alone
+     * was the same one every time where one lies off by itself (TM1 Rooftops' corner roof: every respawn there, the
+     * user's TM1 playtest 4, 2026-12-17). One of them by the game's state (its rand() seed and clock: the same on
+     * every machine and in the kill cam's replay; no rand() call taken from the game) */
+    int cand[15], nc = 0;
+    for (int e = 0; e < count; e++)
+        if (near_d[e] >= best_d / 4 && near_d[e] >= 1500.0 * 1500.0) cand[nc++] = e;
+    if (nc > 1) {
+        uint32_t h = (mem_r32(&M.cpu, 0x80009010u) ^ (uint32_t)vp_gv() * 2654435761u ^ (uint32_t)self * 40503u) * 2246822519u;
+        best = cand[(h >> 16) % (uint32_t)nc];
     }
     uint8_t saved[15];
     for (int e = 0; e < count; e++) {
