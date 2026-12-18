@@ -666,39 +666,53 @@ def wheels_only(content, t16):
     return group(found) if found else None
 
 
+def turned(mat, v):
+    """v turned by a part's matrix (4096 is 1; None: as it is)"""
+    if mat is None:
+        return tuple(v)
+    return tuple(round(sum(mat[3 * r + k] * v[k] for k in range(3)) / 4096) for r in range(3))
+
+
 def wreck_pieces(content, n=2, t16=None):
     """the wreck (+5) in n x n pieces, as TM2's in its chunks (each an offset child the game throws off at death): the
     nearest detail's polygons by where they are (front and back, left and right), each piece about its own middle (the
     user's 2026-12-14: Pit Viper flew off in one piece). Not its wheels (t16: the car's, wheels_only's)"""
-    items = []  # (op 0 node, its place)
+    items = []  # (op 0 node, its place, its turn: a part's matrix, 4096 is 1, or None)
 
-    def go(node, t, seen):
-        if (id(node), t) in seen:  # (a part placed twice, a truck's two back axles: each place)
+    def go(node, t, seen, mat=None):
+        if (id(node), t, mat) in seen:  # (a part placed twice, a truck's two back axles: each place)
             return
-        seen.add((id(node), t))
+        seen.add((id(node), t, mat))
         if t16 is not None and is_wheels(node, t16):
             return
         if node.op == 0:
-            items.append((node, t))
+            items.append((node, t, mat))
             return
         if node.op in (4, 5):
             d = struct.unpack_from('<3i', node.hdr, 4 if node.op == 4 else 0x18)
+            if mat is not None:
+                d = turned(mat, d)
             t = tuple(a + b for a, b in zip(t, d))
+        if node.op == 5:  # (a part's own turn, TM1 Minion's turret's quarter turn: its pieces' polygons turned so)
+            m = struct.unpack_from('<9h', node.hdr, 4)
+            if m != (4096, 0, 0, 0, 4096, 0, 0, 0, 4096):
+                mat = m if mat is None else tuple(sum(mat[3 * r + k] * m[3 * k + c] for k in range(3)) // 4096
+                                                  for r in range(3) for c in range(3))
         kids = node.kids
         if node.op == 2:
             kids = [k for k, r in zip(node.kids, node.recs) if r[1] == 0] if node.recs else node.kids[:1]
         elif node.op == 9:
             kids = node.kids[:1]
         for k in kids:
-            go(k, t, seen)
+            go(k, t, seen, mat)
     seen = set()
     for c in content:
         go(c, (0, 0, 0), seen)
     polys = []  # (piece, node, prim, centroid)
-    for node, t in items:
+    for node, t, mat in items:
         for p in node.mesh.prims:
             vs = prim_fields(p)[0]
-            pts = [node.mesh.verts[i] for i in vs if 0 <= i < len(node.mesh.verts)]
+            pts = [turned(mat, node.mesh.verts[i]) for i in vs if 0 <= i < len(node.mesh.verts)]
             if not pts:
                 continue
             polys.append((node, t, p, [sum(v[a] for v in pts) / len(pts) + t[a] for a in range(3)]))
@@ -713,13 +727,14 @@ def wreck_pieces(content, n=2, t16=None):
                 continue
             c = [round(sum(q[3][a] for q in mine) / len(mine)) for a in range(3)]
             meshes = []
-            for node, t in items:
-                prims = [bytearray(q[2]) for q in mine if q[0] is node]
+            for node, t, mat in items:
+                prims = [bytearray(q[2]) for q in mine if q[0] is node and q[1] == t]
                 if not prims:
                     continue
                 m = Node(0, node.hdr)
                 sh = [t[a] - c[a] for a in range(3)]
-                m.mesh = Mesh([(x + sh[0], y + sh[1], z + sh[2]) for x, y, z in node.mesh.verts], list(node.mesh.norms), prims)
+                m.mesh = Mesh([tuple(a + b for a, b in zip(turned(mat, v), sh)) for v in node.mesh.verts],
+                              [turned(mat, v) for v in node.mesh.norms], prims)
                 struct.pack_into('<I', m.hdr, 0x10, len(prims))
                 struct.pack_into('<3i', m.hdr, 0x1C, *[s32(m.hdr, 0x1C + 4 * a) + sh[a] for a in range(3)])
                 meshes.append(m)
