@@ -205,10 +205,14 @@ static void emit_cars(CPU *c)
     walked_n = 0;
     for (int i = 1; i < nc; i++) /* (overlapping: not a car's own, left as one call) */
         if (car[i].f < car[i - 1].l) nc = 0;
+    /* the ranges of an earlier frame from here to the buffer's end forgotten first, with no car in the view too: the
+     * level's packets in an old car's place were drawn as that car's layers, the later one over the nearer (Suburbs'
+     * white towers through the trench's wall: the user's playtest, 2026-12-18) */
+    void gpu_car_ranges_forget(uint32_t a, uint32_t b), gpu_car_range(uint32_t a, uint32_t b, int id);
+    if (mem_direct(c, db, 16) && mem_r32(c, db + 12) > mem_r32(c, db + 8)) gpu_car_ranges_forget(mem_r32(c, db + 8), mem_r32(c, db + 12) + 0x1000);
     if (!nc) {
         F_800CDC54_orig(c);
     } else {
-        void gpu_car_ranges_forget(uint32_t a, uint32_t b), gpu_car_range(uint32_t a, uint32_t b, int id);
         uint32_t r4 = c->r[4], r7 = c->r[7], from = entries, start = mem_r32(c, db + 8), got[48][2];
         for (int i = 0; i <= nc; i++) {
             for (int part = 0; part < 2; part++) { /* (the entries before the car, then the car's) */
