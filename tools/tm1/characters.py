@@ -130,7 +130,7 @@ BASE_SIZE = {'Hammerhead': (86, 64, 76, 33), 'Outlaw 2': (52, 58, 62, 32), 'Thum
 # Darkside lighter and less nimble than TM1 makes him; Pit Viper's slide speed Grasshopper's and 100 health (she slid
 # too much: the user's TM1 playtest 4, 2026-12-18)
 SET = {'crimson-fury': {'hp': 85},
-       'pit-viper': {'ms': 15, 'sr': 5, 'sl': 90, 'hp': 100},
+       'pit-viper': {'ms': 15, 'sr': 5, 'sl': 90, 'hp': 100, 'br': 4},
        'yellow-jacket': {'hp': 100, 'ac': 6, 'ms': 28, 'sl': 75},
        'darkside': {'hp': 125, 'ms': 40, 'br': 3, 'sr': 4}}
 
