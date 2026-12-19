@@ -194,6 +194,63 @@ static int moved_started(void) /* the new host's Start: on every machine, the sa
     return h->start.humans == 3 && h->start.first[1] != 0xFF && h->start.first[2] != 0xFF && h->start.first[lobby_node(lb[3])] != 0xFF;
 }
 
+/* spectators: their own nodes (17..24), the host's number of them; a full server still takes them; the next host
+ * reaches them (it has their addresses, and they go on with it) */
+static int spec_got; /* (the last machine's message reached a spectator) */
+static void on_spec(void *ctx, int from, const uint8_t *d, int len) { (void)from; if (len >= 2 && d[1] == 77) spec_got |= 1 << *(int *)ctx; }
+static int spec_names(void)
+{
+    for (int i = 0; i < 4; i++) {
+        const char *n = lobby_node_name(lb[i], lobby_node(lb[2])), *o = lobby_node_name(lb[i], lobby_node(lb[3]));
+        if (!n || !o || strcmp(n, "Watcher A") || strcmp(o, "Watcher B") || lobby_spectators(lb[i]) != 2) return 0;
+    }
+    return 1;
+}
+static int spec_in(void) { return lobby_status(lb[2]) == LOBBY_IN && lobby_status(lb[3]) == LOBBY_IN && lobby_status(lb[1]) == LOBBY_IN && spec_names(); }
+static int spec_full(void) { return lobby_status(lb[4]) == LOBBY_REFUSED_SPECTATORS; }
+static int spec_moved(void)
+{
+    for (int i = 1; i < 4; i++) if (lobby_status(lb[i]) != LOBBY_IN || lobby_host_node(lb[i]) != lobby_node(lb[1]) || lobby_spectators(lb[i]) != 2) return 0;
+    return lobby_is_host(lb[1]);
+}
+static int spec_both(void) { return spec_got == 3; }
+static int spec_alone(void) { return lobby_status(lb[2]) == LOBBY_LOST && lobby_status(lb[3]) == LOBBY_LOST; }
+static void spectators(void)
+{
+    static const char names[4][1][LOBBY_NAME] = {{"Player"}, {"Watcher A"}, {"Watcher B"}, {"Watcher C"}};
+    static const char hosts[1][LOBBY_NAME] = {"Host"};
+    static int which[2] = {0, 1};
+    lb[0] = lobby_host(PORT + 9, 1, "Watched Server", 1, hosts);
+    lobby_set_spec_slots(lb[0], 2);
+    lobby_set_max_players(lb[0], 2);
+    for (int i = 1; i < 4; i++) {
+        lb[i] = lobby_join("127.0.0.1", PORT + 9, 1, 1, names[i - 1]);
+        if (i > 1) lobby_set_spectator(lb[i]), lobby_on_spec(lb[i], on_spec, &which[i - 2]);
+    }
+    check("two spectators in beside two players, their names everywhere", wait_for(spec_in, 5000));
+    check("each in a spectators' node", lobby_node(lb[2]) >= SES_SPEC_FIRST && lobby_node(lb[3]) >= SES_SPEC_FIRST);
+    lb[4] = lobby_join("127.0.0.1", PORT + 9, 1, 1, names[3]);
+    lobby_set_spectator(lb[4]);
+    check("a third is refused: the spectators' slots full", wait_for(spec_full, 5000));
+    lobby_free(lb[4]);
+    lb[4] = NULL;
+    int8_t cars[SES_MAX_NODES] = {0};
+    lobby_start(lb[0], 5, 1, cars);
+    check("a start with them there: two players", lobby_view(lb[0])->start.humans == 2);
+    for (uint32_t t0 = now_ms(); now_ms() - t0 < 500;) { poll_all(); nap(); }
+    lobby_free(lb[0]);
+    lb[0] = NULL;
+    check("the host leaves: the other player takes over, the spectators with it", wait_for(spec_moved, 6000));
+    uint8_t m[2] = {LOBBY_SPEC, 77};
+    for (int i = 2; i < 4; i++) lobby_ext_send(lb[1], lobby_node(lb[i]), m, 2);
+    check("the new host's messages reach both", wait_for(spec_both, 4000));
+    for (uint32_t t0 = now_ms(); now_ms() - t0 < 6000;) { poll_all(); nap(); } /* (longer than a silent machine's timeout) */
+    check("and both are still there later", spec_moved());
+    lobby_free(lb[1]);
+    lb[1] = NULL;
+    check("the last player leaves: no spectator becomes the host", wait_for(spec_alone, 8000));
+    for (int i = 0; i < N; i++) { lobby_free(lb[i]); lb[i] = NULL; }
+}
 int main(void)
 {
     const char host_names[1][LOBBY_NAME] = {"Host"};
@@ -360,6 +417,7 @@ int main(void)
         check("the new host is listed by the master", listed_new);
         for (int i = 0; i < N; i++) { lobby_free(lb[i]); lb[i] = NULL; }
     }
+    spectators();
     /* a dedicated server: 16 players' machines and the server, which has no player; a player's server: 16 machines */
     for (int ded = 1; ded >= 0; ded--) {
         lb[0] = lobby_host((uint16_t)(PORT + 5 + ded), 1, "Full Server", 1, host_names);

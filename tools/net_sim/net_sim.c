@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+void rbs_rand_history(int from, int to, const char *who) { (void)from, (void)to, (void)who; } /* (the game's, net/rb_state.c) */
 
 #include <stdint.h>
 void net_desync_dump(int32_t step, int host); /* (the game's, net/game_tm2.c: a test dump; none here) */
