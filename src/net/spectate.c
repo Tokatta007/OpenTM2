@@ -291,7 +291,7 @@ static void want(void)
     up(m, 6);
     vw.wanted = 1;
 }
-static void viewer_poll(struct Lobby *l)
+static void viewer_poll(struct Lobby *l, uint32_t now)
 {
     if (lobby_status(l) != LOBBY_IN) { if (vw.id) vw.over = 1; return; }
     int h = lobby_host_node(l);
@@ -309,7 +309,8 @@ static void viewer_poll(struct Lobby *l)
         }
         vw.after = 0, vw.wanted = 0; /* (the battles' numbers are each host's own) */
     }
-    if (!vw.id && !vw.ready && !vw.wanted) want();
+    static uint32_t asked; /* (a match on and nothing of it here: asked again) */
+    if (!vw.id && !vw.ready && (!vw.wanted || (lobby_view(l)->match_on && now - asked > 5000))) { want(); asked = now; }
 }
 static void viewer_message(const uint8_t *d, int len)
 {
@@ -376,7 +377,7 @@ void spec_done(void)
 /* ---- both ---- */
 void spec_poll(struct Lobby *l, uint32_t now_ms)
 {
-    if (lobby_spectator(l)) viewer_poll(l);
+    if (lobby_spectator(l)) viewer_poll(l, now_ms);
     else if (lobby_is_host(l)) host_poll(l, now_ms);
 }
 void spec_message(void *ctx, int from, const uint8_t *d, int len)

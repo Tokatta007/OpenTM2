@@ -80,7 +80,7 @@ int replays_keep(void) { return keep_n; }
 
 /* The battle for the spectators of an online match (net/spectate.h), kept as it is recorded, whether or not a file is
  * written: its setup's chunks as a file has them, then its frames in small blocks */
-enum { LIVE_BLOCK = 10 };
+enum { LIVE_BLOCK = 4 }; /* (a fifth of a second) */
 static struct {
     int setup_on;              /* the setup's chunks being gathered */
     uint8_t *setup; size_t n, cap;
@@ -727,10 +727,12 @@ static void play_quit(const char *why);
 
 /* ---- a match watched as it is played (a spectator: net/spectate.h) ----
  * The same playback: the battle's setup comes first (replay_live_begin), its state at its first frame is this machine's
- * own load with what differs put over it, and its frames arrive as the match goes on. Played LIVE_BEHIND frames behind
- * the newest (a late packet is not seen); further back than LIVE_FAR (a match joined while it was on, a slow load): run
- * on unseen and unheard until it is there. Out of frames: it waits, never ahead of what the players did. */
-enum { LIVE_BEHIND = 20, LIVE_FAR = 60 }; /* (20 frames a second) */
+ * own load with what differs put over it, and its frames arrive as the match goes on. Played live_behind frames behind
+ * the newest (a late packet is not seen): a little under half a second, and a fifth of a second more each time the
+ * frames run out (a connection that needs it), a second at most; LIVE_FAR further back than that (a match joined while it
+ * was on, a slow load): run on unseen and unheard until it is there. Out of frames: it waits, never ahead of what the players did. */
+enum { LIVE_BEHIND = 8, LIVE_BEHIND_MAX = 20, LIVE_FAR = 16 }; /* (20 frames a second) */
+static int live_behind = LIVE_BEHIND;
 void netplay_poll(void);
 void ui_net_wait_notice(const char *title, const char *line); /* ui/options.c */
 void ui_replay_mute(int on);                                  /* ui/options.c: the effects' volume */
@@ -814,7 +816,7 @@ static uint64_t live_at; /* the frame about to run */
 static int live_frames_here(void) /* a little store again, not one frame at a time (or all there are) */
 {
     uint64_t to = P.b[0].first + P.b[0].n;
-    return P.live_end || (P.b[0].n && to >= live_at + LIVE_BEHIND);
+    return P.live_end || (P.b[0].n && to >= live_at + (uint64_t)live_behind);
 }
 static int live_next_here(void)
 {
@@ -847,11 +849,19 @@ static int live_pace(uint64_t frame)
     netplay_poll(); /* (run unseen: the VBlanks' own poll, at that speed, is enough; a moment's wait needs this one) */
     uint64_t to = P.b[0].n ? P.b[0].first + P.b[0].n : 0;
     if (frame >= to && !P.live_end) {
+        if (P.b[0].n && !P.fast && live_behind < LIVE_BEHIND_MAX) {
+            live_behind += LIVE_BLOCK;
+            fprintf(stderr, "spectating: out of frames at %llu: %d frames kept ahead now\n", (unsigned long long)frame, live_behind);
+        }
         if (!live_wait(live_frames_here, "SPECTATING", "Waiting for the match...", 0)) return 0;
         to = P.b[0].n ? P.b[0].first + P.b[0].n : 0;
     }
     uint64_t behind = to > frame ? to - frame : 0;
-    if (P.fast ? behind <= LIVE_BEHIND + 5 : behind > LIVE_FAR) live_fast(!P.fast, behind);
+    static int told = -1;
+    if (told < 0) told = getenv("TM2PC_NET_DEBUG") != NULL;
+    if (told && frame % 200 == 0) fprintf(stderr, "spectating: frame %llu, %llu behind\n", (unsigned long long)frame, (unsigned long long)behind);
+    int far_by = frame < P.b[0].first + 20 ? LIVE_BLOCK : LIVE_FAR; /* (the battle's first second: as near as it goes, at once) */
+    if (P.fast ? behind <= (uint64_t)live_behind + 1 : behind > (uint64_t)(live_behind + far_by)) live_fast(!P.fast, behind);
     else if (P.fast) live_fast(1, behind);
     return 1;
 }

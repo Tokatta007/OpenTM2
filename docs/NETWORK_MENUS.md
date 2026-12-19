@@ -83,13 +83,17 @@ fills the browser with sample servers for tests; `TM2PC_NET_LOCAL=1` keeps a tes
 
 - Who: anyone, in every game mode, also while a match is on or the server is full of players. In the server list, Select
   = SPECTATE. A spectator never takes a player's slot, does not vote, and unlocks nothing; they can chat.
-- The host: Host Server > Spectator slots (0 to 8, 4 by default), and Remove NAME for each one there.
-- What they see: the match about a second behind, with a replay's cameras (any car, cinematic, free camera, hide). One who
+- The host: Host Server > Spectator slots (0 to 4, 4 by default), and Remove NAME for each one there.
+- In the lobby: their own row under the players. A player who is not the host (one player on that PC) picks their own
+  card, then Switch to spectator; a spectator picks their name there, then Switch to player. They stay in the server: the
+  old place is given up and one of the other kind asked for (`lobby_switch`); none free, and they keep the kind they had.
+  The host and split screen players still have Spectate on their cards, which keeps their player's slot.
+- What they see: the match a quarter to half a second behind (up to about a second on a connection that needs it), with a replay's cameras (any car, cinematic, free camera, hide). One who
   comes in late first catches up, at about ten times the match's speed, with a notice that says how far behind it is.
 - How it works: the spectator's PC plays a live replay (`src/net/spectate.c`, `src/vplus/replay.c`). It loads the battle
   itself, gets what differs from the host's first state, then each frame's inputs. Only the host sends to it (about 2,500
   bytes a second once it has caught up, 64,000 at most for all spectators together), and nothing in the match waits for
-  it. When the host leaves, the next host goes on from the same frame. Spectators are nodes 17 to 24 of the lobby's
+  it. When the host leaves, the next host goes on from the same frame. Spectators are nodes 17 to 20 of the lobby's
   session, never of a match's.
 - While a match is on, mods are sent to anyone coming in at 64,000 bytes a second at most, so the players don't feel it.
 
