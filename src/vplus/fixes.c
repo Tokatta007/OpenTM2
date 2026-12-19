@@ -175,6 +175,8 @@ void vp_vblank(void)
         static int ground_env = -1; /* (tests: TM2PC_GROUND_DEPTH=0 as before, 1 every arena's) */
         if (ground_env < 0) ground_env = getenv("TM2PC_GROUND_DEPTH") ? atoi(getenv("TM2PC_GROUND_DEPTH")) : 2;
         gpu_ground_slot = ground_env == 1 || (ground_env && mod_arena_on()) ? 4092 : 0;
+        extern int gpu_cards_true; /* (its large cards at their own depth: gpu.c sprite_nearer) */
+        gpu_cards_true = mod_arena_on();
         want = gpu_shadow_ground ? want | 0x400u : want & ~0x400u;
         /* bit 11 (request 116, decomp PORT_NOTES fifth part): a polygon NCLIP culls on its whole-pixel corners tested
          * again on the exact projection, kept when it faces the eye (Hong Kong's crosswalk strips, under a pixel tall

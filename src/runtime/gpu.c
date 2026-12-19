@@ -313,6 +313,11 @@ static int mid_floats(uint32_t a, uint32_t b, float out[3])
     out[1] = dy;
     return 1;
 }
+/* A mod arena's large cards (over 140 of its units to a side of the middle: no pickup's name, smoke, or explosion is)
+ * stay at their own depth: Twisted Metal 1's Suburbs has white towers, cards 800 wide, behind a trench's wall, and each
+ * came 400 nearer, through the wall (the user's playtest, 2026-12-18). Their depth is their slot's (its distance), as
+ * one found by its pixel can be another point's at the same pixel. The game's own arenas as before */
+int gpu_cards_true; /* (a mod arena on: vplus/fixes.c) */
 static int effect_quad(const uint32_t *w, const int *vtx, float xyw[12])
 {
     uint32_t v[4] = {w[vtx[0]], w[vtx[1]], w[vtx[2]], w[vtx[3]]};
@@ -335,6 +340,12 @@ static int effect_quad(const uint32_t *w, const int *vtx, float xyw[12])
          * sprite, half a letter too little to clear the turning pickup (the user's FIRE behind its rocket, 2026-10-29) */
         if (sw <= 24 && sh <= 24 && near < 96) near = 96;
         if (near > p[2] / 2) near = p[2] / 2;
+    }
+    if (gpu_cards_true && gte_precise_on >= 2 && hh && gpu_ot_slot > 0 && gpu_ot_slot < 4090) {
+        int s = gpu_ot_slot, px = abs(vx(v[0]) - vx(v[3])), py = abs(vy(v[0]) - vy(v[3]));
+        float z = 8 * (s < 1024 ? (float)s : s < 1792 ? (float)((s - 1024) * 4 + 1024) : s < 3328 ? (float)((s - 1792) * 8 + 4096)
+                                                                                             : (float)((s - 3328) * 32 + 16384));
+        if ((float)(px > py ? px : py) / 2 * z / (float)hh > 140) p[2] = z, near = 0;
     }
     for (k = 0; k < 4; k++) {
         const float *d = k < 2 ? p : q;
@@ -364,6 +375,7 @@ static void sprite_nearer(float xyw[12])
     unsigned hh = M.cpu.gte_ctrl[26] & 0xFFFF;
     if (!hh) return;
     float sw = x1 - x0, sh = y1 - y0, near = (sw > sh ? sw : sh) / 2 * w0 / (float)hh;
+    if (gpu_cards_true && near > 140) return;
     if (sw <= 24 && sh <= 24 && near < 96) near = 96;
     if (near > w0 / 2) near = w0 / 2;
     for (int i = 0; i < 4; i++) xyw[i * 3 + 2] = w0 - near;
