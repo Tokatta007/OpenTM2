@@ -7,6 +7,7 @@ to it) or the .zip. Each arena's song goes next to its map (arenas/tm1-arena/mus
 under the tournament's endings and credits (tournaments/tm1-tournament/music.wav). OpenTM2.exe packs them small
 (about 8 MB each). They stay on the player's PC: never put them in the repository.
 """
+import array
 import os
 import re
 import subprocess
@@ -19,6 +20,11 @@ import zipfile
 # 2026-12-15); the Warehouse's 4 is River Park's too
 TRACKS = [('arenas/tm1-arena', 3), ('arenas/tm1-warehouse', 7), ('arenas/tm1-freeway', 2), ('arenas/tm1-park', 4),
           ('arenas/tm1-suburbs', 7), ('arenas/tm1-rooftops', 8), ('tournaments/tm1-tournament', 2)]
+
+
+# how loud a track plays, of its own (track 7 is the loudest of them, and 4 dB louder at its end than at its start, so it
+# seemed to get louder each time around: 2 dB down, the user's playtest, 2026-12-18)
+LOUDNESS = {7: 0.794}
 
 
 def track_of(name):
@@ -38,8 +44,11 @@ def track(path, number):
         data = None
     if not data:
         raise SystemExit(f'{path}: no audio track {number} (the songs need the .cue, or the .zip with every track)')
-    data = sound_of(trim(data))
-    return trim(data)
+    data = trim(sound_of(trim(data)))
+    if number in LOUDNESS:
+        samples = array.array('h', data)
+        data = array.array('h', [int(v * LOUDNESS[number]) for v in samples]).tobytes()
+    return data
 
 
 def sound_of(data):
