@@ -191,7 +191,7 @@ the special's behavior. `[character]` sets:
   it the car keeps its own colors in team games. `team_strength`, `team_brightness`, and `team_lift` (percent; built
   2026-12-13) set how the paint takes the color: gray and black cars need more than the default 35, 100, and 0.
 - Car select's turntable (skins too): `carsel_far =` its distance there, in percent of the usual (50..400), for a model
-  much bigger than its base car's (TM1's Darkside 155). `carsel_middle =` how far the model's middle is from its base car's
+  much bigger than its base car's (TM1's Darkside 112), and `carsel_up =` how much higher it stands (model units, -200..200). `carsel_middle =` how far the model's middle is from its base car's
   model's, along its length (model units, + toward the model's +y), so it spins about its own middle. 0 by default.
 - Death scream (2026-11-30, RoRo's; skins too): `scream = male` or `scream = female` picks the game's scream for the
   car (else its base car's: the female one for Grasshopper's, Outlaw 2's and Twister's, the male one for the rest; the
@@ -213,8 +213,8 @@ A mod picks a **special template** and sets its numbers; it cannot add new behav
   `_freeze_time`, `_burn_time`, `_blast_damage`, `_blast_radius`, `_turn_back`) within the decomp's limits, and the
   computer drivers' chance to fire it (`ai_special_ahead`, `ai_special_behind`), and its missile's trail color
   (`special_trail = r, g, b`), and `special_steps` (1..16, default 1): its shots move that many times a frame, each
-  move with its hit tests (the game caps every shot's speed at 150 a frame; Crimson Fury's laser moves 3 times, so
-  its `special_life` counts 3 a frame). The full list: the template's GUIDE.txt.
+  move with its hit tests (the game caps every shot's speed at 150 a frame; its `special_life` counts each move).
+  Crimson Fury's laser ignores it: it reaches what it hits in one frame, drawn as one beam out of the car's front. The full list: the template's GUIDE.txt.
 - No machine-gun burst (the game has none). More templates later, as mods ask for them.
 - The port's own specials (`vplus/mod_specials.c`, 2026-12-11, for the TM1 characters), new behavior run around the
   game's code, every number kept with the machine (rollback, replays):

@@ -318,9 +318,11 @@ static int far_apart(const Pose *a, const Pose *b, double limit)
 }
 static void write_blend(uint32_t o, const Pose *a, const Pose *b, double t, int cam)
 {
-    if (b->beam) { /* a laser: as the step had it, its place and its length together (it goes 450 a step) */
+    if (b->beam) { /* a laser: on its car, so between the steps as the car is; its matrix as it is, longer than 1 along it */
         mem_w32(&M.cpu, o + 0x08, (uint32_t)b->drawn), mem_w32(&M.cpu, o + 0x11C, b->beam);
-        for (int i = 0; i < 3; i++) mem_w32(&M.cpu, o + 0xA8 + 4u * (uint32_t)i, (uint32_t)b->pos[i]);
+        double w = a->beam == b->beam && a->drawn && b->drawn ? t : 1;
+        for (int i = 0; i < 3; i++) mem_w32(&M.cpu, o + 0xA8 + 4u * (uint32_t)i, (uint32_t)(int32_t)lround(a->pos[i] + ((double)b->pos[i] - a->pos[i]) * w));
+        for (int i = 0; i < 9; i++) mem_w16(&M.cpu, o + 0x80 + 2u * (uint32_t)i, (uint16_t)(int16_t)lround(a->m[i] + ((double)b->m[i] - a->m[i]) * w));
         return;
     }
     if (!a->drawn || !b->drawn || far_apart(a, b, cam ? 512 : 400)) return; /* snapped: as it is */

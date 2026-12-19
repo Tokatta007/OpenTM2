@@ -14276,7 +14276,7 @@ static void tour_stage_end(int r, int mode)
         }
         if (chosen) fprintf(stderr, "custom tournament: quit after stage %d\n", trun.stage + 1);
     } else if (last) {
-        static const char *const finish[1] = {"FINISH"}, *const prize[1] = {"CLAIM YOUR PRIZE"}; /* (a Mod Tournament won:
+        static const char *const finish[1] = {"FINISH"}, *const prize[1] = {"CONTINUE"}; /* (a Mod Tournament won:
                                                                    * its ending next, the user's 2026-12-17) */
         menu_keep_frame = 1;
         tournament_menu(results_title_tour, trun.pack ? prize : finish, 1);
@@ -17957,8 +17957,9 @@ static int carsel_lift(int number)
 {
     carsel_fit_load();
     if (number < 0x20) return 0;
-    int base = mod_car_base(number);
-    return base >= 0 && base < 15 ? carsel_fit_of[base].lift : 0;
+    int mod_car_carsel_up(int number); /* vplus/mod_cars.c: its own (Darkside's front wheels went under the portraits) */
+    int base = mod_car_base(number), up = mod_car_carsel_up(number);
+    return up + (base >= 0 && base < 15 ? carsel_fit_of[base].lift : 0);
 }
 static void carsel_along(int number, int heading, int *x, int *y) /* a mod car moved along its length (its base's) */
 {

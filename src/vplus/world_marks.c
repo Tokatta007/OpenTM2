@@ -65,6 +65,8 @@ int wm_lock_slot(int player)
     if (mem_r8(&M.cpu, rec + 0x9C)) return -1; /* (destroyed) */
     int sel = (int8_t)mem_r8(&M.cpu, rec + 0x7D5);
     if (sel < 0 || sel > 2 || (int16_t)mem_r16(&M.cpu, rec + 0x7D6 + 2u * (uint32_t)sel) <= 0) return -1;
+    int mod_specials_no_lock(uint32_t rec); /* vplus/mod_specials.c (Crimson Fury's laser, Darkside's ram: the user's 2026-12-18) */
+    if (!sel && mod_specials_no_lock(rec)) return -1;
     const uint32_t out = WM_RAM; /* (its answer) */
     mem_w32(&M.cpu, out, 0);
     guest_call(GA(0x80109F94u), (uint32_t)humans_view_human(player), out, 1, 0); /* (its owner: the view's human; online a

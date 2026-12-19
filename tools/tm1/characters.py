@@ -68,9 +68,9 @@ SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 18, 'special_speed': 150, 
                                     'special_steps': 12,  # (twice again, "laser fast": the user's 2026-12-18)
                                     'special_trail': '0, 0, 0'},
                    # (the user's 2026-12-17, too strong: its fire's spread 150 -> 130, its blast 15 -> 10 and push 600 -> 450;
-                   # its homing a quarter of the way from a napalm's to the Mega Napalm's, not half: 20 -> 18, 50 -> 41; its turning 18 -> 12, between a napalm's and that: 2026-12-19)
+                   # its homing a quarter of the way from a napalm's to the Mega Napalm's, not half: 20 -> 18, 50 -> 41; its turning 18 -> 14: 2026-12-19)
                    'yellow-jacket': {'special_damage': 15, 'special_blast_damage': 10, 'special_fire_radius': 130, 'special_fire_time': 200,
-                                     'special_push': 450, 'special_turn': 12, 'special_speed': 41},
+                                     'special_push': 450, 'special_turn': 14, 'special_speed': 41},
                    'pit-viper': {'special_damage': 3, 'special_speed': 100, 'special_turn': 4, 'special_slow': 40,
                                  'special_slow_time': 100, 'special_poison': 3},
                    'darkside': {'special_boost_time': 20, 'special_boost_ramp': 25, 'special_boost_fade': 25,
@@ -287,7 +287,9 @@ scream = {scream}
         text += 'radar_color = %d, %d, %d\n' % RADAR[ident]
     text += notes.pop('team_paint')
     if ident == 'darkside':
-        text += 'carsel_far = 155\n'  # (a long truck: inside car select's arrows, off the portraits)
+        # (a long truck: near his own size, a little higher so his front stays off the portraits; at 155, small, the
+        # user's 2026-12-18)
+        text += 'carsel_far = 112\ncarsel_up = 14\n'
     if notes.get('carsel_middle'):
         text += ('; car select: how far its middle is from its base car\'s, along its length (it spins about its own)\n'
                  'carsel_middle = %d\n' % notes['carsel_middle'])

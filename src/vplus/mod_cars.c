@@ -406,6 +406,11 @@ int mod_car_carsel_middle(int number) /* car select: its model's middle from its
     const Mod *m = skin_of(number);
     return m ? m->stats.carsel_middle : 0;
 }
+int mod_car_carsel_up(int number) /* car select: how much higher it stands (model units) */
+{
+    const Mod *m = skin_of(number);
+    return m ? m->stats.carsel_up : 0;
+}
 int mod_car_carsel_far(int number) /* car select: its own distance (percent of the usual; 0: its base car's) */
 {
     const Mod *m = skin_of(number);

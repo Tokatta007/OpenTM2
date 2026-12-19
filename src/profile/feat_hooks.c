@@ -599,6 +599,8 @@ void F_800D6FD8_orig(CPU *c);
 void feat_HitTest(CPU *c) /* sub_800D6FD8(pos, owner id, radius, type) */
 {
     int owner = (int)c->r[5], type = (int)c->r[7];
+    int mod_specials_venom_test(int owner, uint32_t pos); /* vplus/mod_specials.c */
+    if (type == 14 && mod_specials_venom_test(owner, c->r[4])) c->r[7] = (uint32_t)(type = 10); /* (venom: no freeze) */
     if (type != 14 || !in_battle) { F_800D6FD8_orig(c); return; }
     int before[KEYS];
     for (int i = 0; i < HK; i++) before[i] = i < humans() ? r16s(human_rec(i) + 0x168) : 0;
