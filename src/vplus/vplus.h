@@ -16,10 +16,13 @@ typedef enum { /* in the order the Options page lists them (Balancing, the longe
     VP_CAT_CAR_SELECT,
     VP_CAT_MENUS,
     VP_CAT_BATTLE,          /* what a battle shows: kill messages, the kill cam, Santa */
-    VP_CAT_BUG_FIX,
+    VP_CAT_BUG_FIX,         /* "Visual Updates" (the user's 2026-12-18: most of them are looks) */
+    VP_CAT_PHOTO,           /* "Photo Mode" */
     VP_CAT_BALANCING,       /* "Global Balancing": the rules for everyone */
     VP_CAT_CHARACTERS,      /* "Character Balancing": each car's own */
-    VP_CAT_OPTIONAL,        /* "Optional Settings": off in both presets (plus_off), the player turns them on */
+    /* not on the Vanilla Plus page (the user's 2026-12-18 menu split): */
+    VP_CAT_TOURNAMENT,      /* the Tournament Rules page's, before car select (online: the host's) */
+    VP_CAT_OPTIONAL,        /* a Challenge Match's own (Arena hazards page): no longer switched here */
     VP_CAT_COUNT
 } VpCategory;
 

@@ -31,10 +31,10 @@ OUT = Path(os.environ.get('CB_OUT', REPO / 'build' / 'test-compare'))
 # the menus: player 1 signs in, Local Play, Multiplayer, (sign-in: both ready), ...
 UI_CHALLENGE = '-,-,-,x,-,-,-,-,-,-,-,-,-,x,-,-,-,-,x,-,-,down,x,-,-,-,-,x,-,-,-,-,up,x,-,-,-,-,-,-,start'
 UI_ONE = '-,-,-,x,-,x,-,x,-,down,x,-,-,-,-,x,-,-,-,-,up,x,-,-,-,-,-,-,start'
-UI_TOURNEY = '-,-,-,x,-,-,-,-,-,-,-,-,-,x,-,-,-,-,up,x,-,-,-,-,-,-,-,-,x,-,-,-,-,x'
-UI_FOUR = ('-,-,-,x,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,start,-,-,-,-,start,-,-,-,-,-,-,x,-,-,-,-,x')
+UI_TOURNEY = '-,-,-,x,-,-,-,-,-,-,-,-,-,x,-,-,-,-,up,x,-,-,-,-,-,-,-,-,x,-,-,-,-,x,-,-,-,-,x'  # (the last X: Start on the Tournament Rules page)
+UI_FOUR = ('-,-,-,x,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,start,-,-,-,-,start,-,-,-,-,-,-,x,-,-,-,-,x,-,-,-,-,x')  # (the last X: Start on the Tournament Rules page)
 UI_FOUR_CHALLENGE = ','.join(UI_FOUR.split(',')[:33] + ['down', 'x']) + ',-,-,-,-,x,-,-,-,-,up,x,-,-,-,-,-,-,start'  # (as UI_CHALLENGE past its mode page)
-UI_THREE = '-,-,-,x,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,start,-,-,-,-,-,-,-,-,-,-,-,x,-,-,-,-,x,-,-,-,-,x'
+UI_THREE = '-,-,-,x,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,start,-,-,-,-,-,-,-,-,-,-,-,x,-,-,-,-,x,-,-,-,-,x,-,-,-,-,x'  # (the last X: Start on the Tournament Rules page)
 W = ','.join(['-'] * 40)
 
 
@@ -166,7 +166,7 @@ SCENARIOS = {
     'jugg_suicide': (80, 3600, dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_TEST_KILL='2@2600', TM2PC_TEST_KILL_SELF='1', **TWO),
                      {'CBTest': {'battle': ['game_type = Juggernaut']}}),
     'menu2': (30, 99999, dict(TM2PC_UI_SCRIPT=UI_CHALLENGE[:UI_CHALLENGE.index(',-,-,down,x,-,-,-,-,x,-,-,-,-,up')], TM2PC_LIVE_SHOT='2', **TWO), {}),  # (live.bmp: the 2 and 4 player menus)
-    'menu4': (34, 99999, dict(TM2PC_UI_SCRIPT=UI_FOUR[:-len(',x,-,-,-,-,x')], TM2PC_LIVE_SHOT='2', **FOUR), {}),
+    'menu4': (34, 99999, dict(TM2PC_UI_SCRIPT=UI_FOUR[:-len(',x,-,-,-,-,x,-,-,-,-,x')], TM2PC_LIVE_SHOT='2', **FOUR), {}),
     'interp': (80, '3600v,3601v,3602v,3603v', dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 2100) + ',3000:up', TM2PC_INTERP='1', **TWO),
                {}),  # (interpolated frames: four VBlanks in a row)
     'interp2': (80, '3600v,3601v,3602v,3603v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_PAD1_SCRIPT='3000:up', TM2PC_INTERP='1', **TWO),
