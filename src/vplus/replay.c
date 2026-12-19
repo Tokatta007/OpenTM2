@@ -418,6 +418,7 @@ void replay_battle_frame(uint64_t frame)
         if (!R.f && !live) return;
         if (frame == 0) { /* a battle's start */
             flush_block();
+            if (L.have) { live_flush(); spec_battle_end((uint32_t)L.next); } /* (a Survival's round: the one before over, no results) */
             L.have = L.setup_on = 0;
             L.n = 0;
             R.online = netplay_in_match();
@@ -859,6 +860,7 @@ static void play_quit(const char *why) /* the battle quits (as the pause menu's 
     if (P.quit) return;
     P.quit = 1;
     fprintf(stderr, "replay: %s: the battle quits\n", why);
+    if (P.live) { void killcam_forget(void); killcam_forget(); } /* (no kill cam of the last kill on the way out) */
     guest_call(GA(0x800D181Cu), 2, 0, 0, 0);
 }
 /* replay_battle_frame's: a live frame's start while a replay plays */

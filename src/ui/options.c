@@ -7612,6 +7612,7 @@ static void legend_hit(const char *part, int x0, int y0, int x1, int y1)
             return;
         }
 }
+static void draw_legend_in(const View *v, const char *const *parts, int n, int lx, int ly, int lw); /* (below) */
 static void draw_legend(const View *v, const char *const *parts, int n)
 {
     static const uint8_t black[3] = {0, 0, 0}, line[3] = {188, 188, 196};
@@ -9342,7 +9343,7 @@ static void draw_server_browser(const View *v, int sel)
     legend[ln++] = SQUARE " = REFRESH";
     legend[ln++] = TRIANGLE " = FILTERS";
     legend[ln++] = CIRCLE " = BACK";
-    draw_legend(v, legend, ln);
+    draw_legend_in(v, legend, ln, 20, LEGEND_Y, 600);
 }
 
 /* A microphone (talking; muted: struck through in red), h tall at x, y (pixels) */

@@ -16,9 +16,9 @@ void replay_live_end(uint32_t frames);
 
 enum { PIECE = 8000,        /* a message's bytes at most (a few packets) */
        PENDING = 48,        /* a spectator's messages on their way at most (48 KB): the rest waits here, not on the line */
-       SPEC_RATE = 160000,  /* bytes a second to all the spectators while a match is on (a battle's frames: about 2,500
+       SPEC_RATE = 64000,   /* bytes a second to all the spectators while a match is on (a battle's frames: about 2,500
                              * a second each) */
-       SPEC_RATE_RELAY = 60000, /* ... of which through a master's relay */
+       SPEC_RATE_RELAY = 32000, /* ... of which through a master's relay */
        SETUP_MAX = 65536, STATE_MAX = 32 << 20 };
 /* the messages (after LOBBY_SPEC): a spectator's, then the host's */
 enum { M_WANT = 'W',   /* u32 the battle it had last (0 none): the one on now, please, or the next */
@@ -200,6 +200,12 @@ static size_t pump_one(struct Lobby *l, int k) /* the next piece for spectator k
             w32(w32(m + 2, s->id), b->frames);
             to(l, node, m, 10);
             return 10;
+        }
+        if (b != &bt[0]) { /* (cut short here, by a state of the host's put in: the battle goes on in the newer one) */
+            s->st = ST_NONE;
+            m[1] = M_GONE;
+            to(l, node, m, 2);
+            return 2;
         }
     }
     return 0;
