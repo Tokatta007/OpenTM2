@@ -132,6 +132,7 @@ static void frame_prim(uint32_t a, uint32_t next, int x0, int y0, int x1, int y1
     w16(a + 20, x1); w16(a + 22, y1);
 }
 
+int first_person(int view); /* four.c: the mirror from the car too */
 static void mirror_draw(int p, int bx, int by, int x, int y, int w, int h)
 {
     uint32_t cam = mem_r32(&M.cpu, RB_viewCameraObjects + 4u * (uint32_t)p);
@@ -160,7 +161,7 @@ static void mirror_draw(int p, int bx, int by, int x, int y, int w, int h)
     if (visual == 1) visual = port_sym("portVisual");
     uint32_t vis = visual ? mem_r32(&M.cpu, visual) : 0; /* (bit 9 this player's, through renderScene: it leaves
                                                            * the player's car out; put back after) */
-    if (visual) mem_w32(&M.cpu, visual, hud_of(p)->mirror_height ? vis | 0x200u : vis & ~0x200u);
+    if (visual) mem_w32(&M.cpu, visual, hud_of(p)->mirror_height || first_person(p) ? vis | 0x200u : vis & ~0x200u);
     int on_car = mirror_eye && guest_call(mirror_eye, (uint32_t)p, cam + 0xA8, cam + 0xA0, 0);
     if (!on_car) {
         mem_w16(&M.cpu, cam + 0xA4, (uint16_t)(mem_r16(&M.cpu, cam + 0xA4) + 0x800)); /* turned around (as mode 4) */
