@@ -321,6 +321,9 @@ int gpu_cards_true; /* (a mod arena on: vplus/fixes.c) */
 static int effect_quad(const uint32_t *w, const int *vtx, float xyw[12])
 {
     uint32_t v[4] = {w[vtx[0]], w[vtx[1]], w[vtx[2]], w[vtx[3]]};
+    /* the screen flash (lightning, a car's end: an untextured quad over the whole view) is no sprite: with a corner of the
+     * level at the view's very middle it went to that corner's distance, so it showed only on the sky (2026-12-19) */
+    if (!((w[0] >> 24) & 4) && !v[0] && v[3] == (240u << 16 | 320u)) return 0;
     float p[3], q[3];
     extern int gte_precise_sat;
     int k, beam = mid_floats(v[0], v[1], p), near_p = gte_precise_sat;
