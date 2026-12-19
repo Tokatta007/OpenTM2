@@ -1390,6 +1390,7 @@ class Converter:
         in_target = [0]  # (inside a breakable prop's switch)
         mode = ['all']   # ('draw': only what is drawn, 'hit': only the hit boxes: an LOD's two halves)
         whole_of, mesh_of = {}, {}
+        aside = set()  # (a zone's plants and pickups, put beside it)
 
         def entire(o):
             """a pickup, a breakable, or an animation in it: one of each, so it is kept whole (no second copy for the
@@ -1427,6 +1428,14 @@ class Converter:
                 return 0
             if mode[0] == 'draw' and op in (7, 8) or mode[0] == 'hit' and op == 0 and m1.u16(o + 0x16) == 1:
                 return 0
+            things = []
+            if op == 11 and self.stem not in ZONES_BOTH and m1.p(o + 0x10) is not None and m1.op(m1.p(o + 0x10)) == 1:
+                # (the inside's plants and pickups beside the zone, always there: Rooftops' hotel lobby stood empty while
+                # the camera was over it, its glass pyramid broken; the user's playtest, 2026-12-18. Before either side
+                # is converted; not a group with a model of the room itself)
+                things = [c for c in m1.children(m1.p(o + 0x10)) if m1.op(c) == 1 and entire(c) and
+                          not any(m1.op(g) == 0 for g in m1.children(c))]
+                aside.update(things)
             pick = kinds.get(o, PICKUPS.get(kind)) or STAND_HEALTH.get(kind)
             if pick and o in picked:  # (a health stand is in the drawn tree and the solid one: one pickup, the user's
                 return 0              # playtest 2026-12-17, two at each of Freeway's stands)
@@ -1589,7 +1598,7 @@ class Converter:
                 return a
             conv[o] = 0  # (a cycle guard)
             if op == 1:
-                kids = [node(c) for c in m1.children(o)]
+                kids = [node(c) for c in m1.children(o) if c not in aside]
                 kids = [k for k in kids if k]
                 # TM1's flag 4: no bounds test (its children are always tested, e.g. the streets' open-space volumes,
                 # code -2, that end the test with no hit); TM2 always tests the sphere, but takes any radius over
@@ -1691,6 +1700,10 @@ class Converter:
                 a = out.add(struct.pack('<BBHBBBBII', 11, 0, kid, m1.s32(o + 4) & 0xFF, m1.u16(o + 8) & 0xFF,
                                         len(regions), 0, outside, inside) +
                             b''.join(struct.pack('<I', r) for r in regions))
+                things = [k for k in (node(c) for c in things) if k]
+                if things:
+                    a = out.add(struct.pack('<BBH3iiBBH', 1, 0, 0, 0, 0, 0, 0xB505, 1 + len(things), 4, 0) +
+                                b''.join(struct.pack('<I', k) for k in [a] + things))
             else:
                 a = 0
             conv[o] = a
