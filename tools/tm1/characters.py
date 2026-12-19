@@ -59,12 +59,12 @@ CHARACTERS = [
 ]
 # the specials (drafts, the user's designs 2026-12-11): Darkside's overdrive (the port's: a second at twice his turbo's
 # top speed, reached in a quarter of it, with twice his mass; his first ram uses it up, counts as a side hit from any angle, up to 1.2 times by his speed and the car's weight, and knocks the car away; 35 s to recharge), Pit Viper's venom (the port's: a lightly homing shot of 3, then 5 s at 60% of top speed
-# and 3 damage a second), Crimson Fury's laser a straight, very fast shot of 21 (900 a frame)
+# and 3 damage a second), Crimson Fury's laser a straight, very fast shot of 17 (900 a frame; 21 until the user's 2026-12-18: too strong once it was twice as fast)
 # drawn as a beam (BEAMS), Yellow Jacket's molotov (the port's: a napalm whose
 # fire reaches 1.5 times as far (it looks twice as wide) and burns on the ground twice as long, with a blast of 15 that
 # pushes cars away; its homing between a napalm's, 7 at speed 30, and the Mega Napalm's, 50 at 75: the user's 2026-12-16;
 # toned down 2026-12-17, below)
-SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 21, 'special_speed': 150, 'special_life': 240, 'special_turn': 1,
+SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 17, 'special_speed': 150, 'special_life': 240, 'special_turn': 1,
                                     'special_steps': 6,  # (twice the first draft's: the user's 2026-12-17)
                                     'special_trail': '0, 0, 0'},
                    # (the user's 2026-12-17, too strong: its fire's spread 150 -> 130, its blast 15 -> 10 and push 600 -> 450;
