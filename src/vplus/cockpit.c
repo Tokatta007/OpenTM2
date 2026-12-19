@@ -3,7 +3,8 @@
  * the car's steering, its middle at mod.ini's wheel_at. A car without a cockpit.bmp has the plain view.
  *
  * Drawn at the very front of the view's own scene (its order table's last place), so the rear-view mirror and the HUD
- * come over it. The pictures are the renderer's (Psyz_VideoSetTextureHD, slots 11-14, one a view): the quads name texels
+ * come over it. hole.bmp (optional): the bullet holes in the windshield, behind the cockpit, as Twisted Metal 1 has them:
+ * 2 under half of the car's health, 3 under 30%, 6 under 10%. The pictures are the renderer's (Psyz_VideoSetTextureHD, slots 11-14, one a view): the quads name texels
  * of a 16-bit texture page the battle never draws from. This machine's drawing only.
  *
  * Other shapes: the picture is stretched with the view up to 16:9's third; past that (the halves of a split) it keeps
@@ -12,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <SDL3/SDL.h>
 #include <psyz/video.h>
 #include "runtime/runtime.h"
 #include "mods/mods.h"
@@ -26,10 +28,11 @@ int humans_of_slot(int L);               /* humans.c: view -> human */
 int mod_cars_human_car(int h);           /* mod_cars.c */
 int mod_car_index(int number);
 
-enum { CELL = 512, WHEEL_Y = 244, HD_SLOT = 11, VIEW_W = 320, VIEW_H = 240, DASH_Y = 160, TURN = 28 };
+enum { HOLES = 6, HOLE_X = 336, HOLE_LEFT = 20, HOLE_TOP = 50, HOLE_W = 294, HOLE_H = 104, /* (where the holes may be) */
+       CELL = 512, WHEEL_Y = 244, HD_SLOT = 11, VIEW_W = 320, VIEW_H = 240, DASH_Y = 160, TURN = 28 };
 #define STRETCH_MAX 1.34f
 #define STRETCH_MIN 0.66f
-static struct { int mod, generation, on, mirror, wheel_w, wheel_h, at_x, at_y; float turn; } cp[4] = {{-1}, {-1}, {-1}, {-1}};
+static struct { int mod, generation, on, mirror, wheel_w, wheel_h, hole_w, hole_h, holes, at_x, at_y; short hole[HOLES][2]; float turn; } cp[4] = {{-1}, {-1}, {-1}, {-1}};
 
 static void put_picture(uint8_t *cell, const Image *im, int x0, int y0)
 {
@@ -72,12 +75,17 @@ static void load(int view, int mod)
     Image im = image_load_bmp(path), wh = {0};
     snprintf(path, sizeof path, "%swheel.bmp", m->dir);
     if (m->cockpit > 1) wh = image_load_bmp(path);
+    snprintf(path, sizeof path, "%shole.bmp", m->dir);
+    Image ho = SDL_GetPathInfo(path, NULL) ? image_load_bmp(path) : (Image){0};
     uint8_t *cell = im.px && im.w == VIEW_W && im.h == VIEW_H ? calloc(CELL * CELL, 4) : NULL;
     if (cell) {
         put_picture(cell, &im, 0, 0);
         int wheel = wh.px && wh.w <= MOD_WHEEL_W && wh.h <= MOD_WHEEL_H;
         if (wheel) put_picture(cell, &wh, 0, WHEEL_Y);
         cp[view].wheel_w = wheel ? wh.w : 0, cp[view].wheel_h = wheel ? wh.h : 0;
+        int hole = ho.px && ho.w <= MOD_HOLE && ho.h <= MOD_HOLE;
+        if (hole) put_picture(cell, &ho, HOLE_X, 0);
+        cp[view].hole_w = hole ? ho.w : 0, cp[view].hole_h = hole ? ho.h : 0, cp[view].holes = 0;
         cp[view].mirror = has_mirror(cell);
         cp[view].at_x = m->wheel_at[0], cp[view].at_y = m->wheel_at[1];
         cp[view].on = Psyz_VideoSetTextureHD(HD_SLOT + view, 64 * view, 256, -1, 0, 0, 256, 256, cell, CELL, CELL);
@@ -86,6 +94,31 @@ static void load(int view, int mod)
     free(cell);
     image_free(&im);
     image_free(&wh);
+    image_free(&ho);
+}
+/* how many holes the windshield has; their places are picked when the first ones come (this PC's drawing only: never the
+ * game's random numbers), and a healed car has none */
+static int holes_of(int view, uint32_t car)
+{
+    int hp = (int32_t)mem_r32(&M.cpu, car + 0x1F0), full = (int16_t)mem_r16(&M.cpu, car + 0x186);
+    int pct = full > 0 && hp > 0 ? hp * 100 / full : 100, n = pct < 10 ? HOLES : pct < 30 ? 3 : pct < 50 ? 2 : 0;
+    if (n && !cp[view].holes) {
+        static uint32_t r;
+        if (!r) r = (uint32_t)SDL_GetTicks() | 1;
+        for (int i = 0; i < HOLES; i++) {
+            for (int tries = 0; tries < 20; tries++) { /* (apart from the ones before it) */
+                int at[2], near = 0;
+                for (int k = 0; k < 2; k++) {
+                    r ^= r << 13, r ^= r >> 17, r ^= r << 5;
+                    at[k] = (k ? HOLE_TOP : HOLE_LEFT) + (int)(r % (uint32_t)(k ? HOLE_H : HOLE_W));
+                }
+                for (int j = 0; j < i; j++) near |= abs(at[0] - cp[view].hole[j][0]) < 20 && abs(at[1] - cp[view].hole[j][1]) < 20;
+                cp[view].hole[i][0] = (short)at[0], cp[view].hole[i][1] = (short)at[1];
+                if (!near) break;
+            }
+        }
+    }
+    return cp[view].holes = n;
 }
 
 /* a quad of the view's picture at the front of the frame (rec: order table +0, packets +8, their end +0xC) */
@@ -136,4 +169,10 @@ void cockpit_draw(int view, uint32_t rec, uint32_t car) /* four.c, after the vie
     const float x[4] = {-x0 * kx, (VIEW_W - x0) * kx, -x0 * kx, (VIEW_W - x0) * kx};
     const float y[4] = {-y0 * ky, -y0 * ky, (VIEW_H - y0) * ky, (VIEW_H - y0) * ky};
     quad(rec, view, x, y, 0, 0, VIEW_W / 2, VIEW_H / 2);
+    for (int k = cp[view].hole_w ? holes_of(view, car) - 1 : -1; k >= 0; k--) { /* (put last: drawn first, behind the dashboard) */
+        float l = (cp[view].hole[k][0] - x0) * kx, t = (cp[view].hole[k][1] - y0) * ky;
+        float w = cp[view].hole_w * kx, h1 = cp[view].hole_h * ky;
+        const float hx[4] = {l, l + w, l, l + w}, hy[4] = {t, t, t + h1, t + h1};
+        quad(rec, view, hx, hy, HOLE_X / 2, 0, (HOLE_X + cp[view].hole_w) / 2, cp[view].hole_h / 2);
+    }
 }

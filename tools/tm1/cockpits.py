@@ -100,3 +100,29 @@ def cockpit(tm1, kind):
                 bars[y][x] = c
                 bars[y][227 - x] = c
     return bmp(view), bmp(bright(bars)), HARLEY_AT
+
+
+def hole(tm1):
+    """hole.bmp: a bullet hole in the windshield, from the dashboard's small pictures (object 1260, its eighth part; every
+    arena file has them, the Warehouse's read here)"""
+    import car_model
+    import tm1_disc
+    data = tm1('UADMD/WH1.DMD')
+    dmd, pictures, icons = tm1_disc.Dmd(data), car_model.Tm1Tms(tm1('UADMD/WH1.TMS')), []
+    for root in dmd.roots:
+        dmd.walk(root, lambda o, _: icons.append(o) if dmd.kind(o) == 1260 else None)
+    _, _, prims = car_model.Tm1Reader(data).mesh_raw(dmd.children(icons[0])[7])
+    _, _, _, count, colors, _ = car_model.prim_fields(prims[0])
+    words = struct.unpack_from('<%dI' % count, prims[0], 16 + 4 * colors)
+    us, vs, clut, page = [w & 255 for w in words], [w >> 8 & 255 for w in words], words[0] >> 16, words[1] >> 16
+    px, py = (page & 15) * 64, (page >> 4 & 1) * 256
+    im = pictures.images[pictures.image_at(0, px + min(us) // 4, py + min(vs), px + max(us) // 4, py + max(vs))]
+    palette = pictures.clut_at((clut & 63) * 16, clut >> 6, 16)
+    rows = []
+    for v in range(min(vs), max(vs) + 1):
+        row = []
+        for u in range(min(us), max(us) + 1):
+            word = struct.unpack_from('<H', im['pix'], 2 * ((v + py - im['y']) * im['w'] + (u // 4 + px - im['x'])))[0]
+            row.append(color(palette[word >> 4 * (u & 3) & 15]))
+        rows.append(row)
+    return bmp(rows)

@@ -196,6 +196,8 @@ def cockpit(src, out, kind):
         return ''
     write(out, 'cockpit.bmp', c[0])
     write(out, 'wheel.bmp', c[1])
+    if kind != 80:  # (a motorcycle has no windshield)
+        write(out, 'hole.bmp', cockpits.hole(src.tm1))
     return 'wheel_at = %d, %d\n' % c[2]
 
 

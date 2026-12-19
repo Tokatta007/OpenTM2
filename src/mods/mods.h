@@ -54,7 +54,7 @@ typedef struct {
                                              * length (model units, its +y): the turntable spins it about its own middle */
 } ModStats;
 
-enum { MOD_WHEEL_W = 320, MOD_WHEEL_H = 260 }; /* (wheel.bmp, at most) */
+enum { MOD_WHEEL_W = 320, MOD_WHEEL_H = 260, MOD_HOLE = 32 }; /* (wheel.bmp, hole.bmp, at most) */
 typedef struct {
     char dir[600];       /* its folder, with a slash at the end */
     int kind;             /* MOD_* (its kind's folder) */

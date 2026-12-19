@@ -470,8 +470,10 @@ static void check_cockpit(Mod *m, const Ini *ini, const char *sec) /* (optional:
         if (sscanf(at, "%d , %d", &x, &y) == 2 && x >= 0 && x <= 320 && y >= 0 && y <= 320) m->wheel_at[0] = (short)x, m->wheel_at[1] = (short)y;
         else problem(m, "[%s] wheel_at = %s: x, y, 0 to 320", sec, at);
     }
-    if (file_size(m, "wheel.bmp") < 0) return;
     int w, h;
+    if (file_size(m, "hole.bmp") >= 0 && bmp_size(m, "hole.bmp", &w, &h) && (w > MOD_HOLE || h > MOD_HOLE || (w & 1) || (h & 1)))
+        problem(m, "hole.bmp is %d x %d: at most %d x %d, even", w, h, MOD_HOLE, MOD_HOLE);
+    if (file_size(m, "wheel.bmp") < 0) return;
     if (!bmp_size(m, "wheel.bmp", &w, &h)) return;
     if (w > MOD_WHEEL_W || h > MOD_WHEEL_H || (w & 1) || (h & 1)) problem(m, "wheel.bmp is %d x %d: at most %d x %d, even", w, h, MOD_WHEEL_W, MOD_WHEEL_H);
     m->cockpit = 2;
