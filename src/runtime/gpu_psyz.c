@@ -508,6 +508,8 @@ void gpu_psyz_present(void) /* vplus/interp.c (uncapped): what was drawn, shown 
 static void vblank(void)
 {
     flush();
+    extern int rt_unseen; /* main.c: a spectator catching up: ten pictures a second are enough for its notice */
+    if (rt_unseen && SDL_GetTicksNS() - gpu_last_present_ns < 100000000ull) return;
     resolution_vblank();
     if (display.rgb24) {
         show_rgb24();

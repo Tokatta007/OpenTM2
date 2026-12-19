@@ -20,7 +20,8 @@ enum {
     LOBBY_CHAT_LINES = 32,
 };
 enum { LOBBY_CONNECTING, LOBBY_IN, LOBBY_REFUSED_BUILD, LOBBY_REFUSED_FULL, LOBBY_REFUSED_BANNED, LOBBY_LOST, LOBBY_KICKED,
-       LOBBY_REFUSED_PASSWORD, LOBBY_REFUSED_OWNS /* (a pool's free dedicated server: this machine hosts another one) */ };
+       LOBBY_REFUSED_PASSWORD, LOBBY_REFUSED_OWNS /* (a pool's free dedicated server: this machine hosts another one) */,
+       LOBBY_REFUSED_SPECTATORS /* (asked in to spectate: no spectator slot free, or the host has none) */ };
 
 typedef struct {
     char name[LOBBY_NAME];
@@ -47,6 +48,8 @@ typedef struct {
                          * start (no car); some (split screen), each one's car parked out from every round's start
                          * (LobbyStart.spec): no team, not on the scoreboard, never back (the user's 2026-11-25) */
     uint8_t assist;     /* its High Ping Assist on (Options > Online): with a high ping, its ping shown blue */
+    char spec[LOBBY_NAME]; /* a spectator's machine (node SES_SPEC_FIRST..; count 0: no player): its name */
+    uint8_t spec_id[8];    /* ... its profile online (all 0: a guest) */
 } LobbyMachine;
 /* every one of a machine's players spectating: the machine watches, in no match's start */
 static inline int lobby_machine_watches(const LobbyMachine *m)
@@ -93,6 +96,7 @@ typedef struct {
     uint32_t starts;                     /* matches started: a new value = L_START arrived, `start` holds it */
     uint8_t match_on;                    /* the host is in a match (a machine waiting to come back: over, the lobby) */
     int8_t owner;                        /* a dedicated server's: the machine in charge (-1 none; lobby_set_dedicated) */
+    uint8_t spec_slots;                  /* the spectators' slots (the host's setting, 0..SES_SPECTATORS_MAX) */
     LobbyStart start;
 } LobbyView;
 
@@ -116,6 +120,15 @@ void lobby_free(Lobby *l);
 /* each frame (menus, and while a match waits): the packets in (the match's to its handler), the lobby's out */
 void lobby_poll(Lobby *l, uint32_t now_ms);
 int lobby_status(const Lobby *l);
+/* Spectators (docs: net/spectate.h): a machine that only watches, on a slot of its own (not one of the players' room).
+ * lobby_set_spectator: right after lobby_join, this machine asks in as one; lobby_set_spec_slots: (host) how many. */
+void lobby_set_spectator(Lobby *l);
+int lobby_spectator(const Lobby *l);
+void lobby_set_spec_slots(Lobby *l, int n);
+int lobby_spectators(const Lobby *l); /* the spectators there now */
+/* node n's name as the others see it: its first player's, or the spectator's (NULL: nobody's) */
+const char *lobby_node_name(const Lobby *l, int n);
+int lobby_rel_pending(const Lobby *l, int node); /* its messages not acked yet (net/spectate.c's pace) */
 void lobby_set_assist(Lobby *l, int on); /* this machine's High Ping Assist setting, told to the others */
 int lobby_node(const Lobby *l);          /* this machine's node (-1 before it is in) */
 void lobby_ban(Lobby *l, int node);      /* (host) removed and kept out 3 hours (this server's run); lobby_kick: removed only */
@@ -152,7 +165,8 @@ void lobby_owner_reply(Lobby *l, const void *data, int len); /* (host) to the ow
                                                               * (the UI's packing; the owner's lobby_owner_take) */
 void lobby_set_server_name(Lobby *l, const char *name); /* (host) the server's name, as every machine sees it */
 /* messages of other modules (net/lobby_mods.c) on the lobby's reliable channel: first byte LOBBY_EXT_FIRST.. */
-enum { LOBBY_EXT_FIRST = 64 };
+enum { LOBBY_SPEC = 48, /* (net/spectate.c's: lobby_on_spec) */ LOBBY_EXT_FIRST = 64 };
+void lobby_on_spec(Lobby *l, void (*fn)(void *ctx, int from, const uint8_t *data, int len), void *ctx);
 void lobby_on_ext(Lobby *l, void (*fn)(void *ctx, int from, const uint8_t *data, int len), void *ctx);
 void lobby_ext_send(Lobby *l, int to, const void *data, int len);
 /* (host) */
@@ -215,6 +229,7 @@ typedef struct {
                                          * Survival with Ranked off), 1 Ranked, 2 Unranked */
     uint8_t pool;                       /* (set by the lobby, lobby_set_pool) a dedicated server of the shared pool: 2 free
                                          * (nobody on it), 1 in use; 0 any other server */
+    uint8_t spectators, spec_slots;     /* (set by the lobby) the spectators there, and the slots for them */
 } LobbyListing;
 void lobby_set_listing(Lobby *l, const LobbyListing *info); /* (host) what the LAN browser shows; players kept by the lobby */
 /* a private server's password (LOBBY_PASSWORD - 1 letters at most; "" none): the host's, needed to join it (else

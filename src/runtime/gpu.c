@@ -886,6 +886,8 @@ void gpu_dma(uint32_t madr, uint32_t bcr, uint32_t chcr)
 }
 static void gpu_dma_inner(uint32_t madr, uint32_t bcr, uint32_t chcr)
 {
+    extern int rt_unseen; /* main.c */
+    if (rt_unseen && ((chcr >> 9) & 3) == 2) return; /* (a frame nobody sees: its drawing list left out) */
     uint32_t a = madr & (GUEST_RAM_BYTES - 4);
     uint32_t mode = (chcr >> 9) & 3;
     if (mode == 2) { /* linked list (ordering table) */

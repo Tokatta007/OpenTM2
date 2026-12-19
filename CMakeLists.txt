@@ -207,6 +207,7 @@ add_executable(tm2pc
     src/net/upnp.c
     src/net/conntest.c
     src/net/lobby_mods.c
+    src/net/spectate.c
     src/net/friends.c
     src/net/discord.c
     src/net/voice.c

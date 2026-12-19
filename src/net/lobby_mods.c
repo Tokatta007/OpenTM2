@@ -609,10 +609,29 @@ void lobby_mods_frame(void)
     if (up_pending && !netplay_in_match()) up_list_now();
     const LobbyView *v = lobby_view(bound);
     int me = lobby_node(bound);
-    for (int n = 0; n < SES_MAX_NODES; n++) {
+    /* while a match is on, the files to machines coming in (a spectator's, a drop-in's) slow enough that the players never
+     * feel them: MATCH_RATE in all, a few pieces on their way. In the lobby: as fast as they go */
+    enum { MATCH_RATE = 64000 };
+    static uint64_t last_ms;
+    static int32_t have;
+    static int turn;
+    uint64_t now = SDL_GetTicks();
+    int match = netplay_in_match();
+    have += (int32_t)((now - last_ms > 250 ? 250 : now - last_ms) * MATCH_RATE / 1000);
+    if (have > PART_BYTES) have = PART_BYTES;
+    last_ms = now;
+    for (int i = 0; i < SES_MAX_NODES; i++) {
+        int n = (turn + i) % SES_MAX_NODES; /* (each in turn) */
         if (n == me || !v->m[n].present) { serve[n].listed = 0; memset(&serve[n].want, 0, sizeof serve[n].want); serve[n].mod = -1; continue; }
         if (!serve[n].listed) { send_list(n); serve[n].listed = 1; }
-        if (mask_any(&serve[n].want)) serve_one(n);
+        if (!mask_any(&serve[n].want)) continue;
+        if (match) {
+            if (have < PART_BYTES || lobby_rel_pending(bound, n) > 24) continue;
+            have -= PART_BYTES;
+            turn = n + 1;
+            i = SES_MAX_NODES; /* (one piece a frame) */
+        }
+        serve_one(n);
     }
 }
 int lobby_mods_count(void) { return list_n; }

@@ -395,6 +395,7 @@ void rt_frame_boundary(void)
 
 unsigned long long rt_vblanks_now(void) { return (unsigned long long)M.vblanks; } /* (tests: gpu_psyz.c's logs) */
 int rt_fast_forward; /* vplus/killcam.c: photo mode rewind seeking: the frames as fast as they run */
+int rt_unseen;       /* vplus/replay.c: a spectator catching up: nothing drawn, a picture shown now and then (its notice) */
 int rt_speed = 100;  /* vplus/replay.c: a replay's speed (percent: 50, 100, 200, 400) */
 void rt_pace_wait(void);
 void rt_pace_vblank(void)

@@ -12,6 +12,7 @@ enum { R_SLOT = 1, R_NODE = 2, R_STATE = 3, R_JOIN = 4, R_CHAT = 5, R_VOTE_START
 /* (host) a late machine: the host decides its inputs (its last input repeated: host_fill) at once with Laggy players: PLAY
  * ON (the default, ses_set_fill_ms 0), after this long with a wait given, never with WAIT (-1). TM2PC_NET_NO_FILL=1: never */
 enum { FILL_MS = 150 };
+enum { SPEC_EVERY_MS = 50 }; /* a spectator's packets, each way: one each */
 enum { BASE_MAX = 131072 }; /* a machine's base (ses_send_base): the game's block hashes of its own state */
 enum { RUN_MAX = 32, ACKS_MAX = 128, ACK_QUEUE = 1024, HOLD_MAX = 256, CHUNK = 1000, RTO_MS = 150, RTO_MAX = 1500,
        PACKET_MAX = 1400, PEND_MAX = 128,
@@ -64,6 +65,7 @@ typedef struct {
     uint16_t cwnd, ssthresh, cwnd_acc; /* its reliable messages in flight at most (0: not started, CWND_START), the slow
                                         * start's end, the acks toward the next one more */
     uint32_t cut_ms;               /* (the window last halved: once a round trip) */
+    uint32_t last_ms;              /* the last packet sent to it (a spectator's: SPEC_EVERY_MS) */
     uint32_t voice_ms;             /* (host) its last voice frame (the 8 speakers at once) */
     uint32_t kick_ms;              /* (host) removed then (gone a moment later, once told) */
     uint32_t load_ms;              /* (host) no input of its own yet (loading the match) since then (0: in, or not looked) */
@@ -442,7 +444,7 @@ static void handle_rel(Session *s, int from, const uint8_t *m, int len, uint32_t
         s->vote.result = -1;
         uint8_t zero[SES_VOTE_MAX] = {0};
         if (s->ev.vote) s->ev.vote(s->ev.ctx, s->vote.round, s->vote.n, s->vote.options, zero, -1, seconds);
-    } else if (kind == R_VOTE && len >= 4 && s->host == s->node) {
+    } else if (kind == R_VOTE && len >= 4 && s->host == s->node && from < SES_SPEC_FIRST) {
         int round = (int)g16(&q), choice = (int)g8(&q);
         if (round == s->vote.round && s->vote.result < 0 && choice < s->vote.n) s->vote.choice[from] = (int8_t)choice;
     } else if (kind == R_VOTE_TALLY && len >= 5) {
@@ -453,7 +455,7 @@ static void handle_rel(Session *s, int from, const uint8_t *m, int len, uint32_t
         int result = (int8_t)g8(&q), left = (int)g8(&q);
         if (round == s->vote.round) s->vote.result = result;
         if (s->ev.vote) s->ev.vote(s->ev.ctx, round, n, s->vote.options, counts, result, left);
-    } else if (kind == R_KICK_VOTE && len >= 2 && s->host == s->node) {
+    } else if (kind == R_KICK_VOTE && len >= 2 && s->host == s->node && from < SES_SPEC_FIRST) {
         int target = (int)g8(&q);
         if (kick_begin(s, target, now_ms)) s->kick.yes |= 1u << from;
     } else if (kind == R_KICK_STATE && len >= 5) {
@@ -652,7 +654,7 @@ static void node_left(Session *s, int n, uint32_t now_ms)
     s->next_host = -1;
     for (int pass = 0; pass < 2 && next < 0; pass++)
         for (int o = 0; o < SES_MAX_NODES; o++)
-            if (o != n && (o == s->node || s->peer[o].present) && (pass || !((s->watchers >> o) & 1))) { next = o; break; }
+            if (o != n && (o == s->node || s->peer[o].present) && (pass || (o < SES_SPEC_FIRST && !((s->watchers >> o) & 1)))) { next = o; break; }
     if (next < 0) next = s->node;
     s->host = next;
     s->st.migrations++;
@@ -695,9 +697,9 @@ void ses_receive(Session *s, int from, const void *data, int len, uint32_t now_m
         int32_t its_now = (int32_t)g32(&q);
         uint32_t its_ts = g32(&q), echo = g32(&q), held = g16(&q);
         uint64_t away = g32(&q);
-        away |= (uint64_t)g8(&q) << 32; /* (2 bits a machine, 17 of them) */
+        away |= (uint64_t)g8(&q) << 32; /* (2 bits a machine, the 17 of players: a spectator's never in a match) */
         uint32_t fills = g32(&q);
-        if (is_host) p->away = (int)(away >> (2 * from)) & 3; /* (a machine: its own) */
+        if (is_host) p->away = from >= SES_SPEC_FIRST ? 0 : (int)(away >> (2 * from)) & 3; /* (a machine: its own) */
         else if (from == s->host) s->away_all = away;         /* (the host: everyone's) */
         p->echo_ts = its_ts;
         p->echo_at = now_ms;
@@ -751,7 +753,7 @@ void ses_receive(Session *s, int from, const void *data, int len, uint32_t now_m
         int n = (int)g16(&q);
         if (n > end - q || speaker < 0 || speaker >= SES_MAX_NODES || speaker == s->node) return;
         if (is_host) { /* a speaker more only while fewer than 8 talk */
-            if (speaker != from) return;
+            if (speaker != from || from >= SES_SPEC_FIRST) return;
             if ((!p->voice_ms || now_ms - p->voice_ms > 300)) {
                 int talking = s->voice_ms && now_ms - s->voice_ms <= 300;
                 for (int o = 0; o < SES_MAX_NODES; o++)
@@ -762,7 +764,7 @@ void ses_receive(Session *s, int from, const void *data, int len, uint32_t now_m
             uint8_t pkt[PACKET_MAX], *w = head(s, pkt, P_VOICE, s->node);
             if (5 + n > PACKET_MAX - 4) return;
             memcpy(w, frame, (size_t)(5 + n));
-            for (int o = 0; o < SES_MAX_NODES; o++) /* to everyone else, as it came */
+            for (int o = 0; o < SES_SPEC_FIRST; o++) /* to everyone else playing, as it came */
                 if (o != s->node && o != from && s->peer[o].present) s->net.send(s->net.ctx, o, pkt, (int)(w - pkt) + 5 + n);
         }
         if (s->voice) s->voice(s->voice_ctx, speaker, seq, q, n);
@@ -936,7 +938,7 @@ int ses_step(Session *s, const RbInput local[RB_MAX_SLOTS], uint32_t now_ms)
             uint8_t counts[SES_VOTE_MAX] = {0};
             int voters = 0, voted = 0;
             for (int n = 0; n < SES_MAX_NODES; n++) {
-                if (n != s->node && !s->peer[n].present) continue;
+                if ((n != s->node && !s->peer[n].present) || n >= SES_SPEC_FIRST) continue; /* (a spectator: no vote) */
                 voters++;
                 if (s->vote.choice[n] >= 0) { voted++; counts[s->vote.choice[n]]++; }
             }
@@ -958,7 +960,7 @@ int ses_step(Session *s, const RbInput local[RB_MAX_SLOTS], uint32_t now_ms)
         if (s->kick.target >= 0) { /* the kick vote: more than half of the others (the target not counted) */
             int others = 0, yes = 0;
             for (int n = 0; n < SES_MAX_NODES; n++) {
-                if (n == s->kick.target || (n == s->node ? s->no_player : !s->peer[n].present)) continue; /* (a dedicated server: no vote) */
+                if (n == s->kick.target || n >= SES_SPEC_FIRST || (n == s->node ? s->no_player : !s->peer[n].present)) continue; /* (a dedicated server: no vote) */
                 others++;
                 yes += (int)((s->kick.yes >> n) & 1);
             }
@@ -1046,9 +1048,9 @@ static void send_to(Session *s, int to, uint32_t now_ms)
     q = p32(q, now_ms ? now_ms : 1); /* (the ping: our clock, its clock back and how long we held it) */
     q = p32(q, p->echo_ts);
     q = p16(q, p->echo_ts ? (now_ms - p->echo_at > 0xFFFF ? 0xFFFF : now_ms - p->echo_at) : 0);
-    uint64_t away = (uint64_t)(s->away_self & 3) << (2 * s->node); /* (what each machine is doing: the host tells all) */
+    uint64_t away = s->node >= SES_SPEC_FIRST ? 0 : (uint64_t)(s->away_self & 3) << (2 * s->node); /* (what each machine is doing: the host tells all) */
     if (s->host == s->node)
-        for (int n = 0; n < SES_MAX_NODES; n++) if (n != s->node && s->peer[n].present) away |= (uint64_t)(s->peer[n].away & 3) << (2 * n);
+        for (int n = 0; n < SES_SPEC_FIRST; n++) if (n != s->node && s->peer[n].present) away |= (uint64_t)(s->peer[n].away & 3) << (2 * n);
     q = p32(q, (uint32_t)away);
     q = p8(q, (uint32_t)(away >> 32));
     q = p32(q, s->host == s->node ? p->fill_sent : 0); /* (host: the R_FILLs sent to it so far) */
@@ -1101,7 +1103,10 @@ void ses_send(Session *s, uint32_t now_ms)
     if (s->host == s->node) {
         for (int n = 0; n < SES_MAX_NODES; n++) {
             if (n != s->node && s->peer[n].present && s->peer[n].state_due) send_state(s, n, now_ms); /* (held: now?) */
-            if (n != s->node && s->peer[n].present) send_to(s, n, now_ms);
+            if (n == s->node || !s->peer[n].present) continue;
+            if (n >= SES_SPEC_FIRST && now_ms - s->peer[n].last_ms < SPEC_EVERY_MS) continue; /* (20 packets a second do) */
+            s->peer[n].last_ms = now_ms;
+            send_to(s, n, now_ms);
         }
         /* the hashes the machines sent, against the host's own: a difference -> the host's state to that machine */
         for (int k = 0; k < s->pend_n;) {
@@ -1144,6 +1149,8 @@ void ses_send(Session *s, uint32_t now_ms)
             s->pend[k] = s->pend[--s->pend_n];
         }
     } else if (s->peer[s->host].present && !s->kicked) {
+        if (s->node >= SES_SPEC_FIRST && now_ms - s->peer[s->host].last_ms < SPEC_EVERY_MS) return;
+        s->peer[s->host].last_ms = now_ms;
         send_to(s, s->host, now_ms);
         if (s->ready) /* the hashes of the steps final here */
             for (uint32_t sum; s->next_hash - 1 <= s->host_has && rb_checksum(s->rb, s->next_hash, &sum);
@@ -1168,7 +1175,7 @@ int ses_checksum(const Session *s, int32_t step, uint32_t *out)
 /* (host) the server to machine n: every machine told (R_NEXT_HOST); when this one then leaves, n takes over (node_left) */
 void ses_hand_over(Session *s, int n)
 {
-    if (s->host != s->node || n < 0 || n >= SES_MAX_NODES || n == s->node || !s->peer[n].present) return;
+    if (s->host != s->node || n < 0 || n >= SES_SPEC_FIRST || n == s->node || !s->peer[n].present) return;
     uint8_t m[2] = {R_NEXT_HOST, (uint8_t)n};
     for (int o = 0; o < SES_MAX_NODES; o++) if (o != s->node && s->peer[o].present) rel_send(s, o, m, 2);
     s->next_host = n;
@@ -1190,7 +1197,7 @@ int ses_away(const Session *s, int node)
     if (node < 0 || node >= SES_MAX_NODES) return 0;
     if (node == s->node) return s->away_self;
     if (s->host == s->node) return s->peer[node].present ? s->peer[node].away : 0;
-    return (int)(s->away_all >> (2 * node)) & 3;
+    return node >= SES_SPEC_FIRST ? 0 : (int)(s->away_all >> (2 * node)) & 3;
 }
 
 void ses_chat(Session *s, const char *text)
@@ -1276,9 +1283,9 @@ void ses_send_voice(Session *s, uint16_t seq, const uint8_t *data, int len, uint
             if (talking >= SES_VOICE_TALKERS) return;
         }
         s->voice_ms = now_ms ? now_ms : 1;
-        for (int o = 0; o < SES_MAX_NODES; o++)
+        for (int o = 0; o < SES_SPEC_FIRST; o++)
             if (o != s->node && s->peer[o].present) s->net.send(s->net.ctx, o, pkt, n);
-    } else if (s->peer[s->host].present) s->net.send(s->net.ctx, s->host, pkt, n);
+    } else if (s->peer[s->host].present && s->node < SES_SPEC_FIRST) s->net.send(s->net.ctx, s->host, pkt, n);
 }
 
 int ses_host(const Session *s) { return s->host; }

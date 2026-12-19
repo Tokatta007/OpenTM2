@@ -41,6 +41,12 @@ The port's rules that read "online" read the replay's flag instead while one pla
 Checked against the recorded cars' hash every second (the kill cam's check): a replay that parts shows a note and stops
 there rather than playing a different match.
 
+## Live (spectators)
+
+The same recording, sent as it is made (`src/net/spectate.c`), and the same playback, fed as it comes: an 'S' chunk (the
+settings a battle loads from), the battle's start, then the frames in small blocks. See `docs/NETWORK_MENUS.md`,
+Spectators.
+
 ## Order
 
 1. The recorder (no effect on play), the file, the two settings.
