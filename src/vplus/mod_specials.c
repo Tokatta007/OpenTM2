@@ -184,7 +184,63 @@ void gpu_vram_read_bank(int bank, int x, int y, int w, int h, uint16_t *p); /* r
 int vp_round_frames(void); /* vplus/fixes.c */
 static int test_on = -1, log_on; /* (tests: TM2PC_TEST_SPECIAL_FIRE, TM2PC_SPECIALS_LOG) */
 static struct { uint8_t have, green; int32_t group; uint16_t own[256], tint[256]; } pal[SLOTS];
+static uint16_t green_of(uint16_t c);
 static int slot_group(int s) { return car_groups() ? (int)mem_r32(&M.cpu, car_groups() + 4u * (uint32_t)s) : -1; }
+/* the car's other pictures' palettes (its file has several, each its own: TM1's Warthog's doors, wheels, glass), of its
+ * solid polygons; its glows, flames, and shadow keep their colors. Only in the car's own bank: in the PS1's VRAM itself a
+ * picture may be the arena's or another car's */
+enum { PALS_MAX = 12 };
+void vp_car_clut_put(const uint16_t *pal, int x, int y, int bank, int n); /* vplus/fixes.c */
+static struct { int32_t n; struct { int16_t x, y, n; uint16_t own[256], tint[256]; } p[PALS_MAX]; } pals[SLOTS];
+static void pals_add(int s, int bank, uint32_t clut, uint32_t tpage, int bx, int by)
+{
+    int x = (int)(clut & 0x3F) * 16, y = (int)(clut >> 6) & 0x1FF, n = (tpage >> 7 & 3) == 0 ? 16 : 256;
+    if ((int)(tpage >> 9 & 0x7F) != bank || (tpage >> 7 & 3) > 1 || x + n > 1024 || (x == bx && y == by)) return;
+    int k = pals[s].n;
+    for (int i = 0; i < k; i++) if (pals[s].p[i].x == x && pals[s].p[i].y == y) return;
+    if (k >= PALS_MAX) return;
+    pals[s].p[k].x = (int16_t)x, pals[s].p[k].y = (int16_t)y, pals[s].p[k].n = (int16_t)n;
+    gpu_vram_read_bank(bank, x, y, n, 1, pals[s].p[k].own);
+    for (int i = 0; i < n; i++) pals[s].p[k].tint[i] = green_of(pals[s].p[k].own[i]);
+    pals[s].n = k + 1;
+}
+/* the car's model tree (the game's nodes: tools/tm1/car_model.py Tm2Reader), its meshes' palettes */
+static void pals_walk(int s, uint32_t node, int bank, int bx, int by, int depth)
+{
+    if (!in_ram(node) || (node & 3) || depth > 24) return;
+    int op = mem_r8(&M.cpu, node) & 0x7F, id = mem_r16(&M.cpu, node + 2);
+    if (op == 9 && id && (id & 15) == 6) return; /* (the turbo flames) */
+    if (op == 0) {
+        uint32_t p = mem_r32(&M.cpu, node + 0xC), count = mem_r32(&M.cpu, node + 0x10);
+        for (; count && count < 4096 && in_ram(p); count--) {
+            uint32_t words = mem_r8(&M.cpu, p + 2), colors = mem_r8(&M.cpu, p + 1), uv = p + 16 + 4 * colors;
+            if ((mem_r8(&M.cpu, p) & 0x7F) && !(colors && (mem_r8(&M.cpu, p + 19) & 2)))
+                pals_add(s, bank, mem_r32(&M.cpu, uv) >> 16, mem_r32(&M.cpu, uv + 4) >> 16, bx, by);
+            if (!words) return;
+            p += 4 * words;
+        }
+        return;
+    }
+    if (op == 2) {
+        uint32_t n = mem_r32(&M.cpu, node + 0x10);
+        for (uint32_t i = 0; i < n && n < 16; i++) {
+            uint32_t r = mem_r32(&M.cpu, node + 0x14 + 4 * i);
+            if (in_ram(r)) pals_walk(s, mem_r32(&M.cpu, r + 8), bank, bx, by, depth + 1);
+        }
+        return;
+    }
+    uint32_t n, at;
+    switch (op) {
+    case 1: n = mem_r8(&M.cpu, node + 0x14), at = 0x18; break;
+    case 3: n = mem_r8(&M.cpu, node + 0x0B), at = 0x20; break;
+    case 4: n = mem_r8(&M.cpu, node + 0x12), at = 0x14; break;
+    case 5: n = mem_r8(&M.cpu, node + 0x26), at = 0x28; break;
+    case 9: n = mem_r8(&M.cpu, node + 6), at = 0x10; break;
+    case 12: n = mem_r16(&M.cpu, node + 6), at = 8; break;
+    default: return;
+    }
+    for (uint32_t i = 0; i < n && n < 64; i++) pals_walk(s, mem_r32(&M.cpu, node + at + 4 * i), bank, bx, by, depth + 1);
+}
 static uint16_t green_of(uint16_t c)
 {
     if (!(c & 0x7FFF)) return c; /* (see-through) */
@@ -202,8 +258,13 @@ static void tint_on(int s)
         gpu_vram_read_bank(bank, x, y, 256, 1, pal[s].own);
         for (int i = 0; i < 256; i++) pal[s].tint[i] = green_of(pal[s].own[i]);
         pal[s].have = 1, pal[s].group = group;
+        uint32_t obj = car_slot_object(s);
+        pals[s].n = 0;
+        if (bank && in_ram(obj)) pals_walk(s, mem_r32(&M.cpu, obj + 0x11C), bank, x, y, 0);
+        if (log_on) fprintf(stderr, "specials: slot %d %d more palettes\n", s, pals[s].n);
     }
     vp_car_body_clut_put(pal[s].tint, group);
+    for (int i = 0; i < pals[s].n; i++) vp_car_clut_put(pals[s].p[i].tint, pals[s].p[i].x, pals[s].p[i].y, bank, pals[s].p[i].n);
     pal[s].green = 1;
 }
 static void tint_off(int s)
@@ -215,7 +276,10 @@ static void tint_off(int s)
     if (pal[s].group != slot_group(s) || !vp_car_body_clut(pal[s].group, &x, &y, &bank)) return;
     gpu_vram_read_bank(bank, x, y, 256, 1, now);
     int back = !memcmp(now, pal[s].tint, sizeof now);
-    if (back) vp_car_body_clut_put(pal[s].own, pal[s].group);
+    if (back) {
+        vp_car_body_clut_put(pal[s].own, pal[s].group);
+        for (int i = 0; i < pals[s].n; i++) vp_car_clut_put(pals[s].p[i].own, pals[s].p[i].x, pals[s].p[i].y, bank, pals[s].p[i].n);
+    }
     if (log_on) fprintf(stderr, "specials: frame %d slot %d green off (%s)\n", vp_round_frames(), s, back ? "its own colors back" : "not ours: left");
 }
 
@@ -1093,6 +1157,9 @@ void mod_specials_frame(void)
         for (char *e; t && *t && test_n < 16; t = *e ? e + 1 : e) test_at[test_n++] = (int)strtol(t, &e, 10);
     }
     if (vp_round_serial() != round_seen) mod_specials_reset();
+    static int poison_at = -2; /* (tests: TM2PC_TEST_POISON=N: player 1's car poisoned from the round's frame N, to see its green) */
+    if (poison_at == -2) poison_at = getenv("TM2PC_TEST_POISON") ? atoi(getenv("TM2PC_TEST_POISON")) : -1;
+    if (poison_at >= 0 && vp_round_frames() == poison_at && slot_of(HUMAN_REC(0), 1) >= 0) sp[slot_of(HUMAN_REC(0), 1)].slow = 2000;
     /* special_steps (Crimson Fury's laser, the user's: about 3 times a missile's speed): the game's own move, its hit
      * tests with it, run again for the shot (the game caps every shot at 150 a frame) */
     for (int i = 0; i < SHOTS_MAX; i++) {

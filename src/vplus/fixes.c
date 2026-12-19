@@ -7989,15 +7989,13 @@ int vp_car_body_clut(int group, int *px, int *py, int *pbank)
     *px = x, *py = y, *pbank = bank;
     return 1;
 }
-static int team_clut_upload(uint32_t pal, int group)
+static int clut_upload(uint32_t pal, int x, int y, int bank, int n)
 {
-    int x, y, bank;
-    if (!vp_car_body_clut(group, &x, &y, &bank)) return 0;
     uint32_t up = tex_load;
     const uint32_t rect = DM_TEXT + 0x3F0; /* a RECT: x, y, w, h */
     mem_w16(&M.cpu, rect, (uint16_t)x);
     mem_w16(&M.cpu, rect + 2, (uint16_t)y);
-    mem_w16(&M.cpu, rect + 4, 256);
+    mem_w16(&M.cpu, rect + 4, (uint16_t)n);
     mem_w16(&M.cpu, rect + 6, 1);
     if (bank) {
         guest_call(up, (uint32_t)bank, rect, pal, 0); /* portTexLoadImage: LoadImage into the bank */
@@ -8009,6 +8007,18 @@ static int team_clut_upload(uint32_t pal, int group)
     if (dbg < 0) dbg = getenv("TM2PC_TEAM_DEBUG") != NULL;
     if (dbg) fprintf(stderr, "team colors: palette over the car's own at %d,%d (bank %d)\n", x, y, bank);
     return 1;
+}
+static int team_clut_upload(uint32_t pal, int group)
+{
+    int x, y, bank;
+    return vp_car_body_clut(group, &x, &y, &bank) && clut_upload(pal, x, y, bank, 256);
+}
+/* another of its CLUTs (n colors at x, y in its bank) */
+void vp_car_clut_put(const uint16_t *pal, int x, int y, int bank, int n)
+{
+    const uint32_t buf = DM_TEXT + 0x400;
+    for (uint32_t i = 0; i < (uint32_t)n; i++) mem_w16(&M.cpu, buf + 2 * i, pal[i]);
+    clut_upload(buf, x, y, bank, n);
 }
 /* a load group's body CLUT written over (256 colors; vplus/mod_specials.c: a poisoned car's green) */
 int vp_car_body_clut_put(const uint16_t *pal, int group)
