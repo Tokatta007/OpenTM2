@@ -31,6 +31,7 @@
 #include "settings.h"
 #include "vplus.h"
 #include "hud_layout.h"
+#include "cockpit.h"
 #include "runtime/rebase_table.h"
 
 #define DIVIDER GA(0x80183EE8u)         /* hudSplitDivider */
@@ -820,7 +821,8 @@ void hudlay_vblank(void) /* the dividers away once no HUD is drawn */
 static float mir_fx = 1, mir_fy = 1;
 void hudlay_mirror(void)
 {
-    int raised = hudlay_adaptive() && !settings_video.hud_low_top;
+    int cockpit = cockpit_mirror(0); /* (a cockpit's own mirror: the game's place and size, stretched as the cockpit) */
+    int raised = hudlay_adaptive() && !settings_video.hud_low_top && !cockpit;
     int y = raised ? 7 : 20;
     mirror_dy = y - 20;
     const uint32_t row = RB_viewModeTable + 0x60u * 4;
@@ -828,7 +830,7 @@ void hudlay_mirror(void)
     if (!ow) { ow = (int32_t)mem_r32(&M.cpu, row + 0x18); oh = (int32_t)mem_r32(&M.cpu, row + 0x1C);
                ox = (int32_t)mem_r32(&M.cpu, row + 0x20); oH = (int32_t)mem_r32(&M.cpu, row + 0x08); }
     int mirror_mode(int p); /* mirrors.c: player 1's this round (the rear-view button: Full, Small, Off) */
-    float size = mirror_mode(0) == 2 ? 0.7f : 1.0f, wk = hudlay_wk();
+    float size = mirror_mode(0) == 2 && !cockpit ? 0.7f : 1.0f, wk = cockpit ? 1 : hudlay_wk();
     int32_t w = (int32_t)lrintf(ow * size / wk), h = (int32_t)lrintf(oh * size), x = ox + ow - w;
     int row_x_was = (int32_t)mem_r32(&M.cpu, row + 0x20); /* (the buffers' x were made from it) */
     if (ow > 0) {

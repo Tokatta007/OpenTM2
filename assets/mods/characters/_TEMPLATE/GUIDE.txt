@@ -36,6 +36,10 @@ Files
                      to draw: make them match its stats)
     plate.bmp        the car's picture in the match line-up, the lobby and the opponents page: 128 x 64, or larger
                      in the same shape
+    cockpit.bmp, wheel.bmp   (optional) the first person camera's cockpit (Select + Up): the whole view, 320 x 240,
+                     and the steering wheel with the hands, at most 320 x 260, both see-through where they are pure
+                     magenta (255, 0, 255). The wheel turns about its picture's middle; wheel_at = x, y in [character]
+                     says where that is in the cockpit (160, 230 unless set).
 
 Optional:
     carselect.dmd, carselect.tms     the car turning in car select, as a pair; without them car select turns

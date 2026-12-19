@@ -54,6 +54,7 @@ typedef struct {
                                              * length (model units, its +y): the turntable spins it about its own middle */
 } ModStats;
 
+enum { MOD_WHEEL_W = 320, MOD_WHEEL_H = 260 }; /* (wheel.bmp, at most) */
 typedef struct {
     char dir[600];       /* its folder, with a slash at the end */
     int kind;             /* MOD_* (its kind's folder) */
@@ -63,6 +64,8 @@ typedef struct {
     ModStats stats;       /* a character's own numbers (a skin: none, its car's; both: team_paint) */
     int scream;           /* a skin's or character's death scream: 0 its car's, 1 the male one, 2 the female one ([skin] or
                            * [character] scream = male / female; a character's scream.wav plays in its place) */
+    int cockpit;          /* a car's first person view (vplus/cockpit.c): 0 plain, 1 its cockpit.bmp, 2 its wheel.bmp too */
+    short wheel_at[2];    /* where the wheel's middle is in it */
     int ok;               /* passed every check */
     unsigned long long fingerprint; /* its allowed files' (mod_files.c): the same mod on every machine has the same */
     long bytes;           /* those files' size */

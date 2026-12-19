@@ -12,6 +12,7 @@
 #include <string.h>
 #include "runtime/runtime.h"
 #include "runtime/rebase_table.h"
+#include "cockpit.h"
 #include "vplus.h"
 #include "settings.h"
 #include "profile/profile.h"
@@ -618,6 +619,7 @@ void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the mai
     if (!mirror) wm_capture_gte(view);
     void hudstyle_world_marks(int view, uint32_t rec); /* (vplus/hud_styles.c: King of the Hill's box, in its world) */
     if (!mirror) hudstyle_world_marks(view, rec0);
+    if (!mirror && view >= 0 && view < 4) cockpit_draw(view, rec0, fp_car[view]); /* (first person: a mod car's cockpit) */
     if (port_config_on()) return; /* the port's C draws views 2..N (portViewsDraw) */
     if (view != 1 || ra < GA(0x800D1318u) || ra >= GA(0x800D1A08u) || four_views() < 3) return;
     four_radars(); /* after the world's step, before the HUDs */

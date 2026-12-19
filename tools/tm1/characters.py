@@ -25,6 +25,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import car_model  # noqa: E402
+import cockpits  # noqa: E402
 import media  # noqa: E402
 import team_paint  # noqa: E402
 import tm1_disc  # noqa: E402
@@ -188,6 +189,16 @@ def pictures(src, out, card, bio, portrait):
     write(out, 'ending.bmp', media.bmp(media.scale(media.tim_picture(src.tm1('UASCREEN/SCRNCALY.TIM')), 320, 240)))
 
 
+def cockpit(src, out, kind):
+    """its first person view's cockpit and wheel; its line for mod.ini"""
+    c = cockpits.cockpit(src.tm1, kind)
+    if not c:
+        return ''
+    write(out, 'cockpit.bmp', c[0])
+    write(out, 'wheel.bmp', c[1])
+    return 'wheel_at = %d, %d\n' % c[2]
+
+
 def model(src, out, car, kind, level, key_base, fit=False, shot=None, flames_from=None, flames_at=None, ice=None,
           flames_shift=None, flames_red_up=False, fit_middle=None, flames_move=None, beam=None, flat_green=None,
           keep_height=False, flames_v=None):
@@ -255,6 +266,7 @@ def make_skin(src, mods, s):
     text += '\n[skin]\ncar = %s\n' % car
     if ident != 'minion':
         text += 'scream = male\n'
+    text += cockpit(src, out, kind)
     text += notes.pop('team_paint')
     ini(os.path.join(out, 'mod.ini'), text)
     return out, notes
@@ -286,6 +298,7 @@ scream = {scream}
     text += ''.join('%s = %s\n' % kv for kv in SPECIAL_NUMBERS.get(ident, {}).items())
     if ident in RADAR:
         text += 'radar_color = %d, %d, %d\n' % RADAR[ident]
+    text += cockpit(src, out, kind)
     text += notes.pop('team_paint')
     if ident == 'darkside':
         # (a long truck: near his own size, a little higher so his front stays off the portraits; at 155, small, the

@@ -107,21 +107,26 @@ static void need_file(Mod *m, const char *name)
     else if (n > 16L * 1024 * 1024) problem(m, "%s is over 16 MB", name);
 }
 /* a picture: a BMP of this size (0: any; negative: at least -w x -h, the same shape), required or not */
-static void check_bmp(Mod *m, const char *name, int w, int h, int required)
+static int bmp_size(Mod *m, const char *name, int *w, int *h) /* 0: not a BMP (said), -1: no such file */
 {
     char path[700];
     snprintf(path, sizeof path, "%s%s", m->dir, name);
     FILE *f = fopen(path, "rb");
-    if (!f) {
-        if (required) problem(m, "missing %s", name);
-        return;
-    }
+    if (!f) return -1;
     unsigned char hd[26] = {0};
     size_t got = fread(hd, 1, sizeof hd, f);
     fclose(f);
-    if (got < sizeof hd || hd[0] != 'B' || hd[1] != 'M') { problem(m, "%s is not a BMP picture", name); return; }
-    int pw = hd[18] | hd[19] << 8 | hd[20] << 16 | hd[21] << 24, ph = hd[22] | hd[23] << 8 | hd[24] << 16 | hd[25] << 24;
-    if (ph < 0) ph = -ph; /* (top-down) */
+    if (got < sizeof hd || hd[0] != 'B' || hd[1] != 'M') { problem(m, "%s is not a BMP picture", name); return 0; }
+    *w = hd[18] | hd[19] << 8 | hd[20] << 16 | hd[21] << 24;
+    *h = hd[22] | hd[23] << 8 | hd[24] << 16 | hd[25] << 24;
+    if (*h < 0) *h = -*h; /* (top-down) */
+    return 1;
+}
+static void check_bmp(Mod *m, const char *name, int w, int h, int required)
+{
+    int pw, ph, got = bmp_size(m, name, &pw, &ph);
+    if (got < 0 && required) problem(m, "missing %s", name);
+    if (got <= 0) return;
     if (w > 0 && (pw != w || ph != h)) problem(m, "%s is %d x %d, not %d x %d", name, pw, ph, w, h);
     if (w < 0 && (pw < -w || ph < -h || (long)pw * -h != (long)ph * -w))
         problem(m, "%s is %d x %d: %d x %d or larger, the same shape", name, pw, ph, -w, -h);
@@ -453,6 +458,24 @@ static void check_tour_pack(Mod *m, const Ini *ini)
         if (file_size(m, name) < 0) problem(m, "missing %s (%s's ending)", name, t.ending[i].driver);
     }
 }
+static void check_cockpit(Mod *m, const Ini *ini, const char *sec) /* (optional: vplus/cockpit.c) */
+{
+    m->cockpit = file_size(m, "cockpit.bmp") >= 0;
+    if (!m->cockpit) return;
+    check_bmp(m, "cockpit.bmp", 320, 240, 1);
+    m->wheel_at[0] = 160, m->wheel_at[1] = 230;
+    const char *at = ini_get(ini, sec, "wheel_at");
+    int x, y;
+    if (at) {
+        if (sscanf(at, "%d , %d", &x, &y) == 2 && x >= 0 && x <= 320 && y >= 0 && y <= 320) m->wheel_at[0] = (short)x, m->wheel_at[1] = (short)y;
+        else problem(m, "[%s] wheel_at = %s: x, y, 0 to 320", sec, at);
+    }
+    if (file_size(m, "wheel.bmp") < 0) return;
+    int w, h;
+    if (!bmp_size(m, "wheel.bmp", &w, &h)) return;
+    if (w > MOD_WHEEL_W || h > MOD_WHEEL_H || (w & 1) || (h & 1)) problem(m, "wheel.bmp is %d x %d: at most %d x %d, even", w, h, MOD_WHEEL_W, MOD_WHEEL_H);
+    m->cockpit = 2;
+}
 static void check_kind(Mod *m, const Ini *ini)
 {
     m->base = -1;
@@ -496,6 +519,7 @@ static void check_kind(Mod *m, const Ini *ini)
             }
         }
         check_team(m, ini, sec);
+        check_cockpit(m, ini, sec);
         {
             int n;
             m->stats.carsel_far = section_value(m, ini, sec, "carsel_far", 50, 400, &n) ? (short)n : 0;

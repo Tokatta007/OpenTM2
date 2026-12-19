@@ -31,6 +31,10 @@ Optional pictures (BMP; without them the car's own are shown):
     portrait_2.bmp   the same once the car is chosen (the game shows a second portrait)
     carinfo.bmp      the CAR INFO screen (the car's ratings and story): 640 x 480
     plate.bmp        the car's picture in the match line-up and the lobby: 128 x 64, or larger in the same shape
+    cockpit.bmp, wheel.bmp   (optional) the first person camera's cockpit (Select + Up): the whole view, 320 x 240,
+                     and the steering wheel with the hands, at most 320 x 260, both see-through where they are pure
+                     magenta (255, 0, 255). The wheel turns about its picture's middle; wheel_at = x, y in [skin]
+                     says where that is in the cockpit (160, 230 unless set).
 
 Optional, its own ending (without one, its car's plays):
     ending.mpg       a video; ending.bmp, a picture; ending.txt, the text over it. The character guide's "The ending"

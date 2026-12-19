@@ -1,0 +1,102 @@
+"""Twisted Metal 1's cockpits for OpenTM2's first person camera (Select + Up), from the player's own disc.
+
+UADASH\\<car>.TMS holds a car's cockpit as 8 pictures: a strip along the top and one along the bottom (16-bit colors),
+five pieces between them, and the steering wheel with the driver's hands. They become two pictures in the car's mod
+folder: cockpit.bmp (320 x 240, the whole view) and wheel.bmp (it turns about its middle, which mod.ini's wheel_at
+puts in the view). Both see-through where they are pure magenta (255, 0, 255). Mr. Grimm's motorcycle has only its
+instruments along the bottom and an arm on a handlebar, drawn twice (the other arm mirrored).
+
+Where the pieces go and how the wheel turns: learned from OpenTrac's tm1_Re-Arc (the layout only, none of its code).
+"""
+import struct
+
+KEY = (255, 0, 255)
+FILES = {10: 'ICE_DASH', 20: 'CAB_DASH', 30: 'SEMI_DAS', 40: 'MONSTERT', 50: 'COP_DASH', 60: 'LAMBO_DA', 70: 'HUMVEE_D',
+         80: 'HARLEY_D', 90: 'DUNEB_DA', 100: 'LOWRIDER', 110: 'VETTE_DA', 120: 'MADMAX_D'}  # (by TM1's car kinds)
+PLACES = [(0, 0), (0, 32), (64, 32), (0, 58), (0, 152), (64, 152), (0, 188)]
+HARLEY_PLACES = [(0, 204), (64, 204), (192, 204)]
+WHEEL_AT, HARLEY_AT = (125, 230), (159, 202)
+
+
+def tims(b):
+    """a .TMS pack's pictures: (width, height, rows of colors or None where see-through)"""
+    count = struct.unpack_from('<I', b, 12)[0]
+    off, out = 16, []
+    for _ in range(count):
+        size = struct.unpack_from('<I', b, off)[0]
+        t = b[off + 4:off + 4 + size]
+        off += 4 + size
+        flags, p, pal = struct.unpack_from('<I', t, 4)[0], 8, None
+        if flags & 8:
+            ln, _, _, w, h = struct.unpack_from('<IHHHH', t, p)
+            pal = struct.unpack_from('<%dH' % (w * h), t, p + 12)
+            p += ln
+        _, _, _, w, h = struct.unpack_from('<IHHHH', t, p)
+        if flags & 7 == 2:
+            px = struct.unpack_from('<%dH' % (w * h), t, p + 12)
+        else:
+            w *= 2
+            px = [pal[i] for i in t[p + 12:p + 12 + w * h]]
+        out.append((w, h, [[color(c) for c in px[y * w:y * w + w]] for y in range(h)]))
+    return out
+
+
+def color(c):
+    if not c:
+        return None
+    return tuple((v << 3 | v >> 2) for v in (c & 31, c >> 5 & 31, c >> 10 & 31))
+
+
+def blank(w, h):
+    return [[None] * w for _ in range(h)]
+
+
+def paste(canvas, pic, x0, y0):
+    for y, row in enumerate(pic[2]):
+        for x, c in enumerate(row):
+            if c and 0 <= y + y0 < len(canvas) and 0 <= x + x0 < len(canvas[0]):
+                canvas[y + y0][x + x0] = c
+
+
+def bright(canvas):
+    """the wheel is drawn with TM1's brightest color, about twice its picture's"""
+    return [[c and tuple(min(255, v * 255 // 128) for v in c) for c in row] for row in canvas]
+
+
+def bmp(canvas):
+    h, w = len(canvas), len(canvas[0])
+    stride = (w * 3 + 3) & ~3
+    data = bytearray()
+    for row in reversed(canvas):
+        line = bytearray()
+        for c in row:
+            r, g, b = KEY if c is None else c
+            line += bytes((b, g, r))
+        data += line.ljust(stride, b'\0')
+    return (struct.pack('<2sIHHI', b'BM', 54 + len(data), 0, 0, 54) +
+            struct.pack('<IiiHHIIiiII', 40, w, h, 1, 24, 0, len(data), 2835, 2835, 0, 0) + bytes(data))
+
+
+def cockpit(tm1, kind):
+    """(cockpit.bmp, wheel.bmp, where the wheel's middle is in the view), None for a car with no cockpit (Minion)"""
+    if kind not in FILES:
+        return None
+    pics = tims(tm1('UADASH/%s.TMS' % FILES[kind]))
+    view = blank(320, 240)
+    if kind != 80:
+        for pic, (x, y) in zip(pics, PLACES):
+            paste(view, pic, x, y)
+        wheel = blank(272, 128)  # (the picture turns about its 120th column: 16 more at its left make that the middle)
+        paste(wheel, pics[7], 16, 0)
+        return bmp(view), bmp(bright(wheel)), WHEEL_AT
+    for pic, (x, y) in zip(pics, HARLEY_PLACES):
+        paste(view, pic, x, y)
+    # the arm: the picture on its side, its 128 rows over 100 columns, 14 from the middle, and mirrored at the other side
+    arm, bars = pics[3][2], blank(228, 260)
+    for y in range(256):
+        for x in range(100):
+            c = arm[x * 128 // 100][255 - y]
+            if c:
+                bars[y][x] = c
+                bars[y][227 - x] = c
+    return bmp(view), bmp(bright(bars)), HARLEY_AT
