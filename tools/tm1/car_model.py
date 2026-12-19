@@ -699,6 +699,8 @@ def wreck_pieces(content, n=2, t16=None):
             t = tuple(a + b for a, b in zip(t, d))
         if node.op == 5:  # (a part's own turn, TM1 Minion's turret's quarter turn: its pieces' polygons turned so)
             m = struct.unpack_from('<9h', node.hdr, 4)
+            m = tuple(m[3 * c + r] for r in range(3) for c in range(3))  # (stored by columns: read by rows, the
+            # turret pointed back, the user's TM1 playtest 5)
             if m != (4096, 0, 0, 0, 4096, 0, 0, 0, 4096):
                 mat = m if mat is None else tuple(sum(mat[3 * r + k] * m[3 * k + c] for k in range(3)) // 4096
                                                   for r in range(3) for c in range(3))
