@@ -12,7 +12,7 @@
  * arena.ini ([arena]): name, sky = r, g, b, points (route points, at most 140), starts (route points, up to 15),
  * sections (GRP, at most 35), surfaces (RMP, at most 225), surfaces_extra, short_chase (0 or 1), and
  * warpN = x, y, z, to x, y, z, its pair (0..2), fall_limit and fall_death (the heights a car is lost and destroyed
- * at). Its music: music.wav / .mp3 / .flac / .ogg in its folder (music/music.c), else another arena's track. */
+ * at), and its people (personN, walkN, spotN: vplus/arena_people.c). Its music: music.wav / .mp3 / .flac / .ogg in its folder (music/music.c), else another arena's track. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,6 +52,9 @@ static struct {
     int heal, heal_x, heal_z;          /* health_spot = x, z (heal 1), none without it (2) */
     int exits[3][2], has_exit[3];      /* warpN_exit = spawn node, target node: a computer car leaving teleporter N */
     char music[700]; /* its own music file ("": none) */
+    ArenaPerson person[6];             /* personN = walking, aiming, and dying pictures, gun, safe, jetpack, first way, ways (N 1..6) */
+    int walks, walk[32][5];            /* walkN = x, y, to x, y, height (N 1..32) */
+    int spots, spot[32][3];            /* spotN = x, y, z */
 } ma;
 static int chosen; /* a mod arena is chosen (ma filled) */
 static char chosen_id[48];
@@ -111,6 +114,18 @@ static int read_ini(const char *path)
         else if (!SDL_strcasecmp(key, "fall_limit") && numbers(val, one, 1)) ma.fall_limit = one[0], ma.has_fall_limit = 1;
         else if (!SDL_strcasecmp(key, "fall_death") && numbers(val, one, 1)) ma.fall_death = one[0], ma.has_fall_death = 1;
         else if (!SDL_strcasecmp(key, "health_spot")) { int xz[2]; if (numbers(val, xz, 2) == 2) ma.heal = 1, ma.heal_x = xz[0], ma.heal_z = xz[1]; }
+        else if (!SDL_strncasecmp(key, "person", 6)) {
+            int k = atoi(key + 6) - 1;
+            if (k >= 0 && k < 6 && numbers(val, &ma.person[k].walk, 8) != 8) ma.person[k].count = 0;
+        }
+        else if (!SDL_strncasecmp(key, "walk", 4)) {
+            int k = atoi(key + 4) - 1;
+            if (k >= 0 && k < 32 && numbers(val, ma.walk[k], 5) == 5 && k + 1 > ma.walks) ma.walks = k + 1;
+        }
+        else if (!SDL_strncasecmp(key, "spot", 4)) {
+            int k = atoi(key + 4) - 1;
+            if (k >= 0 && k < 32 && numbers(val, ma.spot[k], 3) == 3 && k + 1 > ma.spots) ma.spots = k + 1;
+        }
         else if (!SDL_strncasecmp(key, "warp", 4) && key[4] >= '1' && key[4] <= '3' && !SDL_strcasecmp(key + 5, "_exit")) {
             int k = key[4] - '1';
             if (numbers(val, ma.exits[k], 2) == 2) ma.has_exit[k] = 1;
@@ -125,6 +140,12 @@ static int read_ini(const char *path)
     if (ma.sections < 1 || ma.sections > 35) ma.sections = ma.sections < 1 ? 1 : 35;
     if (ma.surfaces < 0 || ma.surfaces > 225) ma.surfaces = ma.surfaces < 0 ? 0 : 225;
     if (ma.nstarts < 1) ma.starts[0] = 0, ma.nstarts = 1;
+    for (int k = 0; k < 6; k++) { /* (a person whose ways or pictures make no sense: none) */
+        ArenaPerson *p = &ma.person[k];
+        p->first--;
+        if (p->walk < 1 || p->walk > 16 || p->aim < 0 || p->aim > 16 || p->die < 0 || p->die > 16 || p->first < 0 || p->count < 1 ||
+            p->count > 32 || p->first + p->count > (p->jet ? ma.spots : ma.walks) || (!p->safe && !p->jet && !p->die)) p->count = 0;
+    }
     return 1;
 }
 
@@ -164,6 +185,9 @@ int mod_arena_choose(const char *id)
     fprintf(stderr, "mod arena: no arena mod \"%s\" (or it has problems: --check-mod)\n", id);
     return 0;
 }
+const ArenaPerson *mod_arena_person(int n) { return chosen && n >= 0 && n < 6 && ma.person[n].count ? &ma.person[n] : NULL; }
+const int *mod_arena_walk(int i) { return ma.walk[i >= 0 && i < 32 ? i : 0]; }
+const int *mod_arena_spot(int i) { return ma.spot[i >= 0 && i < 32 ? i : 0]; }
 const char *mod_arena_name(void) { return chosen ? ma.name : ""; }
 const char *mod_arena_id(void) { return chosen ? chosen_id : ""; }
 const char *mod_arena_music(void) { return chosen ? ma.music : ""; }

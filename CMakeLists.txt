@@ -168,6 +168,7 @@ add_executable(tm2pc
     src/vplus/hud_layout.c
     src/vplus/hud_styles.c
     src/vplus/cockpit.c
+    src/vplus/arena_people.c
     src/vplus/rumble.c
     src/vplus/world_marks.c
     src/vplus/hill_spots.c

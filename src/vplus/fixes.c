@@ -9186,6 +9186,8 @@ void vp_keep_register(void)
     feats_keep_register();
     void mod_specials_keep_register(void); /* vplus/mod_specials.c: overdrive and venom times */
     mod_specials_keep_register();
+    void arena_people_keep_register(void); /* vplus/arena_people.c: a mod arena's guards */
+    arena_people_keep_register();
     void ui_keep_register(void); /* ui/options.c: a Versus Tournament's totals (the honorable mentions), its computer cars */
     ui_keep_register();
     KEEP(spect_retarget); KEEP(team_next); KEEP(equal_next); KEEP(hill_retarget); KEEP(versus);

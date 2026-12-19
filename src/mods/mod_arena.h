@@ -17,5 +17,16 @@ const char *mod_arena_uid(void);        /* its mod's uid, "" none */
 int mod_arena_test_level(void);         /* tests: TM2PC_TEST_MOD_ARENA=<id>: MOD_ARENA_LEVEL, else 0 */
 int mod_arena_file(struct CPU *c, uint32_t dest, const char *name);       /* (vp_FileLoad) */
 void mod_arena_file_name(struct CPU *c, const char *dir, const char *ext); /* (the level's DMD / TMS names) */
+/* its people (arena.ini's person, walk, and spot lines; vplus/arena_people.c) */
+typedef struct {
+    int walk, aim, die; /* its pictures: that many of each, in this order */
+    int gun;            /* 0 none, 1 bullets, 2 missiles */
+    int safe;           /* nothing hurts it */
+    int jet;            /* a jetpack: first and count are spots, not walks */
+    int first, count;
+} ArenaPerson;
+const ArenaPerson *mod_arena_person(int n); /* pedestrian number n's (0..5), NULL none */
+const int *mod_arena_walk(int i);           /* x, y of its two ends, and its height */
+const int *mod_arena_spot(int i);           /* x, y, z */
 
 #endif

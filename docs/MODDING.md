@@ -362,7 +362,7 @@ Then `tools/tm1/music.py` puts Twisted Metal 1's songs next to its arenas and in
 
 | File | What | Notes |
 |---|---|---|
-| `arena.dmd`, `arena.tms` | geometry, objects and textures, the game's formats | pickups, breakables and pedestrians are objects in the DMD (ids 401-430, 500-520...) |
+| `arena.dmd`, `arena.tms` | geometry, objects and textures, the game's formats | pickups, breakables and pedestrians are objects in the DMD (ids 401-430, 500-520...); people: `arena.ini`'s `personN`, `walkN`, and `spotN` lines and the switches of kinds 514 and 501 (`src/vplus/arena_people.c`, the arena template's GUIDE.txt) |
 | `arena.grp`, `arena.rmp` | sections (floors, edges) and ramps/raised surfaces | the GRP holds the computer cars' route tables too |
 | `arena.pts` | **route points for computer cars**: at most 140 points and 35 sections | without them computer cars cannot drive it; `tools/routes/` shows how ours were made |
 | `arena.ini` | name, start points (up to 15 route points), sky color and lighting, fall height, music track, cars it holds, King of the Hill hills (5-8), boss room | the game sets these per arena in code today: the mod's file replaces that |

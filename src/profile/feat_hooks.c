@@ -669,6 +669,11 @@ void feat_Target(CPU *c) /* sub_80124384(kind, instance, state) */
     F_80124384_orig(c);
 }
 
+void feat_person_run_over(int human) /* (vplus/arena_people.c: a mod arena's own pedestrian) */
+{
+    if (in_battle && human >= 0 && human < humans()) feat_add(human, FEAT_PEDESTRIANS, 1);
+}
+
 /* ---- every frame: top speed, the turbo from full to empty ---- */
 static int turbo_armed[HK];
 void vp_battle_frame(void); /* vplus/fixes.c: a Challenge Match's timed rules */

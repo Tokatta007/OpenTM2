@@ -144,6 +144,13 @@ KEEP_IDS = {1, 2, 3}
 # 2026-12-11. Rooftops' streets (1021): boxes over the gaps between the buildings, which in TM1 only tell a car that it
 # is falling; in TM2 they were walls at every roof's edge (2026-12-16).
 LEFT_OUT = {753, 754, 755, 920, 921, 750, 752, 751, 756, 760, 772, 773, 775, 776, 777, 778, 781, 782, 1021}
+# TM1's people (the user's 2026-12-19), made anew as the port's (src/vplus/arena_people.c). The standing guards: their
+# switch (idle, two aiming, firing, two dying, nothing) as a breakable, with bullets or (a step more) missiles. The
+# walkers and the guards with jetpacks: pedestrians, each kind's pictures (walking, aiming, dying), gun (1 bullets, 2
+# missiles), and whether nothing hurts it (the dog)
+GUARDS = {753: 1, 754: 2, 755: 2}
+WALKERS = {756: (4, 1, 1, 1, 0), 778: (4, 1, 1, 0, 0), 760: (6, 0, 0, 0, 1), 773: (6, 0, 1, 0, 0), 781: (3, 2, 2, 0, 0)}
+JETS = {752: (1, 2, 1, 1, 0), 750: (1, 2, 1, 2, 0)}
 # TM1 keeps the up part of a polygon's slope (4096 flat, 0 upright) in the low 13 bits of its control word. TM2 reads
 # bits 7..12 as a signed sort bias: flat floors (bit 12) were sorted 32 units nearer, drawn over the cars on them
 # (Rooftops' roofs, the user's playtest, 2026-12-11), and ramps, house roofs, and bridges up to 31 farther, so the
@@ -992,6 +999,106 @@ class Converter:
         self.dentms = tm2.find('TMS\\DEN.TMS')
         self.lv = Level(self.m1)
         self.stem = stem
+        self.find_people()
+
+    # ---- people
+    def find_people(self):
+        """self.guards: (bullets 1 or missiles 2, its place, its switch); self.people: {TM1 kind: its switch}"""
+        m, self.guards, self.people, seen = self.m1, [], {}, set()
+
+        def switch(o):
+            if o is None or m.op(o) == 9:
+                return o
+            return next((x for x in (switch(c) for c in m.children(o)) if x is not None), None)
+
+        def go(o, f, depth):
+            if o is None or depth > 64:
+                return
+            op, kind = m.op(o), m.kind(o)
+            if kind in WALKERS or kind in JETS:
+                self.people.setdefault(kind, switch(o))
+                return
+            if op == 4:
+                t = struct.unpack_from('<3i', m.d, o + 4)
+                f = (lambda v, f=f, t=t: f(tuple(a + b for a, b in zip(v, t))))
+            elif op == 5:
+                rot, t = mat_t(s16x(m.d, o + 4, 9)), struct.unpack_from('<3i', m.d, o + 0x18)
+                f = (lambda v, f=f, rot=rot, t=t: f(tuple(a + b for a, b in zip(mul(rot, v), t))))
+            elif kind in GUARDS and op == 9:
+                if o not in seen:
+                    seen.add(o)
+                    self.guards.append((GUARDS[kind], tuple(int(round(v)) for v in f((0, 0, 0))), o))
+                return
+            for c in m.children(o):
+                go(c, f, depth + 1)
+        for root in m.roots:
+            go(root, lambda v: v, 0)
+
+    def person_frames(self, sw, n):
+        """the meshes of a person's n pictures (None: an empty one)"""
+        m, out = self.m1, []
+        for c in m.children(sw)[:n]:
+            found = []
+            m.walk(c, lambda o, d: found.append(o) if m.op(o) == 0 else None, seen=set())
+            out.append(found[0] if found else None)
+        return out
+
+    def person_mesh(self, o, out, remap):
+        """a person's picture as a TM2 mesh with its own corners, the same one for each person that shows it"""
+        m = self.m1
+        if o is None:
+            return out.share(struct.pack('<BBH3iiBBH', 1, 0, 0, 0, 0, 0, 0, 0, 2, 0))
+        vp, recs, corners = m.p(o + 4), b'', []
+        for p, ln in m.polys(o):
+            rec = bytearray(m.d[p:p + ln])
+            words = remap.get(p, ())
+            if rec[0] & 0x80 and len(words) == rec[0] & 0x7F:
+                rec[0] &= 0x7F  # (a window no longer needed)
+            struct.pack_into('<I', rec, 12, struct.unpack_from('<I', rec, 12)[0] & ~SLOPE_BITS)
+            for k, w in enumerate(words):
+                struct.pack_into('<I', rec, 16 + 4 * (rec[1] + k), w)
+            n = poly_verts(m, p)
+            for k in range(n or 1):  # (a picture that turns to the camera has one corner, its middle, then its size)
+                v = m.d[vp + 8 * m.s16(p + 4 + 2 * k):][:8]
+                if v not in corners:
+                    corners.append(v)
+                struct.pack_into('<h', rec, 4 + 2 * k, corners.index(v))
+            recs += bytes(rec)
+        v = out.share(b''.join(corners))
+        key = ('person', v, recs, m.d[o + 0x1C:o + 0x2C])
+        if key not in out.shared:
+            a = BASE + len(out.b)
+            mesh = struct.pack('<BBHIIIIIIiiii', 0, 0xFF, 0, v, v, a + 0x2C, m.s32(o + 0x10), 0x00010000, m.u32(o + 0x18),
+                               *struct.unpack_from('<4i', m.d, o + 0x1C))
+            assert len(mesh) == 0x2C and out.add(mesh + recs) == a
+            out.shared[key] = a
+        return out.shared[key]
+
+    def person_switch(self, out, remap, sw, n, kind, num, before, after):
+        kids = [self.person_mesh(o, out, remap) for o in before + self.person_frames(sw, n) + after]
+        return out.add(struct.pack('<BBHHBBBBHI', 9, 0, kind, num, len(kids), 0, 0, 0, 0, 0) +
+                       b''.join(struct.pack('<I', k) for k in kids))
+
+    def person_lines(self, found, gd):
+        """arena.ini's lines for the walkers and the jetpacks (found: tm1_exe people()), in self.people's order"""
+        def ground(x, y):
+            zs = [z for z in gd.model_heights(x, y) if z > -40]
+            return int(min(zs)) if zs else 0
+        # (a way's height: the lower of its two ends, the port steps a curb. TM1 put the one on the roofs' at an eighth of
+        # its height, inside the building, where no one saw it: here it is on the roof)
+        walks = [(*w, min(ground(*w[:2]), ground(*w[2:]))) for w in found['walks'] + found['woman']]
+        lines = []
+        for k, kind in enumerate(self.people):
+            jet = kind in JETS
+            first, count = (1, len(found['spots'])) if jet else \
+                (len(found['walks']) + 1, 1) if kind == 773 and found['woman'] else (1, len(found['walks']))
+            what = JETS[kind] if jet else WALKERS[kind]
+            lines.append(f'person{k + 1} = {", ".join(map(str, (*what, int(jet), first, count)))}')
+        if any(k in WALKERS for k in self.people):
+            lines += [f'walk{i + 1} = {", ".join(map(str, w))}' for i, w in enumerate(walks)]
+        if any(k in JETS for k in self.people):
+            lines += [f'spot{i + 1} = {", ".join(map(str, w))}' for i, w in enumerate(found['spots'])]
+        return lines
 
     # ---- textures
     def textures(self):
@@ -1026,7 +1133,7 @@ class Converter:
         # TM1's: the images each polygon touches, joined into clusters (a polygon may span images)
         polys = []
         seen = set()
-        for r in self.lv.roots.values():
+        for r in list(self.lv.roots.values()) + [o for _, _, o in self.guards] + list(self.people.values()):
             m1.walk(r, lambda o, d: m1.op(o) == 0 and polys.extend(m1.polys(o)), seen=seen)
         parent = {}
 
@@ -1316,7 +1423,7 @@ class Converter:
         back, back_meshes = self.lv.roots.get(3), set()
         if back is not None:
             m1.walk(back, lambda o, d: back_meshes.add(o) if m1.op(o) == 0 else None, seen=set())
-        out = Out(len(roots1) + 3)
+        out = Out(len(roots1) + 3 + bool(self.people))
         boxes = add_boxes(out)
         den = self.den
         cp = Tm2Copier(den, out)
@@ -1612,6 +1719,12 @@ class Converter:
                             npick[0] += 1
                             kids.append(out.add(struct.pack('<BBH3iHBB', 4, 0, pk, *pos, 0, 1, 0) +
                                                 struct.pack('<I', cp.copy(models[pk]))))
+                    for gun, at, sw in self.guards:
+                        if sum(ntarget.values()) >= TARGET_MAX:
+                            print('  a guard left out: the game takes 50 breakables and guards')
+                            break
+                        a = self.person_switch(out, remap, sw, 7, 501, number(501), [], [None] * (gun == 2))
+                        kids.append(out.add(struct.pack('<BBH3iHBB', 4, 0, 0, *at, 0, 1, 0) + struct.pack('<I', a)))
                     if back is not None:
                         kids += [k for k in (node(c) for c in m1.children(back)) if k]
                     b = b[:0x14] + struct.pack('<BBH', len(kids) + len(boxes), m1.u8(o + 0x15) | 4, 0)
@@ -1723,8 +1836,14 @@ class Converter:
         if self.turned:
             print(f'  {self.turned} quads with three corners on a line turned round')
         roots += [cp.copy(den.roots[i]) for i in (2, 3, 4)]
+        if self.people:  # (as the game's own: switches in a root that draws nothing itself, each put on an object of its
+            kids = [self.person_switch(out, remap, sw, sum((WALKERS.get(k) or JETS[k])[:3]), 514, i, [None], [])  # own)
+                    for i, (k, sw) in enumerate(self.people.items())]
+            roots.append(out.add(struct.pack('<BBH3iiBBH', 1, 0, 0, 0, 0, 0, 0xB505, len(kids), 2, 0) +
+                                 b''.join(struct.pack('<I', k) for k in kids)))
         cp.fix()
-        print(f'  pickups: {npick[0]}, breakables: {sum(ntarget.values())}')
+        print(f'  pickups: {npick[0]}, breakables and guards: {sum(ntarget.values())} ({len(self.guards)} guards), '
+              f'people: {" ".join(map(str, self.people))}')
         return out.finish(roots, u32(self.dentms, 8))
 
     def _scan(self, o, vmax, nmax):
@@ -2309,7 +2428,7 @@ def starts(nodes, n=15):
 
 
 # ------------------------------------------------------------------ one level
-def convert(tm1, tm2, level, mods, ground, sky):
+def convert(tm1, tm2, level, mods, ground, sky, people):
     stem, mid, name, _ = LEVELS[level]
     print(f'{name} ({stem}):')
     cv = Converter(tm1, tm2, stem)
@@ -2383,6 +2502,8 @@ def convert(tm1, tm2, level, mods, ground, sky):
         f.write(f'surfaces = {len(gd.surfs)}\n')
         if gd.fall_limit() is not None:
             f.write(f'fall_limit = {gd.fall_limit()}\n')
+        for line in cv.person_lines(people, gd):
+            f.write(line + '\n')
     # the pictures: in-game shots of the converted arena (tools/tm1/pictures), copied as they are, so every player's
     # mod is the same files (online compares a mod's files, pictures included)
     for pic, pw, ph in (('card.bmp', 344, 260), ('lineup.bmp', 320, 240)):
@@ -2406,11 +2527,11 @@ def main():
     tm2 = clone_arena.Disc(sys.argv[2])
     levels = sys.argv[4:] or list(LEVELS)
     exe = tm1_exe.Tm1Exe(tm1)
-    grounds, skies = exe.levels(), exe.sky_colors()
+    grounds, skies, people = exe.levels(), exe.sky_colors(), exe.people()
     for lv in levels:
         if lv not in LEVELS:
             raise SystemExit(f'{lv}: not a TM1 level ({", ".join(LEVELS)})')
-        convert(tm1, tm2, lv, sys.argv[3], grounds[TM1_LEVEL[lv]], skies[TM1_LEVEL[lv]])
+        convert(tm1, tm2, lv, sys.argv[3], grounds[TM1_LEVEL[lv]], skies[TM1_LEVEL[lv]], people[TM1_LEVEL[lv]])
 
 
 if __name__ == '__main__':

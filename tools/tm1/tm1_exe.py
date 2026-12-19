@@ -41,6 +41,10 @@ STAT_FIELDS = {
     'mass': (0x104, 4),
 }
 
+# the rows of the pedestrians' ways in TM1's program: how many, (the level, whose)
+PED_WAYS = ((3, (1, 'walks')), (5, (2, 'walks')), (9, (3, 'walks')), (1, (3, 'woman')), (14, (4, 'walks')), (2, (5, 'walks')))
+JET_SPOTS = ((8, 1), (6, 2), (14, 3), (12, 4), (5, 5))
+
 
 class Stubbed(mips.Cpu):
     """calls return 0 without running (to find functions by their own stores)"""
@@ -223,6 +227,38 @@ class Tm1Exe:
         if best is None:
             raise ValueError('TM1 program: the levels\' background colors not found')
         return best[1]
+
+    # ---------------------------------------------------------------- people
+    def people(self):
+        """[level 0..5] = {'walks': [(x0, y0, x1, y1)], 'woman': the same for Park's woman alone, 'spots': [(x, y, z)]
+        (where a guard with a jetpack lands)}, in world units. Found by their shape: the pedestrians' ways are the only
+        long run of rows of four words of which two, the same end's and the other's x or y, are equal"""
+        e = self.exe
+        words = struct.unpack('<%di' % (len(e.code) // 4), e.code[:len(e.code) // 4 * 4])
+        need = sum(n for n, _ in PED_WAYS)
+
+        def way(i):
+            x0, y0, x1, y1 = words[i:i + 4]
+            return max(map(abs, (x0, y0, x1, y1))) < 4000 and (x0 == x1) != (y0 == y1) and 30 <= abs(x0 - x1) + abs(y0 - y1) <= 700
+        found = [i for i in range(64, len(words) - 4 * need)
+                 if all(way(i + 4 * k) != (k == 17) for k in range(need))]  # (17: the woman's, across both)
+        if len(found) != 1:
+            raise ValueError("TM1 program: the pedestrians' ways not found")
+        i, out = found[0], [dict(walks=[], woman=[], spots=[]) for _ in range(6)]
+        at = i
+        for n, (level, who) in PED_WAYS:
+            for k in range(n):
+                out[level][who].append(tuple(8 * v for v in words[at:at + 4]))
+                at += 4
+        # (before them the jetpacks' spots, and the roofs' heights of the last level's)
+        n5 = JET_SPOTS[-1][0]
+        roofs = words[i - n5:i]
+        at = i - n5 - 2 * sum(n for n, _ in JET_SPOTS)
+        for n, level in JET_SPOTS:
+            for k in range(n):
+                out[level]['spots'].append((8 * words[at], 8 * words[at + 1], 8 * roofs[k] if level == 5 else 0))
+                at += 2
+        return out
 
     # ---------------------------------------------------------------- cars
     def car_stats(self):
