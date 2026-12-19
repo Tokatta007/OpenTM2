@@ -10,6 +10,7 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
+#include <SDL3/SDL.h>
 #include "settings.h"
 #include "vplus/vplus.h"
 #include "music/music.h"
@@ -27,18 +28,74 @@ void settings_set_disc(const char *path) { snprintf(disc, sizeof disc, "%s", pat
 const char *settings_disc(void) { return saved_disc; }
 const char *settings_pc_version(void) { return pc_version; }
 
+/* The install's folder: a disc in it is written from it ("Twisted Metal 2.cue"), read as a whole path (breakspirit's
+ * request, 2026-12-17: a portable folder moved or synced). A path that is gone (a whole one from an older file, the
+ * folder moved since): the same file name in the install's folder, if it is there. */
+static char folder[1024];
+void settings_set_folder(const char *f) { snprintf(folder, sizeof folder, "%s", f ? f : ""); }
+
+static int is_slash(char ch)
+{
+#ifdef _WIN32
+    if (ch == '\\') return 1;
+#endif
+    return ch == '/';
+}
+static int whole_path(const char *p)
+{
+#ifdef _WIN32
+    if (isalpha((unsigned char)p[0]) && p[1] == ':') return 1;
+#endif
+    return is_slash(p[0]);
+}
+static void path_read(char *out, size_t size, const char *val)
+{
+    SDL_PathInfo info;
+    char at[2100];
+    snprintf(out, size, "%s", val);
+    if (!*val || !*folder) return;
+    if (!whole_path(val)) {
+        snprintf(at, sizeof at, "%s%s", folder, val);
+#ifndef _WIN32
+        for (char *q = at + strlen(folder); *q; q++) if (*q == '\\') *q = '/'; /* (written on Windows) */
+#endif
+        if (SDL_GetPathInfo(at, &info) && strlen(at) < size) strcpy(out, at);
+    } else if (!SDL_GetPathInfo(val, &info)) {
+        const char *name = val;
+        for (const char *q = val; *q; q++) if (*q == '/' || *q == '\\') name = q + 1;
+        snprintf(at, sizeof at, "%s%s", folder, name);
+        if (*name && SDL_GetPathInfo(at, &info) && strlen(at) < size) {
+            fprintf(stderr, "settings: %s is not there: the one in the game's folder\n", name);
+            strcpy(out, at);
+        }
+    }
+}
+static const char *path_written(const char *p) /* (as the file has it) */
+{
+    size_t n = strlen(folder);
+    if (!n) return p;
+    for (size_t i = 0; i < n; i++) {
+        if (is_slash(folder[i]) && is_slash(p[i])) continue;
+#ifdef _WIN32
+        if (tolower((unsigned char)folder[i]) == tolower((unsigned char)p[i])) continue;
+#endif
+        if (folder[i] != p[i]) return p;
+    }
+    return p[n] ? p + n : p;
+}
+
 static void game_key(const char *key, const char *val)
 {
-    if (!strcmp(key, "disc")) snprintf(saved_disc, sizeof saved_disc, "%s", val);
-    else if (!strcmp(key, "pc_version")) snprintf(pc_version, sizeof pc_version, "%s", val);
+    if (!strcmp(key, "disc")) path_read(saved_disc, sizeof saved_disc, val);
+    else if (!strcmp(key, "pc_version")) path_read(pc_version, sizeof pc_version, val);
 }
 
 static void game_write(FILE *f)
 {
     if (!*disc) snprintf(disc, sizeof disc, "%s", saved_disc); /* (a section rewritten: the file's) */
-    fprintf(f, "[game]\n; the Twisted Metal 2 disc image (.cue)\ndisc = %s\n", disc);
+    fprintf(f, "[game]\n; the Twisted Metal 2 disc image (.cue)\ndisc = %s\n", path_written(disc));
     fprintf(f, "; the 1997 PC version (its disc image: .iso, .cue, .mdf, .img; or installed folder), for sharper menu pictures (empty: the PS1's)\n"
-               "pc_version = %s\n", pc_version);
+               "pc_version = %s\n", path_written(pc_version));
     snprintf(saved_disc, sizeof saved_disc, "%s", disc);
 }
 

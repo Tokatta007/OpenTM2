@@ -13,6 +13,7 @@ The newest update is at the top.
 
 - **Spread-out spawns:** now always on online. Before, each player's own setting decided it.
 - **Respawns:** a respawning player can come back at any start point that's nearly as far from the other cars as the farthest one, instead of always the farthest.
+- **Computer cars:** they no longer keep going after a dead player while others are still playing. They go for the nearest living player.
 
 ### Characters (V1.1.27)
 
