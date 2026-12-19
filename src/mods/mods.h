@@ -35,7 +35,7 @@ typedef struct {
                                              * damage added to a ram */
     short flame_left_damaged;               /* its left turbo flame this much lower once it looks damaged (Darkside's broken stack) */
     unsigned char boost_one_ram;            /* overdrive: its first ram on another car uses it up */
-    unsigned char shot_steps;               /* special_steps: its shots move this many times a frame (1..4; past the game's speed cap) */                      /* overdrive: its acceleration past the turbo's top speed (percent of the turbo's) */
+    unsigned char shot_steps;               /* special_steps: its shots move this many times a frame (1..16; past the game's speed cap) */                      /* overdrive: its acceleration past the turbo's top speed (percent of the turbo's) */
     short slow, slow_time, poison;          /* venom: the hit car's top speed taken (percent), for how long (frames),
                                              * its damage over that time (per second) */
     short fire_radius, fire_time, push, blast_damage;     /* molotov: its ground fire's radius (percent of napalm's), how long it burns

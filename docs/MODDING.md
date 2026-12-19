@@ -212,7 +212,7 @@ A mod picks a **special template** and sets its numbers; it cannot add new behav
 - Its numbers (`special_damage`, `_life`, `_speed`, `_turn`, `_range`, `_height`, `_duration`, `_freeze_damage`,
   `_freeze_time`, `_burn_time`, `_blast_damage`, `_blast_radius`, `_turn_back`) within the decomp's limits, and the
   computer drivers' chance to fire it (`ai_special_ahead`, `ai_special_behind`), and its missile's trail color
-  (`special_trail = r, g, b`), and `special_steps` (1..8, default 1): its shots move that many times a frame, each
+  (`special_trail = r, g, b`), and `special_steps` (1..16, default 1): its shots move that many times a frame, each
   move with its hit tests (the game caps every shot's speed at 150 a frame; Crimson Fury's laser moves 3 times, so
   its `special_life` counts 3 a frame). The full list: the template's GUIDE.txt.
 - No machine-gun burst (the game has none). More templates later, as mods ask for them.

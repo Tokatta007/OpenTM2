@@ -255,7 +255,7 @@ static void check_stats(Mod *m, const Ini *ini)
     if (stat_value(m, ini, "special_boost_speed", 100, 250, &v)) s->boost_speed = (short)v;
     if (stat_value(m, ini, "special_boost_accel", 100, 400, &v)) s->boost_accel = (short)v;
     s->shot_steps = 1;
-    if (stat_value(m, ini, "special_steps", 1, 8, &v)) s->shot_steps = (unsigned char)v;
+    if (stat_value(m, ini, "special_steps", 1, 16, &v)) s->shot_steps = (unsigned char)v;
     if (stat_value(m, ini, "special_slow", 0, 90, &v)) s->slow = (short)v;
     if (stat_value(m, ini, "special_slow_time", 1, 400, &v)) s->slow_time = (short)v;
     if (stat_value(m, ini, "special_poison", 0, 20, &v)) s->poison = (short)v;

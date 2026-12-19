@@ -59,18 +59,18 @@ CHARACTERS = [
 ]
 # the specials (drafts, the user's designs 2026-12-11): Darkside's overdrive (the port's: a second at twice his turbo's
 # top speed, reached in a quarter of it, with twice his mass; his first ram uses it up, counts as a side hit from any angle, up to 1.2 times by his speed and the car's weight, and knocks the car away; 35 s to recharge), Pit Viper's venom (the port's: a lightly homing shot of 3, then 5 s at 60% of top speed
-# and 3 damage a second), Crimson Fury's laser a straight, very fast shot of 17 (900 a frame; 21 until the user's 2026-12-18: too strong once it was twice as fast)
+# and 3 damage a second), Crimson Fury's laser a straight, very fast shot of 18 (1800 a frame; 21 and 900 until the user's 2026-12-18)
 # drawn as a beam (BEAMS), Yellow Jacket's molotov (the port's: a napalm whose
 # fire reaches 1.5 times as far (it looks twice as wide) and burns on the ground twice as long, with a blast of 15 that
 # pushes cars away; its homing between a napalm's, 7 at speed 30, and the Mega Napalm's, 50 at 75: the user's 2026-12-16;
 # toned down 2026-12-17, below)
-SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 17, 'special_speed': 150, 'special_life': 240, 'special_turn': 1,
-                                    'special_steps': 6,  # (twice the first draft's: the user's 2026-12-17)
+SPECIAL_NUMBERS = {'crimson-fury': {'special_damage': 18, 'special_speed': 150, 'special_life': 240, 'special_turn': 1,
+                                    'special_steps': 12,  # (twice again, "laser fast": the user's 2026-12-18)
                                     'special_trail': '0, 0, 0'},
                    # (the user's 2026-12-17, too strong: its fire's spread 150 -> 130, its blast 15 -> 10 and push 600 -> 450;
-                   # its homing a quarter of the way from a napalm's to the Mega Napalm's, not half: 20 -> 18, 50 -> 41)
+                   # its homing a quarter of the way from a napalm's to the Mega Napalm's, not half: 20 -> 18, 50 -> 41; its turning 18 -> 12, between a napalm's and that: 2026-12-19)
                    'yellow-jacket': {'special_damage': 15, 'special_blast_damage': 10, 'special_fire_radius': 130, 'special_fire_time': 200,
-                                     'special_push': 450, 'special_turn': 18, 'special_speed': 41},
+                                     'special_push': 450, 'special_turn': 12, 'special_speed': 41},
                    'pit-viper': {'special_damage': 3, 'special_speed': 100, 'special_turn': 4, 'special_slow': 40,
                                  'special_slow_time': 100, 'special_poison': 3},
                    'darkside': {'special_boost_time': 20, 'special_boost_ramp': 25, 'special_boost_fade': 25,
