@@ -6,7 +6,7 @@
  * The user's rules (2026-11-28): Ranked needs 3 or more machines, no computer cars, no mod cars and a public internet server (LAN: Unranked).
  * Length (lives, kills, time, points) is always fine; taking something away from everyone (health pickups, an energy
  * attack, hazards) stays Ranked with a tag; adding or multiplying something (infinite ammo, a roulette, refills, more
- * ammo, other specials, pickup weapons off, pickups faster or slower, a secret energy attack on) makes it Unranked. Gun Game, Co-op and Survival are
+ * ammo, other specials, pickup weapons off but Lightning, pickups faster or slower, a secret energy attack on) makes it Unranked. Gun Game, Co-op and Survival are
  * never Ranked (Co-op and Survival: records instead); Juggernaut, Hunted and King of the Hill have tables of their own. */
 #ifndef TM2_NET_RANKED_H
 #define TM2_NET_RANKED_H
@@ -25,7 +25,8 @@ enum {
     RT_NO_SHIELD = 1u << 5, RT_NO_HAZARDS = 1u << 6, RT_NO_DESTRUCTIBLES = 1u << 7, RT_NO_FALL_DEATHS = 1u << 8,
     RT_MINES_STAY = 1u << 9, RT_LIMITED_CARS = 1u << 10, RT_TEAMS = 1u << 11, RT_MOD_ARENA = 1u << 12,
     RT_MODE_CUSTOM = 1u << 13, /* Juggernaut's, Hunted's or King of the Hill's own settings changed */
-    RT_BOSS_CARS = 1u << 14 /* a player drives Dark Tooth or Minion (set from the match's cars, not the rules) */
+    RT_BOSS_CARS = 1u << 14, /* a player drives Dark Tooth or Minion (set from the match's cars, not the rules) */
+    RT_NO_LIGHTNING = 1u << 15
 };
 
 /* the rules as they are (raw: the judge decides, here and on the master). Every field is a byte or a mask, as sent. */
@@ -59,7 +60,7 @@ typedef struct {
 } RankedVerdict;
 
 /* the game's own numbers (profile/battle.c battle_type_defaults; pickupAmmoTable: 2 each, remote bombs 1) */
-enum { RK_WEAPONS_ALL = 0x7F, RK_ENERGY_FREEZE = 1, RK_ENERGY_MINES = 2, RK_ENERGY_NAPALM = 4, RK_ENERGY_SHIELD = 8,
+enum { RK_WEAPONS_ALL = 0x7F, RK_WEAPON_LIGHTNING = 0x40, RK_ENERGY_FREEZE = 1, RK_ENERGY_MINES = 2, RK_ENERGY_NAPALM = 4, RK_ENERGY_SHIELD = 8,
        RK_ENERGY_INVISIBILITY = 16, RK_ENERGY_VOLLEY = 32, RK_ENERGY_TRADE = 64, RK_SPECIAL_NORMAL = 2, RK_HAZARDS_ALL = 7, RK_DEST_ALL = 31,
        RK_DRIVERS_ALL = 0x3FFF, RK_DRIVER_DT_OFF = 0x8000, RK_MINES_NEVER = 2 };
 static const uint8_t rk_default_ammo[7] = {2, 2, 2, 2, 1, 2, 2};
@@ -89,7 +90,8 @@ static inline RankedVerdict ranked_judge(const RankedRules *r)
     if (r->energy & (RK_ENERGY_VOLLEY | RK_ENERGY_INVISIBILITY | RK_ENERGY_NAPALM)) /* (the secret ones: the built-in types
                                                                        * have them off, the user's 2026-10-30) */
         RK_NO("SECRET ENERGY ATTACKS");
-    if ((r->weapons & RK_WEAPONS_ALL) != RK_WEAPONS_ALL) RK_NO("WEAPON PICKUPS OFF");
+    if (((r->weapons | RK_WEAPON_LIGHTNING) & RK_WEAPONS_ALL) != RK_WEAPONS_ALL) /* (Lightning alone may be off: the user's 2026-12-18) */
+        RK_NO("WEAPON PICKUPS OFF");
     if (memcmp(r->ammo, rk_default_ammo, sizeof rk_default_ammo)) RK_NO("CUSTOM AMMO");
     if (r->refill_any || r->infinite || r->roulette) RK_NO("CUSTOM WEAPONS");
     if (r->pickup_respawn != 0) RK_NO("PICKUP SPEED");
@@ -98,6 +100,7 @@ static inline RankedVerdict ranked_judge(const RankedRules *r)
     /* Ranked: taken away for everyone, tagged */
     if (!r->health) v.tags |= RT_NO_HEALTH;
     if (!r->turbo) v.tags |= RT_NO_TURBO;
+    if (!(r->weapons & RK_WEAPON_LIGHTNING)) v.tags |= RT_NO_LIGHTNING;
     if (!(r->energy & RK_ENERGY_FREEZE)) v.tags |= RT_NO_FREEZE;
     if (!(r->energy & RK_ENERGY_MINES)) v.tags |= RT_NO_MINES;
     if (!(r->energy & RK_ENERGY_SHIELD)) v.tags |= RT_NO_SHIELD;
@@ -157,8 +160,8 @@ static inline void ranked_unpack(RankedRules *r, const uint8_t in[48])
 }
 
 /* the tags' names (the website's and the log's), by bit */
-static const char *const ranked_tag_names[15] = {"no health", "no turbo", "no freeze", "no mines", "",
+static const char *const ranked_tag_names[16] = {"no health", "no turbo", "no freeze", "no mines", "",
     "no shields", "no hazards", "no destructibles", "no fall deaths", "mines stay", "limited cars", "teams",
-    "mod arena", "custom mode", "boss cars"};
+    "mod arena", "custom mode", "boss cars", "no lightning"};
 
 #endif

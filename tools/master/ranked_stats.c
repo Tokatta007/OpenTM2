@@ -770,7 +770,7 @@ static void write_ranked(uint32_t now)
     fprintf(f, "],\n \"attacks\": [");
     for (int a = 1; a < ATTACKS; a++) { fprintf(f, "%s{\"attack\": %d, \"name\": ", a > 1 ? ", " : "", a); json_str(f, attack_names[a]); fputc('}', f); }
     fprintf(f, "],\n \"tags\": [");
-    for (int b = 0; b < 15; b++) { fprintf(f, "%s", b ? ", " : ""); json_str(f, ranked_tag_names[b]); }
+    for (int b = 0; b < 16; b++) { fprintf(f, "%s", b ? ", " : ""); json_str(f, ranked_tag_names[b]); }
     fprintf(f, "],\n \"car_rows\": [");
     int first = 1;
     for (int v = 0; v < nvers; v++)
