@@ -915,6 +915,7 @@ void mod_specials_test_input(uint32_t rec) /* (vplus/four.c, after player 1's re
             if (r16(rec + 0x7C8 + 0x0E) < 1) w16(rec + 0x7C8 + 0x0E, 1);
             mem_w8(&M.cpu, rec + 0x7C8 + 0x0D, 0); /* (the special selected, fire pressed) */
             mem_w8(&M.cpu, rec + 0xD0 + 0x1A, 1);
+            if (getenv("TM2PC_TEST_SPECIAL_REAR")) mem_w8(&M.cpu, rec + 0x7C8 + 5, 1); /* (a rear shot) */
             fprintf(stderr, "specials: frame %d player 1 fires (VBlank %llu)\n", test_frame, (unsigned long long)M.vblanks);
         }
 }
