@@ -1,7 +1,7 @@
 # Balance Changes
 
 Every change OpenTM2 makes to how Twisted Metal 2 plays. They're always on online, so everyone plays by the same
-rules. In local play each one can be switched off in Options › Vanilla Plus, or all of them with the Original preset.
+rules. In local play each one can be switched off in Options › Balancing, or all of them with the Original preset.
 
 The newest update is at the top.
 

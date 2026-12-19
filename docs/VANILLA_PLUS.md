@@ -15,7 +15,9 @@ on and off.
 - **Command line:** `--preset original|vanilla_plus` overrides the file; `--settings FILE`
   reads another file. Headless runs (tests) ignore `tm2pc.ini` unless `--settings` is given.
 
-Categories, in the order the Options page lists them: **Menus**, **Visual Updates** (Bug fixes until v1.1.27), **Photo Mode**, **Global Balancing** (rules for every car), **Character Balancing** (one option per car; the user's playtest, 2026-10-17). Descriptions stay short and plain: what changes, in one line.
+Options has two pages for them (since v1.1.28): **Vanilla Plus**, and **Balancing** right under it with Global and Character Balancing (always on online). The Mode row is on both and sets both.
+
+Categories, in the order the pages list them: **Menus**, **Visual Updates** (Bug fixes until v1.1.27), **Photo Mode**, **Global Balancing** (rules for every car), **Character Balancing** (one option per car; the user's playtest, 2026-10-17). Descriptions stay short and plain: what changes, in one line.
 
 ## Adding a change
 

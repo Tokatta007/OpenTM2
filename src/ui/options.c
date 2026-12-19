@@ -410,7 +410,7 @@ typedef enum { PAGE_MAIN, PAGE_GAMEPLAY, PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, 
                PAGE_BATTLE_PICKUPS, PAGE_BATTLE_HAZARDS, PAGE_NETWORK, PAGE_PASSWORD, PAGE_SURVIVAL, PAGE_HUD, PAGE_LOBBY, PAGE_BATTLE_JUGG, PAGE_BATTLE_GUN, PAGE_BATTLE_HUNTED, PAGE_BATTLE_KOTH, PAGE_MATCH_TEAMS, PAGE_STATS, PAGE_CUSTOM_TOUR, PAGE_TOUR_DRIVERS,
                PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_FILTERS, PAGE_NET_HOST, PAGE_NET_TOUR, PAGE_NET_VERSUS, PAGE_NET_SERVER,
                PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_REPLAYS, PAGE_REPLAY, PAGE_TOUR_PLAYER_DRIVERS, PAGE_TOUR_PACK, PAGE_MOD_TOURS,
-               PAGE_PROFILE_COPY, PAGE_PROFILE_FROM, PAGE_TOUR_RULES, PAGE_COUNT } PageId;
+               PAGE_PROFILE_COPY, PAGE_PROFILE_FROM, PAGE_TOUR_RULES, PAGE_BALANCING, PAGE_COUNT } PageId;
 #define NET_PAGE(p) ((p) == PAGE_NETWORK || ((p) >= PAGE_NET_MODE && (p) <= PAGE_NET_PLAYER))
 #define BATTLE_PAGE(p) ((p) >= PAGE_BATTLE_TYPES && (p) <= PAGE_BATTLE_HAZARDS)
 static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDEO", "AUDIO", "CONTROLS", "VANILLA PLUS",
@@ -421,7 +421,7 @@ static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDE
                                                     "ARENA HAZARDS", "NETWORK PLAY", "PASSWORD", "SURVIVAL", "CUSTOMIZE HUD", "LOBBY", "JUGGERNAUT", "GUN GAME", "HUNTED", "KING OF THE HILL", "TEAMS", "STATS", "CUSTOM TOURNAMENT", "CPU DRIVERS",
                                                     "ONLINE", "SERVERS", "FILTERS", "HOST SERVER", "CO-OP TOURNAMENT", "VERSUS TOURNAMENT",
                                                     "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS", "REPLAYS", "REPLAY", "PLAYER DRIVERS", "TOURNAMENT", "MOD TOURNAMENT",
-                                                    "COPY SETTINGS?", "COPY FROM", "TOURNAMENT RULES"};
+                                                    "COPY SETTINGS?", "COPY FROM", "TOURNAMENT RULES", "BALANCING"};
 /* Where O goes back to from each page (the main page closes the pages). */
 static const PageId page_parent[PAGE_COUNT] = {
     PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_AUDIO, PAGE_CONTROLS, PAGE_MAIN, PAGE_PROFILES,
@@ -433,7 +433,7 @@ static const PageId page_parent[PAGE_COUNT] = {
     PAGE_NETWORK, PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_MODE, PAGE_NET_HOST, PAGE_NET_HOST, PAGE_NET_MODE, PAGE_NET_HOST,
     PAGE_NET_SERVER, PAGE_LOBBY, PAGE_NET_SERVER, PAGE_NET_MODE, PAGE_MAIN, PAGE_MAIN, PAGE_NET_SERVER, PAGE_MAIN, PAGE_LOBBY,
     PAGE_MOVIE_LIST, PAGE_MAIN, PAGE_MODS, PAGE_MAIN, PAGE_REPLAYS, PAGE_CUSTOM_TOUR, PAGE_MOD_TOURS, PAGE_TOURNAMENT,
-    PAGE_PROFILE, PAGE_PROFILE_COPY, PAGE_TOURNAMENT,
+    PAGE_PROFILE, PAGE_PROFILE_COPY, PAGE_TOURNAMENT, PAGE_MAIN,
 };
 enum { PAGE_NONE = -1, PAGE_MOVIES = -2, PAGE_ACTION = -3 }; /* ROW_PAGE targets that are not pages here (PAGE_ACTION: the row's act) */
 
@@ -3905,7 +3905,7 @@ static void net_ranked_line(char *out, size_t n)
     if (strcmp(said, out)) {
         snprintf(said, sizeof said, "%s", out);
         char tags[256] = "";
-        for (int b = 0; b < 15; b++)
+        for (int b = 0; b < 16; b++)
             if (v.tags >> b & 1) snprintf(tags + strlen(tags), sizeof tags - strlen(tags), "%s%s", tags[0] ? ", " : "", ranked_tag_names[b]);
         fprintf(stderr, "stats: %s (%d machines, %d computer cars)%s%s\n", out, r.machines, r.cpus, tags[0] ? "; tags: " : "", tags);
     }
@@ -6513,7 +6513,8 @@ static void build(PageId page)
             add_page("Server slots", PAGE_NET_SLOTS, "The server's slots, for players joining now (the browser shows them at "
                      "once) and the next match's computer cars.");
         if (!from_title) break;
-        add_page("Vanilla Plus", PAGE_VPLUS, "Every change this port makes, each one switchable.");
+        add_page("Vanilla Plus", PAGE_VPLUS, "Menus, visuals, and other changes: set them to your liking.");
+        add_page("Balancing", PAGE_BALANCING, "Changes to the cars and the rules. Always on online.");
         if (from_title)
             add_page("Movies", PAGE_MOVIE_LIST, "The intro, every ending you have earned, and the credits.");
         add_page("Replays", PAGE_REPLAYS, "Beta: your recorded matches. Watch one, rename it to keep it, or delete it.");
@@ -7606,11 +7607,13 @@ static void build(PageId page)
         rows[row_count - 1].small = 1;
         break;
     case PAGE_VPLUS:
-        add_choice("Mode", NULL, get_mode, set_mode, 0, mode_values, 2);
+    case PAGE_BALANCING: /* (the user's 2026-12-18: the rules, always on online, on a page of their own; the Mode sets both) */
+        add_choice("Mode", "Sets Vanilla Plus and Balancing together.", get_mode, set_mode, 0, mode_values, 2);
         for (int cat = 0; cat < VP_CAT_COUNT; cat++) {
             int any = 0;
             for (int i = 0; i < VP_COUNT; i++) any |= vp_changes[i].category == cat;
             if (!any || cat == VP_CAT_TOURNAMENT || cat == VP_CAT_OPTIONAL) continue; /* (their own pages) */
+            if ((cat == VP_CAT_BALANCING || cat == VP_CAT_CHARACTERS) != (page == PAGE_BALANCING)) continue;
             add(ROW_HEADER, vp_category_names[cat], NULL);
             for (int k = 0; k < VP_COUNT; k++) {
                 int i = vp_menu_order[k];
@@ -16956,7 +16959,7 @@ static void carsel_live_begin(int split, int n)
     cl.n = cs_players = n < 2 ? 2 : n > 4 ? 4 : n;
     for (int p = 0; p < cl.n; p++) { /* Roadkill, as the game's carousel starts; the others on the next ones */
         cs2[p].car = p ? cs2[p - 1].car : 7;
-        if (p || !cs_available(cs2[p].car)) cs_step(p, 1);
+        if (p || !cs_available(cs2[p].car)) cs_step(p, 1); /* (player 1 too: Roadkill may be a car the match leaves out) */
         /* from the lobby: the car chosen there (the user's 2026-11-17: each player on their own car) */
         if (lobby_pick && !script && p < 4 && lobby_car[p] >= 0 && lobby_car[p] < 0x20 && cs_available(lobby_car[p]))
             cs2[p].car = lobby_car[p];
@@ -22326,7 +22329,7 @@ static void net_stats_report(int team)
         friends_send(MASTER_REPORT, m, (int)(w - m));
     }
     char tags[256] = "";
-    for (int b = 0; b < 15; b++)
+    for (int b = 0; b < 16; b++)
         if (v.tags >> b & 1) snprintf(tags + strlen(tags), sizeof tags - strlen(tags), "%s%s", tags[0] ? ", " : "", ranked_tag_names[b]);
     fprintf(stderr, "stats: %s report: %d players, %d kills, %d parts, table %d%s%s\n", sent ? "sent the" : "no masters for the",
             listed, nk, parts, v.table, tags[0] ? "; tags: " : "", tags);
