@@ -841,7 +841,8 @@ def add_red_flames(root, t16, tm2_tms, pack, converted):
 def flames_to_back(root, t16, lo1, hi1, lo2, hi2, at=None, shift=None, by=None):
     """the TM2 car's turbo flames (the +6 switch) on a TM1 model of another size: as far in from its back bumper as
     they were from the TM2 car's (y: back is low), as far out for its width, at the same height (both on the ground);
-    at = (x, y, z): at that place instead (each flame on its own side, x out from the middle; a fourth: the left's x)"""
+    at = (x, y, z): at that place instead (each flame on its own side, x out from the middle; a fourth and fifth: the
+    left's own x and y)"""
     sx = (hi1[0] - lo1[0]) / max(1, hi2[0] - lo2[0])
     dy = lo1[1] - lo2[1]
 
@@ -849,7 +850,8 @@ def flames_to_back(root, t16, lo1, hi1, lo2, hi2, at=None, shift=None, by=None):
         if at is None:
             x, y, z = round(x * sx), y + dy, z
         else:
-            x, y, z = (at[0] if x >= 0 else at[3] if len(at) > 3 else -at[0]), at[1], at[2]
+            left = x < 0
+            x, y, z = (at[3] if len(at) > 3 else -at[0]) if left else at[0], at[4] if left and len(at) > 4 else at[1], at[2]
         if shift:  # (a character's own: Pit Viper's down to her engine, Yellow Jacket's out of his bumper)
             x, y, z = x + (shift[0] if x >= 0 else -shift[0]), y + shift[1], z + shift[2]
         if by:  # (all of them by the same: a skin's)
