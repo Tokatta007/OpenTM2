@@ -215,6 +215,12 @@ static int spec_moved(void)
 }
 static int spec_both(void) { return spec_got == 3; }
 static int spec_alone(void) { return lobby_status(lb[2]) == LOBBY_LOST && lobby_status(lb[3]) == LOBBY_LOST; }
+static int busy_in(void) { return lobby_status(lb[1]) == LOBBY_IN && lobby_view(lb[0])->m[lobby_node(lb[1])].count == 1; }
+static int busy_out(void)
+{
+    for (int k = 0; k < SES_MAX_NODES; k++) if (k != lobby_node(lb[0]) && lobby_view(lb[0])->m[k].present) return 0;
+    return 1;
+}
 static void spectators(void)
 {
     static const char names[4][1][LOBBY_NAME] = {{"Player"}, {"Watcher A"}, {"Watcher B"}, {"Watcher C"}};
@@ -249,6 +255,18 @@ static void spectators(void)
     lobby_free(lb[1]);
     lb[1] = NULL;
     check("the last player leaves: no spectator becomes the host", wait_for(spec_alone, 8000));
+    for (int i = 0; i < N; i++) { lobby_free(lb[i]); lb[i] = NULL; }
+    /* a server people come to and leave, 20 times: a player never has a spectator's place */
+    lb[0] = lobby_host(PORT + 10, 1, "Busy Server", 1, hosts);
+    int wrong = 0;
+    for (int k = 0; k < 20; k++) {
+        lb[1] = lobby_join("127.0.0.1", PORT + 10, 1, 1, names[0]);
+        wrong += !wait_for(busy_in, 5000) || lobby_node(lb[1]) >= SES_SPEC_FIRST;
+        lobby_free(lb[1]);
+        lb[1] = NULL;
+        wrong += !wait_for(busy_out, 8000);
+    }
+    check("20 come in and leave, one after another: each in a player's place", !wrong);
     for (int i = 0; i < N; i++) { lobby_free(lb[i]); lb[i] = NULL; }
 }
 int main(void)

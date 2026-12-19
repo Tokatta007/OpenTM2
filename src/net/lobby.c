@@ -917,7 +917,8 @@ static void host_hello(Lobby *l, int from, const char *addr, uint16_t port, cons
         if (node == -1) { /* a new machine: the next node free after the one given last, so the nodes (the lobby's order,
                            * the match's players) follow the order the machines came in (the user's: a newcomer had the
                            * place of one who left, in the middle); round to 1 at the end, node 0 last (its host's) */
-            int nodes = l->dedicated ? SES_MAX_NODES : SES_MAX_NODES - 1; /* (16 machines; with a dedicated server 17) */
+            int nodes = l->dedicated ? SES_SPEC_FIRST : SES_SPEC_FIRST - 1; /* (16 machines; with a dedicated server 17;
+                                                                              * never a spectator's) */
             for (int k = 1; k <= nodes && node < 0; k++) {
                 int n = (l->last_node + k) % nodes;
                 if (n == 0) continue;
