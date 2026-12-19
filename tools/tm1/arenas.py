@@ -2194,6 +2194,29 @@ class Tm1Ground:
         return low - 960 if low - self.sec[-1]['floor'] > 2000 else None
 
 
+# a second route point where one of TM1's has something solid on its other side, (that point, the new one): Suburbs' trench
+# has a point on one side of each of its bridge's four pillars, and a computer car on a pillar's other side rammed it over
+# and over on its way there (the user's playtest, 2026-12-18): a car goes to the nearest
+POINTS_BOTH_SIDES = {'suburbs': [((19200, 1920), (19200, 1280)), ((10920, 4800), (11540, 4800)),
+                                 ((22640, 4800), (22060, 4800)), ((14400, 8240), (14400, 7680))]}
+
+
+def both_sides(gd, pairs):
+    """the new points in the place of TM1's unused ones off the map (TM2 takes 140), linked as their twins"""
+    for (x, y), (nx, ny) in pairs:
+        i = next(k for k, p in enumerate(gd.nodes) if (p['x'], p['y']) == (x, y))
+        j = next(k for k, p in enumerate(gd.nodes) if p['x'] == p['y'] == -8000 and
+                 k not in gd.starts and not any(k in row for row in gd.next_node) and
+                 not any(k in q['links'] for q in gd.nodes if q['x'] != -8000))
+        gd.nodes[j] = dict(gd.nodes[i], x=nx, y=ny, links=list(gd.nodes[i]['links']))
+        for k, p in enumerate(gd.nodes):
+            if k != j and i in p['links']:
+                if len(p['links']) < 4:
+                    p['links'].append(j)
+                elif math.hypot(p['x'] - nx, p['y'] - ny) < math.hypot(p['x'] - x, p['y'] - y):
+                    p['links'][p['links'].index(i)] = j
+
+
 def through_walls(gd, boxes):
     """the route links that run into a wall box kept (taller than a wheel climbs over the link) left out, a node's
     last link kept: TM1's computer cars drove some through solid things (Suburbs' statue block, 384 high: Spectre
@@ -2307,6 +2330,7 @@ def convert(tm1, tm2, level, mods, ground, sky):
     gd.surfs = [s for s in gd.surfs if not any(s is t for t in step)]
     if step:
         print(f'  {len(stands)} health stands: {len(step)} steps and ramps left out with them')
+    both_sides(gd, POINTS_BOTH_SIDES.get(level, ()))
     links = [((p['x'], p['y'], p['z']), (q['x'], q['y'], q['z'])) for p in gd.nodes for q in (gd.nodes[k] for k in p['links'])]
     boxes = wall_boxes([p for p in polys if p[0] == 1], gd.wall_floor, links, OPENINGS.get(level, ()))
     cut = through_walls(gd, boxes)
