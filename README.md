@@ -67,7 +67,7 @@ cmake --build build/port
 
 On macOS and Linux the same two commands without `-DCMAKE_C_COMPILER` (the system clang); the game draws with Metal
 (macOS) or Vulkan (Linux). Its settings, profiles and music are in `~/Library/Application Support/OpenTM2` (macOS) or
-`~/.local/share/OpenTM2` (Linux), unless `OpenTM2.ini` or a `portable.txt` is beside the executable: then that folder,
+`~/.local/share/OpenTM2` (Linux), unless `OpenTM2.ini` or a `portable.txt` is beside the executable (the Linux download: beside the `.AppImage` file): then that folder,
 as on Windows. A Windows build can also be made on macOS or Linux with llvm-mingw's release for that system (a CMake
 toolchain file naming its `x86_64-w64-mingw32-clang`).
 

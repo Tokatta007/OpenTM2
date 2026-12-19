@@ -630,7 +630,7 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
                     (int8_t)mem_r8(c, ROUTE_NODES + 24u * (uint32_t)i + 22));
     }
     if (getenv("TM2PC_SPAWN_TRACE")) fprintf(stderr, "spawn: the game picked node %d (from %08X)\n", id, pick_ra);
-    if (!vp_on(VP_SPAWN_SPACING) || id < 0 || n <= 0 || n > 400 || count <= 0 || count > 15) return;
+    if (!(vp_on(VP_SPAWN_SPACING) || vp_online_rules()) || id < 0 || n <= 0 || n > 400 || count <= 0 || count > 15) return;
     int32_t x, y;
     /* the decomp's start along a route link (request 85, portStartLink: set, x, y, ...): the car's start puts it there,
      * the pick's node its first; kept */
@@ -2332,10 +2332,59 @@ static int team_of_human(int i) { return battle_match()->player_team[i & 15] % B
  * chase, the specials). With teams: the nearest player of another team than the car whose position pos is (its
  * record's or its object's), alive; none: the game's answer. */
 void F_8011C8E4_orig(CPU *c);
+/* No teams (a co-op tournament, Survival): the nearest player still playing, -1 when none is or there is only one. The
+ * game's nearest counts a dead player's car and one out of lives (its round began again at a death), and past 32767
+ * units takes the first player: with players 1 and 2 out, computer cars stayed on their wrecks and left players 3 and 4
+ * alone (TmS07's report, 2026-12-12). Where a death does not start the round again. */
+static int nearest_playing(CPU *c, uint32_t pos, int exclude)
+{
+    int humans = (int)mem_r32(c, GA(0x80181014u)), best = -1;
+    int64_t bd = 0;
+    static uint32_t vacant = 1;
+    if (humans < 2 || !lives_round || teams_on()) return -1;
+    if (vacant == 1) vacant = port_sym("portHumanVacant");
+    uint32_t gone = vacant ? mem_r32(c, vacant) : 0;
+    for (int i = 0; i < humans && i < CARS_HUMANS_MAX; i++) {
+        if (i == exclude || (gone >> i & 1) || mem_r8(c, HUMAN_REC(i) + 0x9C) || (int32_t)mem_r32(c, HUMAN_REC(i) + 0x1F0) <= 0) continue;
+        int64_t dx = (int64_t)(int32_t)mem_r32(c, pos) - (int32_t)mem_r32(c, HUMAN_REC(i) + 0x6FC);
+        int64_t dy = (int64_t)(int32_t)mem_r32(c, pos + 4) - (int32_t)mem_r32(c, HUMAN_REC(i) + 0x700);
+        int64_t d = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+        if (best < 0 || d < bd) best = i, bd = d;
+    }
+    return best;
+}
+/* aiGetTargetCar(k, human): computer car k's target; at -1 the nearest player, as above */
+void F_8011CF0C_orig(CPU *c);
+void vp_AiGetTargetCar(CPU *c)
+{
+    uint32_t k = c->r[4], human = c->r[5];
+    if (k < (uint32_t)cars_ai_max() && mem_r32(c, GA(0x801879FCu) + 4u * k) == 0xFFFFFFFFu) {
+        int h = nearest_playing(c, AI_REC(k) + 0x73C, -1);
+        if (h >= 0) {
+            static int log = -1; /* tests: TM2PC_TARGET_DEBUG, the player each computer car is after, and the game's own pick */
+            if (log < 0) log = getenv("TM2PC_TARGET_DEBUG") != NULL;
+            if (log) {
+                uint32_t a0 = c->r[4], a1 = c->r[5];
+                F_8011CF0C_orig(c);
+                uint32_t was = c->r[2];
+                if (was != HUMAN_REC(h) || vp_gv() % 90 < 3)
+                    fprintf(stderr, "target: computer car %u after player %d (the game's pick: %d, health %d, out %d) at %llu\n", k + 1, h + 1,
+                            (int)((was - HUMAN_REC(0)) / HUMAN_REC_SIZE) + 1, (int32_t)mem_r32(c, was + 0x1F0), mem_r8(c, was + 0x9C), (unsigned long long)M.vblanks);
+                c->r[4] = a0, c->r[5] = a1;
+            }
+            mem_w8(c, human, 1);
+            c->r[2] = HUMAN_REC(h);
+            return;
+        }
+    }
+    F_8011CF0C_orig(c);
+}
 void vp_HumanCarNearest(CPU *c)
 {
     uint32_t pos = c->r[4];
     int exclude = (int)c->r[5], mine = -1;
+    int playing = nearest_playing(c, pos, exclude);
+    if (playing >= 0) { c->r[2] = (uint32_t)playing; return; }
     if (teams_on()) {
         int ais = (int)mem_r32(c, GA(0x8018101Cu)), humans = (int)mem_r32(c, GA(0x80181014u));
         for (int k = 0; k < ais && k < cars_ai_max() && mine < 0; k++) {

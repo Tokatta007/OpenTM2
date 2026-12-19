@@ -537,6 +537,8 @@ void battle_key(const char *section, const char *key, const char *val)
         else if (!strcmp(key, "opponent_teams")) ints(match.team, BATTLE_OPPONENT_SLOTS, val, 0, BATTLE_TEAM_COLORS - 1, 1);
         else if (!strcmp(key, "player_teams")) ints(match.player_team, 4, val, 0, BATTLE_TEAM_COLORS - 1, 0);
         else if (!strcmp(key, "friendly_fire")) match.no_friendly_fire = !strcmp(val, "off");
+        else if (!strcmp(key, "deadly_fire")) match.fire_kills = atoi(val) != 0;
+        else if (!strcmp(key, "no_wall_damage")) match.no_wall_damage = atoi(val) != 0;
         else if (!strcmp(key, "drivers") || !strcmp(key, "dark_tooth") || !strcmp(key, "minion_random") || !strcmp(key, "ai_targets") ||
                  !strcmp(key, "dark_tooth_player") ||
                  !strcmp(key, "hazards") || !strcmp(key, "destructibles") || !strcmp(key, "falloff")) {
@@ -590,6 +592,8 @@ void battle_write(FILE *f)
     write_ints(f, "opponent_teams", match.team, BATTLE_OPPONENT_SLOTS);
     write_ints(f, "player_teams", match.player_team, 4);
     fprintf(f, "friendly_fire = %s\n", match.no_friendly_fire ? "off" : "on");
+    fprintf(f, "; never online: a car on fire can burn to death; walls do no damage (1 on)\ndeadly_fire = %d\nno_wall_damage = %d\n",
+            match.fire_kills, match.no_wall_damage);
     if (match.rules_set) /* (the match's own rules: Drivers, CPU logic, Arena hazards) */
         fprintf(f, "; the drivers allowed (a bit per car, hex), Dark Tooth / Minion as random opponents, CPU logic (0 classic,\n"
                    "; 1 everyone equal, 2 only humans), hazards and destructibles (hex), falling off (0 death .. 5 none)\n"

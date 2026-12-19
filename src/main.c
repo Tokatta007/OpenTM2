@@ -805,14 +805,27 @@ int main(int argc, char **argv)
      * it), else the user's data folder (~/Library/Application Support/OpenTM2, ~/.local/share/OpenTM2): an app
      * bundle or a system install cannot be written to */
     {
-        const char *exe_dir = SDL_GetBasePath();
+        const char *exe_dir = SDL_GetBasePath(), *home_dir = exe_dir;
         char probe[1100];
         int portable = 0;
-        if (exe_dir) {
-            snprintf(probe, sizeof probe, "%sOpenTM2.ini", exe_dir);
+#ifdef __linux__
+        /* an AppImage: beside the .AppImage file, not in its own read-only mount (breakspirit's report, 2026-12-17). Its
+         * APPIMAGE only when this executable is in that mount: a terminal that is an AppImage hands on its own */
+        static char image_dir[1024];
+        const char *image = getenv("APPIMAGE"), *mount = getenv("APPDIR");
+        size_t mn = mount ? strlen(mount) : 0;
+        if (image && image[0] == '/' && strlen(image) < sizeof image_dir && exe_dir &&
+            ((mn && !strncmp(exe_dir, mount, mn) && (exe_dir[mn] == '/' || mount[mn - 1] == '/')) || strstr(exe_dir, "/appimage_extracted_"))) {
+            snprintf(image_dir, sizeof image_dir, "%s", image);
+            strrchr(image_dir, '/')[1] = 0;
+            home_dir = image_dir;
+        }
+#endif
+        if (home_dir) {
+            snprintf(probe, sizeof probe, "%sOpenTM2.ini", home_dir);
             FILE *f = fopen(probe, "rb");
             if (!f) {
-                snprintf(probe, sizeof probe, "%sportable.txt", exe_dir);
+                snprintf(probe, sizeof probe, "%sportable.txt", home_dir);
                 f = fopen(probe, "rb");
             }
             if (f) {
@@ -823,7 +836,7 @@ int main(int argc, char **argv)
         void ui_set_res_folder(const char *dir);
         if (exe_dir) ui_set_res_folder(exe_dir); /* (fonts/, art/: shipped beside the executable) */
         char *pref = portable ? NULL : SDL_GetPrefPath(NULL, "OpenTM2");
-        snprintf(base, sizeof base, "%s", pref ? pref : exe_dir ? exe_dir : "");
+        snprintf(base, sizeof base, "%s", pref ? pref : home_dir ? home_dir : "");
         SDL_free(pref);
     }
     { /* (realpath allocating: its own buffer would be PATH_MAX, 4096 on Linux) */
@@ -866,6 +879,7 @@ int main(int argc, char **argv)
     if (getenv("TM2PC_DEDICATED")) M.headless = 1, main_dedicated = 1;
     if (settings_path || !M.headless || main_dedicated) {
         if (disc) settings_set_disc(disc);
+        settings_set_folder(base); /* (the discs inside it: kept as paths from it) */
         settings_load(ini, !settings_path);
         if (!settings_path) SDL_CreateDirectory(music_folder()), music_make_folders(), mods_make_folders(); /* (play: the music folder there for
                                                     * the player's songs, a player's "it doesn't create one", 2026-11-22;

@@ -14,6 +14,9 @@ void settings_save_section(const char *name);
  * settings_disc after (from the file, "" if none), settings_remember_disc
  * stores the command line's disc in a file that has none. */
 void settings_set_disc(const char *path);
+/* The install's folder (ending in a slash), before settings_load: a disc inside it is written as a path from it, so the
+ * folder can move or be synced to another computer. */
+void settings_set_folder(const char *folder);
 const char *settings_disc(void);
 void settings_remember_disc(const char *path);
 /* The first-time setup's: the PC version ("" if none), and both stored (the file's [game] rewritten). */

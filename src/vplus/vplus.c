@@ -16,7 +16,9 @@
 const char *const vp_category_names[VP_CAT_COUNT] = {
     [VP_CAT_BALANCING] = "Global Balancing",
     [VP_CAT_CHARACTERS] = "Character Balancing",
-    [VP_CAT_BUG_FIX] = "Bug fixes",
+    [VP_CAT_BUG_FIX] = "Visual Updates",
+    [VP_CAT_PHOTO] = "Photo Mode",
+    [VP_CAT_TOURNAMENT] = "Tournament Rules",
     [VP_CAT_MENUS] = "Menus",
     [VP_CAT_CAR_SELECT] = "Car Select",
     [VP_CAT_BATTLE] = "Battle",
@@ -30,9 +32,10 @@ const VpChangeId vp_menu_order[VP_COUNT] = {
     VP_NO_MENU_TIMEOUT, VP_PASSWORDS_OFF, VP_PHOTO_REWIND,
     VP_KILL_MESSAGE, VP_KILL_STREAKS, VP_FINAL_KILL_CAM, VP_AUTO_FAR_CAM, VP_CAM_TIGHT, VP_SANTA, VP_HEALTH_HEART,
     VP_PAUSE_QUIT_BOOM, VP_AXEL_EYES, VP_WARTHOG_TRIM, VP_TWISTER_GUNS, VP_AXEL_JEANS, VP_PARIS_SIGN, VP_LA_QUAKE_FINALE, VP_TASER_LOW, VP_CAMERA_WALLS,
-    VP_STEADY_SHADOW, VP_GLACIER_FIRE,
+    VP_STEADY_SHADOW,
     VP_LIVES_PER_LEVEL, VP_COOP_SPECTATE, VP_NO_ROUND_RESTARTS, VP_SPAWN_SPACING, VP_AI_UNJAM, VP_BAL_PICKUPS, VP_BAL_MISSILES,
     VP_BAL_GUNS, VP_BAL_GUN_RANGE, VP_BAL_SHIELD, VP_BAL_HELD_SHIELD, VP_BAL_MINES, VP_BAL_FREEZE, VP_BAL_RICOCHET, VP_BAL_PICKUP_PASS, VP_BAL_AI_LAVA, VP_BAL_AI_SPAM,
+    VP_GLACIER_FIRE,
     VP_FIRE_KILLS, VP_NO_WALL_DAMAGE,
     VP_BAL_ROADKILL, VP_BAL_TWISTER, VP_BAL_AXEL, VP_BAL_SHADOW, VP_BAL_HAMMERHEAD, VP_BAL_OUTLAW2, VP_BAL_GRIMM, VP_BAL_GRASSHOPPER,
     VP_BAL_THUMPER, VP_BAL_SLAM, VP_BAL_MINION,
@@ -74,9 +77,9 @@ const VpChange vp_changes[VP_COUNT] = {
         "Quick kills and kills without dying are announced: Double Kill, Multi Kill... Killing Spree, Rampage..." },
     [VP_NO_MENU_TIMEOUT] = { "no_menu_timeout", "No menu timeout", VP_CAT_MENUS,
         "Menus wait for you instead of going back to the title after a while." },
-    [VP_LIVES_PER_LEVEL] = { "lives_per_level", "Tournament lives per level", VP_CAT_BALANCING,
+    [VP_LIVES_PER_LEVEL] = { "lives_per_level", "Lives", VP_CAT_TOURNAMENT,
         "2 extra lives at the start of every level (3 players: 1, 4 players: 0).\nOff: 3 lives for the whole run." },
-    [VP_NO_ROUND_RESTARTS] = { "no_round_restarts", "No round restart on death", VP_CAT_BALANCING,
+    [VP_NO_ROUND_RESTARTS] = { "no_round_restarts", "No round restart on death", VP_CAT_TOURNAMENT,
         "A player losing a life now respawns, instead of resetting the match." },
     [VP_HIDE_LOCKED_DRIVERS] = { "hide_locked_drivers", "Hide locked drivers", VP_CAT_CAR_SELECT,
         "The secret drivers stay out of the car select portraits until they are unlocked." },
@@ -84,15 +87,16 @@ const VpChange vp_changes[VP_COUNT] = {
         "Car Info screens now correctly show each car's stats, based on the game code's actual measurements (armor, special, speed)." },
     [VP_SANTA] = { "santa", "Antarctica Santa", VP_CAT_BATTLE,
         "Santa from the PC version stands in Antarctica as a pedestrian." },
-    [VP_HEALTH_HEART] = { "health_heart", "Heart health pickups", VP_CAT_OPTIONAL,
-        "Full health pickups show a heart; the smaller health pickups keep the red cross.", NULL, 0, 0, 1 },
+    [VP_HEALTH_HEART] = { "heart_pickups", /* (a new ini name: every saved "health_heart = off" dropped, on for all) */ "Heart health pickups", VP_CAT_BUG_FIX,
+        "Full health pickups show a heart (Gibbers's picture); the smaller health pickups keep the red cross." }, /* (on in
+         * Vanilla Plus since the user's 2026-12-18: it tells players more) */
     [VP_FINAL_KILL_CAM] = { "final_kill_cam", "Final kill cam", VP_CAT_BATTLE,
         "A battle's last kill replayed before the results: 3, 2 or 1 shots from different cameras.", kill_cam_values, 4, 3 },
     [VP_SPAWN_SPACING] = { "spawn_spacing", "Spread-out spawns", VP_CAT_BALANCING,
         "A car never starts or respawns on top of another: it starts at the clearest spot instead." },
-    [VP_COOP_SPECTATE] = { "coop_spectate", "Modern tournament lives", VP_CAT_BALANCING,
+    [VP_COOP_SPECTATE] = { "coop_spectate", "Modern tournament lives", VP_CAT_TOURNAMENT,
         "Game over only when every player is out of lives.\nOff: one death with no lives left is game over." },
-    [VP_PHOTO_REWIND] = { "photo_rewind", "Photo mode rewind", VP_CAT_OPTIONAL,
+    [VP_PHOTO_REWIND] = { "photo_rewind", "Photo mode rewind", VP_CAT_PHOTO,
         "Photo mode can go back up to 30 seconds (L2 and R2, X plays from there). Uses about 150 MB.",
         NULL, 0, 0, 1 },
     [VP_BAL_MISSILES] = { "bal_missiles", "Missile damage swap", VP_CAT_BALANCING,
@@ -168,7 +172,7 @@ const VpChange vp_changes[VP_COUNT] = {
         "Tops, they no longer drive into the roof edges." },
     [VP_STEADY_SHADOW] = { "steady_shadow", "Steady car shadows", VP_CAT_BUG_FIX,
         "Car shadows follow the car's tilt without rocking with its suspension, so they no longer grow and shrink." },
-    [VP_GLACIER_FIRE] = { "glacier_fire", "Antarctica's fire missile", VP_CAT_BUG_FIX,
+    [VP_GLACIER_FIRE] = { "glacier_fire", "Antarctica's fire missile", VP_CAT_BALANCING,
         "The fire missile on Antarctica's ice floes can be picked up. The original "
         "trapped it in an invisible box. Always on online." },
     [VP_PASSWORDS_OFF] = { "passwords_off", "Remove password menu", VP_CAT_MENUS,
@@ -203,8 +207,16 @@ int vp_online_rules(void)
 int vp_on(VpChangeId id)
 {
     if (vp_retired(id)) return 0;
-    if ((id == VP_FIRE_KILLS || id == VP_NO_WALL_DAMAGE) && vp_online_rules()) return 0;
+    if (id == VP_FIRE_KILLS || id == VP_NO_WALL_DAMAGE) { /* a Challenge Match's own (its Arena hazards page), never online */
+        int ui_battle_rule(int id); /* ui/options.c */
+        return !vp_online_rules() && ui_battle_rule(id);
+    }
     init();
+    if (id == VP_LIVES_PER_LEVEL || id == VP_COOP_SPECTATE || id == VP_NO_ROUND_RESTARTS) {
+        int ui_tour_rule(int id); /* ui/options.c: a tournament's own (its Tournament Rules, its save's, the host's; -1 none) */
+        if (ui_tour_rule(id) >= 0) return ui_tour_rule(id);
+        if (id == VP_NO_ROUND_RESTARTS && vp_online_rules()) return 1; /* (an online battle: a respawn, the same everywhere) */
+    }
     if (id == VP_FINAL_KILL_CAM && ui_net_kill_cam() >= 0) return ui_net_kill_cam() > 0;
     /* Duplicate cars: only with the decomp's car groups in the build (request 32 step 1: every car its own group
      * and key). Without them two cars of one type share one model's per-type tables (decomp SURVIVAL.md 2): one

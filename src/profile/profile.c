@@ -515,6 +515,12 @@ void profile_set_tournament_save_pack(int slot, const char *uid, int cars)
     saves[slot].pack_cars = cars & 3;
     profile_save();
 }
+void profile_set_tournament_save_rules(int slot, int rules)
+{
+    if (slot < 0 || slot >= PROFILE_SAVES_ALL || !saves[slot].used) return;
+    saves[slot].rules = rules & 8 ? rules & 15 : 0;
+    profile_save();
+}
 void profile_clear_tournament_save(int slot)
 {
     if (slot < 0 || slot >= PROFILE_SAVES_ALL) return;
@@ -541,6 +547,8 @@ static void load_save_key(int slot, const char *key, const char *val)
         snprintf(v->pack, sizeof v->pack, "%s", val);
     else if (!strcmp(key, "all_cars")) v->pack_cars = atoi(val) & 3;
     else if (!strcmp(key, "online")) v->online = !SDL_strcasecmp(val, "yes");
+    else if (!strcmp(key, "rules") && strlen(val) == 3) /* (its Tournament Rules: lives per level, modern lives, no restarts) */
+        v->rules = 8 | (val[0] == '1') | (val[1] == '1') << 1 | (val[2] == '1') << 2;
     else if (!strncmp(key, "skin", 4) && key[4] >= '1' && key[4] < '1' + PROFILE_SAVE_PLAYERS && !key[5] && skin_mark_ok(val)) /* (a player's mod car) */
         snprintf(v->skin[key[4] - '1'], sizeof v->skin[0], "%s", val);
     else if (!strncmp(key, "player", 6) && key[6] >= '1' && key[6] < '1' + PROFILE_SAVE_PLAYERS && !key[7]) {
@@ -810,6 +818,8 @@ void profile_save(void)
         }
         for (int p = 0; p < v->players && p < PROFILE_SAVE_PLAYERS; p++) /* (a player's mod car: its uid) */
             if (v->skin[p][0]) fprintf(f, "skin%d = %s\n", p + 1, v->skin[p]);
+        if (v->rules & 8) /* (its Tournament Rules: lives per level, modern lives, no round restarts, 1 on) */
+            fprintf(f, "rules = %d%d%d\n", v->rules & 1, v->rules >> 1 & 1, v->rules >> 2 & 1);
         if (v->ident) { /* who played it: each seat's profile ("guest" none), online their ids too */
             if (v->online) fprintf(f, "online = yes\n");
             for (int p = 0; p < v->players && p < PROFILE_SAVE_PLAYERS; p++) {

@@ -915,7 +915,13 @@ void interp_HudMessageUpdate(CPU *c) { if (!redrawing) F_800FBC44_orig(c); }    
 void interp_HudBlinkMarker(CPU *c) { if (!redrawing) F_800FB588_orig(c); }      /* its counter */
 void interp_WeaponArcsDraw(CPU *c) /* the tasers' and lightning's arcs: on an in-between frame drawn, their tick undone */
 {
-    if (!redrawing) { F_801084D8_orig(c); return; }
+    if (!redrawing) { /* (Outlaw 2's late connect, in it: not to a dead player's car) */
+        void taser_retry_hide(CPU *c), taser_retry_show(CPU *c); /* vplus/four.c */
+        taser_retry_hide(c);
+        F_801084D8_orig(c);
+        taser_retry_show(c);
+        return;
+    }
     for (uint32_t i = 0; i < arcs_n(); i++) { /* (its count's hits, at 39 and 0 after its decrement: never on a redraw) */
         uint32_t arc = FX_ARCS + 20u * i, at = arc + 4;
         int16_t n = (int16_t)mem_r16(&M.cpu, at);

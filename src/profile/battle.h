@@ -115,6 +115,9 @@ typedef struct {
     int dark_tooth, minion_random, ai_targets;
     unsigned hazards, destructibles;
     int falloff;
+    /* the match's own, never online (on the Arena hazards page since the user's 2026-12-18; were Vanilla Plus's Optional
+     * Settings): a car on fire can burn to death (Twisted Metal 3 and 4), walls do no damage */
+    int fire_kills, no_wall_damage;
 } MatchSetup;
 enum { BATTLE_TEAM_COLORS = 4 };
 extern const char *const battle_team_names[BATTLE_TEAM_COLORS]; /* "RED", "BLUE", "GREEN", "YELLOW" */

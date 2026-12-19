@@ -141,6 +141,9 @@ typedef struct {
      * driven (bit 0: the players any, bit 1: the computer cars any) */
     char pack[40];
     int pack_cars;
+    /* its Tournament Rules (the user's 2026-12-18): 8 | bit 0 lives per level, bit 1 modern lives, bit 2 no round restarts;
+     * 0 a save from before them (the player's own settings). Not in the save's check either */
+    int rules;
 } ProfileSave;
 const ProfileSave *profile_tournament_save(int slot);
 void profile_set_tournament_save(int slot, int level, int players, const int *cars, int difficulty);
@@ -150,6 +153,7 @@ void profile_set_tournament_save_who(int slot, int level, int players, const int
 void profile_clear_tournament_save(int slot);
 void profile_set_tournament_save_pack(int slot, const char *uid, int cars); /* (after the save: a Mod Tournament's) */
 void profile_set_tournament_save_skins(int slot, const char (*skins)[40]); /* (after the save: each player's mod car's uid) */
+void profile_set_tournament_save_rules(int slot, int rules);             /* (after the save: its Tournament Rules, 8 | bits) */
 void profile_preview_save(int slot, int level, int players, const int *cars, int difficulty); /* tests */
 
 /* Player 2 (split-screen sign-in): a profile's name, portrait and controls
