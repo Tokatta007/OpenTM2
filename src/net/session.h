@@ -13,7 +13,7 @@
 
 enum {
     SES_SPEC_FIRST = 17, /* (nodes 0..16: 16 players' machines, and a dedicated server, which has no player: the 17th only there) */
-    SES_SPECTATORS_MAX = 8, /* nodes 17..24: spectators (net/spectate.h): only in the lobby's session, never in a match's;
+    SES_SPECTATORS_MAX = 4, /* nodes 17..20: spectators (net/spectate.h): only in the lobby's session, never in a match's;
                              * no votes, never the host while a player's machine is there, no voice */
     SES_MAX_NODES = SES_SPEC_FIRST + SES_SPECTATORS_MAX,
     SES_STEP_MS = 50,          /* the game's 20 steps a second */
@@ -168,6 +168,7 @@ void ses_vote(Session *s, int round, int choice);
 void ses_kick_vote(Session *s, int target, uint32_t now_ms);
 void ses_kick(Session *s, int target, uint32_t now_ms);                                       /* (host) */
 int ses_present(const Session *s, int node);
+void ses_drop(Session *s, int node, uint32_t now_ms); /* (host) that machine out now, as if it had said it leaves */
 
 /* tests: a joining machine asks for slots; the host gives it the first free of them */
 void ses_host_offer_slots(Session *s, uint32_t free_slots);

@@ -1869,6 +1869,13 @@ int netplay_host(const char *server, int count, const char (*names)[LOBBY_NAME])
     use_master();
     return lob != NULL;
 }
+int netplay_in_match(void);
+int netplay_switch(int watch) /* (ui/options.c: the lobby's "Switch to spectator", or back to a player) 0: not now */
+{
+    if (!lob || netplay_in_match() || !lobby_switch(lob, watch)) return 0;
+    spec_leave();
+    return 1;
+}
 static int join_spectate; /* the next join: as a spectator (ui/options.c: Spectate) */
 void netplay_join_spectate(int on) { join_spectate = on; }
 uint16_t netplay_match_tag(void) { return ng.tag; }

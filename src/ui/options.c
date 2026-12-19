@@ -53,6 +53,7 @@ Lobby *netplay_lobby(void); /* net/game_tm2.c: the server this PC hosts or joine
 int netplay_host(const char *server, int count, const char (*names)[LOBBY_NAME]);
 int netplay_join(const char *address, int count, const char (*names)[LOBBY_NAME]);
 void netplay_join_spectate(int on); /* net/game_tm2.c: the next join, to watch only (net/spectate.h) */
+int netplay_switch(int watch);      /* net/game_tm2.c: in the lobby, a player's place for a spectator's, or back */
 int replay_live_begin(void), replay_live(void); /* vplus/replay.c: a server's match watched as it is played */
 void netplay_internet(int on); /* net/game_tm2.c: the next host, join or search through the master server */
 void netplay_leave(void);
@@ -489,7 +490,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE, ACT_COP
        ACT_BATTLE_START, ACT_GT_PICK, ACT_GT_LIST, ACT_GT_MODE, ACT_GT_RENAME, ACT_GT_SAVE, ACT_GT_DELETE,
        ACT_GT_DESC, ACT_SURVIVAL_START, ACT_RECHECK_PADS, ACT_LOBBY_CAR, ACT_LOBBY_EDIT, ACT_LOBBY_QUIT, ACT_TOUR_START, ACT_PACK_START, ACT_PACK_ENDING,
        ACT_NET_MODE, ACT_NET_REFRESH, ACT_NET_JOIN, ACT_NET_NAME, ACT_NET_GAME, ACT_NET_CREATE, ACT_NET_SAY, ACT_NET_START,
-       ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_SPEC_KICK, ACT_NET_VOTEKICK, ACT_NET_MAKE_HOST,
+       ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_SPEC_KICK, ACT_NET_WATCH, ACT_NET_VOTEKICK, ACT_NET_MAKE_HOST,
        ACT_NET_BAN,
        ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_OPEN_FOLDER, ACT_QUIT_GAME, ACT_RP_WATCH, ACT_RP_RENAME, ACT_RP_DELETE,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
@@ -528,7 +529,7 @@ enum { ROWS_MAX = 128 }; /* a page's rows (mods: long lists): the last one then 
 static int rows_overflow; /* rows dropped from this page (the last row says so) */
 static Row rows[ROWS_MAX];
 /* the lobbies' cells (lobby_rows): who is in each player slot, for the drawing (draw_lobby_screen) */
-enum { LC_PLAYER, LC_REMOTE, LC_CPU, LC_CPU_OPEN, LC_OPEN, LC_CLOSED };
+enum { LC_PLAYER, LC_REMOTE, LC_CPU, LC_CPU_OPEN, LC_OPEN, LC_CLOSED, LC_SPEC }; /* (LC_SPEC: a spectator, in the row under the players) */
 /* the lobby's order: the players, the slots players can take (CPU / OPEN, OPEN), the fixed computer cars, closed */
 static int lobby_rank(int kind) { return kind <= LC_REMOTE ? 0 : kind == LC_CPU_OPEN ? 1 : kind == LC_OPEN ? 2 : kind == LC_CPU ? 3 : 4; }
 static const uint8_t PLAYER_COLOR_BASE[4][3]; /* (below, with car select: players 1-4's colors) */
@@ -3064,7 +3065,7 @@ static struct {
                                      * default (the user's 2026-11-28: the host opts in; off, the lobby's corner says nothing) */
     int tour_rules;                 /* Co-op Tournament's Tournament Rules: 8 | bits (tour_rule_ids); 0 this machine's own; a
                                      * joiner: the host's */
-    int spec_slots;                 /* (host) Spectator slots: the machines that may come in to watch only, 0 (none) to 8 */
+    int spec_slots;                 /* (host) Spectator slots: the machines that may come in to watch only, 0 (none) to 4 */
 } net_server = {"", 0, NET_GAME_CHALLENGE, 8, 15, 1, 0, 1, 1, 0, 0, 0, 0, 0, NULL, "", .spec_slots = 4};
 static int net_join_select;           /* Select pressed on the browser's server, not X */
 static int net_join_spec;             /* this PC joins (or joined) to watch only: the browser's Select */
@@ -4474,11 +4475,28 @@ static void net_pack_sync(void)
     if (ns) pack_cars_all[0] = ns->tour_pack_cars & 1, pack_cars_all[1] = ns->tour_pack_cars >> 1 & 1;
     pack_players_cars();
 }
+static int net_switch_to = -1; /* the place asked for (ACT_NET_WATCH: 1 a spectator's, 0 a player's), until it is told; -1 none */
+static int net_sel_me;         /* the lobby's mark on this PC's own slot (a new one) */
 static int net_sync(void)
 {
     Lobby *l = netplay_lobby();
     if (!l || !net_in_server) return -1;
     int out = -1;
+    { /* tests: TM2PC_NET_TEST_SWITCH=MS1,MS2..: to a spectator's slot at MS1 after the lobby opened, back at MS2, ... */
+        static const char *at;
+        static int read, to = 1;
+        static uint64_t t0;
+        if (!read) read = 1, at = getenv("TM2PC_NET_TEST_SWITCH");
+        if (at && *at && lobby_status(l) == LOBBY_IN) {
+            if (!t0) t0 = SDL_GetTicks();
+            if (SDL_GetTicks() - t0 >= strtoull(at, NULL, 10)) {
+                net_action(ACT_NET_WATCH, to);
+                to = !to;
+                at += strcspn(at, ",");
+                if (*at) at++;
+            }
+        }
+    }
     int st = lobby_status(l);
     if (netplay_in_match()) net_lobby_time_warned = 0; /* (a match started after the warning: the time starts again) */
     if (pool_claiming) { /* (a dedicated server being taken) */
@@ -4526,9 +4544,14 @@ static int net_sync(void)
             if (!lobby_rejoining(l)) net_starts_seen = jv->starts; /* (a match started before this machine came: not this
                                                                     * machine's; but one it is asked into, come meanwhile: its) */
             int playing = jv->settings_len == (int)sizeof(NetSettings) && ((const NetSettings *)jv->settings)->playing;
-            net_chat_add("SERVER", lobby_spectator(l) ? (playing ? "You are here to watch. A match is on: it comes in a moment."
-                                                                 : "You are here to watch. The next match opens when it starts.")
+            net_sel_me = net_switch_to >= 0;
+            if (net_switch_to >= 0 && net_switch_to != lobby_spectator(l)) /* (someone else had it first) */
+                net_chat_add("SERVER", net_switch_to ? "No spectator slot is free. You are still a player." : "No player slot is free. You are still a spectator.");
+            else if (net_switch_to == 0) net_chat_add("SERVER", playing ? "You are a player now. A match is on: you play in the next one." : "You are a player now.");
+            else net_chat_add("SERVER", lobby_spectator(l) ? (playing ? "You are watching. The match comes in a moment."
+                                                                 : "You are watching. The next match opens by itself.")
                                    : playing ? "Joined. A match is on: you play in the next one." : "Joined.");
+            net_switch_to = -1;
         }
         net_status_seen = st;
         out = NET_REBUILD;
@@ -5289,7 +5312,7 @@ static void net_host_rows(void)
     static const char *const lag_values[2] = {"PLAY ON", "WAIT"};
     add_choice("Laggy players", "PLAY ON: the match never stops for a lagging player; their car keeps its last move. WAIT: the "
                "match pauses until they catch up.", get_net_server, set_net_server, NS_LAG, lag_values, 2);
-    static const char *const spec_values[SES_SPECTATORS_MAX + 1] = {"NONE", "1", "2", "3", "4", "5", "6", "7", "8"};
+    static const char *const spec_values[SES_SPECTATORS_MAX + 1] = {"NONE", "1", "2", "3", "4"};
     add_choice("Spectator slots", "People who come in only to watch and chat. They never take a player's slot.", get_net_server,
                set_net_server, NS_SPEC, spec_values, SES_SPECTATORS_MAX + 1);
     for (int k = SES_SPEC_FIRST; netplay_lobby() && (net_server.host || net_in_charge()) && k < SES_MAX_NODES; k++) { /* who watches: out again */
@@ -5516,6 +5539,18 @@ static void net_server_rows(void)
         r->lobby = e->c.kind == LC_PLAYER ? 1 + e->local : e->c.kind == LC_REMOTE ? 20 + e->local : 40 + i;
         lobby_cell[row_count - 1] = e->c;
     }
+    for (int k = SES_SPEC_FIRST; netplay_lobby() && k < SES_MAX_NODES; k++) { /* the spectators: the row under the players */
+        static char who[SES_SPECTATORS_MAX][40];
+        const char *nm = lobby_view(netplay_lobby())->m[k].present ? lobby_node_name(netplay_lobby(), k) : NULL;
+        if (!nm) continue;
+        int me = k == lobby_node(netplay_lobby());
+        snprintf(who[k - SES_SPEC_FIRST], sizeof who[0], "%s", nm);
+        Row *r = add_choice(who[k - SES_SPEC_FIRST], NULL, get_zero, set_none, 0, net_blank, 1);
+        r->info = 1;
+        r->lobby = me ? 1 : 60 + k;
+        lobby_cell[row_count - 1] = (LobbyCell){.kind = LC_SPEC, .car = -1, .team = -1, .local = me, .mach1 = k + 1};
+        snprintf(lobby_cell[row_count - 1].name, sizeof lobby_cell[0].name, "%s", nm);
+    }
     /* the buttons' rows (hidden): Square chat, Triangle car select, Select the host's Edit game, Start the host's start */
     add_page("Chat", PAGE_ACTION, NULL);
     rows[row_count - 1].hidden = 1;
@@ -5712,7 +5747,16 @@ static void net_player_rows(void)
         rows[row_count - 1].arg = p;
         /* (each of this PC's players their own, a split screen's too, the host's too: parked out each round, the match
          * still theirs to run; after the car's rows, the page's first row the car select as before) */
-        if (netplay_lobby() && c->local >= 1 && c->local <= 4)
+        /* (a joined PC with one player: a spectator's slot instead, its player's slot free for another: the user's 2026-12-19) */
+        if (netplay_lobby() && !lobby_is_host(netplay_lobby()) && play_players == 1) {
+            const char *why = "Watch and chat from a spectator slot. Your player slot opens up for someone else.";
+            if (lobby_spectators(netplay_lobby()) < lobby_view(netplay_lobby())->spec_slots) {
+                add_page("Switch to spectator", PAGE_ACTION, why);
+                rows[row_count - 1].act = ACT_NET_WATCH;
+                rows[row_count - 1].arg = 1;
+            } else add_locked("Switch to spectator", lobby_view(netplay_lobby())->spec_slots ? "Every spectator slot is taken."
+                                                     : "This server has no spectator slots.", "NO SLOT");
+        } else if (netplay_lobby() && c->local >= 1 && c->local <= 4)
             add_choice("Spectate", "On: watch every match instead of playing (no car, no team, not on the scoreboard). "
                        "Off: play from the next match.", get_net_spectate, set_net_spectate, c->local - 1, onoff_values, 2);
         if (c->local >= 1 && c->local <= 2) { /* (the user's 2026-11-01: your controls from the lobby) */
@@ -5723,6 +5767,20 @@ static void net_player_rows(void)
         if (net_server.voice && id == 1)
             add_choice("Voice chat", "Push to talk: hold the talk button. Open mic: always on.", get_net_voice, set_net_voice, 0,
                        net_voice_values, 3);
+    } else if (c->kind == LC_SPEC) {
+        if (c->local) {
+            int full = 0;
+            for (int k = 0; k < SES_MAX_NODES; k++) full += lobby_view(netplay_lobby())->m[k].count;
+            if (full < net_room()) {
+                add_page("Switch to player", PAGE_ACTION, "Take a player slot. If a match is on, you play in the next one.");
+                rows[row_count - 1].act = ACT_NET_WATCH;
+                rows[row_count - 1].arg = 0;
+            } else add_locked("Switch to player", "Every player slot is taken.", "NO SLOT");
+        } else {
+            add_page("Kick from server", PAGE_ACTION, "Remove them from the server. They can join again.");
+            rows[row_count - 1].act = ACT_NET_SPEC_KICK;
+            rows[row_count - 1].arg = c->mach1 - 1;
+        }
     } else if (c->kind == LC_REMOTE) {
         add_choice("Mute", "Their voice and chat, for you.", get_net_mute, set_net_mute, id - 20, onoff_values, 2);
         if (c->mach1 > 0) assist_row((c->mach1 - 1) % SES_MAX_NODES);
@@ -6395,7 +6453,15 @@ static int net_action(int act, int arg)
         return -1;
     case ACT_NET_SPEC_KICK:
         if (netplay_lobby() && lobby_is_host(netplay_lobby())) lobby_kick(netplay_lobby(), arg);
-        return NET_REBUILD;
+        else if (netplay_lobby() && net_owner()) { uint8_t node = (uint8_t)arg; lobby_owner_ask(netplay_lobby(), LOBBY_OWN_KICK, &node, 1); }
+        return built_page == PAGE_NET_PLAYER ? NET_BACK : NET_REBUILD;
+    case ACT_NET_WATCH:
+        if (netplay_switch(arg)) {
+            for (int p = 0; p < 4; p++) net_ready[p] = 0, net_sent[p][0] = -2, net_skin_sent[p] = -2; /* (sent again) */
+            net_switch_to = arg;
+            net_sel_me = 0;
+        }
+        return NET_BACK;
     case ACT_NET_READY: { /* a joined server: this PC's players ready (or not) */
         if (netplay_lobby() && lobby_spectator(netplay_lobby())) return -1;
         int all = 1;
@@ -10312,6 +10378,8 @@ static void draw_lobby_screen(const View *v, int sel, int online)
     int e = lobby_ext(v), gx = LB_GX - e, gw = LB_GW + e * 4 / 5, px = gx + gw + 8, pw = 620 + e - px;
     static const uint8_t line[3] = {188, 188, 196}, green[3] = {90, 220, 110}, white[3] = {235, 235, 235};
     const GameType *gt = battle_match_type();
+    int spec_slots = online && netplay_lobby() ? SDL_min(lobby_view(netplay_lobby())->spec_slots, SES_SPECTATORS_MAX) : 0;
+    int spec_h = spec_slots ? 34 : 0; /* (the spectators' row, under the players) */
     int t = S(v, 1.5f) > 1 ? S(v, 1.5f) : 1, challenge = !online || net_server.game == NET_GAME_CHALLENGE;
     char s[96];
     /* the top right: the server, where, the players */
@@ -10427,8 +10495,6 @@ static void draw_lobby_screen(const View *v, int sel, int online)
         nl++;
     }
     if (online) snprintf(head[nh++], sizeof head[0], "PLAYERS: %d OF %d", humans, net_room());
-    if (online && nh < 8 && netplay_lobby() && lobby_view(netplay_lobby())->spec_slots)
-        snprintf(head[nh++], sizeof head[0], "SPECTATORS: %d OF %d", lobby_spectators(netplay_lobby()), lobby_view(netplay_lobby())->spec_slots);
     if (online && nh < 8) { /* v1.1.0's stats: why the next match doesn't count, or its own table (plain RANKED: only up top) */
         net_ranked_line(head[nh], sizeof head[0]);
         if (head[nh][0] && strcmp(head[nh], "RANKED")) nh++;
@@ -10439,7 +10505,7 @@ static void draw_lobby_screen(const View *v, int sel, int online)
                    * the chat (it scrolls) level with the gap between players 4 and 5 (the player cells' layout, below) */
         int tm = 0;
         for (int i = 0; i < row_count && !tm; i++) tm = rows[i].lobby && lobby_cell[i].team >= 0;
-        int ptop = LB_TOP + 26 + (tm ? 12 : 0), pitch = (LB_BOTTOM - 6 - ptop) / 8;
+        int ptop = LB_TOP + 26 + (tm ? 12 : 0), pitch = (LB_BOTTOM - 6 - spec_h - ptop) / 8;
         gh = ptop + 4 * pitch - 1 - 8 - LB_TOP; /* (the chat's top line on the gap's middle: the panel 8 above it) */
     }
     lobby_panel(v, gx, LB_TOP, gw, gh, online && net_pl.on ? "PLAYLIST" : challenge ? "SINGLE MATCH"
@@ -10507,20 +10573,6 @@ static void draw_lobby_screen(const View *v, int sel, int online)
     if (online) snprintf(s, sizeof s, "%d / %d", humans, net_room());
     else snprintf(s, sizeof s, "%d + %d CPU", humans, cells - humans);
     lobby_panel(v, px, LB_TOP, pw, LB_BOTTOM - LB_TOP, "PLAYERS", s);
-    if (online && netplay_lobby() && lobby_spectators(netplay_lobby())) { /* who only watches: their names beside the title */
-        char who[300] = "SPECTATORS: ", fit[300];
-        for (int k = SES_SPEC_FIRST, first = 1; k < SES_MAX_NODES; k++) {
-            const char *nm = lobby_view(netplay_lobby())->m[k].present ? lobby_node_name(netplay_lobby(), k) : NULL;
-            if (!nm) continue;
-            size_t at = strlen(who);
-            snprintf(who + at, sizeof who - at, "%s%s", first ? "" : ", ", nm);
-            first = 0;
-        }
-        upper(who);
-        int ws = S(v, 8);
-        fit_text(fit, sizeof fit, who, S(v, pw - 72 - 62), ws);
-        text_draw(v->c, fit, X(v, px + 74), Y(v, LB_TOP + 10), ws, PALE);
-    }
     int top = LB_TOP + 26;
     if (teams) { /* each team's count, in its color */
         int tx = X(v, px + 10), ts = S(v, 9);
@@ -10558,11 +10610,11 @@ static void draw_lobby_screen(const View *v, int sel, int online)
     static const uint8_t gold[3] = {250, 186, 52};
     int mine = 0; /* (this PC's machine) */
     for (int i = 0; i < row_count && !mine; i++) if (rows[i].lobby && lobby_cell[i].kind == LC_PLAYER) mine = lobby_cell[i].mach1;
-    int cellw = (pw - 12) / 2 - gut, gap = 2, cellh = (LB_BOTTOM - 6 - top) / 8 - gap, k = 0;
+    int cellw = (pw - 12) / 2 - gut, gap = 2, cellh = (LB_BOTTOM - 6 - spec_h - top) / 8 - gap, k = 0;
     int cell_mach[16] = {0};
     for (int i = 0, m = 0; i < row_count && m < 16; i++) if (rows[i].lobby) cell_mach[m++] = lobby_cell[i].kind <= LC_REMOTE ? lobby_cell[i].mach1 : 0;
     for (int i = 0; i < row_count; i++) {
-        if (!rows[i].lobby) continue;
+        if (!rows[i].lobby || lobby_cell[i].kind == LC_SPEC) continue;
         const LobbyCell *c = &lobby_cell[i];
         int col = k / 8, row = k % 8, x = px + 5 + gut + col * (cellw + gut + 2), y = top + row * (cellh + gap);
         mhit(X(v, x), Y(v, y), X(v, x) + S(v, cellw), Y(v, y) + S(v, cellh), i); /* (the mouse: the card is its row) */
@@ -10731,6 +10783,36 @@ static void draw_lobby_screen(const View *v, int sel, int online)
             if (show_mic) draw_mic(v, ux, uy, S(v, 12), c->muted ? (const uint8_t *)line : green, c->muted);
         }
     }
+    if (spec_slots) { /* who only watches, under the players: a small slot each, you by your player's color (the user's 2026-12-19) */
+        static const uint8_t black[3] = {0, 0, 0};
+        int sy = LB_BOTTOM - 22, sh = 17, sg = 4, sw = (pw - 12 - 3 * sg) / 4, ls = S(v, 8), j = 0;
+        snprintf(s, sizeof s, "%d / %d", lobby_spectators(netplay_lobby()), spec_slots);
+        text_draw(v->c, "SPECTATORS", X(v, px + 10), Y(v, sy - 12), ls, COPPER);
+        text_draw(v->c, s, X(v, px + pw - 10) - text_width(s, ls), Y(v, sy - 12), ls, COPPER);
+        for (int i = 0; i < row_count || j < spec_slots; i++) {
+            const LobbyCell *c = i < row_count && rows[i].lobby && lobby_cell[i].kind == LC_SPEC ? &lobby_cell[i] : NULL;
+            if ((!c && i < row_count) || j >= SES_SPECTATORS_MAX) { if (i >= row_count) break; continue; }
+            int x = px + 5 + j++ * (sw + sg);
+            draw_fill(v->c, X(v, x), Y(v, sy), S(v, sw), S(v, sh), black, c ? 150 : 90);
+            draw_fill(v->c, X(v, x), Y(v, sy), S(v, sw), S(v, sh), line, c ? 56 : 16);
+            draw_fill(v->c, X(v, x), Y(v, sy), S(v, 3), S(v, sh), c && c->local ? PLAYER_COLOR_BASE[0] : line, c ? 255 : 110);
+            if (!c) { text_draw(v->c, "OPEN", X(v, x + 8), text_top_for_center(Y(v, sy) + S(v, sh) / 2, ls), ls, GRAY); continue; }
+            mhit(X(v, x), Y(v, sy), X(v, x) + S(v, sw), Y(v, sy) + S(v, sh), i);
+            if (i == sel && !net_on_chat) { /* the highlighted: a white frame */
+                draw_fill(v->c, X(v, x) - t, Y(v, sy) - t, S(v, sw) + 2 * t, t, white, 255);
+                draw_fill(v->c, X(v, x) - t, Y(v, sy + sh), S(v, sw) + 2 * t, t, white, 255);
+                draw_fill(v->c, X(v, x) - t, Y(v, sy), t, S(v, sh), white, 255);
+                draw_fill(v->c, X(v, x + sw), Y(v, sy), t, S(v, sh), white, 255);
+            }
+            char up[40], fit[40];
+            snprintf(up, sizeof up, "%s", c->name);
+            upper(up);
+            int ns = S(v, 9), room = S(v, sw - 12);
+            while (ns > S(v, 7) && text_width(up, ns) > room) ns--;
+            fit_text(fit, sizeof fit, up, room, ns);
+            text_draw(v->c, fit, X(v, x + 8), text_top_for_center(Y(v, sy) + S(v, sh) / 2, ns), ns, WHITE);
+        }
+    }
     /* the chat's keyboard over the players (the chat and the game still in view) */
     if (online && naming.active && naming.game_type == 4) {
         int kw = 28 * NAME_GRID_COLS + 24, kh = 40 + 30 + 8 + 5 * 24 + 12, kx = px + (pw - kw) / 2, ky = LB_TOP + 30;
@@ -10748,7 +10830,7 @@ static void draw_lobby_screen(const View *v, int sel, int online)
     /* the buttons */
     const char *legend[8];
     int n = 0;
-    if (online) legend[n++] = net_on_chat ? CROSS " = CHAT" : CROSS " = PLAYER";
+    if (online) legend[n++] = net_on_chat ? CROSS " = CHAT" : sel >= 0 && sel < row_count && lobby_cell[sel].kind == LC_SPEC && rows[sel].lobby ? CROSS " = SPECTATOR" : CROSS " = PLAYER";
     else if (sel >= 0 && rows[sel].lobby >= 1 && rows[sel].lobby <= 4) /* a player: their page (car select, random car) */
         legend[n++] = CROSS " = PLAYER";
     else legend[n++] = CROSS " = COMPUTER CAR"; /* (its page: driver, team, remove) */
@@ -12065,16 +12147,26 @@ static int run(PageId start)
                 int ax[6];
                 input_player_axes(0, ax);
                 if (ax[3] > 8000 || ax[3] < -8000) { net_chat_pos -= ax[3] / 32768.0 * 0.5; dirty = 1; } /* the chat */
-                int cell[16], nc = 0, k = -1;
+                int cell[16], nc = 0, k = -1, spec[SES_SPECTATORS_MAX], ns = 0, at = -1; /* (spec: the spectators' row, under the cells) */
+                for (int i = 0; online && i < row_count && ns < SES_SPECTATORS_MAX; i++)
+                    if (rows[i].lobby && lobby_cell[i].kind == LC_SPEC) { if (i == sel) at = ns; spec[ns++] = i; }
+                if (online && net_sel_me) {
+                    for (int i = 0; i < row_count; i++) if (rows[i].lobby == 1) { sel = i; at = -1; net_on_chat = 0; break; }
+                    for (int j = 0; j < ns; j++) if (spec[j] == sel) at = j;
+                    net_sel_me = 0;
+                    r = &rows[sel];
+                    dirty = 1;
+                }
                 for (int i = 0; i < row_count && nc < 16; i++)
-                    if (rows[i].lobby) {
+                    if (rows[i].lobby && lobby_cell[i].kind != LC_SPEC) {
                         if (i == sel) k = nc;
                         cell[nc++] = i;
                     }
-                if (k < 0 && nc) { /* (back from a button's page, or just in: on this PC's player 1, else the first) */
+                if (k < 0 && at < 0 && nc) { /* (back from a button's page, or just in: on this PC's player 1, else the first) */
                     k = 0;
                     for (int c = 0; c < nc; c++) if (rows[cell[c]].lobby == 1) { k = c; break; }
                     sel = cell[k];
+                    for (int j = 0; j < ns; j++) if (rows[spec[j]].lobby == 1) { sel = spec[j]; at = j; k = -1; }
                     r = &rows[sel];
                 }
                 if (net_on_chat && (pressed & (B_RIGHT | B_CROSS))) { /* the chat: Right back to the players, X types */
@@ -12083,6 +12175,22 @@ static int run(PageId start)
                     dirty = 1;
                     pressed &= (uint16_t)~(B_RIGHT | B_CROSS);
                 } else if (net_on_chat) pressed &= (uint16_t)~(B_UP | B_DOWN | B_LEFT);
+                if (at >= 0 && !net_on_chat && (pressed & (B_UP | B_DOWN | B_LEFT | B_RIGHT))) { /* the spectators' row */
+                    int to = sel;
+                    if (pressed & (B_UP | B_DOWN)) to = cell[SDL_min((at < 2 ? 0 : 8) + (pressed & B_UP ? 7 : 0), nc - 1)];
+                    else if (pressed & B_RIGHT) to = spec[SDL_min(at + 1, ns - 1)];
+                    else if (at > 0) to = spec[at - 1];
+                    else { net_on_chat = 1; menu_sound(0); }
+                    if (to != sel) menu_sound(0);
+                    sel = to;
+                    dirty = 1;
+                    pressed &= (uint16_t)~(B_UP | B_DOWN | B_LEFT | B_RIGHT);
+                } else if (ns && k >= 0 && !net_on_chat && (((pressed & B_DOWN) && (k % 8 == 7 || k + 1 >= nc)) || ((pressed & B_UP) && k % 8 == 0))) {
+                    sel = spec[k / 8 ? SDL_min(2, ns - 1) : 0];
+                    menu_sound(0);
+                    dirty = 1;
+                    pressed &= (uint16_t)~(B_UP | B_DOWN | B_LEFT | B_RIGHT);
+                }
                 if (nc && !net_on_chat && (pressed & (B_UP | B_DOWN | B_LEFT | B_RIGHT))) {
                     int col = k / 8, row = k % 8, to = k;
                     if (pressed & B_UP) to = row > 0 ? k - 1 : (col * 8 + 7 < nc ? col * 8 + 7 : nc - 1);
@@ -12134,7 +12242,7 @@ static int run(PageId start)
                     }
                     pressed = 0;
                 } else if (online && (pressed & B_CROSS) && sel >= 0 && rows[sel].lobby &&
-                           (lobby_cell[sel].kind == LC_REMOTE ||
+                           (lobby_cell[sel].kind == LC_REMOTE || (lobby_cell[sel].kind == LC_SPEC && !getenv("TM2PC_TEST_NO_OWN_PAGE") && (lobby_cell[sel].local || (netplay_lobby() && net_in_charge()))) ||
                             (lobby_cell[sel].kind == LC_PLAYER && ((net_teams() && !net_server.team_mode) || (lobby_cell[sel].local >= 1 && !getenv("TM2PC_TEST_NO_OWN_PAGE")))))) { /* a
                                                                                                     * player's page (your own:
                                                                                                     * car, controls) */

@@ -123,6 +123,9 @@ int lobby_status(const Lobby *l);
 /* Spectators (docs: net/spectate.h): a machine that only watches, on a slot of its own (not one of the players' room).
  * lobby_set_spectator: right after lobby_join, this machine asks in as one; lobby_set_spec_slots: (host) how many. */
 void lobby_set_spectator(Lobby *l);
+int lobby_switch(Lobby *l, int watch); /* (a machine in the server, not the host) out of its place and into a spectator's
+                                        * (watch), or back: 0 if it cannot now; no such place free by then: its old kind again */
+int lobby_switching(const Lobby *l);
 int lobby_spectator(const Lobby *l);
 void lobby_set_spec_slots(Lobby *l, int n);
 int lobby_spectators(const Lobby *l); /* the spectators there now */

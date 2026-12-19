@@ -598,6 +598,11 @@ void ses_ask_join(Session *s, uint32_t slots)
     rel_send(s, s->host, m, (int)(q - m));
 }
 
+void ses_drop(Session *s, int node, uint32_t now_ms)
+{
+    if (node >= 0 && node < SES_MAX_NODES && node != s->node && s->host == s->node && s->peer[node].present) node_left(s, node, now_ms);
+}
+
 /* This machine leaves: the others told at once (three copies, no answer wanted). Without it a machine leaving (Escape,
  * the window closed, Quit) held every other machine for the timeout's 5 s: each leave and rejoin froze the match
  * (Phoenix's report 2026-11-22). */
