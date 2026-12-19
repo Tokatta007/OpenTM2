@@ -569,6 +569,8 @@ static void rw_end(void) /* back to the present, the pause menu again */
     killcam_replaying = 0;
     audio_set_volumes(rw_music, rw_effects);
     rw_effects = -1;
+    void photo_legend(int show), photo_timeline(int on, float frac, float back_s, int playing); /* ui/options.c */
+    photo_legend(0), photo_timeline(0, 0, 0, 0); /* (the playing bar stayed over the pause menu and the battle: the user's 2026-12-18) */
     ui_pause_again();
     fprintf(stderr, "photo rewind: back at the present\n");
 }
@@ -862,6 +864,14 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
 int vp_cinema_watch(int view, uint32_t *watched, uint32_t *other); /* vplus/fixes.c: a view watching with cinematic: the cars' objects */
 int vp_freecam(void);                       /* vplus/fixes.c: spectating with the free camera */
 int photo_freecam_put(uint32_t cam);        /* ui/photo.c */
+/* the sky (drawn round the player's car) round the camera instead while a replay is watched from elsewhere: on TM1
+ * Freeway the city in the distance slid about, or was gone, as the car drove off (the user's 2026-12-18) */
+static int sky_round(uint32_t cam)
+{
+    uint32_t sky = guest_call(GA(0x801563A0u), 0, 0, 0, 0); /* viewGetFollowObj(0) */
+    for (uint32_t i = 0; sky && i < 2; i++) mem_w32(&M.cpu, sky + 0xA8 + 4 * i, mem_r32(&M.cpu, cam + 0xA8 + 4 * i));
+    return 1;
+}
 int killcam_camera(int view)
 {
     if (view < 0 || view > 3 || (view != 0 && (rw || state == 2))) return 0; /* (split screen: each watching view's cinematic) */
@@ -876,7 +886,7 @@ int killcam_camera(int view)
     for (uint32_t i = 0; i < 12; i++) mem_w8(&M.cpu, parent + 0x8C + i, 0);
     for (uint32_t i = 0; i < 20; i++) mem_w8(&M.cpu, parent + 0xA0 + i, 0);
     int photo_play_camera_put(uint32_t cam); /* ui/photo.c: flown by the player while it plays */
-    if (rw == 2) return photo_play_camera_put(cam); /* photo mode rewind playing: from photo mode's camera */
+    if (rw == 2) return photo_play_camera_put(cam), sky_round(cam); /* photo mode rewind playing: from photo mode's camera */
     if (fc) return photo_freecam_put(cam);     /* spectating: the free camera */
     double v[3], k[3];
     if (state != 2) { /* spectating cinematic: the kill cam's shots on the car watched and the one it is after, a new one every 4 s */
@@ -936,7 +946,7 @@ int killcam_camera(int view)
                 (int32_t)mem_r32(&M.cpu, cam + 0xA8), (int32_t)mem_r32(&M.cpu, cam + 0xAC), (int32_t)mem_r32(&M.cpu, cam + 0xB0));
     if (getenv("TM2PC_KILLCAM_DEBUG") && (replay_frame - start_frame) % 30 == 0)
         fprintf(stderr, "kill cam: pass %d victim %d at %.0f %.0f %.0f\n", pass, victim_slot, v[0], v[1], v[2]);
-    return 1;
+    return sky_round(cam);
 }
 /* Spectating: a new car watched (X, the one watched destroyed, the spectating's start, the player back) cut to its
  * chase camera at once, the user's "jumpy effect every time it goes to a new car" (2026-11-03). Now the camera flies
