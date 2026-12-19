@@ -7,7 +7,7 @@ The newest update is at the top.
 
 ---
 
-## v1.1.27 (not released yet)
+## v1.1.27 (December 18, 2026)
 
 ### General (V1.1.27)
 
