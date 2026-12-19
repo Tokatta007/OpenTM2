@@ -207,7 +207,7 @@ static void video_key(const char *key, const char *val)
         settings_video.hud_mirror_height = !strcmp(val, "car");
     } else if (!strcmp(key, "hud_camera")) {
         int n = atoi(val);
-        settings_video.hud_camera = n >= 1 && n <= 3 ? n - 1 : 0;
+        settings_video.hud_camera = n >= 1 && n <= 4 ? n - 1 : 0;
     }
 }
 
@@ -350,7 +350,7 @@ static void hud_lines(FILE *f)
     fprintf(f, "hud_lock_on = %s\n", settings_video.hud_reticle ? "on" : "off");
     fprintf(f, "hud_team_score = %s\n", settings_video.hud_no_team_score ? "off" : "on");
     fprintf(f, "hud_teammate_smiley = %s\n", settings_video.hud_team_smile ? "on" : "off");
-    fprintf(f, "; hud_camera: the camera view in a battle, 1 to 3 (Select + Up changes it; one player on the screen)\n");
+    fprintf(f, "; hud_camera: the camera view in a battle, 1 to 3, or 4, first person (Select + Up changes it; one player on the screen)\n");
     fprintf(f, "hud_camera = %d\n", settings_video.hud_camera + 1);
 }
 

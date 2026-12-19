@@ -89,6 +89,7 @@ typedef enum {
     VP_BAL_AI_SPAM,         /* computer cars: at most 3 specials and 3 energy attacks in 8 seconds (fixes.c spam_at; SG's) */
     VP_AUTO_FAR_CAM,        /* Twister's tornado and Grasshopper's leap: the far camera while it runs (four.c; Gibbers's) */
     VP_CAM_TIGHT,           /* Far and Farthest come in toward the normal view where there's no room (four.c; SG's) */
+    VP_FIRST_PERSON,        /* a fourth camera on Select + Up: first person (four.c; the user's) */
     VP_COUNT
 } VpChangeId;
 

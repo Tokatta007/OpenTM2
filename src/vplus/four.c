@@ -507,6 +507,8 @@ void vp_WeaponDropsUpdate(CPU *c) { if (!streaks_draw_only) F_80109D58_orig(c); 
 void F_8010A7A0_orig(CPU *c);
 void vp_WeaponFlameUpdate(CPU *c) { if (!streaks_draw_only) F_8010A7A0_orig(c); }
 void F_80152284_orig(CPU *c);
+int first_person(int view); /* (below) */
+static uint32_t fp_car[4]; /* view i's car while its eye is on it (0: the chase camera) */
 void four_streaks_draw_only(int on) { streaks_draw_only = on; } /* vplus/interp.c's redraws */
 void interp_capture(int view); /* vplus/interp.c */
 /* Roof Tops with the hotel's hall drawn from anywhere (portVisual bit 6, decomp request 134): two models there are the
@@ -576,7 +578,12 @@ void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the mai
     int whole_near = mirror && vis_word && gte_precise_on >= 1 && !(vis_was & 0x100u) && (vp_visual_test_mask() & 0x100u);
     if (whole_near) mem_w32(c, vis_word, vis_was | 0x100u);
     int stand_ins = vis_word && (mem_r32(c, vis_word) & 0x40u) && mem_r32(c, GA(0x8016475Cu) + 0x18) == 12 && roof_tops_stand_ins(c, 1);
+    /* first person: the player's own car (its shadow, shots, and flames stay) not in their own view */
+    uint32_t own = !mirror && first_person(view) ? car_slot_object((int16_t)mem_r16(c, fp_car[view] + 4)) : 0;
+    uint32_t own_drawn = own ? mem_r32(c, own + 0x08) : 0;
+    if (own) mem_w32(c, own + 0x08, 0);
     F_80152284_orig(c);
+    if (own) mem_w32(c, own + 0x08, own_drawn);
     if (stand_ins) roof_tops_stand_ins(c, 0);
     if (whole_near) mem_w32(c, vis_word, mem_r32(c, vis_word) & ~0x100u);
     if (lod_off) {
@@ -741,12 +748,46 @@ static uint32_t chase_offset(uint32_t car, uint32_t view, int shape) /* the offs
     return car + (shape == 1 ? 0x68u : shape == 2 ? 0x74u : view == 3 ? 0x50u : view == 4 ? 0x5Cu : 0x44u);
 }
 void vp_watch_view(int i, int enter); /* fixes.c: the game's watched car, player i's while their camera runs */
+/* The first person view (VP_FIRST_PERSON, the user's 2026-12-19): Select + Up's fourth camera. The car's record keeps view
+ * 2 and its chase camera runs on as ever: only this machine's view object is put on the car, so nothing of it is state.
+ * Not while destroyed, spectating, in a kill cam or a replay, or with the special's far camera on. */
+#define FP_FORWARD 16   /* the eye: over the car's middle, this far ahead of it, */
+#define FP_HEIGHT 0.95  /* and this much of its roof's height up */
+static int far_on[4], far_block[4], far_view[4]; /* the special's far camera (VP_AUTO_FAR_CAM): set; not again until the special ends */
+static int first_person_chosen(int who) { return vp_on(VP_FIRST_PERSON) && hud_of(who)->camera == 3; }
+int first_person(int view) /* view's eye is on its player's car */
+{
+    extern int killcam_replaying;
+    int killcam_showing(void), photo_open(void), podium_scene_on(void);
+    return view >= 0 && view < 4 && fp_car[view] && !killcam_replaying && !killcam_showing() && !photo_open() && !podium_scene_on();
+}
+static void first_person_eye(CPU *c, uint32_t car, int i)
+{
+    extern int killcam_replaying;
+    int replay_playing(void); /* vplus/replay.c */
+    if (i < 0 || i >= 4) return;
+    uint32_t was = fp_car[i], cam = mem_r32(c, RB_viewCameraObjects + 4u * (uint32_t)i);
+    fp_car[i] = 0;
+    if (!cam || !first_person_chosen(i) || far_on[i] || killcam_replaying || replay_playing() || mem_r32(c, car + 0x10C) != 2 ||
+        mem_r8(c, car + 0x9C) || (int32_t)mem_r32(c, car + 0x1F0) <= 0) return;
+    double eye[3] = {0, FP_FORWARD, (int16_t)mem_r16(c, car + 0x14C + 0x46) * FP_HEIGHT}; /* (stats.roof_height) */
+    for (uint32_t k = 0; k < 3; k++) {
+        double v = 0; /* motion.rot_m's columns: from the car to the world */
+        for (uint32_t r = 0; r < 3; r++) v += (int16_t)mem_r16(c, car + 0x6DC + 0x50 + 2u * (3 * r + k)) * eye[r] / 4096.0;
+        mem_w32(c, cam + 0xA8 + 4 * k, mem_r32(c, car + 0x6FC + 4 * k) + (uint32_t)(int32_t)lround(v)); /* motion.pos */
+        mem_w16(c, cam + 0xA0 + 2 * k, (uint16_t)mem_r32(c, car + 0x6DC + 0x2C + 4 * k));                /* motion.rot */
+    }
+    fp_car[i] = car;
+    if (!was) fprintf(stderr, "camera: player %d first person at VBlank %llu\n", i + 1, (unsigned long long)M.vblanks);
+}
 void vp_CarCameraUpdate(CPU *c) /* viewCarCameraUpdate(car, i): the chase offsets of its view's shape */
 {
     int i = (int)c->r[5];
+    uint32_t car = c->r[4];
     vp_watch_view(i, 1);
     camera_update(c);
     vp_watch_view(i, 0);
+    first_person_eye(c, car, i);
 }
 static void camera_update(CPU *c)
 {
@@ -789,11 +830,10 @@ void mirrors_toggle(int p); /* mirrors.c */
  * own use of it there, the split's layout, only in Options > Video now. Each player's own, kept in their profile. */
 static int cam_steps[4];
 static uint32_t hop_car[4]; /* (below: Grasshopper's hop; each player's) */
-static int far_on[4], far_block[4], far_view[4]; /* the special's far camera (VP_AUTO_FAR_CAM): set; not again until the special ends */
 static unsigned long long far_start[4];
 void four_cam_round(void) /* (fixes.c hud_round: a round starts) */
 {
-    for (int k = 0; k < 4; k++) cam_steps[k] = 60, far_on[k] = 0, far_block[k] = 0, hop_car[k] = 0;
+    for (int k = 0; k < 4; k++) cam_steps[k] = 60, far_on[k] = 0, far_block[k] = 0, hop_car[k] = 0, fp_car[k] = 0;
 }
 
 /* 1 while player h's own Twister tornado or Grasshopper leap runs: her key's special state (decomp request 33-2a: a
@@ -966,12 +1006,19 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
         }
         if (before != 0) view_held[who] = (uint8_t)view_key;
         uint32_t now = mem_r32(c, car + 0x10C);
-        uint32_t cam_kept = 2u + (uint32_t)hud_of(who)->camera;
+        int chosen = hud_of(who)->camera; /* 0..2: views 2..4; 3: first person, over view 2 (view 2, without VP_FIRST_PERSON) */
+        uint32_t cam_kept = chosen == 3 ? 2u : 2u + (uint32_t)chosen;
         int pressed = now != cam && now >= 2 && now <= 4;
         if (pressed) { /* (the player's press) */
             cam_steps[who] = 0;
-            if (now != cam_kept) {
-                hud_players[who].camera = (int)now - 2;
+            int next = (int)now - 2;
+            if (vp_on(VP_FIRST_PERSON) && !far_on[who]) {
+                if (chosen == 3) next = 0;                   /* (after it the first again: the game went from 2 to 3) */
+                else if (cam == 4 && now == 2) next = 3;     /* (after the farthest) */
+                if (now != (next == 3 ? 2u : 2u + (uint32_t)next)) guest_call(GA(0x800E7380u), car, 2, 0, 0), now = 2; /* carSetViewMode */
+            }
+            if (next != chosen) {
+                hud_players[who].camera = next;
                 if (profile_hud_owner(who)[0]) profile_hud_save(who);
                 cam_kept = now;
             }

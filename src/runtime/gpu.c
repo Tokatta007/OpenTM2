@@ -308,7 +308,16 @@ static int effect_quad(const uint32_t *w, const int *vtx, float xyw[12])
 {
     uint32_t v[4] = {w[vtx[0]], w[vtx[1]], w[vtx[2]], w[vtx[3]]};
     float p[3], q[3];
-    int k, beam = mid_floats(v[0], v[1], p) && mid_floats(v[2], v[3], q);
+    extern int gte_precise_sat;
+    int k, beam = mid_floats(v[0], v[1], p), near_p = gte_precise_sat;
+    beam = beam && mid_floats(v[2], v[3], q);
+    /* a corner at the eye whose saturated pixel is by chance a far beam's end (found by its word's value): its true place
+     * is anywhere on the screen. A far pole's top was drawn there, a thin line across the sky (first person, the eye low
+     * over the road: 2026-12-19). The far end's offsets for both */
+    if (beam && near_p != gte_precise_sat) {
+        if (near_p && q[2] > 2000) memcpy(p, q, sizeof p);
+        else if (!near_p && p[2] > 2000) memcpy(q, p, sizeof q);
+    }
     if (!beam) {
         if (vx(v[0]) + vx(v[3]) != vx(v[1]) + vx(v[2]) || vy(v[0]) + vy(v[3]) != vy(v[1]) + vy(v[2])) return 0;
         if (!mid_floats(v[0], v[3], p)) return 0;
@@ -489,6 +498,9 @@ static int send_polygon(const uint32_t *w, int n, const int *vtx, int nv, const 
         }
         fprintf(stderr, "depth poly: v%llu slot %d w %.1f..%.1f op %08X car %d%s", rt_vblanks_now(), gpu_ot_slot, lo, hi, w[0], gpu_car_of(cmd_addr[0]), try ? " whole" : "");
         for (int i = 0; i < nv; i++) fprintf(stderr, " %.1f,%.1f,%.1f", xyw[i * 3], xyw[i * 3 + 1], xyw[i * 3 + 2]);
+        for (int i = 0; i < nv; i++) fprintf(stderr, " (%d %d)", vx(w[vtx[i]]), vy(w[vtx[i]]));
+        fprintf(stderr, " put %d effect %d byval %d", put, effect, byval);
+        if ((w[0] >> 26 & 3) == 3) fprintf(stderr, " uv %08X %08X %08X", w[2], w[w[0] >> 28 & 1 ? 5 : 4], w[w[0] >> 28 & 1 ? 8 : 6]);
         fputc('\n', stderr);
     }
     if (depth == 1 && gpu_order_ties) {
