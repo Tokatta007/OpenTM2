@@ -7598,6 +7598,7 @@ static void hill_tour(void) /* tests: TM2PC_TOUR="x,y,z;x,y,z;...", player 1 mov
     uint32_t r = HUMAN_REC(0);
     double x, y, fx = 0, fy = 0; /* facing the arena's middle (0, 0) */
     int32_t px = p[at][0], py = p[at][1], pz = p[at][2];
+    if (getenv("TM2PC_TOUR_HOLD")) hill_x[0] = px, hill_y[0] = py, hill_z[0] = pz; /* tests: the hill on the spot, player 1 on it */
     if (getenv("TM2PC_TOUR_LOOK")) { /* the hill on the spot; player 1 at a route point 1500-3500 away (as high), facing it */
         hill_x[0] = px, hill_y[0] = py, hill_z[0] = pz, hill_holder[0] = -1;
         int count = (int)mem_r32(&M.cpu, GA(0x80180AD8u)), best = -1;

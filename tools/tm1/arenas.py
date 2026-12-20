@@ -46,24 +46,26 @@ MAX_FILE = 737300
 
 # level: (TM1 file stem, mod id, name, placeholder picture color (the sky color itself is TM1's, from its program))
 # King of the Hill's places, x, y, and the ground's height (chosen with the user, map by map, 2026-12-20)
+# (each moved, where a wall is on one side only, until its box's edge meets the wall: the user's, 2026-12-20; in a
+# space narrower than the box, the box goes through the walls: the user's choice)
 HILLS = {
-    'warehouse': [(-9600, 2400, 0), (-11984, -3355, 0), (-6949, -144, 0), (-12144, 4565, 0), (-7056, 7200, 0),
-                  (-9600, -7200, 0), (-14400, 2400, 0), (-4800, -4944, 0)],
+    'warehouse': [(-9600, 2400, 0), (-11984, -3355, 0), (-6949, -144, 0), (-12144, 4565, 0), (-7056, 7425, 0),
+                  (-9825, -7200, 0), (-14625, 2400, 0), (-4575, -4944, 0)],
     'freeway': [(0, 9104, 0), (0, -9104, 0), (-18080, -1748, 0), (16576, -1768, 0), (-16656, 4600, 0),
-                (16656, 4600, 0), (-12000, -9104, 0), (12000, 9104, 0)],
-    'park': [(7200, 2400, 272), (7200, -2400, 272), (2400, -4800, 8), (0, 2400, 0),
-             (-2300, -144, 0), (6308, 126, -8), (4800, 7056, 0), (12230, 4656, 0)],  # (1, 2: on the bridges; 6: the ice rink's center)
+                (16656, 4600, 0), (-12000, -9104, 0), (12025, 8779, 0)],
+    'park': [(7200, 2400, 272), (7200, -2400, 272), (2625, -4800, 8), (0, 2400, 0),
+             (-2300, -144, 0), (6308, 126, -8), (5025, 7056, 0), (12230, 4656, 0)],  # (1, 2: on the bridges; 6: the ice rink's center)
     # the overlook between the top tunnels, the canyon pass, the highway's bend, the middle of the top canal, inside the
     # bottom tunnel, the burger lot, the school's lawn, a crossing between the houses
     'suburbs': [(14400, 16297, 0), (31056, 9700, 177), (-3600, 5300, 0), (16800, 7850, 0),
-                (17100, -1920, 0), (10900, 12000, 8), (21800, 11900, 8), (4800, 4800, 0)],
+                (17100, -1920, 0), (10900, 12000, 8), (21800, 12200, 8), (4800, 4800, 0)],
     # the main roof's northeast corner, the hotel room's center (under the glass pyramid), the sunken corner, the low west
     # roof, the ledge above it, the U's bottom, the south strip, the southeast roof
-    'rooftops': [(14400, 8800, 8000), (10800, 5200, 7400), (7040, 8600, 7200), (2700, 7400, 6960), (3360, 9600, 7440),
+    'rooftops': [(14400, 8800, 8000), (10800, 5200, 7400), (6890, 8600, 7200), (2700, 7400, 6960), (3360, 9600, 7440),
                  (2560, 1000, 7760), (9000, 1400, 7520), (14600, 800, 7760)],
     # the center under the tower, the west ramp, by Calypso's crate, the north gate, in front of Calypso's lookout (the
     # user's wish), the southwest corner, by the southeast ramp, the south gate
-    'arena': [(2560, 2400, 0), (700, 2400, 40), (4100, 2400, 0), (2400, 4300, 0), (3700, 3700, 0), (1264, 1200, 0),
+    'arena': [(2485, 2400, 0), (700, 2400, 40), (4100, 2400, 0), (2400, 4300, 0), (3700, 3700, 0), (1264, 1200, 0),
               (3200, 1700, 0), (2400, 500, 0)],
 }
 LEVELS = {
