@@ -400,6 +400,7 @@ static void test_dump(uint64_t frame)
 /* killcam_frame, each live battle frame's start (frame: the frame about to run) */
 void replay_battle_frame(uint64_t frame)
 {
+    if (guest_call(GA(0x8011EDC4u), 0, 0, 0, 0)) return; /* gameIsAttractDemo: the title's demo is no match of the player's */
     test_dump(frame);
     R.idle = 0;
     play_check();

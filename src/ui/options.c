@@ -14843,6 +14843,13 @@ static int title_run(void)
     int loops = cd_audio_loop_count(), pressed_this_play = 0;
     uint16_t prev = 0xFFFF;
     Image canvas = {0, 0, NULL};
+    static int idle_test[2] = {-1}, titles; /* tests: TM2PC_TEST_TITLE_IDLE=N@K, the attract demo after N VBlanks, the song
+                                             * playing or not, from the title's Kth time on */
+    if (idle_test[0] < 0) {
+        idle_test[0] = 0;
+        if (getenv("TM2PC_TEST_TITLE_IDLE")) sscanf(getenv("TM2PC_TEST_TITLE_IDLE"), "%d@%d", &idle_test[0], &idle_test[1]);
+    }
+    titles++;
     display_hold = 0; /* this page takes the screen */
     Psyz_VideoSetDisplayRGB24Fill(1);
     uint64_t next = SDL_GetTicksNS();
@@ -14882,7 +14889,7 @@ static int title_run(void)
             menu_sound(1);
             break;
         }
-        if (idle >= TITLE_IDLE_VBLANKS && !cd_audio_music_playing())
+        if (idle_test[0] && titles >= idle_test[1] ? idle >= idle_test[0] : idle >= TITLE_IDLE_VBLANKS && !cd_audio_music_playing())
             break;
         if (ticks++ / 2 != hair_frame) { /* a new hair frame every other VBlank */
             hair_frame = (ticks - 1) / 2;
@@ -15333,6 +15340,11 @@ void ui_TitleScreen(CPU *c)
     }
     shown = SDL_GetTicksNS();
     if (chosen < 0) { /* left alone: the attract demo */
+        /* a battle of the game's own, one view: after an online match of 3 players or more their number was still set, and
+         * offline that is how many views there are here: the demo in the corner of a split screen of quarters, or its
+         * textures scrambled (Enough Boxes, 2026-12-20) */
+        four_setup(0, -1, -1);
+        battle_live = 0;
         guest_call(GA(0x800D3A44u), mem_r32(&M.cpu, VOL_SERIAL), 0, 0, 0);
         music_call(3, 11);
     } else {
