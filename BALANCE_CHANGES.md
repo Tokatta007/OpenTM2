@@ -7,6 +7,16 @@ The newest update is at the top.
 
 ---
 
+## v1.1.28 (not released yet)
+
+### Characters (V1.1.28)
+
+#### Grasshopper
+
+- **Leap:** she takes no ram damage during her whole special, from the hop to the end of the charge, and for half a second after it. Before, it ended as soon as she hit someone, so the car she hit could still hurt her. The hop she does with no target in range is covered now too.
+
+---
+
 ## v1.1.27 (December 18, 2026)
 
 ### General (V1.1.27)
