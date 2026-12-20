@@ -52,6 +52,9 @@ static struct {
     int heal, heal_x, heal_z;          /* health_spot = x, z (heal 1), none without it (2) */
     int exits[3][2], has_exit[3];      /* warpN_exit = spawn node, target node: a computer car leaving teleporter N */
     char music[700]; /* its own music file ("": none) */
+    int randoms;                       /* randomN = x, y, z, what it may be (mod_arena_random) */
+    int32_t random[MOD_ARENA_RANDOMS][3];
+    uint32_t random_mix[MOD_ARENA_RANDOMS];
 } ma;
 static int chosen; /* a mod arena is chosen (ma filled) */
 static char chosen_uid[40]; /* its mod's uid (a replay's battle names it) */
@@ -110,6 +113,16 @@ static int read_ini(const char *path)
         else if (!SDL_strcasecmp(key, "fall_limit") && numbers(val, one, 1)) ma.fall_limit = one[0], ma.has_fall_limit = 1;
         else if (!SDL_strcasecmp(key, "fall_death") && numbers(val, one, 1)) ma.fall_death = one[0], ma.has_fall_death = 1;
         else if (!SDL_strcasecmp(key, "health_spot")) { int xz[2]; if (numbers(val, xz, 2) == 2) ma.heal = 1, ma.heal_x = xz[0], ma.heal_z = xz[1]; }
+        else if (!SDL_strncasecmp(key, "random", 6)) {
+            int k = atoi(key + 6) - 1, v[3 + 16], n = numbers(val, v, 3 + 16);
+            if (k == ma.randoms && k < MOD_ARENA_RANDOMS && n >= 3) { /* (1, 2, 3... in order) */
+                uint32_t mix = 0;
+                for (int i = 0; i < 3; i++) ma.random[k][i] = v[i];
+                for (int i = 3; i < n; i++) if (v[i] >= 401 && v[i] <= 430) mix |= 1u << (v[i] - 400);
+                ma.random_mix[k] = mix ? mix : SDL_strcasestr(val, "any") ? 1u : 0u;
+                ma.randoms++;
+            }
+        }
         else if (!SDL_strncasecmp(key, "warp", 4) && key[4] >= '1' && key[4] <= '3' && !SDL_strcasecmp(key + 5, "_exit")) {
             int k = key[4] - '1';
             if (numbers(val, ma.exits[k], 2) == 2) ma.has_exit[k] = 1;
@@ -164,6 +177,12 @@ int mod_arena_choose(const char *id)
 }
 const char *mod_arena_name(void) { return chosen ? ma.name : ""; }
 const char *mod_arena_music(void) { return chosen ? ma.music : ""; }
+const int32_t *mod_arena_random(int i, uint32_t *mix)
+{
+    if (!mod_arena_on() || i < 0 || i >= ma.randoms) return NULL;
+    *mix = ma.random_mix[i];
+    return ma.random[i];
+}
 int mod_arena_on(void) { return chosen && mem_r8(&M.cpu, SETTINGS + 24) == MOD_ARENA_LEVEL; }
 
 /* tests: TM2PC_TEST_MOD_ARENA=<id>: a Challenge Match's arena is that mod's (read once) */

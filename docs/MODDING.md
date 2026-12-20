@@ -294,6 +294,21 @@ tm1-crimson-fury = endings/crimson_fury/            ; a movie or pictures (secti
 | `card.bmp` (required), `wide.bmp`, `lineup.bmp`, `radar.bmp` | its level-select card (344 x 260, 4:3, its name on it, as the game's `SC-*` cards: the browser, the lobbies), a 2:1 picture in the brick frame (Survival; made from the card if missing), the line-up's background, its radar map | a mod arena without a card is listed with the reason and cannot be turned on |
 | `music.*` (optional) | its music (MP3, FLAC, OGG or WAV, as Custom Music) | each mod arena gets a row in Options > Custom Music (default: its own music, or a game track it names); the page scrolls |
 
+**Random pickups** (after v1.1.28): a pickup placed as usual in `arena.dmd` (any kind, 401-430) comes back as another kind
+each time it is taken, and starts each round as a random one, when `arena.ini` names its place:
+
+```
+random1 = 2552, 2008, 0, weapons      ; Random Weapon: any weapon the game type has on
+random2 = 4392, -600, 8, any          ; Random Pickup: health and turbo too, where the game type has them on
+random3 = 384, 4208, 8, 404, 411      ; just these kinds
+```
+
+`x, y, z` is the pickup's place (the pickup nearest to it, within 600 units); number the lines 1, 2, 3... in order, 50 at
+most. Its model always shows what it gives, and it is never the same twice in a row while there is another to pick. Only
+kinds with a model on one of the arena's pickups can come up, so place each kind you want at least once. Gun Game and a
+roulette that replaces weapons give weapons their own way: there the pickup stays as placed. Older versions of the game
+leave these lines alone, and the pickup stays as placed.
+
 **Picture templates:** `mods/arenas/_TEMPLATE/` holds `card_template.png` (a card's stone border, 344 x 260, the inside
 transparent) and `wide_template.png` (the 2:1 pictures' brick frame, 512 x 256, its opening x 15..496, y 8..248
 transparent), with `PICTURES.txt`: the scene goes under them, saved as `card.bmp` / `wide.bmp`. They are cut from the

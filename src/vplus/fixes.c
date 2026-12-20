@@ -5362,11 +5362,67 @@ void vp_pickups_restore(void) /* net/rb_state.c: after a state is put in place *
     }
 }
 static void pickup_reroll_do(int n);
+/* a mod arena's random pickups (arena.ini's randomN, mods/mod_arena.c): the slot nearest to each place, found at the round's
+ * start, is another kind at the start and each time it is taken: the weapons the game type has on, with "any" health and
+ * turbo too where they are on, or just the kinds named. Only kinds with a look in the arena; never the same twice in a row
+ * while there is another. The draw is vp_rand's: every machine the same */
+static uint8_t pickup_random[50]; /* 1 + its mod_arena_random */
+static void pickup_randoms_find(void)
+{
+    memset(pickup_random, 0, sizeof pickup_random);
+    const int32_t *at;
+    uint32_t mix;
+    for (int i = 0; (at = mod_arena_random(i, &mix)) != NULL; i++) {
+        int best = -1;
+        int64_t best_d = 600 * 600; /* (a place with no pickup near: none) */
+        for (int n = 0; n < 50; n++) {
+            if (!mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n) || pickup_random[n]) continue;
+            int64_t d = 0;
+            for (int k = 0; k < 3; k++) {
+                int64_t e = (int32_t)mem_r32(&M.cpu, PICKUP_SLOTS + 16u * (uint32_t)n + 4u + 4u * (uint32_t)k) - (int64_t)at[k];
+                d += e * e;
+            }
+            if (d < best_d) best_d = d, best = n;
+        }
+        if (best >= 0) pickup_random[best] = (uint8_t)(i + 1);
+        fprintf(stderr, "pickups: random %d at %d, %d, %d: slot %d\n", i + 1, at[0], at[1], at[2], best);
+    }
+}
+static int pickup_random_kind(int n, int now) /* 0: not a random one, or the game type gives weapons its own way */
+{
+    uint32_t mix;
+    const GameType *t = battle_rules();
+    if (!pickup_random[n] || !t || t->mode == MODE_GUN_GAME || (t->roulette && !t->roulette_add) ||
+        !mod_arena_random(pickup_random[n] - 1, &mix)) return 0;
+    int on[BATTLE_WEAPONS + 3], k = 0, others = 0;
+    for (int w = 0; w < BATTLE_WEAPONS + 3; w++) {
+        int id = w < BATTLE_WEAPONS ? PICKUP_ID[w] : w == BATTLE_WEAPONS ? 417 : w == BATTLE_WEAPONS + 1 ? 418 : 430;
+        int allowed = w < BATTLE_WEAPONS ? (t->weapons >> w) & 1 : id == 430 ? t->turbo : t->health;
+        if (!allowed || !pickup_model[id - 400]) continue;
+        if (mix > 1 ? !((mix >> (id - 400)) & 1) : w >= BATTLE_WEAPONS && (mix != 1 || id == 417)) continue; /* (any: the one
+                                                                              * third health; full health only by name) */
+        on[k++] = id;
+        others += id != now;
+    }
+    if (!k) return 0;
+    int pick = (int)vp_rand() % (others ? others : k);
+    for (int i = 0; i < k; i++)
+        if ((!others || on[i] != now) && !pick--) return on[i];
+    return 0;
+}
 static void pickup_reroll(int n) { pickup_reroll_do(n); pk_note(n); }
 static void pickup_reroll_do(int n)
 {
     uint32_t node = mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n);
     if (!node || pickup_kind0[n] < 401 || pickup_kind0[n] > 430) return;
+    int any = pickup_random_kind(n, mem_r16(&M.cpu, node + 2));
+    if (any) {
+        mem_w16(&M.cpu, node + 2, (uint16_t)any);
+        mem_w32(&M.cpu, pickup_child_at(node), pickup_model[any - 400]);
+        mem_w16(&M.cpu, PICKUP_SLOTS + 16u * (uint32_t)n, (uint16_t)any);
+        if (pickup_debug()) fprintf(stderr, "pickups: step %u slot %d now %d\n", pickup_step, n, any);
+        return;
+    }
     int b = vp_pickup_id(pickup_kind0[n]), keep = b >= 440 ? 40 : 0, base = b - keep;
     /* a turned-off kind's stand-in with no look on this level (each level loads only some pickups' models): another
      * pick, up to 8, so the slot does not keep the old look (Holland's health pickup stayed one with health off, the
@@ -5436,6 +5492,7 @@ static void pickups_round(void)
         if (vp_heart_model(1)) pickup_model[17] = vp_heart_model(1), pickup_model[18] = vp_heart_model(0);
     }
     pickup_models_ready = 1;
+    pickup_randoms_find();
     for (int n = 0; n < 50; n++) pickup_reroll(n); /* (each slot noted: pk_note, rolled or not) */
     for (int n = 0; n < 50 && heart_debug(); n++) { /* (tests: where the health pickups are) */
         uint32_t s = GA(0x80183F7Cu) + 16u * (uint32_t)n;
@@ -5447,6 +5504,8 @@ static void pickups_round(void)
     if (pickup_debug())
         for (int n = 0; n < 50; n++) {
             uint32_t node = mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n);
+            if (node) fprintf(stderr, "pickups: slot %d at %d, %d, %d\n", n, (int32_t)mem_r32(&M.cpu, PICKUP_SLOTS + 16u * (uint32_t)n + 4u),
+                              (int32_t)mem_r32(&M.cpu, PICKUP_SLOTS + 16u * (uint32_t)n + 8u), (int32_t)mem_r32(&M.cpu, PICKUP_SLOTS + 16u * (uint32_t)n + 12u));
             if (node) fprintf(stderr, "pickups: slot %d kind %d -> %d (node %08x, model %08x; weapons %02x, special pickups %d, look %08x)\n", n,
                               pickup_kind0[n], mem_r16(&M.cpu, node + 2), node, mem_r32(&M.cpu, pickup_child_at(node)), battle_rules()->weapons,
                               battle_rules()->special_pickups && battle_rules()->specials, pickup_special_look());
