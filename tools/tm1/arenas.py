@@ -61,6 +61,10 @@ HILLS = {
     # roof, the ledge above it, the U's bottom, the south strip, the southeast roof
     'rooftops': [(14400, 8800, 8000), (10800, 5200, 7400), (7040, 8600, 7200), (2700, 7400, 6960), (3360, 9600, 7440),
                  (2560, 1000, 7760), (9000, 1400, 7520), (14600, 800, 7760)],
+    # the center under the tower, the west ramp, by Calypso's crate, the north gate, in front of Calypso's lookout (the
+    # user's wish), the southwest corner, by the southeast ramp, the south gate
+    'arena': [(2560, 2400, 0), (700, 2400, 40), (4100, 2400, 0), (2400, 4300, 0), (3700, 3700, 0), (1264, 1200, 0),
+              (3200, 1700, 0), (2400, 500, 0)],
 }
 LEVELS = {
     'arena': ('XARENA1', 'tm1-arena', 'TM1 Arena', (40, 40, 40)),
