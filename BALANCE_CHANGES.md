@@ -1,9 +1,19 @@
 # Balance Changes
 
 Every change OpenTM2 makes to how Twisted Metal 2 plays. They're always on online, so everyone plays by the same
-rules. In local play each one can be switched off in Options › Vanilla Plus, or all of them with the Original preset.
+rules. In local play each one can be switched off in Options › Balancing, or all of them with the Original preset.
 
 The newest update is at the top.
+
+---
+
+## v1.1.28 (December 20, 2026)
+
+### Characters (V1.1.28)
+
+#### Grasshopper
+
+- **Leap:** she takes no ram damage during her whole special, from the hop to the end of the charge, and for half a second after it. Before, it ended as soon as she hit someone, so the car she hit could still hurt her. The hop she does with no target in range is covered now too.
 
 ---
 

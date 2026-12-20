@@ -77,10 +77,17 @@ struct Lobby {
     char password[LOBBY_PASSWORD];              /* a private server's (lobby_set_password) */
     void (*ext)(void *ctx, int from, const uint8_t *data, int len); /* (net/lobby_mods.c) */
     void *ext_ctx;
+    void (*spec)(void *ctx, int from, const uint8_t *data, int len); /* (net/spectate.c) */
+    void *spec_ctx;
     int pool;                                   /* (host) a dedicated server of the shared pool (lobby_set_pool) */
     int (*claims)(const char *addr);            /* (host, a pool's) that address already hosts another dedicated server */
     int dedicated;                              /* (host) a dedicated server: an owner chosen (lobby_set_dedicated) */
+    int spectator;                              /* this machine only watches (lobby_set_spectator) */
+    int switching;                              /* (lobby_switch) 1 asking for the other kind of place, 2 for its old kind again */
+    uint8_t wrong_kind[SES_MAX_NODES];          /* (host) hellos for the other kind from a machine still in: its goodbye lost */
     uint32_t joined_ms[SES_MAX_NODES];          /* (host) when each machine came in (the owner: there longest) */
+    uint32_t own_left_ms, own_left_id;          /* (host) the owner's machine gone, when (0: there) and its number: it may be
+                                                 * on its way to the other kind of place (lobby_switch) */
     int own_len;                                /* (host) the owner's last settings not taken yet; (the owner) the
                                                  * host's reply (0: none) */
     uint8_t own_settings[LOBBY_OWN_MAX];
@@ -98,7 +105,8 @@ enum { LISTING_BYTES = 4 + 4 + 32 + 24 + 32 + 2 + 6, LISTING_MODS = LISTING_BYTE
                                             * and its browsers show none; tools/master/master.c keeps LISTING_MAX) */
        LISTING_RANKED = LISTING_WHO + 1, /* (v1.1.0: Ranked or Unranked; within the masters' 400) */
        LISTING_POOL = LISTING_RANKED + 1, /* (a pool's dedicated server: within the masters' 400, so they need no change) */
-       LISTING_FULL = LISTING_POOL };
+       LISTING_SPEC = LISTING_POOL + 2, /* (the spectators there, their slots: the masters' 400 full) */
+       LISTING_FULL = LISTING_SPEC };
 typedef char listing_fits_masters[LISTING_REGION <= 160 && LISTING_FULL <= 400 ? 1 : -1];
 
 /* ---- the build ---- */
@@ -131,7 +139,28 @@ static void send_ch(Lobby *l, int ch, int to, const void *data, int len)
     memcpy(buf + 1, data, (size_t)len);
     udp_send(l->udp, to, buf, len + 1);
 }
-static void lobby_send(void *ctx, int to, const void *data, int len) { send_ch(ctx, CH_LOBBY, to, data, len); }
+/* tests: TM2PC_NET_LOBBY_LAG_MS=N,J,P: the lobby's packets (the spectators' too) N to N + J ms late, P % of them lost */
+static struct { uint32_t at; int to, len; uint8_t d[1600]; } late[256];
+static int late_lag = -1, late_jit, late_loss;
+static int late_put(Lobby *l, int to, const void *data, int len) /* 1: taken (or lost) */
+{
+    if (late_lag < 0) {
+        const char *e = getenv("TM2PC_NET_LOBBY_LAG_MS");
+        late_lag = 0;
+        if (e) sscanf(e, "%d,%d,%d", &late_lag, &late_jit, &late_loss);
+    }
+    if (!late_lag || len > (int)sizeof late[0].d) return 0;
+    if (rand() % 100 < late_loss) return 1;
+    for (int i = 0; i < 256; i++) if (!late[i].len) {
+        late[i].at = l->now + (uint32_t)late_lag + (uint32_t)(late_jit ? rand() % late_jit : 0);
+        late[i].to = to, late[i].len = len;
+        memcpy(late[i].d, data, (size_t)len);
+        return 1;
+    }
+    return 1;
+}
+static void lobby_send(void *ctx, int to, const void *data, int len) { if (!late_put(ctx, to, data, len)) send_ch(ctx, CH_LOBBY, to, data, len); }
+static void late_go(Lobby *l) { for (int i = 0; late_lag > 0 && i < 256; i++) if (late[i].len && (int32_t)(l->now - late[i].at) >= 0) { send_ch(l, CH_LOBBY, late[i].to, late[i].d, late[i].len); late[i].len = 0; } }
 static void match_send(void *ctx, int to, const void *data, int len) { send_ch(ctx, CH_MATCH, to, data, len); }
 NetTransport lobby_match_transport(Lobby *l) { NetTransport t = {l, match_send}; return t; }
 void lobby_on_match(Lobby *l, void (*fn)(void *, int, const uint8_t *, int, uint32_t), void *ctx) { l->match = fn; l->match_ctx = ctx; }
@@ -200,9 +229,14 @@ static void send_state(Lobby *l) /* (host) the whole lobby to every machine */
         for (int i = 0; i < 3; i++) *w++ = (uint8_t)mc->plat[i];
         *w++ = mc->spectate;
         *w++ = mc->assist;
+        if (n < SES_SPEC_FIRST) continue;
+        memcpy(w, mc->spec, LOBBY_NAME);
+        memcpy(w + LOBBY_NAME, mc->spec_id, 8);
+        w += LOBBY_NAME + 8;
     }
     *w++ = l->view.match_on;
     *w++ = (uint8_t)(l->view.owner + 1);
+    *w++ = l->view.spec_slots;
     for (int n = 0; n < SES_MAX_NODES; n++)
         if (n != l->node && l->view.m[n].present) ses_app_send(l->ses, n, m, (int)(w - m));
     l->dirty = 0;
@@ -241,13 +275,26 @@ static void got_state(Lobby *l, const uint8_t *r, int len) /* (a machine) the ho
         r += 5;
         mc->spectate = *r++;
         mc->assist = *r++;
+        if (n < SES_SPEC_FIRST) continue;
+        if (end - r < LOBBY_NAME + 8) return;
+        memcpy(mc->spec, r, LOBBY_NAME);
+        mc->spec[LOBBY_NAME - 1] = 0;
+        memcpy(mc->spec_id, r + LOBBY_NAME, 8);
+        r += LOBBY_NAME + 8;
     }
     v.match_on = end - r >= 1 ? *r++ : 0;
     v.owner = end - r >= 1 ? (int8_t)(*r++ - 1) : -1;
+    v.spec_slots = end - r >= 1 ? *r++ : 0;
     if (v.owner != l->view.owner && getenv("TM2PC_NET_DEBUG")) fprintf(stderr, "lobby: the owner: machine %d\n", v.owner);
     if (getenv("TM2PC_NET_DEBUG") && v.match_on != l->view.match_on) fprintf(stderr, "lobby: the host in a match: %d (%d bytes left)\n", v.match_on, (int)(end - r));
-    for (int n = 0; n < SES_MAX_NODES; n++) /* (every other machine's address: any may become the host) */
-        if (n != l->node && n != l->host_node && v.m[n].present && v.m[n].addr[0] && !udp_node_known(l->udp, n)) {
+    for (int n = 0; n < SES_MAX_NODES; n++) { /* (a place given up, or another machine's now: not the old address) */
+        const LobbyMachine *was = &l->view.m[n], *is = &v.m[n];
+        if (n != l->node && n != l->host_node && udp_node_known(l->udp, n) &&
+            (!is->present || (was->addr[0] && is->addr[0] && (strcmp(was->addr, is->addr) || was->port != is->port)))) udp_forget_node(l->udp, n);
+    }
+    for (int n = 0; n < SES_MAX_NODES; n++) /* (every other machine's address: any may become the host; a spectator never does,
+                                              * but the next host must reach it) */
+        if (n != l->node && n != l->host_node && (n < SES_SPEC_FIRST || l->node < SES_SPEC_FIRST) && v.m[n].present && v.m[n].addr[0] && !udp_node_known(l->udp, n)) {
             udp_set_node(l->udp, n, v.m[n].addr, v.m[n].port);
             master_punch(l, v.m[n].addr, v.m[n].port);
         }
@@ -319,13 +366,18 @@ static void get_where(const uint8_t *r, LobbyMachine *mc)
 }
 static void send_info(Lobby *l) /* (a machine) its players, once in */
 {
-    uint8_t m[2 + LOBBY_LOCAL_MAX * PLAYER_BYTES + 7], *w = m;
+    uint8_t m[2 + LOBBY_LOCAL_MAX * PLAYER_BYTES + 7 + LOBBY_NAME + 8], *w = m;
     *w++ = L_INFO;
-    *w++ = (uint8_t)l->count;
-    for (int i = 0; i < l->count; i++) w = put_player(w, &l->mine[i]);
+    *w++ = (uint8_t)(l->spectator ? 0 : l->count);
+    for (int i = 0; i < l->count && !l->spectator; i++) w = put_player(w, &l->mine[i]);
     w = put_where(w); /* (where it plays from) */
     *w++ = (uint8_t)l->spectate; /* (which of its players only watch) */
     *w++ = (uint8_t)l->assist; /* (High Ping Assist on: its ping blue in the lobby) */
+    if (l->spectator) { /* (its name; no players of its own) */
+        memcpy(w, l->mine[0].name, LOBBY_NAME);
+        memcpy(w + LOBBY_NAME, l->mine[0].online_id, 8);
+        w += LOBBY_NAME + 8;
+    }
     ses_app_send(l->ses, l->host_node, m, (int)(w - m));
 }
 /* ---- the vote to go back to the lobby (a match on; the user's 2026-11-25) ----
@@ -442,10 +494,28 @@ static int owner_can_be(const Lobby *l, int n)
 {
     return n >= 0 && n < SES_MAX_NODES && n != l->node && l->view.m[n].present && l->view.m[n].count;
 }
+int lobby_decider(const Lobby *l)
+{
+    int o = lobby_owner(l);
+    if (o < 0 || (o < SES_SPEC_FIRST && l->view.m[o].present && l->view.m[o].count)) return o;
+    for (int n = 0; n < SES_SPEC_FIRST; n++)
+        if (l->view.m[n].present && l->view.m[n].count && l->view.start.first[n] != 0xFF) return n;
+    return -1;
+}
+int lobby_is_decider(const Lobby *l) { return l && !l->host && l->node >= 0 && lobby_decider(l) == l->node; }
+enum { OWNER_HOLD_MS = 3000 }; /* (the owner gone: this long for it to come back as a spectator, or a player) */
 static void owner_choose(Lobby *l) /* (host, each poll) the owner kept while it is there; else the machine there longest */
 {
     int was = l->view.owner, now = -1;
-    if (l->dedicated && owner_can_be(l, was)) now = was;
+    if (l->dedicated && (owner_can_be(l, was) || (was >= SES_SPEC_FIRST && l->view.m[was].present)) &&
+        (!l->own_left_ms || l->view.m[was].id == l->own_left_id)) now = was, l->own_left_ms = 0; /* (not whoever has its old place) */
+    if (l->dedicated && now < 0 && was >= 0 && l->own_left_ms) {
+        for (int n = 0; n < SES_MAX_NODES && now < 0; n++) /* (the same machine, in its new place) */
+            if (n != l->node && l->view.m[n].present && l->view.m[n].id == l->own_left_id &&
+                (n >= SES_SPEC_FIRST) != (was >= SES_SPEC_FIRST) && (int32_t)(l->joined_ms[n] - l->own_left_ms) >= 0) now = n;
+        if (now < 0 && l->now - l->own_left_ms < OWNER_HOLD_MS) return;
+        l->own_left_ms = 0;
+    }
     for (int n = 0; l->dedicated && now < 0 && n < SES_MAX_NODES; n++) {
         if (!owner_can_be(l, n) || !l->joined_ms[n]) continue;
         int best = 1;
@@ -476,7 +546,7 @@ static void owner_asked(Lobby *l, int from, int kind, const uint8_t *d, int len)
 }
 void lobby_owner_ask(Lobby *l, int kind, const void *data, int len)
 {
-    if (!lobby_is_owner(l) || len < 0 || len > LOBBY_OWN_MAX) return;
+    if (!(lobby_is_owner(l) || (kind == LOBBY_OWN_PICK && lobby_is_decider(l))) || len < 0 || len > LOBBY_OWN_MAX) return;
     static uint8_t m[2 + LOBBY_OWN_MAX];
     m[0] = L_OWNER;
     m[1] = (uint8_t)kind;
@@ -525,14 +595,16 @@ static void on_app(void *ctx, int from, const uint8_t *d, int len)
     if (len < 1) return;
     const uint8_t *r = d + 1;
     if (l->host && d[0] == L_INFO && len >= 2 && from != l->node && from < SES_MAX_NODES) {
-        int count = d[1] > LOBBY_LOCAL_MAX ? LOBBY_LOCAL_MAX : d[1];
+        int count = from >= SES_SPEC_FIRST ? 0 : d[1] > LOBBY_LOCAL_MAX ? LOBBY_LOCAL_MAX : d[1];
         if (len < 2 + count * PLAYER_BYTES) return;
         LobbyMachine *mc = &l->view.m[from];
         int8_t team[LOBBY_LOCAL_MAX]; /* (in already, its spectate or assist changed: the teams stay the host's; its own may
                                        * be from before a Scramble) */
         int had = mc->present ? mc->count : 0;
         for (int i = 0; i < had && i < LOBBY_LOCAL_MAX; i++) team[i] = mc->p[i].team;
+        uint32_t id = mc->id; /* (its number came with its hello: kept, or a spectator's battle stopped here, spectate.c) */
         memset(mc, 0, sizeof *mc);
+        mc->id = id;
         mc->present = 1;
         mc->count = (uint8_t)count;
         r = d + 2;
@@ -541,6 +613,13 @@ static void on_app(void *ctx, int from, const uint8_t *d, int len)
         if (len >= 2 + count * PLAYER_BYTES + 5) get_where(r, mc);
         if (len >= 2 + count * PLAYER_BYTES + 6) mc->spectate = r[5];
         if (len >= 2 + count * PLAYER_BYTES + 7) mc->assist = r[6];
+        if (from >= SES_SPEC_FIRST && d[1] == 0 && len >= 2 + 7 + LOBBY_NAME + 8) { /* a spectator's */
+            memcpy(mc->spec, r + 7, LOBBY_NAME);
+            mc->spec[LOBBY_NAME - 1] = 0;
+            memcpy(mc->spec_id, r + 7 + LOBBY_NAME, 8);
+            mc->spectate = 0;
+            if (banned_id(l, mc->spec_id)) ses_kick(l->ses, from, l->now);
+        }
         l->dirty = 1;
         for (int i = 0; i < count; i++)
             if (banned_id(l, mc->p[i].online_id)) { /* (a banned player, from another address: out again) */
@@ -567,12 +646,15 @@ static void on_app(void *ctx, int from, const uint8_t *d, int len)
         l->back.round = d[1], l->back.caller = d[2], l->back.yes = d[3], l->back.no = d[4], l->back.needed = d[5];
         l->back.state = d[6];
         if (len >= 9) l->back.total = d[7], l->back.secs = d[8];
-    } else if (l->host && d[0] == L_OWNER && len >= 2 && from != l->node && from == l->view.owner) {
+    } else if (l->host && d[0] == L_OWNER && len >= 2 && from != l->node &&
+               (from == l->view.owner || (d[1] == LOBBY_OWN_PICK && from == lobby_decider(l)))) {
         owner_asked(l, from, d[1], d + 2, len - 2);
     } else if (!l->host && d[0] == L_OWNER && from == l->host_node && len > 2 && d[1] == LOBBY_OWN_SETTINGS &&
                len - 2 <= LOBBY_OWN_MAX) { /* (the owner) the host's reply: the server's settings as they are */
         memcpy(l->own_settings, d + 2, (size_t)(len - 2));
         l->own_len = len - 2;
+    } else if (d[0] == LOBBY_SPEC) {
+        if (l->spec) l->spec(l->spec_ctx, from, d, len);
     } else if (d[0] >= LOBBY_EXT_FIRST) {
         if (l->ext) l->ext(l->ext_ctx, from, d, len);
     } else if (l->host && d[0] == L_TABLE && len >= 2 + 128 && from != l->node && from < SES_MAX_NODES) {
@@ -758,6 +840,60 @@ void lobby_free(Lobby *l)
 }
 
 int lobby_status(const Lobby *l) { return l->status; }
+void lobby_set_spectator(Lobby *l) { if (l && !l->host && l->node < 0) l->spectator = 1; }
+int lobby_spectator(const Lobby *l) { return l && l->spectator; }
+/* A player's place for a spectator's, or back, in the server all along: the goodbye for the old place, then the same hello
+ * as a machine coming in, asking for the other kind (a spectator's machine has a node of its own kind: session.h) */
+static void ask_in(Lobby *l, int watch)
+{
+    l->spectator = watch;
+    l->status = LOBBY_CONNECTING;
+    l->hello_ms = l->hello_first_ms = 0;
+}
+int lobby_switch(Lobby *l, int watch)
+{
+    if (!l || l->host || l->node < 0 || l->status != LOBBY_IN || l->switching || l->spectator == (watch != 0)) return 0;
+    if (l->host_node != 0) { /* (the hello goes to node 0: client_hello puts the host under its own again) */
+        char a[48];
+        if (!udp_node_addr(l->udp, l->host_node, a)) return 0;
+        uint16_t p = udp_node_port(l->udp, l->host_node);
+        udp_forget_node(l->udp, l->host_node);
+        udp_set_node(l->udp, 0, a, p);
+    }
+    ses_bye(l->ses);
+    ses_free(l->ses);
+    l->ses = NULL;
+    memset(&l->view.m[l->node], 0, sizeof l->view.m[0]);
+    l->node = -1;
+    l->rejoin = 0;
+    l->spectate = 0;
+    for (int i = 0; i < l->count; i++) l->mine[i].ready = 0;
+    l->switching = 1;
+    fprintf(stderr, "lobby: asking for a %s's place\n", watch ? "spectator" : "player");
+    ask_in(l, watch != 0);
+    return 1;
+}
+int lobby_switching(const Lobby *l) { return l && l->switching; }
+void lobby_set_spec_slots(Lobby *l, int n)
+{
+    n = n < 0 ? 0 : n > SES_SPECTATORS_MAX ? SES_SPECTATORS_MAX : n;
+    if (!l || !l->host || l->view.spec_slots == n) return;
+    l->view.spec_slots = (uint8_t)n;
+    l->dirty = 1;
+}
+int lobby_spectators(const Lobby *l)
+{
+    int n = 0;
+    for (int k = SES_SPEC_FIRST; l && k < SES_MAX_NODES; k++) n += l->view.m[k].present;
+    return n;
+}
+const char *lobby_node_name(const Lobby *l, int n)
+{
+    if (!l || n < 0 || n >= SES_MAX_NODES) return NULL;
+    const LobbyMachine *m = &l->view.m[n];
+    return m->count ? m->p[0].name : m->spec[0] ? m->spec : NULL;
+}
+int lobby_rel_pending(const Lobby *l, int node) { return l->ses ? ses_rel_pending(l->ses, node, NULL) : 0; }
 int lobby_node(const Lobby *l) { return l->node; }
 int lobby_is_host(const Lobby *l) { return l->host; }
 uint16_t lobby_port(const Lobby *l) { return udp_port(l->udp); }
@@ -766,7 +902,7 @@ int lobby_host_node(const Lobby *l) { return l->host_node; }
  * says when this machine may leave (every machine has the word, or 2 s gone) and where to join again */
 void lobby_hand_over(Lobby *l, int node)
 {
-    if (!l || !l->host || !l->ses || node < 0 || node >= SES_MAX_NODES || !l->view.m[node].present) return;
+    if (!l || !l->host || !l->ses || node < 0 || node >= SES_SPEC_FIRST || !l->view.m[node].present) return;
     ses_hand_over(l->ses, node);
     l->handover = node + 1;
     l->handover_ms = l->now ? l->now : 1;
@@ -796,13 +932,14 @@ const LobbyView *lobby_view(const Lobby *l) { return &l->view; }
 /* ---- the handshake ---- */
 static void hello_send(Lobby *l)
 {
-    uint8_t m[14 + LOBBY_PASSWORD];
+    uint8_t m[14 + LOBBY_PASSWORD + 1];
     memcpy(m, MAGIC, 4);
     m[4] = HELLO;
     put32(m + 5, lobby_build_id());
     m[9] = (uint8_t)l->count;
     put32(m + 10, lobby_machine_id()); /* (this machine's own number: known again if it drops and comes back) */
     memcpy(m + 14, l->password, LOBBY_PASSWORD); /* (a private server's: the one typed) */
+    m[14 + LOBBY_PASSWORD] = (uint8_t)l->spectator; /* (in to watch: a spectator's slot) */
     send_ch(l, CH_HELLO, 0, m, (int)sizeof m);
 }
 enum { BAN_MS = 3u * 60u * 60u * 1000u };
@@ -834,15 +971,36 @@ static void host_hello(Lobby *l, int from, const char *addr, uint16_t port, cons
     uint32_t machine = 0;
     if (len >= 14) { const uint8_t *rm = d + 10; machine = get32(&rm); }
     int is_banned = banned(l, addr, machine);
+    if (from >= 0 && from != l->node && l->was_present[from]) { /* (from a machine in the lobby: another kind of place, lobby_switch) */
+        int wants = len >= 14 + LOBBY_PASSWORD + 1 && d[14 + LOBBY_PASSWORD];
+        if (!ses_present(l->ses, from)) return; /* (out of the old one: cleared this poll; its next hello finds the new) */
+        if (wants != (from >= SES_SPEC_FIRST)) { /* (its goodbye lost; not one hello come late) */
+            if (++l->wrong_kind[from] >= 3) ses_drop(l->ses, from, l->now);
+            return;
+        }
+    }
     int owns_one = 0; /* (a pool's server nobody is on: this machine would host it, and it already hosts another one) */
-    if (node < 0 && l->pool && l->dedicated && l->claims && addr && addr[0]) {
+    int spec = len >= 14 + LOBBY_PASSWORD + 1 && d[14 + LOBBY_PASSWORD]; /* (it asks in to watch) */
+    if (node < 0 && !spec && l->pool && l->dedicated && l->claims && addr && addr[0]) {
         int empty = 1;
-        for (int k = 0; k < SES_MAX_NODES; k++) empty &= k == l->node || (!l->view.m[k].present && !l->pending_ms[k]);
+        for (int k = 0; k < SES_SPEC_FIRST; k++) empty &= k == l->node || (!l->view.m[k].present && !l->pending_ms[k]);
         owns_one = empty && l->claims(addr);
     }
     if (id != lobby_build_id() || is_banned || wrong_password || owns_one) {
         reply[4] = REFUSED;
         reply[5] = id != lobby_build_id() ? 1 : is_banned ? 3 : wrong_password ? 4 : 5;
+    } else if (spec) { /* a spectator: the first of its slots free; never one of the players' */
+        int there = 0;
+        for (int k = SES_SPEC_FIRST; k < SES_MAX_NODES; k++) there += ses_present(l->ses, k) || l->pending_ms[k];
+        for (int k = SES_SPEC_FIRST; k < SES_MAX_NODES && node < 0 && there < l->view.spec_slots; k++)
+            if (!ses_present(l->ses, k) && !l->pending_ms[k]) {
+                node = k;
+                udp_set_node(l->udp, node, addr, port);
+                l->pending_ms[node] = l->now ? l->now : 1;
+                l->pending_id[node] = machine;
+            }
+        reply[4] = node >= SES_SPEC_FIRST ? WELCOME : REFUSED;
+        reply[5] = node >= SES_SPEC_FIRST ? (uint8_t)node : 6;
     } else {
         int players = 0, asking = d[9] ? d[9] : 1;
         for (int k = 0; k < SES_MAX_NODES; k++) if (l->view.m[k].present && k != from) players += l->view.m[k].count;
@@ -850,7 +1008,8 @@ static void host_hello(Lobby *l, int from, const char *addr, uint16_t port, cons
         if (node == -1) { /* a new machine: the next node free after the one given last, so the nodes (the lobby's order,
                            * the match's players) follow the order the machines came in (the user's: a newcomer had the
                            * place of one who left, in the middle); round to 1 at the end, node 0 last (its host's) */
-            int nodes = l->dedicated ? SES_MAX_NODES : SES_MAX_NODES - 1; /* (16 machines; with a dedicated server 17) */
+            int nodes = l->dedicated ? SES_SPEC_FIRST : SES_SPEC_FIRST - 1; /* (16 machines; with a dedicated server 17;
+                                                                              * never a spectator's) */
             for (int k = 1; k <= nodes && node < 0; k++) {
                 int n = (l->last_node + k) % nodes;
                 if (n == 0) continue;
@@ -879,9 +1038,14 @@ static void host_hello(Lobby *l, int from, const char *addr, uint16_t port, cons
 static void client_hello(Lobby *l, const uint8_t *d, int len)
 {
     if (len < 6 || memcmp(d, MAGIC, 4) || l->node >= 0 || l->status != LOBBY_CONNECTING) return;
+    if (d[4] == REFUSED && l->switching == 1) { /* (no place of that kind: its old kind again) */
+        l->switching = 2;
+        ask_in(l, !l->spectator);
+        return;
+    }
     if (d[4] == REFUSED) {
         l->status = d[5] == 1 ? LOBBY_REFUSED_BUILD : d[5] == 3 ? LOBBY_REFUSED_BANNED : d[5] == 4 ? LOBBY_REFUSED_PASSWORD
-                  : d[5] == 5 ? LOBBY_REFUSED_OWNS : LOBBY_REFUSED_FULL;
+                  : d[5] == 5 ? LOBBY_REFUSED_OWNS : d[5] == 6 ? LOBBY_REFUSED_SPECTATORS : LOBBY_REFUSED_FULL;
         return;
     }
     int hn = len >= 7 ? d[6] : 0;
@@ -895,6 +1059,7 @@ static void client_hello(Lobby *l, const uint8_t *d, int len)
     }
     l->host_node = hn;
     l->node = d[5];
+    l->switching = 0;
     if (!(l->ses = make_session(l, l->now))) { l->status = LOBBY_LOST; return; }
     send_info(l);
 }
@@ -917,6 +1082,8 @@ static int put_listing(uint8_t *w, const LobbyListing *s)
     memcpy(w, s->who, 240); w += 240;
     *w++ = s->ranked;
     *w++ = s->pool;
+    *w++ = s->spectators;
+    *w++ = s->spec_slots;
     return (int)(w - w0);
 }
 static int get_listing(const uint8_t *r, int len, LobbyListing *s)
@@ -935,6 +1102,8 @@ static int get_listing(const uint8_t *r, int len, LobbyListing *s)
     if (len >= LISTING_WHO) { memcpy(s->who, r, 240); s->who[239] = 0; r += 240; }
     s->ranked = len >= LISTING_RANKED ? *r++ : 0;
     s->pool = len >= LISTING_POOL ? *r++ : 0;
+    s->spectators = len >= LISTING_SPEC ? *r++ : 0;
+    s->spec_slots = len >= LISTING_SPEC ? *r++ : 0;
     return 1;
 }
 void lobby_set_password(Lobby *l, const char *password)
@@ -959,9 +1128,11 @@ static int listing_now(const Lobby *l, uint8_t *out) /* (host) the listing, its 
     for (int k = 0; k < SES_MAX_NODES; k++) if (l->view.m[k].present) players += l->view.m[k].count;
     s.players = (uint8_t)players;
     int others = 0; /* (a pool's server: free while nobody else is on it, or on their way in) */
-    for (int k = 0; k < SES_MAX_NODES; k++) others += k != l->node && (l->view.m[k].present || l->pending_ms[k]);
+    for (int k = 0; k < SES_SPEC_FIRST; k++) others += k != l->node && (l->view.m[k].present || l->pending_ms[k]);
     s.pool = (uint8_t)(!l->pool ? 0 : others || s.playing ? 1 : 2);
     s.locked = l->password[0] != 0;
+    s.spectators = (uint8_t)lobby_spectators(l);
+    s.spec_slots = l->view.spec_slots;
     snprintf(s.region, sizeof s.region, "%s", lobby_region());
     /* the players there (the browser's details): "name:team", ", " between; a name cut to fit, the rest left out */
     memset(s.who, 0, sizeof s.who);
@@ -1176,6 +1347,7 @@ void lobby_lan_search_free(LanSearch *s)
 void lobby_poll(Lobby *l, uint32_t now_ms)
 {
     l->now = now_ms;
+    late_go(l);
     back_tick(l);
     if (l->host) lan_answer(l);
     uint8_t buf[2600];
@@ -1238,11 +1410,13 @@ void lobby_poll(Lobby *l, uint32_t now_ms)
             }
             if (!l->was_present[n2] && present) l->joined_ms[n2] = now_ms ? now_ms : 1;
             if (l->was_present[n2] && !present) { /* left */
+                if (l->dedicated && n2 == l->view.owner) l->own_left_ms = now_ms ? now_ms : 1, l->own_left_id = l->view.m[n2].id;
                 memset(&l->view.m[n2], 0, sizeof l->view.m[n2]);
                 l->joined_ms[n2] = 0;
                 udp_forget_node(l->udp, n2);
                 l->dirty = 1;
             }
+            if (present != l->was_present[n2]) l->wrong_kind[n2] = 0;
             l->was_present[n2] = present;
         }
         owner_choose(l);
@@ -1271,6 +1445,7 @@ void lobby_poll(Lobby *l, uint32_t now_ms)
             memset(&l->view.m[old], 0, sizeof l->view.m[old]);
             l->host_node = h;
             l->migrated_ms = now_ms ? now_ms : 1;
+            if (h >= SES_SPEC_FIRST) { l->status = LOBBY_LOST; return; } /* (only spectators left: the server is over) */
             fprintf(stderr, "lobby: the host (machine %d) left; machine %d is the host now%s\n", old, h, h == l->node ? " (this one)" : "");
             if (h == l->node) { /* this machine: the host now */
                 l->host = 1;
@@ -1348,6 +1523,7 @@ void lobby_set_skin(Lobby *l, int i, int skin)
     }
 }
 void lobby_on_ext(Lobby *l, void (*fn)(void *, int, const uint8_t *, int), void *ctx) { l->ext = fn; l->ext_ctx = ctx; }
+void lobby_on_spec(Lobby *l, void (*fn)(void *, int, const uint8_t *, int), void *ctx) { l->spec = fn; l->spec_ctx = ctx; }
 void lobby_ext_send(Lobby *l, int to, const void *data, int len) { if (l->ses && to >= 0 && to != l->node) ses_app_send(l->ses, to, data, len); }
 
 void lobby_set_max_players(Lobby *l, int max) { l->max_players = max; }

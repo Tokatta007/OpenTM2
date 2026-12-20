@@ -194,6 +194,156 @@ static int moved_started(void) /* the new host's Start: on every machine, the sa
     return h->start.humans == 3 && h->start.first[1] != 0xFF && h->start.first[2] != 0xFF && h->start.first[lobby_node(lb[3])] != 0xFF;
 }
 
+/* spectators: their own nodes (17..20), the host's number of them; a full server still takes them; the next host
+ * reaches them (it has their addresses, and they go on with it) */
+static int spec_got; /* (the last machine's message reached a spectator) */
+static void on_spec(void *ctx, int from, const uint8_t *d, int len) { (void)from; if (len >= 2 && d[1] == 77) spec_got |= 1 << *(int *)ctx; }
+static int spec_names(void)
+{
+    for (int i = 0; i < 4; i++) {
+        const char *n = lobby_node_name(lb[i], lobby_node(lb[2])), *o = lobby_node_name(lb[i], lobby_node(lb[3]));
+        if (!n || !o || strcmp(n, "Watcher A") || strcmp(o, "Watcher B") || lobby_spectators(lb[i]) != 2) return 0;
+    }
+    return 1;
+}
+static int spec_in(void) { return lobby_status(lb[2]) == LOBBY_IN && lobby_status(lb[3]) == LOBBY_IN && lobby_status(lb[1]) == LOBBY_IN && spec_names(); }
+static int spec_full(void) { return lobby_status(lb[4]) == LOBBY_REFUSED_SPECTATORS; }
+static int spec_moved(void)
+{
+    for (int i = 1; i < 4; i++) if (lobby_status(lb[i]) != LOBBY_IN || lobby_host_node(lb[i]) != lobby_node(lb[1]) || lobby_spectators(lb[i]) != 2) return 0;
+    return lobby_is_host(lb[1]);
+}
+static int spec_both(void) { return spec_got == 3; }
+static int spec_alone(void) { return lobby_status(lb[2]) == LOBBY_LOST && lobby_status(lb[3]) == LOBBY_LOST; }
+static int busy_in(void) { return lobby_status(lb[1]) == LOBBY_IN && lobby_view(lb[0])->m[lobby_node(lb[1])].count == 1; }
+static int busy_out(void)
+{
+    for (int k = 0; k < SES_MAX_NODES; k++) if (k != lobby_node(lb[0]) && lobby_view(lb[0])->m[k].present) return 0;
+    return 1;
+}
+static int sw_kind(int i, int watch) { return lobby_status(lb[i]) == LOBBY_IN && !lobby_switching(lb[i]) && lobby_spectator(lb[i]) == watch && (lobby_node(lb[i]) >= SES_SPEC_FIRST) == watch; }
+static int sw_counts(int players, int watching) /* every machine's lobby the same */
+{
+    for (int i = 0; i < 4; i++) {
+        int n = 0;
+        if (!lb[i]) continue;
+        for (int k = 0; k < SES_MAX_NODES; k++) n += lobby_view(lb[i])->m[k].count;
+        if (n != players || lobby_spectators(lb[i]) != watching) return 0;
+    }
+    return 1;
+}
+static int sw_in(void) { return sw_kind(1, 0) && sw_kind(2, 0) && sw_counts(3, 0); }
+static int sw_one(void) { return sw_kind(1, 1) && sw_kind(2, 0) && sw_counts(2, 1); }
+static int sw_back(void) { return sw_kind(1, 1) && sw_kind(2, 0) && sw_counts(2, 1) && !lobby_switching(lb[2]); }
+static int sw_new(void) { return sw_kind(3, 0) && sw_counts(3, 1); }
+static int sw_still(void) { return sw_kind(1, 1) && sw_counts(3, 1); }
+static int sw_moved(void) { return lobby_is_host(lb[2]) && sw_kind(1, 1) && sw_kind(3, 0) && sw_counts(2, 1); }
+static int sw_play(void) { return sw_kind(1, 0) && sw_kind(3, 0) && sw_counts(3, 0); }
+static int ow_is(int i, int node_kind) { return sw_kind(i, node_kind) && lobby_is_owner(lb[i]) && lobby_owner(lb[0]) == lobby_node(lb[i]); }
+static int ow_first(void) { return ow_is(1, 0) && sw_kind(2, 0) && lobby_decider(lb[2]) == lobby_node(lb[1]); }
+static int ow_watch(void) { return ow_is(1, 1) && lobby_owner(lb[2]) == lobby_node(lb[1]); }
+static int ow_gone(void) { return lobby_is_owner(lb[2]) && lobby_owner(lb[0]) == lobby_node(lb[2]); }
+static void owner_watches(void) /* a dedicated server's host to a spectator's place and back: its host all along */
+{
+    static const char names[2][1][LOBBY_NAME] = {{"One"}, {"Two"}};
+    static const char hosts[1][LOBBY_NAME] = {"Server"};
+    lb[0] = lobby_host(PORT + 12, 1, "Dedicated", 1, hosts);
+    lobby_set_dedicated(lb[0], 1);
+    lobby_set_spec_slots(lb[0], 2);
+    lb[1] = lobby_join("127.0.0.1", PORT + 12, 1, 1, names[0]);
+    for (uint32_t t0 = now_ms(); now_ms() - t0 < 700;) { poll_all(); nap(); }
+    lb[2] = lobby_join("127.0.0.1", PORT + 12, 1, 1, names[1]);
+    check("a dedicated server: the first one in is its host", wait_for(ow_first, 5000));
+    check("its host to a spectator's slot: its host still", lobby_switch(lb[1], 1) && wait_for(ow_watch, 5000));
+    for (uint32_t t0 = now_ms(); now_ms() - t0 < 4000;) { poll_all(); nap(); }
+    check("and it stays so", ow_watch());
+    check("a player again: its host still", lobby_switch(lb[1], 0) && wait_for(ow_first, 5000));
+    check("a spectator once more", lobby_switch(lb[1], 1) && wait_for(ow_watch, 5000));
+    lobby_free(lb[1]);
+    lb[1] = NULL;
+    check("it leaves: the player is the host", wait_for(ow_gone, 8000));
+    for (int i = 0; i < N; i++) { lobby_free(lb[i]); lb[i] = NULL; }
+}
+static void switching(void) /* a player to a spectator's place and back, in the server all along */
+{
+    static const char names[3][1][LOBBY_NAME] = {{"One"}, {"Two"}, {"Three"}};
+    static const char hosts[1][LOBBY_NAME] = {"Host"};
+    lb[0] = lobby_host(PORT + 11, 1, "Switching", 1, hosts);
+    lobby_set_spec_slots(lb[0], 1);
+    lobby_set_max_players(lb[0], 3);
+    for (int i = 1; i < 3; i++) lb[i] = lobby_join("127.0.0.1", PORT + 11, 1, 1, names[i - 1]);
+    check("switching: two players in", wait_for(sw_in, 5000));
+    check("the host itself cannot", !lobby_switch(lb[0], 1));
+    check("a player to a spectator's slot", lobby_switch(lb[1], 1) && wait_for(sw_one, 5000));
+    lobby_switch(lb[2], 1);
+    for (uint32_t t0 = now_ms(); now_ms() - t0 < 1500;) { poll_all(); nap(); }
+    check("no slot left: the other one stays a player", wait_for(sw_back, 5000));
+    lb[3] = lobby_join("127.0.0.1", PORT + 11, 1, 1, names[2]);
+    check("the player's slot it left goes to someone else", wait_for(sw_new, 5000));
+    lobby_switch(lb[1], 0);
+    for (uint32_t t0 = now_ms(); now_ms() - t0 < 1500;) { poll_all(); nap(); }
+    check("no player's slot free: it stays a spectator", wait_for(sw_still, 5000));
+    lobby_free(lb[0]);
+    lb[0] = NULL;
+    check("the host leaves", wait_for(sw_moved, 8000));
+    check("the spectator a player again, with the new host", lobby_switch(lb[1], 0) && wait_for(sw_play, 5000));
+    int wrong = 0;
+    for (int k = 0; k < 10; k++) {
+        wrong += !lobby_switch(lb[1], 1);
+        for (uint32_t t0 = now_ms(); now_ms() - t0 < 5000 && !sw_kind(1, 1);) { poll_all(); nap(); }
+        wrong += !sw_kind(1, 1) || !lobby_switch(lb[1], 0) || !wait_for(sw_play, 5000);
+    }
+    check("10 times there and back", !wrong);
+    for (int i = 0; i < N; i++) { lobby_free(lb[i]); lb[i] = NULL; }
+}
+static void spectators(void)
+{
+    static const char names[4][1][LOBBY_NAME] = {{"Player"}, {"Watcher A"}, {"Watcher B"}, {"Watcher C"}};
+    static const char hosts[1][LOBBY_NAME] = {"Host"};
+    static int which[2] = {0, 1};
+    lb[0] = lobby_host(PORT + 9, 1, "Watched Server", 1, hosts);
+    lobby_set_spec_slots(lb[0], 2);
+    lobby_set_max_players(lb[0], 2);
+    for (int i = 1; i < 4; i++) {
+        lb[i] = lobby_join("127.0.0.1", PORT + 9, 1, 1, names[i - 1]);
+        if (i > 1) lobby_set_spectator(lb[i]), lobby_on_spec(lb[i], on_spec, &which[i - 2]);
+    }
+    check("two spectators in beside two players, their names everywhere", wait_for(spec_in, 5000));
+    check("each in a spectators' node", lobby_node(lb[2]) >= SES_SPEC_FIRST && lobby_node(lb[3]) >= SES_SPEC_FIRST);
+    lb[4] = lobby_join("127.0.0.1", PORT + 9, 1, 1, names[3]);
+    lobby_set_spectator(lb[4]);
+    check("a third is refused: the spectators' slots full", wait_for(spec_full, 5000));
+    lobby_free(lb[4]);
+    lb[4] = NULL;
+    int8_t cars[SES_MAX_NODES] = {0};
+    lobby_start(lb[0], 5, 1, cars);
+    check("a start with them there: two players", lobby_view(lb[0])->start.humans == 2);
+    for (uint32_t t0 = now_ms(); now_ms() - t0 < 500;) { poll_all(); nap(); }
+    lobby_free(lb[0]);
+    lb[0] = NULL;
+    check("the host leaves: the other player takes over, the spectators with it", wait_for(spec_moved, 6000));
+    uint8_t m[2] = {LOBBY_SPEC, 77};
+    for (int i = 2; i < 4; i++) lobby_ext_send(lb[1], lobby_node(lb[i]), m, 2);
+    check("the new host's messages reach both", wait_for(spec_both, 4000));
+    for (uint32_t t0 = now_ms(); now_ms() - t0 < 6000;) { poll_all(); nap(); } /* (longer than a silent machine's timeout) */
+    check("and both are still there later", spec_moved());
+    lobby_free(lb[1]);
+    lb[1] = NULL;
+    check("the last player leaves: no spectator becomes the host", wait_for(spec_alone, 8000));
+    for (int i = 0; i < N; i++) { lobby_free(lb[i]); lb[i] = NULL; }
+    /* a server people come to and leave, 20 times: a player never has a spectator's place */
+    lb[0] = lobby_host(PORT + 10, 1, "Busy Server", 1, hosts);
+    int wrong = 0;
+    for (int k = 0; k < 20; k++) {
+        lb[1] = lobby_join("127.0.0.1", PORT + 10, 1, 1, names[0]);
+        wrong += !wait_for(busy_in, 5000) || lobby_node(lb[1]) >= SES_SPEC_FIRST;
+        lobby_free(lb[1]);
+        lb[1] = NULL;
+        wrong += !wait_for(busy_out, 8000);
+    }
+    check("20 come in and leave, one after another: each in a player's place", !wrong);
+    for (int i = 0; i < N; i++) { lobby_free(lb[i]); lb[i] = NULL; }
+}
 int main(void)
 {
     const char host_names[1][LOBBY_NAME] = {"Host"};
@@ -360,6 +510,9 @@ int main(void)
         check("the new host is listed by the master", listed_new);
         for (int i = 0; i < N; i++) { lobby_free(lb[i]); lb[i] = NULL; }
     }
+    spectators();
+    switching();
+    owner_watches();
     /* a dedicated server: 16 players' machines and the server, which has no player; a player's server: 16 machines */
     for (int ded = 1; ded >= 0; ded--) {
         lb[0] = lobby_host((uint16_t)(PORT + 5 + ded), 1, "Full Server", 1, host_names);

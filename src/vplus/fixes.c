@@ -164,7 +164,8 @@ void vp_vblank(void)
         extern int gte_precise_on; /* runtime/gte.c: 2 at Wobble None */
         want = gte_precise_on >= 2 ? want | 0x100u : want & ~0x100u;
         /* bit 9 (request 99, RENDER_ANSWERS R9): HUD > Mirror Height: Car, the mirror's eye on the car's roof (drawing only) */
-        want = hud_of(0)->mirror_height ? want | 0x200u : want & ~0x200u; /* (split screen: each player's, mirrors.c) */
+        int first_person(int view); /* four.c: the mirror from the car too */
+        want = hud_of(0)->mirror_height || first_person(0) ? want | 0x200u : want & ~0x200u; /* (split screen: each player's, mirrors.c) */
         /* bit 10 (request 102, RENDER_ANSWERS R10.2): each car's shadow sorted in front of the ground under it (New
          * York's roof tiles), with the depth test only (the car, nearer, still hides it); gpu.c's pull for it */
         extern int gpu_shadow_ground; /* runtime/gpu.c */
@@ -3012,6 +3013,7 @@ static void cam_mode_fix(void)
     extern int killcam_replaying;
     int netplay_watching(void); /* net/game_tm2.c */
     if (rbs_resimulating || killcam_replaying || netplay_watching()) return;
+    if (guest_call(GA(0x8011EDC4u), 0, 0, 0, 0)) return; /* gameIsAttractDemo: it watches its computer cars itself */
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u));
     { /* tests: TM2PC_TEST_CAM7=V, at gameplay VBlank V this machine's first player's view put on the watched car (7) with no
        * watch on: what a respawn run again after a rollback left */

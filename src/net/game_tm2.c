@@ -484,6 +484,7 @@ static int devices_load(const uint8_t *r, size_t len)
  * the joiner puts them over its base: the host's state, byte for byte. A base not come (an old build, a host just
  * moved): the whole state after BASE_WAIT_MS; a delta made from another base (another battle's): the whole one asked */
 #include "miniz.h"
+#include "spectate.h"
 enum { BASE_BLOCK = 4096, BASE_WAIT_MS = 15000 };
 static const uint32_t BASE_MAGIC = 0x31424D54u; /* "TMB1" */
 static const uint32_t BASE_MAGIC2 = 0x32424D54u; /* "TMB2": a resync's, with its step (12..15) after the size */
@@ -537,6 +538,17 @@ static int work_room(size_t n)
 }
 static void put_u32(uint8_t *w, uint32_t v) { for (int i = 0; i < 4; i++) w[i] = (uint8_t)(v >> (8 * i)); }
 static uint32_t get_u32(const uint8_t *r) { return (uint32_t)r[0] | (uint32_t)r[1] << 8 | (uint32_t)r[2] << 16 | (uint32_t)r[3] << 24; }
+static uint32_t base_hashes(const uint8_t *raw, size_t n, uint8_t *out) /* each block's hash (8 bytes each); their number */
+{
+    uint32_t nb = (uint32_t)((n + BASE_BLOCK - 1) / BASE_BLOCK);
+    for (uint32_t b = 0; b < nb && out; b++) {
+        size_t at = (size_t)b * BASE_BLOCK, k = n - at < BASE_BLOCK ? n - at : BASE_BLOCK;
+        uint64_t h = block_hash_shared(raw + at, at, k);
+        put_u32(out + 8 * b, (uint32_t)h);
+        put_u32(out + 4 + 8 * b, (uint32_t)(h >> 32));
+    }
+    return nb;
+}
 static int base_send(void) /* (a joiner, its battle loaded) its own state kept, its blocks' hashes to the host; 0: not now */
 {
     if (!ng.ses || !ng.raw_size || (!base_raw && !(base_raw = malloc(ng.raw_size)))) return 0;
@@ -556,12 +568,7 @@ static int base_send(void) /* (a joiner, its battle loaded) its own state kept, 
     put_u32(work + 4, base_id);
     put_u32(work + 8, (uint32_t)n);
     if (stepped) put_u32(work + 12, (uint32_t)rb_now(ses_rollback(ng.ses)));
-    for (uint32_t b = 0; b < nb; b++) {
-        size_t at = (size_t)b * BASE_BLOCK, k = n - at < BASE_BLOCK ? n - at : BASE_BLOCK;
-        uint64_t h = block_hash_shared(base_raw + at, at, k);
-        put_u32(work + hd + 8 * b, (uint32_t)h);
-        put_u32(work + hd + 4 + 8 * b, (uint32_t)(h >> 32));
-    }
+    base_hashes(base_raw, n, work + hd);
     ses_send_base(ng.ses, work, (int)len);
     fprintf(stderr, "network: this machine's base sent (%u blocks, %u bytes%s%d)\n", nb, (unsigned)len, stepped ? ", step " : "",
             stepped ? (int)rb_now(ses_rollback(ng.ses)) : 0);
@@ -574,10 +581,12 @@ static int32_t base_step_of(void) /* (host) the step of the machine's base (a re
     const uint8_t *base = ses_state_base(ng.ses, &bl);
     return base && bl >= 16 && get_u32(base) == BASE_MAGIC2 ? (int32_t)get_u32(base + 12) : -1;
 }
-static size_t delta_make(const uint8_t *src, size_t n, uint8_t *out, size_t cap)
+static int delta_room(void *ctx, size_t n, uint8_t **w) { (void)ctx; if (!work_room(n)) return 0; *w = work; return 1; }
+/* (also on a spectators' thread, net/spectate.c: nothing of the game's read, its own work bytes from room) */
+static size_t delta_core(const uint8_t *src, size_t n, const uint8_t *base, int bl, uint8_t *out, size_t cap,
+                         int (*room)(void *ctx, size_t n, uint8_t **w), void *ctx)
 {
-    int bl;
-    const uint8_t *base = ses_state_base(ng.ses, &bl);
+    uint8_t *work; /* (the caller's) */
     uint32_t nb = (uint32_t)((n + BASE_BLOCK - 1) / BASE_BLOCK), map = (nb + 7) / 8;
     if (!base || bl < 12) return 0;
     size_t hd = get_u32(base) == BASE_MAGIC2 ? 16 : get_u32(base) == BASE_MAGIC ? 12 : 0;
@@ -588,7 +597,7 @@ static size_t delta_make(const uint8_t *src, size_t n, uint8_t *out, size_t cap)
     size_t bn = get_u32(base + 8);
     uint32_t bnb = (uint32_t)((bn + BASE_BLOCK - 1) / BASE_BLOCK);
     if (!hd || bl != (int)(hd + 8 * (size_t)bnb)) return 0;
-    if (!work_room(map + n) || cap < 32) return 0;
+    if (cap < 32 || !room(ctx, map + n, &work)) return 0;
     memset(work, 0, map);
     size_t w = map;
     uint32_t differ = 0;
@@ -630,6 +639,12 @@ static size_t delta_make(const uint8_t *src, size_t n, uint8_t *out, size_t cap)
     put_u32(out + 9, (uint32_t)w);
     fprintf(stderr, "network: the state as a delta: %u of %u blocks differ (%u bytes deflated)\n", differ, nb, (unsigned)(13 + z));
     return 13 + (size_t)z;
+}
+static size_t delta_make(const uint8_t *src, size_t n, uint8_t *out, size_t cap)
+{
+    int bl;
+    const uint8_t *base = ses_state_base(ng.ses, &bl);
+    return delta_core(src, n, base, bl, out, cap, delta_room, NULL);
 }
 /* the host's state for a machine (at a match's start); lockstep keeps no state of earlier steps: the one now */
 static int cb_serialize(void *ctx, int32_t step, uint8_t *out, int cap)
@@ -740,6 +755,7 @@ int net_state_whole_peek(const uint8_t *in, size_t len, uint32_t addr, void *out
     return ok;
 }
 /* ... and put back (a replay's keyframe): this machine's drawing records kept, as a joining PC keeps them (state_apply) */
+int net_state_raw_load(const uint8_t *raw, size_t n); /* (below) */
 int net_state_whole_load(const uint8_t *in, size_t len)
 {
     if (len < 5 || in[0] != 'Z') return 0;
@@ -748,6 +764,14 @@ int net_state_whole_load(const uint8_t *in, size_t len)
     uint8_t *w = malloc(runs), *raw = malloc(cap);
     size_t n = 0;
     if (w && raw && mz_uncompress(w, &runs, in + 5, (mz_ulong)(len - 5)) == MZ_OK) n = unpack_state(w, runs, raw, cap);
+    int ok = net_state_raw_load(raw, n);
+    free(w); free(raw);
+    return ok;
+}
+/* ... the state as bytes (a spectator's: what differed put over its own, net/spectate.c) */
+int net_state_raw_load(const uint8_t *raw, size_t n)
+{
+    size_t ks = killcam_state_size();
     static const struct { uint32_t at, n; } draw_keep[] = {{0x8018118Cu, 0x300}, {0x80180EE4u, 12}, {0x80193950u, 256}};
     static uint8_t draw_mine[0x300 + 12 + 256];
     for (size_t k = 0, o = 0; k < sizeof draw_keep / sizeof draw_keep[0]; o += draw_keep[k].n, k++)
@@ -756,8 +780,65 @@ int net_state_whole_load(const uint8_t *in, size_t len)
     if (ok)
         for (size_t k = 0, o = 0; k < sizeof draw_keep / sizeof draw_keep[0]; o += draw_keep[k].n, k++)
             for (uint32_t i = 0; i < draw_keep[k].n; i++) mem_w8(&M.cpu, GA(draw_keep[k].at) + i, draw_mine[o + i]);
-    free(w); free(raw);
     return ok;
+}
+/* Spectators (net/spectate.c): a machine's own state's block hashes, as a joining machine's base (malloc'd); what differs
+ * from such a base (malloc'd, on any thread); and that put over the machine's own state, into raw */
+size_t net_spec_base(const uint8_t *raw, size_t n, uint8_t **out)
+{
+    uint32_t nb = base_hashes(raw, n, NULL);
+    if (!(*out = malloc(12 + 8 * (size_t)nb))) return 0;
+    put_u32(*out, BASE_MAGIC);
+    put_u32(*out + 4, 0);
+    put_u32(*out + 8, (uint32_t)n);
+    base_hashes(raw, n, *out + 12);
+    return 12 + 8 * (size_t)nb;
+}
+static int spec_room(void *ctx, size_t n, uint8_t **w) { return (*w = *(uint8_t **)ctx = malloc(n)) != NULL; }
+size_t net_spec_delta(const uint8_t *src, size_t n, const uint8_t *base, size_t bl, uint8_t **out)
+{
+    size_t cap = (size_t)mz_compressBound((mz_ulong)(n + n / BASE_BLOCK / 8 + 16)) + 16, len = 0;
+    uint8_t *w = NULL;
+    if ((*out = malloc(cap))) len = delta_core(src, n, base, (int)bl, *out, cap, spec_room, &w);
+    free(w);
+    if (!len) { free(*out); *out = NULL; }
+    return len;
+}
+static size_t delta_over(const uint8_t *in, size_t len, const uint8_t *mine, size_t mine_n, const uint8_t *w, size_t wn, uint8_t *raw);
+size_t net_spec_apply(const uint8_t *in, size_t len, const uint8_t *mine, size_t mine_n, uint8_t **raw)
+{
+    *raw = NULL;
+    if (len <= 13 || in[0] != 'D') return 0;
+    size_t size = get_u32(in + 5), n = 0;
+    mz_ulong w = get_u32(in + 9);
+    if (size > 64u << 20 || w > 64u << 20) return 0;
+    uint8_t *u = malloc(w ? w : 1);
+    if (u && (*raw = calloc(1, size)) && mz_uncompress(u, &w, in + 13, (mz_ulong)(len - 13)) == MZ_OK)
+        n = delta_over(in, len, mine, mine_n, u, w, *raw);
+    free(u);
+    if (!n) { free(*raw); *raw = NULL; }
+    return n;
+}
+/* the blocks of a delta ('D', its bytes unpacked in w) over a machine's own state, into raw: the whole state's size, 0 not whole */
+static size_t delta_over(const uint8_t *in, size_t len, const uint8_t *mine, size_t mine_n, const uint8_t *w, size_t wn, uint8_t *raw)
+{
+    (void)len;
+    size_t size = get_u32(in + 5), vram_at = killcam_state_size() + 12;
+    uint32_t nb = (uint32_t)((size + BASE_BLOCK - 1) / BASE_BLOCK), map = (nb + 7) / 8;
+    if (wn < map) return 0;
+    memcpy(raw, mine, size < mine_n ? size : mine_n);
+    size_t r = map;
+    for (uint32_t b = 0; b < nb; b++) {
+        if (!((w[b / 8] >> (b % 8)) & 1)) continue;
+        size_t at = (size_t)b * BASE_BLOCK, k = size - at < BASE_BLOCK ? size - at : BASE_BLOCK;
+        if (r + k > wn) return 0;
+        memcpy(raw + at, w + r, k);
+        r += k;
+        if (block_has_own(at, k, vram_at) && at < mine_n) /* (its screen buffers' bytes its own again: block_hash_shared) */
+            for (size_t i = 0; i < k && at + i < mine_n; i++)
+                if (own_byte(at + i, vram_at)) raw[at + i] = mine[at + i];
+    }
+    return size;
 }
 static uint64_t last_state_gv;
 uint64_t net_last_state_gv(void) { return last_state_gv; } /* (the camera's log, vplus/fixes.c) */
@@ -803,24 +884,8 @@ static void state_apply(void) /* the host's state kept: in place now (this machi
             ng.pend_len = 0;
             return;
         }
-        uint32_t nb = (uint32_t)((size + BASE_BLOCK - 1) / BASE_BLOCK), map = (nb + 7) / 8;
-        if (work_room(w) && mz_uncompress(work, &w, in + 13, (mz_ulong)(ng.pend_len - 13)) == MZ_OK && w >= map) {
-            memcpy(ng.raw, base_raw, size < base_len ? size : base_len);
-            size_t r = map;
-            int ok = 1;
-            for (uint32_t b = 0; b < nb && ok; b++) {
-                if (!((work[b / 8] >> (b % 8)) & 1)) continue;
-                size_t at = (size_t)b * BASE_BLOCK, k = size - at < BASE_BLOCK ? size - at : BASE_BLOCK;
-                if (r + k > w) { ok = 0; break; }
-                memcpy(ng.raw + at, work + r, k);
-                r += k;
-                size_t vram_at = ks + 12; /* (its screen buffers' bytes its own again: block_hash_shared) */
-                if (block_has_own(at, k, vram_at) && at < base_len)
-                    for (size_t i = 0; i < k && at + i < base_len; i++)
-                        if (own_byte(at + i, vram_at)) ng.raw[at + i] = base_raw[at + i];
-            }
-            if (ok) n = size;
-        }
+        if (work_room(w) && mz_uncompress(work, &w, in + 13, (mz_ulong)(ng.pend_len - 13)) == MZ_OK)
+            n = delta_over(in, (size_t)ng.pend_len, base_raw, base_len, work, w, ng.raw);
     }
     uint32_t rear = mem_r32(&M.cpu, GA(0x801809DCu)), rear_ok = mem_r32(&M.cpu, GA(0x801809E0u)); /* (this machine's mirror) */
     /* this machine's drawing kept (request 57: neither snapshot nor hash, the drawing's only): the frame records (views
@@ -1748,6 +1813,7 @@ void netplay_leave(void)
     if (!lob) return;
     if (ng.on && ng.ses) ses_bye(ng.ses); /* (a match on: its machines go on now, not after 5 s) */
     lobby_mods_detach(); /* (Options > Mods' switches again) */
+    spec_leave();
     lobby_free(lob);
     lob = NULL;
     fprintf(stderr, "network: left the server\n");
@@ -1799,9 +1865,20 @@ int netplay_host(const char *server, int count, const char (*names)[LOBBY_NAME])
     fprintf(stderr, lob ? "network: hosting \"%s\" on port %u\n" : "network: could not host \"%s\" (port %u taken?)\n", server,
             (unsigned)net_port());
     if (lob) lobby_mods_attach(lob); /* (its mods that are on: the server's) */
+    if (lob) lobby_on_spec(lob, spec_message, lob);
     use_master();
     return lob != NULL;
 }
+int netplay_in_match(void);
+int netplay_switch(int watch) /* (ui/options.c: the lobby's "Switch to spectator", or back to a player) 0: not now */
+{
+    if (!lob || netplay_in_match() || !lobby_switch(lob, watch)) return 0;
+    spec_leave();
+    return 1;
+}
+static int join_spectate; /* the next join: as a spectator (ui/options.c: Spectate) */
+void netplay_join_spectate(int on) { join_spectate = on; }
+uint16_t netplay_match_tag(void) { return ng.tag; }
 int netplay_join(const char *address, int count, const char (*names)[LOBBY_NAME]) /* "host" or "host:port" */
 {
     netplay_leave();
@@ -1813,6 +1890,8 @@ int netplay_join(const char *address, int count, const char (*names)[LOBBY_NAME]
     lob = host[0] ? lobby_join(host, port, net_loopback(), count, names) : NULL;
     fprintf(stderr, lob ? "network: joining %s port %u\n" : "network: %s port %u not found\n", host, (unsigned)port);
     if (lob) lobby_mods_attach(lob); /* (the server's list comes: the pop-up if some are missing) */
+    if (lob) lobby_on_spec(lob, spec_message, lob);
+    if (lob && join_spectate) lobby_set_spectator(lob);
     use_master();
     return lob != NULL;
 }
@@ -1963,6 +2042,7 @@ void netplay_poll(void) /* each VBlank and each menu frame: the server's packets
             else lobby_kick(lob, kn);
         }
     }
+    if (lob) spec_poll(lob, now_ms()); /* (the spectators: net/spectate.h) */
     if (lob) lobby_mods_frame(); /* (host: the list to newcomers, the mods' files to who asked) */
     if (lob) lag_pump(); /* (tests: a bad connection's held packets) */
     if (lob && ng.on && ng.ses) /* a machine through the relay: its state paced under the relay's share */
