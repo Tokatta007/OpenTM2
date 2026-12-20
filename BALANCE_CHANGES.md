@@ -7,7 +7,7 @@ The newest update is at the top.
 
 ---
 
-## v1.1.28 (not released yet)
+## v1.1.28 (December 20, 2026)
 
 ### Characters (V1.1.28)
 
