@@ -25,15 +25,15 @@ static const int32_t spots[13][SPOTS_MAX][3] = {
         {0, 1400, 600}, /* on the north bridge, over the bowl: knocked off its sides */
         {-3400, -1600, 600}, /* the west side, south of the bridge's end */
     },
-    { /* 3 Paris */
-        {-208, 3360, 192},
-        {0, -7920, 192}, /* under the Eiffel Tower */
-        {3648, 5056, 768}, /* the raised walk */
-        {0, -1824, 0},
-        {1392, 1680, 768}, /* the statue's square */
-        {-1400, 4800, 768},
-        {-4800, 1536, 192},
-        {4800, -288, 192},
+    { /* 3 Paris (the user's 2026-12-20: centered on the streets and roofs; the tower, the church) */
+        {0, 3355, 192}, /* the crossroads, its exact middle */
+        {0, -6120, 1344}, /* the Eiffel Tower's high platform: knocked off its edges */
+        {0, 8110, 192}, /* inside the church (x -768..768, y 7,296..8,924): the box fits within its walls */
+        {0, -1820, 0}, /* the sunken pool's bottom */
+        {0, -7500, 192}, /* behind the tower, its back edge on the hedge at the back wall */
+        {3700, 5180, 752}, /* the northeast garden's roof, edge to edge */
+        {1400, 1530, 752}, /* the roof of the garden southeast of the middle, edge to edge */
+        {-3700, 1530, 192}, /* the street gap between the two west gardens */
     },
     { /* 4 Amazonia */
         {0, -5200, 200}, /* at the pyramid's foot */

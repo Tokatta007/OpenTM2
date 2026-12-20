@@ -7571,6 +7571,10 @@ static void hill_tour(void) /* tests: TM2PC_TOUR="x,y,z;x,y,z;...", player 1 mov
         }
         next = vp_gv() + 300;
     }
+    static int logged = -1;
+    if (n && at >= 0 && logged < at && vp_gv() + 10 >= next && (logged = at, 1)) /* tests: where the car got to */
+        fprintf(stderr, "tour: player 1 now at %d, %d, %d\n", (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x6FC),
+                (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x700), (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x704));
     if (!n || vp_gv() < next || at + 1 >= n) return;
     next = vp_gv() + 150;
     at++;
