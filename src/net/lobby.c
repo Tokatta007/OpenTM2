@@ -86,6 +86,8 @@ struct Lobby {
     int switching;                              /* (lobby_switch) 1 asking for the other kind of place, 2 for its old kind again */
     uint8_t wrong_kind[SES_MAX_NODES];          /* (host) hellos for the other kind from a machine still in: its goodbye lost */
     uint32_t joined_ms[SES_MAX_NODES];          /* (host) when each machine came in (the owner: there longest) */
+    uint32_t own_left_ms, own_left_id;          /* (host) the owner's machine gone, when (0: there) and its number: it may be
+                                                 * on its way to the other kind of place (lobby_switch) */
     int own_len;                                /* (host) the owner's last settings not taken yet; (the owner) the
                                                  * host's reply (0: none) */
     uint8_t own_settings[LOBBY_OWN_MAX];
@@ -492,10 +494,28 @@ static int owner_can_be(const Lobby *l, int n)
 {
     return n >= 0 && n < SES_MAX_NODES && n != l->node && l->view.m[n].present && l->view.m[n].count;
 }
+int lobby_decider(const Lobby *l)
+{
+    int o = lobby_owner(l);
+    if (o < 0 || (o < SES_SPEC_FIRST && l->view.m[o].present && l->view.m[o].count)) return o;
+    for (int n = 0; n < SES_SPEC_FIRST; n++)
+        if (l->view.m[n].present && l->view.m[n].count && l->view.start.first[n] != 0xFF) return n;
+    return -1;
+}
+int lobby_is_decider(const Lobby *l) { return l && !l->host && l->node >= 0 && lobby_decider(l) == l->node; }
+enum { OWNER_HOLD_MS = 3000 }; /* (the owner gone: this long for it to come back as a spectator, or a player) */
 static void owner_choose(Lobby *l) /* (host, each poll) the owner kept while it is there; else the machine there longest */
 {
     int was = l->view.owner, now = -1;
-    if (l->dedicated && owner_can_be(l, was)) now = was;
+    if (l->dedicated && (owner_can_be(l, was) || (was >= SES_SPEC_FIRST && l->view.m[was].present)) &&
+        (!l->own_left_ms || l->view.m[was].id == l->own_left_id)) now = was, l->own_left_ms = 0; /* (not whoever has its old place) */
+    if (l->dedicated && now < 0 && was >= 0 && l->own_left_ms) {
+        for (int n = 0; n < SES_MAX_NODES && now < 0; n++) /* (the same machine, in its new place) */
+            if (n != l->node && l->view.m[n].present && l->view.m[n].id == l->own_left_id &&
+                (n >= SES_SPEC_FIRST) != (was >= SES_SPEC_FIRST) && (int32_t)(l->joined_ms[n] - l->own_left_ms) >= 0) now = n;
+        if (now < 0 && l->now - l->own_left_ms < OWNER_HOLD_MS) return;
+        l->own_left_ms = 0;
+    }
     for (int n = 0; l->dedicated && now < 0 && n < SES_MAX_NODES; n++) {
         if (!owner_can_be(l, n) || !l->joined_ms[n]) continue;
         int best = 1;
@@ -526,7 +546,7 @@ static void owner_asked(Lobby *l, int from, int kind, const uint8_t *d, int len)
 }
 void lobby_owner_ask(Lobby *l, int kind, const void *data, int len)
 {
-    if (!lobby_is_owner(l) || len < 0 || len > LOBBY_OWN_MAX) return;
+    if (!(lobby_is_owner(l) || (kind == LOBBY_OWN_PICK && lobby_is_decider(l))) || len < 0 || len > LOBBY_OWN_MAX) return;
     static uint8_t m[2 + LOBBY_OWN_MAX];
     m[0] = L_OWNER;
     m[1] = (uint8_t)kind;
@@ -626,7 +646,8 @@ static void on_app(void *ctx, int from, const uint8_t *d, int len)
         l->back.round = d[1], l->back.caller = d[2], l->back.yes = d[3], l->back.no = d[4], l->back.needed = d[5];
         l->back.state = d[6];
         if (len >= 9) l->back.total = d[7], l->back.secs = d[8];
-    } else if (l->host && d[0] == L_OWNER && len >= 2 && from != l->node && from == l->view.owner) {
+    } else if (l->host && d[0] == L_OWNER && len >= 2 && from != l->node &&
+               (from == l->view.owner || (d[1] == LOBBY_OWN_PICK && from == lobby_decider(l)))) {
         owner_asked(l, from, d[1], d + 2, len - 2);
     } else if (!l->host && d[0] == L_OWNER && from == l->host_node && len > 2 && d[1] == LOBBY_OWN_SETTINGS &&
                len - 2 <= LOBBY_OWN_MAX) { /* (the owner) the host's reply: the server's settings as they are */
@@ -1389,6 +1410,7 @@ void lobby_poll(Lobby *l, uint32_t now_ms)
             }
             if (!l->was_present[n2] && present) l->joined_ms[n2] = now_ms ? now_ms : 1;
             if (l->was_present[n2] && !present) { /* left */
+                if (l->dedicated && n2 == l->view.owner) l->own_left_ms = now_ms ? now_ms : 1, l->own_left_id = l->view.m[n2].id;
                 memset(&l->view.m[n2], 0, sizeof l->view.m[n2]);
                 l->joined_ms[n2] = 0;
                 udp_forget_node(l->udp, n2);

@@ -490,7 +490,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE, ACT_COP
        ACT_BATTLE_START, ACT_GT_PICK, ACT_GT_LIST, ACT_GT_MODE, ACT_GT_RENAME, ACT_GT_SAVE, ACT_GT_DELETE,
        ACT_GT_DESC, ACT_SURVIVAL_START, ACT_RECHECK_PADS, ACT_LOBBY_CAR, ACT_LOBBY_EDIT, ACT_LOBBY_QUIT, ACT_TOUR_START, ACT_PACK_START, ACT_PACK_ENDING,
        ACT_NET_MODE, ACT_NET_REFRESH, ACT_NET_JOIN, ACT_NET_NAME, ACT_NET_GAME, ACT_NET_CREATE, ACT_NET_SAY, ACT_NET_START,
-       ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_SPEC_KICK, ACT_NET_WATCH, ACT_NET_VOTEKICK, ACT_NET_MAKE_HOST,
+       ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_SPEC_KICK, ACT_NET_SPEC_VOTE, ACT_NET_WATCH, ACT_NET_VOTEKICK, ACT_NET_MAKE_HOST,
        ACT_NET_BAN,
        ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_OPEN_FOLDER, ACT_QUIT_GAME, ACT_RP_WATCH, ACT_RP_RENAME, ACT_RP_DELETE,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
@@ -4058,7 +4058,7 @@ static void net_send_settings(void) /* (host) the game as it is now; (a dedicate
     snprintf(li.name, sizeof li.name, "%s", net_server.name);
     snprintf(li.host, sizeof li.host, "%s", player_name(0));
     if (main_dedicated && lobby_owner(l) >= 0) /* (a dedicated server: the player hosting it, in the browser) */
-        snprintf(li.host, sizeof li.host, "%s", lobby_view(l)->m[lobby_owner(l)].p[0].name);
+        snprintf(li.host, sizeof li.host, "%s", lobby_node_name(l, lobby_owner(l)) ? lobby_node_name(l, lobby_owner(l)) : "");
     snprintf(li.type, sizeof li.type, "%s", s.type.name);
     if (net_server.game == NET_GAME_TOURNAMENT) { /* (a co-op tournament: its level where the browser shows the arena) */
         int lvl = netplay_in_match() ? mem_r8(&M.cpu, GA(0x8016475Cu) + 24) : net_tour_load_level();
@@ -4677,6 +4677,7 @@ static int net_sync(void)
         fprintf(stderr, "network: (test) the new host starts the match\n");
         return net_host_start();
     }
+    for (int n = 0; n < SES_MAX_NODES; n++) if (!v->m[n].present) net_mute_node &= ~(1u << n); /* (gone: not whoever comes next) */
     if (lobby_spectator(l)) { /* here to watch: never in a match; the battle on now as it comes (net/spectate.h) */
         net_starts_seen = v->starts;
         net_vote_n = 0;
@@ -5548,7 +5549,7 @@ static void net_server_rows(void)
         Row *r = add_choice(who[k - SES_SPEC_FIRST], NULL, get_zero, set_none, 0, net_blank, 1);
         r->info = 1;
         r->lobby = me ? 1 : 60 + k;
-        lobby_cell[row_count - 1] = (LobbyCell){.kind = LC_SPEC, .car = -1, .team = -1, .local = me, .mach1 = k + 1};
+        lobby_cell[row_count - 1] = (LobbyCell){.kind = LC_SPEC, .car = -1, .team = -1, .local = me, .mach1 = k + 1, .host = k == lobby_owner(netplay_lobby())};
         snprintf(lobby_cell[row_count - 1].name, sizeof lobby_cell[0].name, "%s", nm);
     }
     /* the buttons' rows (hidden): Square chat, Triangle car select, Select the host's Edit game, Start the host's start */
@@ -5576,6 +5577,12 @@ static void net_server_rows(void)
 /* a player's page (X on the lobby's cell): you: car select, team; another: mute, kick (the host) or a vote, a friend */
 static int get_net_mute(int i) { if (i < 0 || i >= 32) return 0; /* (a stale page: no player) */
     return netplay_lobby() && i < net_remote_n ? (int)((net_mute_node >> net_remote_node[i]) & 1) : (int)((net_muted >> i) & 1); }
+static int get_net_mute_node(int n) { return (int)((net_mute_node >> (n & 31)) & 1); } /* (a spectator's, by machine) */
+static void set_net_mute_node(int n, int v)
+{
+    net_mute_node = v ? net_mute_node | 1u << (n & 31) : net_mute_node & ~(1u << (n & 31));
+    fprintf(stderr, "network: machine %d %s\n", n, v ? "muted" : "unmuted");
+}
 static void set_net_mute(int i, int v)
 {
     if (i < 0 || i >= 32) return; /* (a stale page, a player gone: the old host's after a handover read before the list) */
@@ -5777,9 +5784,15 @@ static void net_player_rows(void)
                 rows[row_count - 1].arg = 0;
             } else add_locked("Switch to player", "Every player slot is taken.", "NO SLOT");
         } else {
-            add_page("Kick from server", PAGE_ACTION, "Remove them from the server. They can join again.");
-            rows[row_count - 1].act = ACT_NET_SPEC_KICK;
-            rows[row_count - 1].arg = c->mach1 - 1;
+            add_choice("Mute", "Their voice and chat, for you.", get_net_mute_node, set_net_mute_node, c->mach1 - 1, onoff_values, 2);
+            if (net_in_charge()) {
+                add_page("Kick from server", PAGE_ACTION, "Remove them from the server. They can join again.");
+                rows[row_count - 1].act = ACT_NET_SPEC_KICK;
+            } else if (!lobby_spectator(netplay_lobby())) { /* (the vote: the players') */
+                add_page("Vote to kick", PAGE_ACTION, "Ask the server to remove them (a vote of the players).");
+                rows[row_count - 1].act = ACT_NET_SPEC_VOTE;
+            }
+            if (net_in_charge() || !lobby_spectator(netplay_lobby())) rows[row_count - 1].arg = c->mach1 - 1;
         }
     } else if (c->kind == LC_REMOTE) {
         add_choice("Mute", "Their voice and chat, for you.", get_net_mute, set_net_mute, id - 20, onoff_values, 2);
@@ -6451,6 +6464,16 @@ static int net_action(int act, int arg)
         naming.max = 40;
         naming.caps = 0;
         return -1;
+    case ACT_NET_SPEC_VOTE: {
+        char msg[64];
+        const char *nm = netplay_lobby() ? lobby_node_name(netplay_lobby(), arg) : NULL;
+        if (nm) {
+            snprintf(msg, sizeof msg, "A vote to kick %s started.", nm);
+            lobby_kick_vote(netplay_lobby(), arg);
+            net_chat_add("SERVER", msg);
+        }
+        return NET_BACK;
+    }
     case ACT_NET_SPEC_KICK:
         if (netplay_lobby() && lobby_is_host(netplay_lobby())) lobby_kick(netplay_lobby(), arg);
         else if (netplay_lobby() && net_owner()) { uint8_t node = (uint8_t)arg; lobby_owner_ask(netplay_lobby(), LOBBY_OWN_KICK, &node, 1); }
@@ -10807,7 +10830,12 @@ static void draw_lobby_screen(const View *v, int sel, int online)
             char up[40], fit[40];
             snprintf(up, sizeof up, "%s", c->name);
             upper(up);
-            int ns = S(v, 9), room = S(v, sw - 12);
+            int ns = S(v, 9), hs = S(v, 7), room = S(v, sw - 12);
+            if (c->host) { /* (a dedicated server's host, watching) */
+                int hw = text_width("HOST", hs);
+                text_draw(v->c, "HOST", X(v, x + sw - 5) - hw, text_top_for_center(Y(v, sy) + S(v, sh) / 2, hs), hs, COPPER);
+                room -= hw + S(v, 4);
+            }
             while (ns > S(v, 7) && text_width(up, ns) > room) ns--;
             fit_text(fit, sizeof fit, up, room, ns);
             text_draw(v->c, fit, X(v, x + 8), text_top_for_center(Y(v, sy) + S(v, sh) / 2, ns), ns, WHITE);
@@ -12242,7 +12270,7 @@ static int run(PageId start)
                     }
                     pressed = 0;
                 } else if (online && (pressed & B_CROSS) && sel >= 0 && rows[sel].lobby &&
-                           (lobby_cell[sel].kind == LC_REMOTE || (lobby_cell[sel].kind == LC_SPEC && !getenv("TM2PC_TEST_NO_OWN_PAGE") && (lobby_cell[sel].local || (netplay_lobby() && net_in_charge()))) ||
+                           (lobby_cell[sel].kind == LC_REMOTE || (lobby_cell[sel].kind == LC_SPEC && !getenv("TM2PC_TEST_NO_OWN_PAGE") && netplay_lobby()) ||
                             (lobby_cell[sel].kind == LC_PLAYER && ((net_teams() && !net_server.team_mode) || (lobby_cell[sel].local >= 1 && !getenv("TM2PC_TEST_NO_OWN_PAGE")))))) { /* a
                                                                                                     * player's page (your own:
                                                                                                     * car, controls) */
@@ -19109,7 +19137,7 @@ static int owner_pick_taken(Lobby *l, int what, int n, int kind) /* (the server)
 static const char *match_host_name(void) /* (for WAITING FOR) the host's player, or a dedicated server's */
 {
     Lobby *l = netplay_lobby();
-    const char *h = l && lobby_owner(l) >= 0 ? lobby_view(l)->m[lobby_owner(l)].p[0].name : match_human_name(0);
+    const char *h = l && lobby_owner(l) >= 0 ? lobby_node_name(l, lobby_decider(l)) : match_human_name(0); /* (who decides in the match) */
     return h && h[0] ? h : "PLAYER 1";
 }
 static void story_wait(void (*draw)(int mode))
@@ -19122,8 +19150,8 @@ static void story_wait(void (*draw)(int mode))
     uint16_t prev = 0xFFFF;
     for (;;) {
         Lobby *l = online ? netplay_lobby() : NULL;
-        int serves = main_dedicated && l && lobby_is_host(l), host = !online || !l || lobby_is_host(l) || lobby_is_owner(l);
-        if (serves && (owner_pick_taken(l, PICK_STORY, story_idx, 0) >= 0 || lobby_owner(l) < 0)) {
+        int serves = main_dedicated && l && lobby_is_host(l), host = !online || !l || lobby_is_host(l) || lobby_is_decider(l);
+        if (serves && (owner_pick_taken(l, PICK_STORY, story_idx, 0) >= 0 || lobby_decider(l) < 0)) {
             fprintf(stderr, "story: screen %d: on (the server's host)\n", story_idx);
             net_story_n = story_idx;
             net_send_settings();
@@ -19136,9 +19164,9 @@ static void story_wait(void (*draw)(int mode))
                 break;
             }
         }
-        if (shown != (host ? 1 : 2) || (l && owner != lobby_owner(l))) { /* (the server's host left: the next one's name) */
+        if (shown != (host ? 1 : 2) || (l && owner != lobby_decider(l))) { /* (the server's host left: the next one's name) */
             shown = host ? 1 : 2;
-            owner = l ? lobby_owner(l) : -1;
+            owner = l ? lobby_decider(l) : -1;
             if (!host) {
                 snprintf(story_wait_text, sizeof story_wait_text, "WAITING FOR %s", match_host_name());
                 upper(story_wait_text);
@@ -19155,7 +19183,7 @@ static void story_wait(void (*draw)(int mode))
             if (getenv("TM2PC_TEST_STORY_MENU") && atoi(getenv("TM2PC_TEST_STORY_MENU")) == story_idx) pm_test_open = 1; /* (the press that went on, still held, does not open the
                                                               * online menu in the next battle: Mohamed's Start, 2026-11-24) */
             if (online && l) {
-                if (lobby_is_owner(l)) owner_pick_send(l, PICK_STORY, story_idx, 0, 0);
+                if (lobby_is_decider(l)) owner_pick_send(l, PICK_STORY, story_idx, 0, 0);
                 net_story_n = story_idx;
                 net_send_settings();
                 for (int f = 0; f < 20; f++) { rt_vblank(); netplay_poll(); } /* (the press out to the others) */
@@ -19528,7 +19556,7 @@ static int tour_wait_poll(void) /* (a machine waiting, each frame) the host's ch
         tour_wait_got = ns->tour_dec;
         return 0;
     }
-    if (lobby_owner(l) != tour_wait_owner) { tour_wait_got = -2; return 0; } /* (a dedicated server's host left: the next one) */
+    if (lobby_decider(l) != tour_wait_owner) { tour_wait_got = -2; return 0; } /* (a dedicated server's host left: the next one) */
     return -1;
 }
 static void save_online_who(void) /* the save being made: an online one, its players' names and profiles online */
@@ -19586,7 +19614,7 @@ static int net_tour_choose(int level, int kind)
         if (!l) return kind ? TOUR_DEC_QUIT : TOUR_DEC_EXIT;
         if (main_dedicated && lobby_is_host(l)) { /* (the player hosting it chooses) */
             int choice;
-            while ((choice = owner_pick_taken(l, PICK_LEVEL, level, kind)) < 0 && lobby_owner(l) >= 0) ui_vsync();
+            while ((choice = owner_pick_taken(l, PICK_LEVEL, level, kind)) < 0 && lobby_decider(l) >= 0) ui_vsync();
             if (choice != TOUR_DEC_CONTINUE && choice != TOUR_DEC_RESTART) choice = kind ? TOUR_DEC_QUIT : TOUR_DEC_EXIT;
             fprintf(stderr, "tournament: its host's choice after level %d: %d\n", level, choice);
             net_tour_dec.n++, net_tour_dec.level = level, net_tour_dec.kind = kind, net_tour_dec.choice = choice;
@@ -19594,9 +19622,9 @@ static int net_tour_choose(int level, int kind)
             for (int i = 0; i < 30; i++) ui_vsync();
             return choice;
         }
-        if (lobby_is_owner(l)) { /* (a dedicated server's host: the choice, sent to it; no SAVE: a server loads none) */
+        if (lobby_is_decider(l)) { /* (a dedicated server's host: the choice, sent to it; no SAVE: a server loads none) */
             int choice;
-            tour_wait_level = level, tour_wait_kind = kind, tour_wait_got = -1, tour_wait_owner = lobby_owner(l);
+            tour_wait_level = level, tour_wait_kind = kind, tour_wait_got = -1, tour_wait_owner = lobby_decider(l);
             do {
                 menu_items_y = kind ? 140 : 172;
                 tmenu_poll = tour_wait_poll;
@@ -19638,7 +19666,7 @@ static int net_tour_choose(int level, int kind)
         }
         /* a machine: a menu as the host's, where the host's is: WAITING FOR <host> (X does nothing) and QUIT (leaves the
          * server, asked again); the host's choice for this level closes it (the user's, 2026-11-05) */
-        tour_wait_level = level, tour_wait_kind = kind, tour_wait_got = -1, tour_wait_owner = lobby_owner(l);
+        tour_wait_level = level, tour_wait_kind = kind, tour_wait_got = -1, tour_wait_owner = lobby_decider(l);
         static char waiting[48];
         snprintf(waiting, sizeof waiting, "WAITING FOR %s", match_host_name());
         upper(waiting);
@@ -20876,7 +20904,7 @@ static int pm_vote(int *target, int *yes, int *needed) /* a kick vote running (n
     uint32_t at;
     if (!l || !lobby_kick_progress(l, target, yes, needed, &state, &at) || state != SES_KICK_RUNNING) { pm_voted = -1; return 0; }
     (void)at;
-    return !lobby_spectator(l) && *target != lobby_node(l) && *target != pm_voted && lobby_view(l)->m[*target].count; /* (not about this PC) */
+    return !lobby_spectator(l) && *target != lobby_node(l) && *target != pm_voted && lobby_node_name(l, *target); /* (not about this PC) */
 }
 static const char *pm_node_name(int node)
 {
@@ -23376,7 +23404,7 @@ void ui_discord_tick(void)
         } else snprintf(details, sizeof details, "%s: in the lobby", game);
         snprintf(state, sizeof state, "Online: %d of %d players", size, max > size ? max : size);
         int hn = lobby_owner(l) >= 0 ? lobby_owner(l) : lobby_host_node(l); /* (a dedicated server's: the player hosting it) */
-        const char *host = hn >= 0 && hn < SES_MAX_NODES && v->m[hn].count ? v->m[hn].p[0].name : "";
+        const char *host = lobby_node_name(l, hn) ? lobby_node_name(l, hn) : "";
         unsigned hash = 2166136261u;
         for (const char *q = v->server; *q; q++) hash = (hash ^ (uint8_t)*q) * 16777619u;
         for (const char *q = host; *q; q++) hash = (hash ^ (uint8_t)*q) * 16777619u;
