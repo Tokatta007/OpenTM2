@@ -57,6 +57,10 @@ HILLS = {
     # bottom tunnel, the burger lot, the school's lawn, a crossing between the houses
     'suburbs': [(14400, 16297, 0), (31056, 9700, 177), (-3600, 5300, 0), (16800, 7850, 0),
                 (17100, -1920, 0), (10900, 12000, 8), (21800, 11900, 8), (4800, 4800, 0)],
+    # the main roof's northeast corner, the hotel room's center (under the glass pyramid), the sunken corner, the low west
+    # roof, the ledge above it, the U's bottom, the south strip, the southeast roof
+    'rooftops': [(14400, 8800, 8000), (10800, 5200, 7400), (7040, 8600, 7200), (2700, 7400, 6960), (3360, 9600, 7440),
+                 (2560, 1000, 7760), (9000, 1400, 7520), (14600, 800, 7760)],
 }
 LEVELS = {
     'arena': ('XARENA1', 'tm1-arena', 'TM1 Arena', (40, 40, 40)),
