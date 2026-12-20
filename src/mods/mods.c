@@ -310,11 +310,10 @@ static void check_stats(Mod *m, const Ini *ini)
 
 /* team_paint = 16-47, 80, 82-95: the palette entries (0..255) of car.tms's first image, its body texture, that take
  * the team's color in team games (as the game's cars, vplus/team_paint.h); without it the car keeps its own colors.
+ * team_paint_2 .. team_paint_8: the same for car.tms's second to eighth pictures (TM1's Minion's wheels).
  * team_strength, team_brightness, and team_lift (percent): how they take it */
-static void check_team(Mod *m, const Ini *ini, const char *sec)
+static int team_entries(Mod *m, const char *sec, const char *key, const char *v, unsigned char bits[32])
 {
-    const char *v = ini_get(ini, sec, "team_paint");
-    if (!v) return;
     char list[400];
     snprintf(list, sizeof list, "%s", v);
     for (char *t = strtok(list, ", "); t; t = strtok(NULL, ", ")) {
@@ -322,11 +321,26 @@ static void check_team(Mod *m, const Ini *ini, const char *sec)
         long a = strtol(t, &end, 10), b = a;
         if (*end == '-') b = strtol(end + 1, &end, 10);
         if (end == t || *end || a < 0 || b > 255 || a > b) {
-            problem(m, "[%s] team_paint = %s: palette entries 0 to 255, as 16-47, 80", sec, v);
-            return;
+            problem(m, "[%s] %s = %s: palette entries 0 to 255, as 16-47, 80", sec, key, v);
+            return 0;
         }
-        for (long i = a; i <= b; i++) m->stats.team_paint[i >> 3] |= (unsigned char)(1 << (i & 7));
+        for (long i = a; i <= b; i++) bits[i >> 3] |= (unsigned char)(1 << (i & 7));
     }
+    return 1;
+}
+static void check_team(Mod *m, const Ini *ini, const char *sec)
+{
+    const char *v = ini_get(ini, sec, "team_paint");
+    if (v && !team_entries(m, sec, "team_paint", v, m->stats.team_paint)) return;
+    for (int k = 0; k < 7; k++) {
+        char key[16];
+        snprintf(key, sizeof key, "team_paint_%d", k + 2);
+        const char *w = ini_get(ini, sec, key);
+        if (!w) continue;
+        if (!team_entries(m, sec, key, w, m->stats.team_paint_more[k])) return;
+        m->stats.team_more |= (unsigned char)(1 << k);
+    }
+    if (!v && !m->stats.team_more) return;
     m->stats.has_team = 1;
     int n;
     m->stats.team_strength = section_value(m, ini, sec, "team_strength", 0, 100, &n) ? (short)n : 35;

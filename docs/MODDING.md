@@ -191,6 +191,7 @@ the special's behavior. `[character]` sets:
   the body texture's palette entries that take the team's color, as the game's cars (`vplus/team_paint.h`); without
   it the car keeps its own colors in team games. `team_strength`, `team_brightness`, and `team_lift` (percent; built
   2026-12-13) set how the paint takes the color: gray and black cars need more than the default 35, 100, and 0.
+  `team_paint_2 =` to `team_paint_8 =` (built 2026-12-20): the same entries for car.tms's second to eighth pictures.
 - Car select's turntable (skins too): `carsel_far =` its distance there, in percent of the usual (50..400), for a model
   much bigger than its base car's (TM1's Darkside 112), and `carsel_up =` how much higher it stands (model units, -200..200). `carsel_middle =` how far the model's middle is from its base car's
   model's, along its length (model units, + toward the model's +y), so it spins about its own middle. 0 by default.

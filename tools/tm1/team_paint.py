@@ -2,7 +2,8 @@
 
 The game recolors palette entries of a mod car's first picture, its body (mod.ini's team_paint). A palette entry is used
 all over a texture, so the paint and the parts that keep their colors (lights, glass, chrome, tires) first get entries
-of their own here: the picture looks the same, and the paint is a list of entries.
+of their own here: the picture looks the same, and the paint is a list of entries. A car's other pictures (the second of
+car.tms is mask_2.png) take the team's color only where a mask paints them.
 
 The rules are this project's own: hue, saturation, and brightness windows in rectangles of the texture. A painted mask
 (team_masks/<car>/mask.png with colors.txt, made with team_kit.py) replaces a car's rule."""
@@ -129,9 +130,9 @@ def png_read(data):
     return w, h, rows
 
 
-def mask_of(ident, folder=MASKS):
-    """a car's painted mask: ((strength, brightness, lift), painted(x, y, width, height)), or None"""
-    path = os.path.join(folder, ident, 'mask.png')
+def mask_of(ident, folder=MASKS, picture=1):
+    """a car's painted mask (picture: 1 its body, 2.. car.tms's others): ((strength, brightness, lift), painted(x, y, width, height)), or None"""
+    path = os.path.join(folder, ident, 'mask.png' if picture == 1 else 'mask_%d.png' % picture)
     if not os.path.exists(path):
         return None
     look = {'strength': RULES[ident][0], 'brightness': RULES[ident][1], 'lift': RULES[ident][2]}
@@ -144,7 +145,7 @@ def mask_of(ident, folder=MASKS):
     with open(path, 'rb') as f:
         mw, mh, rows = png_read(f.read())
 
-    def painted(x, y, w, h):  # (magenta, or near it; a picture saved larger is read at each pixel's middle)
+    def painted(x, y, w, h, _):  # (magenta, or near it; a picture saved larger is read at each pixel's middle)
         r, g, b, a = rows[(2 * y + 1) * mh // (2 * h)][(2 * x + 1) * mw // (2 * w)]
         return a > 127 and r > 127 and b > 127 and g < 128
     return (min(100, look['strength']), min(400, look['brightness']), min(80, look['lift'])), painted
@@ -161,13 +162,35 @@ def apply(ident, tms, masks=MASKS):
     strength, bright, lift, paint, keep = RULES[ident]
     mask = mask_of(ident, masks) if masks else None
     if mask:
-        (strength, bright, lift), painted_at = mask
+        strength, bright, lift = mask[0]
     b = bytearray(tms)
     n = struct.unpack_from('<I', b, 12)[0]
     t = 4 * (4 + n + 1)
+    painted = split(b, t, mask[1] if mask else lambda x, y, w, h, e: any(_takes(r, e, x, y) for r in paint) and
+                    not any(_takes(r, e, x, y) for r in keep))
+    if not painted:
+        return tms, ''
+    more = ''
+    for picture in range(1, min(n, 8) + 1):
+        mask = mask_of(ident, masks, picture) if masks and picture > 1 else None
+        if mask:
+            k = split(b, t, mask[1])
+            if not k:
+                raise ValueError('mask_%d.png: that picture has no 256-color palette, or no paint' % picture)
+            more += 'team_paint_%d = 1-%d\n' % (picture, k)
+        clut = struct.unpack_from('<I', b, t + 8)[0] if b[t + 4] & 8 else 0
+        t += 8 + clut + struct.unpack_from('<I', b, t + 8 + clut)[0] + 4
+    return bytes(b), ('; the body colors that take the team\'s color in team games, how strongly, and how bright (percent)\n'
+                      'team_paint = 1-%d\n%steam_strength = %d\nteam_brightness = %d\nteam_lift = %d\n'
+                      % (painted, more, strength, bright, lift))
+
+
+def split(b, t, paints):
+    """the picture at t of the file b (changed in place): its paint (paints(x, y, w, h, color)) gets the palette's first
+    entries from 1; how many"""
     flags, clen = struct.unpack_from('<II', b, t + 4)
     if flags & 15 != 9 or clen != 12 + 512:  # (8-bit, 256 colors)
-        return tms, ''
+        return 0
     pal, px = t + 8 + 12, t + 8 + clen
     w, h = struct.unpack_from('<HH', b, px + 8)
     w *= 2
@@ -182,8 +205,7 @@ def apply(ident, tms, masks=MASKS):
             if not e:
                 kinds.append(None)
                 continue
-            c = (e, painted_at(x, y, w, h) if mask else
-                 any(_takes(r, e, x, y) for r in paint) and not any(_takes(r, e, x, y) for r in keep))
+            c = (e, paints(x, y, w, h, e))
             kinds.append(c)
             count[c] = count.get(c, 0) + 1
     to = {}
@@ -199,8 +221,4 @@ def apply(ident, tms, masks=MASKS):
             c = to[c]
         b[px + i] = index[c] if c else 0
     struct.pack_into('<256H', b, pal, *([0] + [k[0] for k in order] + [0] * (255 - len(order))))
-    painted = sum(k[1] for k in order)
-    if not painted:
-        return tms, ''
-    return bytes(b), ('; the body colors that take the team\'s color in team games, how strongly, and how bright (percent)\n'
-                      'team_paint = 1-%d\nteam_strength = %d\nteam_brightness = %d\nteam_lift = %d\n' % (painted, strength, bright, lift))
+    return sum(k[1] for k in order)

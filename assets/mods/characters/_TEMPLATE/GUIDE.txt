@@ -165,6 +165,9 @@ tires, weapons and driver keep theirs. List your car's paint entries in mod.ini,
     team_brightness = 100             ; optional: the paint's brightness, 10 to 400 percent
     team_lift = 0                     ; optional: brightness added, 0 to 80 percent (so black paint can show a color)
 
+If other pictures in car.tms have paint too (the wheels, for example), list theirs with the picture's place in the
+file: team_paint_2 for the second picture, up to team_paint_8.
+
 Keep the paint in palette entries of its own (not shared with the glass or the tires), so only the paint turns.
 Without team_paint the car keeps its own colors in team games.
 

@@ -88,11 +88,19 @@ def triangles(dmd):
     r = car_model.Tm2Reader(dmd)
     out = []
 
-    def go(n, t):
+    def spun(m, v):  # (a node's own turn, stored by columns: TM1 Minion's turret's quarter turn)
+        return tuple(sum(m[3 * c + r] * v[c] for c in range(3)) / 4096 for r in range(3))
+
+    def go(n, t, turns=()):
         if n is None or (n.op in (9, 1) and n.id % 16 in (3, 4, 5, 6, 7) and n.id < 1000):
             return  # (the shadow, the headlights, the wreck, the flames, the freeze)
         if n.op in (4, 5):
-            t = tuple(a + b for a, b in zip(t, struct.unpack_from('<3i', n.hdr, 4 if n.op == 4 else 0x18)))
+            d = struct.unpack_from('<3i', n.hdr, 4 if n.op == 4 else 0x18)
+            for m in turns:
+                d = spun(m, d)
+            t = tuple(a + b for a, b in zip(t, d))
+            if n.op == 5:
+                turns = (struct.unpack_from('<9h', n.hdr, 4), *turns)
         if n.op == 0:
             for p in n.mesh.prims:
                 vs, _, _, T, C, _ = car_model.prim_fields(p)
@@ -103,7 +111,12 @@ def triangles(dmd):
                 if T:
                     words = struct.unpack_from('<%dI' % T, p, 16 + 4 * C)
                     uv, pic = [(w & 255, w >> 8 & 255) for w in words], words[1] >> 16 & 31
-                pos = [tuple(a + b for a, b in zip(n.mesh.verts[v], t)) for v in vs]
+                pos = []
+                for v in vs:
+                    q = n.mesh.verts[v]
+                    for m in turns:
+                        q = spun(m, q)
+                    pos.append(tuple(a + b for a, b in zip(q, t)))
                 for tri in ((0, 1, 2), (1, 3, 2))[:len(vs) - 2]:
                     out.append(([pos[k] for k in tri], [uv[k] for k in tri] if uv else None, [cols[k] for k in tri], pic))
             return
@@ -113,7 +126,7 @@ def triangles(dmd):
         elif n.op == 2:
             kids = [k for k, q in zip(n.kids, n.recs) if q[1] == 0][:1]  # (one node a level in some cars: the far ones empty here)
         for k in kids:
-            go(k, t)
+            go(k, t, turns)
     # the car's own switch: the root's first
     body = next((k for k in r.roots[0].kids if k.op == 9), None)
     go(body, (0, 0, 0))
@@ -205,7 +218,9 @@ SCALE = 6
 # a vehicle's name in place of paint_<car> (Gibbers's, 2026-12-14); SEMI1 has only a few of Darkside's parts, SEMI2 the body
 VEHICLES = {'CAB': 'yellow-jacket', 'COP': 'outlaw', 'DUNEB': 'pit-viper', 'HARLEY': 'mr-grimm', 'HUMVEE': 'warthog',
             'ICE': 'sweet-tooth', 'LAMBO': 'crimson-fury', 'LOWRIDER': 'thumper', 'MADMAX': 'roadkill',
-            'MONSTERT': 'hammerhead', 'SEMI2': 'darkside', 'VETTE': 'spectre'}
+            'MONSTERT': 'hammerhead', 'SEMI2': 'darkside', 'VETTE': 'spectre', 'TANK': 'minion'}
+# a car's other pictures: (the car, the picture's place in car.tms)
+OTHERS = {'TANK2': ('minion', 2), 'HUMVEE2': ('warthog', 3)}
 
 
 def enlarged(path, w, h, at):
@@ -254,21 +269,29 @@ def import_masks(src):
         data = files.get('paint_%s.png' % ident)
         if not data:
             continue
-        w, h, rows = team_paint.png_read(data)
-        if w % SCALE or h % SCALE:
-            print('%-18s is %d x %d: not %d times a texture (was it resized?): skipped' % (name, w, h, SCALE))
-            continue
-        mw, mh, mid, n, mask = w // SCALE, h // SCALE, SCALE // 2, 0, b''
-        for y in range(mh):
-            for x in range(mw):
-                r, g, b, a = rows[y * SCALE + mid][x * SCALE + mid]
-                on = a > 127 and r >= 250 and b >= 250 and g <= 5  # (Thumper's own pink is near it)
-                n += on
-                mask += bytes(MAGENTA if on else (0, 0, 0))
-        d = os.path.join(team_paint.MASKS, ident)
-        os.makedirs(d, exist_ok=True)
-        png_write(os.path.join(d, 'mask.png'), mw, mh, mask)
-        print('%-18s %d of %d pixels painted' % (name, n, mw * mh))
+        import_one(name, data, ident, 'mask.png')
+    for v, (ident, picture) in OTHERS.items():
+        if v + '.png' in files:
+            import_one('%s, picture %d' % (CARS[ident], picture), files[v + '.png'], ident, 'mask_%d.png' % picture)
+
+
+def import_one(name, data, ident, out):
+    w, h, rows = team_paint.png_read(data)
+    if w % SCALE or h % SCALE:
+        print('%-18s is %d x %d: not %d times a texture (was it resized?): skipped' % (name, w, h, SCALE))
+        return
+    sw, mh, mid, n, mask = w // SCALE, h // SCALE, SCALE // 2, 0, b''
+    mw = sw + -sw % 4  # (TANK came 254 wide and HUMVEE2 63, cut at the right: their last column again)
+    for y in range(mh):
+        for x in range(mw):
+            r, g, b, a = rows[y * SCALE + mid][min(x, sw - 1) * SCALE + mid]
+            on = a > 127 and r >= 250 and b >= 250 and g <= 5  # (Thumper's own pink is near it)
+            n += on
+            mask += bytes(MAGENTA if on else (0, 0, 0))
+    d = os.path.join(team_paint.MASKS, ident)
+    os.makedirs(d, exist_ok=True)
+    png_write(os.path.join(d, out), mw, mh, mask)
+    print('%-18s %d of %d pixels painted' % (name, n, mw * mh))
 
 
 def preview_rows(d, ident):
@@ -279,12 +302,14 @@ def preview_rows(d, ident):
         tms, lines = team_paint.apply(ident, f.read())
     look = team_paint.mask_of(ident)
     look = look[0] if look else team_paint.RULES[ident][:3]
-    base, n = pictures_of(tms), painted_count(lines) if lines else 0
+    base = pictures_of(tms)
+    counts = {int(a[11:] or 1) - 1: int(b.split('-')[1]) for a, b in (q.split(' = ') for q in lines.splitlines() if q.startswith('team_paint'))}
     W, H, sheet, columns = 300, 230, bytearray(), []
     for hue in [None] + [t[1] for t in TEAMS]:
         pics = list(base)
         if hue is not None:
-            pics[0] = (*base[0][:4], [recolor(e, hue, *look) if 1 <= i <= n else e for i, e in enumerate(base[0][4])])
+            for k, n in counts.items():
+                pics[k] = (*base[k][:4], [recolor(e, hue, *look) if 1 <= i <= n else e for i, e in enumerate(base[k][4])])
         columns.append([draw(tris, pics, W, H, yaw) for yaw in (215, 35)])
     for row in range(2):
         for y in range(H):

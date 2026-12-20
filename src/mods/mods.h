@@ -46,6 +46,8 @@ typedef struct {
                                              * special template's, decomp request 87) */
     int has_team;                           /* team_paint set (a skin's too): else its own colors in team games */
     unsigned char team_paint[32];           /* car.tms image 0's palette entries that take the team's color, a bit each */
+    unsigned char team_more;                /* team_paint_2 .. team_paint_8: the pictures after the first with paint (bit 0: the second) */
+    unsigned char team_paint_more[7][32];
     short team_strength, team_brightness, team_lift; /* percent: the least color a painted entry gets (35), its brightness
                                                       * times this (100), plus this (0: black paint can show a color) */
     short carsel_far;                       /* car select: its distance there (percent of the usual; 0: its base car's) */

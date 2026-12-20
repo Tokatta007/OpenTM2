@@ -401,6 +401,11 @@ const unsigned char *mod_car_team_paint(int number)
     const Mod *m = skin_of(number);
     return m && m->stats.has_team ? m->stats.team_paint : NULL;
 }
+const unsigned char *mod_car_team_paint_more(int number, int picture) /* (team_paint_N) its picture's, 1 the second; NULL none */
+{
+    const Mod *m = skin_of(number);
+    return m && picture >= 1 && picture <= 7 && (m->stats.team_more >> (picture - 1) & 1) ? m->stats.team_paint_more[picture - 1] : NULL;
+}
 int mod_car_carsel_middle(int number) /* car select: its model's middle from its base car's, along its length (0: the same) */
 {
     const Mod *m = skin_of(number);

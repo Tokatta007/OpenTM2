@@ -8163,7 +8163,28 @@ int vp_team_dark_tooth_file(uint32_t buf, int team) /* (vplus/mod_cars.c: car se
     }
     return changed;
 }
-/* a mod car's file in car select, its paint in the team's color before it goes up (as in battle: its first picture) */
+/* a mod car's pictures after the first that have paint (mod.ini's team_paint_2 ..: TM1's Minion's wheels), recolored in
+ * the file before it goes up, as Dark Tooth's (team_look: set) */
+static int team_mod_more(uint32_t buf, int number, int team)
+{
+    const unsigned char *mod_car_team_paint_more(int number, int picture);
+    uint32_t count = mem_r32(&M.cpu, buf + 12), t = buf + 4u * (4u + count + 1u);
+    int changed = 0;
+    for (uint32_t img = 0; img < count && img < 8; img++) {
+        uint32_t flags = mem_r32(&M.cpu, t + 4), clut = flags & 8 ? mem_r32(&M.cpu, t + 8) : 0;
+        if (mem_r32(&M.cpu, t) != 0x10u || clut > 0x20Cu) break;
+        const uint8_t *paint = img && clut ? mod_car_team_paint_more(number, (int)img) : NULL;
+        for (uint32_t i = 0; paint && i < (clut - 12) / 2; i++)
+            if (paint[i >> 3] & (1 << (i & 7))) {
+                uint32_t at = t + 20 + 2 * i;
+                mem_w16(&M.cpu, at, team_recolor(mem_r16(&M.cpu, at), team_hue[team % BATTLE_TEAM_COLORS], TEAM_MOD));
+                changed++;
+            }
+        t += 8 + clut + mem_r32(&M.cpu, t + 8 + clut) + 4;
+    }
+    return changed;
+}
+/* a mod car's file in car select, its paint in the team's color before it goes up (as in battle) */
 int vp_team_mod_file(uint32_t buf, int number, int team)
 {
     const unsigned char *mod_car_team_paint(int number);
@@ -8176,6 +8197,7 @@ int vp_team_mod_file(uint32_t buf, int number, int team)
     for (uint32_t i = 0; i < n && i < 256; i++)
         if (paint[i >> 3] & (1 << (i & 7)))
             mem_w16(&M.cpu, t + 20 + 2 * i, team_recolor(mem_r16(&M.cpu, t + 20 + 2 * i), team_hue[team % BATTLE_TEAM_COLORS], TEAM_MOD));
+    team_mod_more(buf, number, team);
     return 1;
 }
 static void team_dark_tooth(uint32_t buf, int n)
@@ -8197,6 +8219,10 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
     if (buf == 0x80019C40u && n >= 1 && mod_number < 0) team_dark_tooth(buf, n);
     if (buf == 0x80019C40u && n == 0) team_carsel_test(buf);
     if (buf == 0x80019C40u && n == 0) team_split_minion_carsel(buf);
+    if (mod_number >= 0 && team_of_group(n) >= 0 && mod_car_team_paint(mod_number)) {
+        mod_car_team_look(mod_number, &team_look[0], &team_look[1], &team_look[2]);
+        team_mod_more(buf, mod_number, team_of_group(n));
+    }
     F_80121A2C_orig(c);
     void hdtex_arena_parsed(uint32_t buf);
     if (buf == 0x80019C40u && n == 0) hdtex_arena_parsed(buf); /* (the arena's textures: the PC's sharper ones) */
