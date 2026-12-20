@@ -61,7 +61,7 @@ HILLS = {
                 (17100, -1920, 0), (10900, 12000, 8), (21800, 12200, 8), (4800, 4800, 0)],
     # the main roof's northeast corner, the hotel room's center (under the glass pyramid), the sunken corner, the low west
     # roof, the ledge above it, the U's bottom, the south strip, the southeast roof
-    'rooftops': [(14400, 8800, 8000), (10800, 5200, 7400), (6890, 8600, 7200), (2700, 7400, 6960), (3360, 9600, 7440),
+    'rooftops': [(15200, 8800, 8000), (10800, 5200, 7400), (6890, 8600, 7200), (2700, 7400, 6960), (3360, 9600, 7440),
                  (2560, 1000, 7760), (9000, 1400, 7520), (14600, 800, 7760)],
     # the center under the tower, the west ramp, by Calypso's crate, the north gate, in front of Calypso's lookout (the
     # user's wish), the southwest corner, by the southeast ramp, the south gate
