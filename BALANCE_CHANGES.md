@@ -13,7 +13,7 @@ The newest update is at the top.
 
 #### Grasshopper
 
-- **Leap:** she takes no ram damage from the moment she uses her special until half a second after she lands. Before, it ended as soon as the leap hit, so she could be hurt by the car she landed on. The hop she does with no target in range is covered now too.
+- **Leap:** she takes no ram damage during her whole special, from the hop to the end of the charge, and for half a second after it. Before, it ended as soon as she hit someone, so the car she hit could still hurt her. The hop she does with no target in range is covered now too.
 
 ---
 
