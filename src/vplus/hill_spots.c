@@ -20,7 +20,6 @@ static const int32_t spots[13][SPOTS_MAX][3] = {
     },
     { /* 2 Moscow (the user's 2026-12-20: no four mirrored ends, nothing through a bridge) */
         {0, 0, 0}, /* the bowl's bottom, its center, under the bridges' crossing (the user's) */
-        {-950, 950, 0}, /* the bowl's northwest, clear of the bridges */
         {2960, 0, 600}, /* the east bridge's end */
         {3300, 3300, 600}, /* the northeast corner */
         {0, 1400, 600}, /* on the north bridge, over the bowl: knocked off its sides */
@@ -109,7 +108,7 @@ static const int32_t spots[13][SPOTS_MAX][3] = {
         {14600, 800, 7760}, /* the southeast roof */
     },
 };
-static const int spot_count[13] = {0, 8, 6, 8, 8, 8, 8, 8, 8, 0, 0, 8, 8};
+static const int spot_count[13] = {0, 8, 5, 8, 8, 8, 8, 8, 8, 0, 0, 8, 8};
 
 int hill_spots(int arena, const int32_t (**xyz)[3])
 {
