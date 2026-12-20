@@ -59,27 +59,37 @@ def bmp_read(path):
     return w, rows, at
 
 
-def make(src, sheet, name):
+def solid(near, w, h, x, y):
+    """nearly all of the 5 x 5 pixels around are near too"""
+    k = [near[v * w + u] for v in range(max(0, y - 2), min(h, y + 3)) for u in range(max(0, x - 2), min(w, x + 3))]
+    return sum(k) >= .8 * len(k)
+
+
+def make(src, sheet, name, top=0):  # (top: the rows above it all Gibbers's)
     w, h, px = png_read(src)
     sw, sh, at = bmp_read(sheet)
     if sh != h or sw % w:
         sys.exit('%s is %d x %d: not the size of a picture in %s' % (src, w, h, sheet))
-    count = [0] * (sw // w)
-    same = []  # (per pixel: the sheet's pictures near it there)
-    for i, p in enumerate(px):
-        near = [] if max(p) <= NEAR else [n for n in range(sw // w) if max(abs(a - b) for a, b in zip(p, at(n * w + i % w, i // w))) <= NEAR]
-        same.append(near)
-        for n in near:
-            count[n] += 1
-    out = [(0, 255, max(near, key=lambda n: count[n])) if near else p for p, near in zip(px, same)]
+    near = [[max(p) > 24 and max(abs(a - b) for a, b in zip(p, at(n * w + i % w, i // w))) <= NEAR for i, p in enumerate(px)]
+            for n in range(sw // w)]
+    count = [sum(k) for k in near]
+    out, same = list(px), 0
+    for i in range(w * h):
+        x, y = i % w, i // w
+        if y < top:
+            continue
+        # a picture whose pixels are near these all around, not one by chance: the one near in the most places
+        best = [n for n in range(sw // w) if near[n][i] and solid(near[n], w, h, x, y)]
+        if best:
+            out[i], same = (0, 255, max(best, key=lambda n: count[n])), same + 1
     png_write(OUT / name, w, h, out)
-    print('%s: %d of %d pixels from the player\'s own pictures' % (name, sum(1 for n in same if n), w * h))
+    print('%s: %d of %d pixels from the player\'s own pictures' % (name, same, w * h))
 
 
 if __name__ == '__main__':
     if len(sys.argv) != 5:
         sys.exit(__doc__)
     ui = Path(sys.argv[1])
-    make(sys.argv[2], ui / 'portraits.bmp', 'dark_tooth_1.png')
-    make(sys.argv[3], ui / 'portraits.bmp', 'dark_tooth_2.png')
+    make(sys.argv[2], ui / 'portraits.bmp', 'dark_tooth_1.png', 50)
+    make(sys.argv[3], ui / 'portraits.bmp', 'dark_tooth_2.png', 50)
     make(sys.argv[4], ui / 'plates.bmp', 'dark_tooth_card.png')
