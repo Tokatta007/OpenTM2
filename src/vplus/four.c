@@ -847,11 +847,7 @@ void four_special_fired(uint32_t car)
     if (who >= 0 && who < 4 && (mem_r32(&M.cpu, car + 0x90) & 0xFF) == 0x60u && mem_r8(&M.cpu, car + 0xA7)) hop_car[who] = car;
 }
 
-/* weaponHomingLeapInit (8010EF44, Grasshopper's leap): its target pick skips dead computer cars (hp <= 0) but not dead
- * humans, so online with many players her leap went for wrecks waiting to respawn (Darkside, Oaf 2026-12-10). For the
- * pick, a dead human's object gets the leaper's own model id, the pick's "not myself" test then skips it; put back
- * at once. Game state, the same on every machine. */
-void F_8010EF44_orig(CPU *c);
+/* Target picks and dead humans. (Grasshopper's leap skips them in the game's C since decomp request 139.) */
 /* a human car dead, out of lives, or out of play: also from the start (Oaf 2026-12-10: "the invisible ones that stick
  * around from the beginning of the match"): a record left vacant (a spectator, a player who left: portHumanLeave) or
  * out (+0x9C) */
@@ -888,7 +884,6 @@ static void pick_without_out(CPU *c, void (*f)(CPU *), const char *what)
     f(c);
     for (int j = 0; j < k; j++) mem_w32(c, objs[j] + 0x118, ids[j]);
 }
-void vp_HomingLeapInit(CPU *c) { pick_without_out(c, F_8010EF44_orig, "leap"); }
 
 /* weaponTaserTarget (801075C8, Outlaw 2's taser): the nearest car in range, computer cars with health only, but any
  * human, dead and invisible ones too (Enough Boxes's report). With Outlaw 2's balancing, its later ticks
