@@ -2,11 +2,11 @@
  * (the route's sections: the bowls, rooftops, plazas and roads the game itself tells apart), the biggest first, spread
  * at least 2500 apart; picked from the arena's route points (the places cars drive, its PTS file) and checked in the
  * game (compare_builds' tourlook: each hill seen from 2400 away). By arena (the settings' +24: 1 Los Angeles .. 8
- * Hong Kong): x, y and z (the ground's) of each hill's middle. */
+ * Hong Kong, 11 Cyburbia, 12 Roof Tops): x, y and z (the ground's) of each hill's middle. */
 #include <stdint.h>
 
 #define SPOTS_MAX 8
-static const int32_t spots[9][SPOTS_MAX][3] = {
+static const int32_t spots[13][SPOTS_MAX][3] = {
     {{0}},
     { /* 1 Los Angeles */
         {5360, 4304, 104},
@@ -86,12 +86,34 @@ static const int32_t spots[9][SPOTS_MAX][3] = {
         {0, 0, 1776}, /* the high platform */
         {4440, -5960, 400},
     },
+    {{0}}, /* 9, 10: Dark Tooth's arenas (the route's points) */
+    {{0}},
+    { /* 11 Cyburbia: TM1 Suburbs' (the same town, laid out the same: the user's 2026-12-20) */
+        {14400, 16297, 0}, /* the overlook between the top tunnels */
+        {31056, 9700, 177}, /* the canyon pass */
+        {-3600, 5300, 0}, /* the highway's bend */
+        {16800, 7850, 0}, /* the middle of the top canal */
+        {17100, -1920, 0}, /* the bottom road between the tunnels */
+        {10900, 12000, 8}, /* the burger lot */
+        {21800, 12200, 8}, /* the school's lawn */
+        {4800, 4800, 0}, /* a crossing between the houses */
+    },
+    { /* 12 Roof Tops: TM1 Rooftops' (the user's 2026-12-20) */
+        {15200, 8800, 8000}, /* the main roof's northeast corner (off the slab west of it, 80 higher) */
+        {10800, 5200, 7400}, /* the hotel lobby, under the glass pyramid */
+        {6890, 8600, 7200}, /* the sunken corner */
+        {2700, 7400, 6960}, /* the low west roof */
+        {3360, 9600, 7440}, /* the ledge above it */
+        {2560, 1000, 7760}, /* the U's bottom */
+        {9000, 1400, 7520}, /* the south strip */
+        {14600, 800, 7760}, /* the southeast roof */
+    },
 };
-static const int spot_count[9] = {0, 8, 6, 8, 8, 8, 8, 8, 8};
+static const int spot_count[13] = {0, 8, 6, 8, 8, 8, 8, 8, 8, 0, 0, 8, 8};
 
 int hill_spots(int arena, const int32_t (**xyz)[3])
 {
-    if (arena < 1 || arena > 8 || !spot_count[arena]) return 0;
+    if (arena < 1 || arena > 12 || !spot_count[arena]) return 0;
     *xyz = spots[arena];
     return spot_count[arena];
 }
