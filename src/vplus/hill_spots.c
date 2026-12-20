@@ -18,13 +18,13 @@ static const int32_t spots[13][SPOTS_MAX][3] = {
         {-4800, -5432, 0}, /* the bottom straight, just before the corner (the user's 2026-12-20) */
         {6432, -2928, 240}, /* flat ground beside the southeast corner (was on its bank) */
     },
-    { /* 2 Moscow */
-        {-808, 808, 0}, /* under the dish's beam */
-        {2960, 0, 600}, /* the stadium ring */
-        {0, -2960, 600},
-        {0, 2960, 600},
-        {-2960, 0, 600},
-        {640, -1440, 0}, /* the bowl, under the dish's rim */
+    { /* 2 Moscow (the user's 2026-12-20: no four mirrored ends, nothing through a bridge) */
+        {0, 0, 0}, /* the bowl's bottom, its center, under the bridges' crossing (the user's) */
+        {-950, 950, 0}, /* the bowl's northwest, clear of the bridges */
+        {2960, 0, 600}, /* the east bridge's end */
+        {3300, 3300, 600}, /* the northeast corner */
+        {0, 1400, 600}, /* on the north bridge, over the bowl: knocked off its sides */
+        {-3400, -1600, 600}, /* the west side, south of the bridge's end */
     },
     { /* 3 Paris */
         {-208, 3360, 192},
