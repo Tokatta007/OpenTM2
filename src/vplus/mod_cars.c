@@ -436,6 +436,11 @@ void mod_cars_load(int humans)
         mem_w16(&M.cpu, numbers, (uint16_t)(FIRST + atoi(t)));
         mem_w8(&M.cpu, S + 8, (uint8_t)mod_car_base(FIRST + atoi(t))); /* (the settings byte: its base) */
     }
+    const char *t2 = getenv("TM2PC_TEST_P2_SKIN"); /* (and player 2) */
+    if (t2 && atoi(t2) >= 0 && atoi(t2) < mod_cars_count() && humans > 1) {
+        mem_w16(&M.cpu, numbers + 2, (uint16_t)(FIRST + atoi(t2)));
+        mem_w8(&M.cpu, S + 9, (uint8_t)mod_car_base(FIRST + atoi(t2)));
+    }
     int opponents = mem_r8(&M.cpu, S + 5);
     struct { int m; uint32_t tms, tms_n, dmd, dmd_n; } read[16];
     int nread = 0;

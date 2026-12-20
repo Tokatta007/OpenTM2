@@ -4,7 +4,7 @@ UADASH\\<car>.TMS holds a car's cockpit as 8 pictures: a strip along the top and
 five pieces between them, and the steering wheel with the driver's hands. They become two pictures in the car's mod
 folder: cockpit.bmp (320 x 240, the whole view) and wheel.bmp (it turns about its middle, which mod.ini's wheel_at
 puts in the view). Both see-through where they are pure magenta (255, 0, 255). Mr. Grimm's motorcycle has only its
-instruments along the bottom and an arm on a handlebar, drawn twice (the other arm mirrored).
+instruments, in three pieces one over the next, and an arm on a handlebar, drawn twice (the other arm mirrored).
 
 Where the pieces go and how the wheel turns: learned from OpenTrac's tm1_Re-Arc (the layout only, none of its code).
 """
@@ -14,7 +14,7 @@ KEY = (255, 0, 255)
 FILES = {10: 'ICE_DASH', 20: 'CAB_DASH', 30: 'SEMI_DAS', 40: 'MONSTERT', 50: 'COP_DASH', 60: 'LAMBO_DA', 70: 'HUMVEE_D',
          80: 'HARLEY_D', 90: 'DUNEB_DA', 100: 'LOWRIDER', 110: 'VETTE_DA', 120: 'MADMAX_D'}  # (by TM1's car kinds)
 PLACES = [(0, 0), (0, 32), (64, 32), (0, 58), (0, 152), (64, 152), (0, 188)]
-HARLEY_PLACES = [(0, 204), (64, 204), (192, 204)]
+HARLEY_PLACES = [(117, 132), (85, 168), (85, 204)]  # (one over the next: TM1's own table)
 WHEEL_AT, HARLEY_AT = (125, 230), (159, 202)
 
 
@@ -58,6 +58,24 @@ def paste(canvas, pic, x0, y0):
                 canvas[y + y0][x + x0] = c
 
 
+ICONS = [(100, 36, 133, 51), (151, 34, 181, 51)]  # (the top screen's cars left and cars wrecked)
+
+
+def paint_out(canvas, boxes):
+    """each box filled from the colors round it, evened out: the HUD's messages and target go there (cockpit.c)"""
+    for x0, y0, x1, y1 in boxes:
+        box = [(x, y) for y in range(y0, y1) for x in range(x0, x1)]
+        rim = [canvas[y][x] for y in range(y0 - 1, y1 + 1) for x in range(x0 - 1, x1 + 1) if (x, y) not in set(box)]
+        rim = [c for c in rim if c]
+        mean = tuple(sum(c[k] for c in rim) / len(rim) for k in range(3))
+        now = {at: mean for at in box}
+        for _ in range(200):
+            now = {(x, y): tuple(sum((now.get(p) or canvas[p[1]][p[0]] or mean)[k] for p in
+                                     ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))) / 4 for k in range(3)) for x, y in box}
+        for (x, y), c in now.items():
+            canvas[y][x] = tuple(int(v + 0.5) for v in c)
+
+
 def bright(canvas):
     """the wheel is drawn with TM1's brightest color, about twice its picture's"""
     return [[c and tuple(min(255, v * 255 // 128) for v in c) for c in row] for row in canvas]
@@ -86,6 +104,7 @@ def cockpit(tm1, kind):
     if kind != 80:
         for pic, (x, y) in zip(pics, PLACES):
             paste(view, pic, x, y)
+        paint_out(view, ICONS)
         wheel = blank(272, 128)  # (the picture turns about its 120th column: 16 more at its left make that the middle)
         paste(wheel, pics[7], 16, 0)
         return bmp(view), bmp(bright(wheel)), WHEEL_AT

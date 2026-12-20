@@ -28,5 +28,6 @@ typedef struct {
 const ArenaPerson *mod_arena_person(int n); /* pedestrian number n's (0..5), NULL none */
 const int *mod_arena_walk(int i);           /* x, y of its two ends, and its height */
 const int *mod_arena_spot(int i);           /* x, y, z */
+int mod_arena_hills(const int32_t (**xyz)[3]); /* King of the Hill's places (arena.ini's hill lines): their count, 0 none */
 
 #endif

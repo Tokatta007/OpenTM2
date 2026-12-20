@@ -45,6 +45,11 @@ BASE = tm2_dmd.LEVEL_BASE
 MAX_FILE = 737300
 
 # level: (TM1 file stem, mod id, name, placeholder picture color (the sky color itself is TM1's, from its program))
+# King of the Hill's places, x, y, and the ground's height (chosen with the user, map by map, 2026-12-20)
+HILLS = {
+    'warehouse': [(-9600, 2400, 0), (-11984, -3355, 0), (-6949, -144, 0), (-12144, 4565, 0), (-7056, 7200, 0),
+                  (-9600, -7200, 0), (-14400, 2400, 0), (-7200, -4944, 0)],
+}
 LEVELS = {
     'arena': ('XARENA1', 'tm1-arena', 'TM1 Arena', (40, 40, 40)),
     'warehouse': ('WH1', 'tm1-warehouse', 'TM1 Warehouse', (24, 24, 40)),
@@ -2502,6 +2507,7 @@ def convert(tm1, tm2, level, mods, ground, sky, people):
         f.write(f'surfaces = {len(gd.surfs)}\n')
         if gd.fall_limit() is not None:
             f.write(f'fall_limit = {gd.fall_limit()}\n')
+        f.writelines(f'hill{i + 1} = {x}, {y}, {z}\n' for i, (x, y, z) in enumerate(HILLS.get(level, [])))
         for line in cv.person_lines(people, gd):
             f.write(line + '\n')
     # the pictures: in-game shots of the converted arena (tools/tm1/pictures), copied as they are, so every player's

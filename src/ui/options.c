@@ -1129,6 +1129,8 @@ static int get_hud(int a)
     case 17: return settings_video.hud_mirror_height;
     case 18: return !settings_video.hud_no_team_score;
     case 19: return settings_video.hud_team_smile;
+    case 20: return settings_video.hud_cockpit == 1 ? 0 : settings_video.hud_cockpit == 2 ? 2 : 1;
+    case 21: return (settings_video.hud_bullet_holes + 1) & 3;
     default: return !settings_video.hud_no_messages;
     }
 }
@@ -1154,6 +1156,8 @@ static void set_hud(int a, int v)
     case 17: settings_video.hud_mirror_height = v; break;
     case 18: settings_video.hud_no_team_score = !v; break;
     case 19: settings_video.hud_team_smile = v; break;
+    case 20: settings_video.hud_cockpit = v == 0 ? 1 : v == 1 ? 0 : 2; break;
+    case 21: settings_video.hud_bullet_holes = (v + 3) & 3; break;
     default: settings_video.hud_no_messages = !v; break;
     }
     hud_changed();
@@ -7490,6 +7494,11 @@ static void build(PageId page)
         add_choice("Style", "The HUD's look: TM2's (weapon icon or list), TM:Black's or TM 2012's. Select + Down switches "
                    "it in a battle.",
                    get_hud_style, set_hud_style, 0, hud_style_values, 4)->small = 1;
+        static const char *const cockpit_hud_values[3] = {"ALWAYS ON", "COCKPIT ONLY", "OFF"};
+        static const char *const hole_values[4] = {"OFF", "COCKPIT", "FIRST PERSON", "ALL CAMERAS"};
+        add_choice("Cockpit HUD", "Your HUD in the screens of a cockpit. Always On: in the other cameras too.", get_hud, set_hud, 20,
+                   cockpit_hud_values, 3)->small = 1;
+        add_choice("Bullet holes", "Holes in your windshield as your health goes down.", get_hud, set_hud, 21, hole_values, 4)->small = 1;
         add_choice("Layout", "Adaptive: each part in a corner of your view, smaller in split screen. Classic: as the "
                    "PlayStation.",
                    get_hud_layout, set_hud_layout, 0, hud_layout_values, 2)->small = 1;

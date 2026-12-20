@@ -4,6 +4,7 @@
  * game (compare_builds' tourlook: each hill seen from 2400 away). By arena (the settings' +24: 1 Los Angeles .. 8
  * Hong Kong): x, y and z (the ground's) of each hill's middle. */
 #include <stdint.h>
+#include "mods/mod_arena.h"
 
 #define SPOTS_MAX 8
 static const int32_t spots[9][SPOTS_MAX][3] = {
@@ -91,6 +92,8 @@ static const int spot_count[9] = {0, 8, 6, 8, 8, 8, 8, 8, 8};
 
 int hill_spots(int arena, const int32_t (**xyz)[3])
 {
+    int n = mod_arena_hills(xyz); /* (a mod arena's: its arena.ini) */
+    if (n) return n;
     if (arena < 1 || arena > 8 || !spot_count[arena]) return 0;
     *xyz = spots[arena];
     return spot_count[arena];

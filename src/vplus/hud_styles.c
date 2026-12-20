@@ -26,6 +26,8 @@
 #include "settings.h"
 #include "vplus.h"
 #include "hud_layout.h"
+#include "cockpit.h"
+void gte_precise_put(uint32_t ea, uint32_t word, float x, float y, float w); /* runtime/gte.c */
 #include "cars.h" /* HUMAN_REC */
 #include <SDL3/SDL_filesystem.h>
 #include <psyz/video.h>
@@ -38,13 +40,15 @@ extern int hudstyle_raw;
 #define TEXT_BUF 0x80DDFF00u   /* a number to print */
 #define HUD_RECORD 1900u
 
-int hudstyle(void)
+static int style_chosen(void) /* the player's (0 TM2, 1 TM:Black, 2 TM:2012) */
 {
     static int test = -2; /* tests: TM2PC_TEST_HUD_STYLE=0/1/2, every player's style */
     if (test == -2) test = getenv("TM2PC_TEST_HUD_STYLE") ? atoi(getenv("TM2PC_TEST_HUD_STYLE")) : -1;
-    if (test >= 0) return test;
+    if (test >= 0) return test % 3; /* (3: TM2's list, below) */
     return settings_video.hud_style == 1 || settings_video.hud_style == 2 ? settings_video.hud_style : 0;
 }
+
+int hudstyle(void) { return hudlay_cockpit() ? 3 : style_chosen(); } /* (3: the Cockpit HUD, the style's parts in its panel) */
 
 /* hud_layout.c: the record parts a style replaces (offsets in a player's HUD record) */
 int hudstyle_drops(uint32_t offset)
@@ -427,9 +431,11 @@ void hudstyle_draw(int player, int vw, int vh)
     sq = 1;
     hudstyle_raw = 0;
 }
+static void draw_cockpit(int player);
 static void draw_style(int player, int vw, int vh)
 {
     int style = hudstyle();
+    if (style == 3) { draw_cockpit(player); return; }
     uint32_t rec = VIEW_REC(player), hud = RB_hudPlayerRecords + HUD_RECORD * (uint32_t)player;
     int hp = (int32_t)mem_r32(&M.cpu, rec + 0x1F0), max_hp = (int16_t)mem_r16(&M.cpu, rec + 0x186);
     int energy = (int16_t)mem_r16(&M.cpu, rec + 0x7F8), turbo = (int16_t)mem_r16(&M.cpu, rec + 0x7FA);
@@ -536,6 +542,167 @@ static void draw_style(int player, int vw, int vh)
         }
     }
     guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
+}
+
+/* The Cockpit HUD's panel (a cockpit's dashboard screen; a box in the other cameras): the style's weapons, with the
+ * health (its green, yellow, red), energy (blue) and turbo (orange) bars and the lives, as the settings have them. Laid
+ * out for 104 x 46, wider or narrower with the screen, everything's size by the smaller of the two.
+ * - TM2 Icon: the weapon, its count and name; TM2 List: the weapon and the ones before and after it, by name
+ * - TM:Black: as TM2 Icon, with the weapons before and after it, small (the user's 2026-12-20); TM:2012: the row of weapons over the bars */
+static void track(int x, int y, int w, int h) { rect(x - 1, y - 1, w + 2, h + 2, 30, 34, 30, 0); rect(x, y, w, h, 0, 0, 0, 0); }
+static int test_list(void) /* tests: TM2PC_TEST_HUD_LIST=1 */
+{
+    static int on = -1;
+    if (on < 0) on = getenv("TM2PC_TEST_HUD_LIST") != NULL;
+    return on;
+}
+void hudstyle_cockpit_box(void) /* (hud_layout.c, before the HUD: the panel's box, the lives come over it) */
+{
+    const float *q = hudlay_cockpit_panel();
+    if (hudlay_cockpit() < 2) return;
+    hudstyle_raw = 1;
+    sq = 1 / hudlay_wk();
+    begin();
+    mode(0, 0);
+    frame((int)q[0] - 3, (int)q[1] - 2, (int)q[2] + 6, (int)q[3] + 4, 1);
+    guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
+    sq = 1;
+    hudstyle_raw = 0;
+}
+/* the Cockpit HUD's speed in split screen (the game has none there), then the steering wheel, hands and arms again where the
+ * speed is, over it (TM1's way, the user's 2026-12-20). Cut into small pieces: only those at the speed are drawn, so the
+ * motorcycle's arms stay behind the panel */
+static void speed_and_hands(int player)
+{
+    enum { NX = 16, NY = 8 };
+    if (settings_video.hud_no_speed) return;
+    if (hudlay_split()) {
+        uint32_t rec = RB_hudPlayerRecords + 1900u * (uint32_t)(player & 3);
+        int v = (int)guest_call(GA(0x8011CD08u), (uint32_t)player, 0, 0, 0); /* carGetDisplaySpeed */
+        guest_call(GA(0x80141938u), NUM_OT, 2, 0, 0); /* ClearOTagR */
+        hudstyle_raw = 0;
+        hudlay_force(-1);
+        guest_call7(GA(0x800FB768u), (uint32_t)(v < 0 ? -v : v), 216, 223, rec + 0x670, rec + 0x5D0, rec + 0x6AC, NUM_OT);
+        guest_call(GA(0x80141A30u), NUM_OT + 4, 0, 0, 0); /* DrawOTag */
+        hudstyle_raw = 1;
+        hudlay_force(G_C);
+    }
+    float wx[4], wy[4];
+    int uv[4], tp = hudlay_cockpit() < 3 ? cockpit_wheel(player, wx, wy, uv) : 0;
+    if (!tp || mem_r32(&M.cpu, GA(0x80180A60u))) return; /* (not over the game's screen flash) */
+    const float *r = hudlay_cockpit_speed();
+    begin();
+    for (int j = 0; j < NY; j++)
+        for (int i = 0; i < NX; i++) {
+            float x[4], y[4], x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+            int u[4], v[4];
+            for (int c = 0; c < 4; c++) {
+                int ci = i + (c & 1), cj = j + (c >> 1);
+                u[c] = uv[0] + (uv[2] - uv[0]) * ci / NX, v[c] = uv[1] + (uv[3] - uv[1]) * cj / NY;
+                float fu = (float)(u[c] - uv[0]) / (float)(uv[2] - uv[0]), fv = (float)(v[c] - uv[1]) / (float)(uv[3] - uv[1]);
+                x[c] = wx[0] + (wx[1] - wx[0]) * fu + (wx[2] - wx[0]) * fv;
+                y[c] = wy[0] + (wy[1] - wy[0]) * fu + (wy[2] - wy[0]) * fv;
+                if (x[c] < x0) x0 = x[c];
+                if (x[c] > x1) x1 = x[c];
+                if (y[c] < y0) y0 = y[c];
+                if (y[c] > y1) y1 = y[c];
+            }
+            if (x1 < r[0] || x0 > r[0] + r[2] || y1 < r[1] || y0 > r[1] + r[3]) continue;
+            uint32_t p = node(9);
+            if (!p) break;
+            mem_w32(&M.cpu, p, (0x2Cu << 24) | 0x808080u);
+            for (uint32_t c = 0; c < 4; c++) {
+                int ix = (int)lrintf(x[c]), iy = (int)lrintf(y[c]);
+                uint32_t word = ((uint32_t)(uint16_t)iy << 16) | (uint16_t)ix, ea = p + 4 + 8 * c;
+                mem_w32(&M.cpu, ea, word);
+                gte_precise_put(ea, word, x[c], y[c], 1);
+                mem_w32(&M.cpu, ea + 4, (c == 1 ? (uint32_t)tp << 16 : 0) | ((uint32_t)v[c] << 8) | (uint32_t)u[c]);
+            }
+        }
+    if (prev_node) guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
+}
+static void draw_cockpit(int player)
+{
+    const float *q = hudlay_cockpit_panel();
+    int style = style_chosen(), list = !style && (settings_video.hud_full_weapons || (test_list()));
+    uint32_t rec = VIEW_REC(player), hud = RB_hudPlayerRecords + HUD_RECORD * (uint32_t)player;
+    int hp = (int32_t)mem_r32(&M.cpu, rec + 0x1F0), max_hp = (int16_t)mem_r16(&M.cpu, rec + 0x186);
+    int energy = (int16_t)mem_r16(&M.cpu, rec + 0x7F8), turbo = (int16_t)mem_r16(&M.cpu, rec + 0x7FA);
+    int sel = (int8_t)mem_r8(&M.cpu, rec + 0x7D5), count = (int16_t)mem_r16(&M.cpu, hud + 0xFC);
+    if (count < 1 || count > 10) count = 10;
+    int have[10], ammo[10], n = 0, at_sel = 0, hc[6];
+    for (int i = 0; i < count; i++) {
+        ammo[i] = (int16_t)mem_r16(&M.cpu, rec + 0x7D6 + 2u * (uint32_t)i);
+        if (ammo[i] > 0) { if (i == sel) at_sel = n; have[n++] = i; }
+    }
+    int pct[3] = {max_hp > 0 ? hp * 100 / max_hp : 0, energy / 10, turbo / 10}, on[3] = {1, !settings_video.hud_no_energy, !settings_video.hud_no_turbo};
+    for (int i = 0; i < 3; i++) pct[i] = pct[i] < 0 ? 0 : pct[i] > 100 ? 100 : pct[i];
+    health_rgb(pct[0], hc);
+    number_dark = mem_r8(&M.cpu, rec + 0x7CE) && sel == 3 && (M.vblanks / 10 & 1); /* (a remote bomb out: as the styles') */
+    float kx = q[2] / 104, ky = q[3] / 46, u = kx < ky ? kx : ky;
+#define PX(a) ((int)lrintf(q[0] + (a) * kx))
+#define PY(a) ((int)lrintf(q[1] + (a) * ky))
+#define PW(a) ((int)lrintf((a) * kx))
+#define PH(a) ((int)lrintf((a) * ky) > 0 ? (int)lrintf((a) * ky) : 1)
+    speed_and_hands(player);
+    begin();
+    mode(0, 0);
+    int has = n && sel >= 0 && sel < 10 && ammo[sel] > 0, prev = n > 1 ? have[(at_sel + n - 1) % n] : -1, next = n > 2 ? have[(at_sel + 1) % n] : -1;
+    int bx = 2, bw = 45, top = 18; /* the bars on the left (their left, width and first one's top), the weapons on the right
+                                    * (the user's 2026-12-20) */
+    hudlay_lives_at[player & 3][0] = lrintf(PX(2) * sq) / sq, hudlay_lives_at[player & 3][1] = q[1] + 7 * ky, hudlay_lives_at[player & 3][2] = 0.86f * u;
+    struct { int v, x, y; float k; } num[3];
+    int nn = 0;
+    if (style == 2) {
+        bx = -1;
+        hudlay_lives_at[player & 3][0] = lrintf(PX(2) * sq) / sq, hudlay_lives_at[player & 3][1] = q[1] + 30 * ky, hudlay_lives_at[player & 3][2] = 0.8f * u;
+        if (on[1]) { track(PX(2), PY(38), PW(46), PH(5)); bar(PX(2), PY(38), PW(46) * pct[1] / 100, PH(5), 20, 60, 160, 60, 140, 255); }
+        track(PX(55), PY(30), PW(47), PH(6));
+        bar(PX(55), PY(30), PW(47) * pct[0] / 100, PH(6), hc[0], hc[1], hc[2], hc[3], hc[4], hc[5]);
+        if (on[2]) { track(PX(55), PY(40), PW(47), PH(3)); bar(PX(55), PY(40), PW(47) * pct[2] / 100, PH(3), 160, 60, 0, 255, 150, 20); }
+        for (int d = -(n - 1) / 2; has && d <= n / 2; d++)
+            if (d && d >= -2 && d <= 2) icon(hud, have[((at_sel + d) % n + n) % n], PX(50 + d * 23), PY(12), u * 0.5f, 1);
+        if (has) icon(hud, sel, PX(50), PY(12), u * 0.75f, 0), num[0].v = ammo[sel], num[0].x = PX(50) + (int)(14 * u), num[0].y = PY(20), num[0].k = u * 0.75f, nn = 1;
+    } else if (style == 1) {
+        if (has) {
+            if (prev >= 0) icon(hud, prev, PX(61), PY(9), u * 0.42f, 1);
+            if (next >= 0) icon(hud, next, PX(96), PY(9), u * 0.42f, 1);
+            icon(hud, sel, PX(79), PY(26), u * 0.8f, 0);
+            weapon_name(hud, sel, PX(79), PY(42), u * 0.85f);
+            num[0].v = ammo[sel], num[0].x = PX(79), num[0].y = PY(7), num[0].k = u * 0.85f, nn = 1;
+        }
+    } else if (list) {
+        const int slot[3] = {prev, has ? sel : -1, next};
+        for (int i = 0; i < 3; i++) {
+            if (slot[i] < 0) continue;
+            int y = PY(8 + 15 * i), l, r;
+            sprite_ink(hud, 0x100, slot[i], &l, &r);
+            float k = u * 0.9f;
+            if (i == 1) rect(PX(51), y - (int)(6 * u), PW(53), (int)(12 * u), 20, 70, 20, 0);
+            if ((r - l) * k > 36 * kx) k = 36 * kx / (r - l);
+            sprite(hud, 0x100, slot[i], PX(53) - (int)(l * k + 0.5f), y, k, 0, i == 1 ? 0x30E830u : 0x188018u, 1);
+            num[nn].v = ammo[slot[i]], num[nn].x = PX(98), num[nn].y = y, num[nn++].k = u * (i == 1 ? 0.85f : 0.7f);
+        }
+    } else if (has) {
+        icon(hud, sel, PX(74), PY(18), u, 0);
+        weapon_name(hud, sel, PX(76), PY(41), u * 0.95f);
+        num[0].v = ammo[sel], num[0].x = PX(98), num[0].y = PY(8), num[0].k = u, nn = 1;
+    }
+    if (bx >= 0)
+        for (int i = 0, y = top; i < 3; i++) {
+            static const int rgb[3][6] = {{0}, {20, 60, 160, 60, 140, 255}, {160, 60, 0, 255, 150, 20}};
+            const int *c = i ? rgb[i] : hc, h = i ? 5 : 7;
+            if (!on[i]) continue;
+            track(PX(bx), PY(y), PW(bw), PH(h));
+            bar(PX(bx), PY(y), PW(bw) * pct[i] / 100, PH(h), c[0], c[1], c[2], c[3], c[4], c[5]);
+            y += h + 4;
+        }
+    guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
+    for (int i = 0; i < nn; i++) number(num[i].v, num[i].x, num[i].y + 1, num[i].k);
+#undef PX
+#undef PY
+#undef PW
+#undef PH
 }
 
 /* ---- The marks over the view (vplus/world_marks.c): King of the Hill's hill, the cars' markers, the lock-on ----

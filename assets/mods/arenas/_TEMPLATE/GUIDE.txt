@@ -133,6 +133,8 @@ The game sets these per level in its code; a mod arena gives them here. The game
     person1 = 4, 2, 4, 1, 0, 0, 1, 3 ; a pedestrian (below; optional, up to 6)
     walk1 = x, y, x, y, z       ; a way they walk (up to 32)
     spot1 = x, y, z             ; a place a jetpack guard lands (up to 32)
+    hill1 = x, y, z             ; a place for King of the Hill, at the height of its ground (up to 16: hill1, hill2...;
+                                ; none: any of the route points)
 
 Music: put music.wav, music.mp3, music.flac or music.ogg in the mod's folder and it plays in this arena. Without one,
 a random arena's track from the game plays. Players can set it themselves in Options > Custom Music (the "Mod

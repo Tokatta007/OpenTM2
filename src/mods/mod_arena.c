@@ -55,6 +55,8 @@ static struct {
     ArenaPerson person[6];             /* personN = walking, aiming, and dying pictures, gun, safe, jetpack, first way, ways (N 1..6) */
     int walks, walk[32][5];            /* walkN = x, y, to x, y, height (N 1..32) */
     int spots, spot[32][3];            /* spotN = x, y, z */
+    int hills;                         /* hillN = x, y, z: King of the Hill's places */
+    int32_t hill[16][3];
 } ma;
 static int chosen; /* a mod arena is chosen (ma filled) */
 static char chosen_id[48];
@@ -122,6 +124,13 @@ static int read_ini(const char *path)
             int k = atoi(key + 4) - 1;
             if (k >= 0 && k < 32 && numbers(val, ma.walk[k], 5) == 5 && k + 1 > ma.walks) ma.walks = k + 1;
         }
+        else if (!SDL_strncasecmp(key, "hill", 4)) {
+            int k = atoi(key + 4) - 1, xyz[3];
+            if (k == ma.hills && k < 16 && numbers(val, xyz, 3) == 3) { /* (1, 2, 3... in order) */
+                for (int i = 0; i < 3; i++) ma.hill[k][i] = xyz[i];
+                ma.hills++;
+            }
+        }
         else if (!SDL_strncasecmp(key, "spot", 4)) {
             int k = atoi(key + 4) - 1;
             if (k >= 0 && k < 32 && numbers(val, ma.spot[k], 3) == 3 && k + 1 > ma.spots) ma.spots = k + 1;
@@ -188,6 +197,12 @@ int mod_arena_choose(const char *id)
 const ArenaPerson *mod_arena_person(int n) { return chosen && n >= 0 && n < 6 && ma.person[n].count ? &ma.person[n] : NULL; }
 const int *mod_arena_walk(int i) { return ma.walk[i >= 0 && i < 32 ? i : 0]; }
 const int *mod_arena_spot(int i) { return ma.spot[i >= 0 && i < 32 ? i : 0]; }
+int mod_arena_hills(const int32_t (**xyz)[3])
+{
+    if (!mod_arena_on() || !ma.hills) return 0;
+    *xyz = (const int32_t (*)[3])ma.hill;
+    return ma.hills;
+}
 const char *mod_arena_name(void) { return chosen ? ma.name : ""; }
 const char *mod_arena_id(void) { return chosen ? chosen_id : ""; }
 const char *mod_arena_music(void) { return chosen ? ma.music : ""; }

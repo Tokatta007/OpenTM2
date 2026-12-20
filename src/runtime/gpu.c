@@ -375,7 +375,7 @@ static int effect_quad(const uint32_t *w, const int *vtx, float xyw[12])
 static void sprite_nearer(float xyw[12])
 {
     float w0 = xyw[2], x0 = xyw[0], x1 = xyw[0], y0 = xyw[1], y1 = xyw[1];
-    if (w0 <= 0) return;
+    if (w0 <= 1) return; /* (1: the cockpit and its wheel, the bullet holes: at the eye, in their order) */
     for (int i = 1; i < 4; i++) {
         float d = xyw[i * 3 + 2] - w0;
         if (d > w0 * 1e-4f || d < -w0 * 1e-4f) return; /* (not flat on the screen: a beam, a card turned) */

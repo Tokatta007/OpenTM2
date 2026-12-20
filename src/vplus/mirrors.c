@@ -20,6 +20,7 @@
 #include "runtime/rebase_table.h"
 #include "settings.h"
 #include "hud_layout.h"
+#include "cockpit.h"
 
 #define VIEW_SPLIT GA(0x801809E4u)   /* viewSplitScreenMode */
 #define SLOT_VIEW0 GA(0x80180EE4u)   /* the frame record view 1 draws into */
@@ -229,6 +230,8 @@ void mirrors_present(void) /* after the last HUD of a split-screen frame: each p
         hud_select(p); /* their HUD's size */
         float wk = wide_k(); /* widescreen: placed in the view as seen, squeezed back (as the HUD) */
         hudlay_compute(&L, src, (int)lrintf((float)w * wk), h, mirror_mode(p)); /* (1 full, 2 small) */
+        float own[4]; /* (a cockpit's own mirror: in it) */
+        if (cockpit_mirror_rect(p, w * wk, (float)h, own)) L.mx = own[0] - 2, L.my = own[1] - 2, L.mw = own[2] + 4, L.mh = own[3] + 4;
         if (L.mw <= 0) continue;
         L.mx /= wk;
         L.mw = (L.mw - 4) / wk + 4;
