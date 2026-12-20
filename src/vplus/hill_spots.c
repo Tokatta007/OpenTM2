@@ -11,12 +11,12 @@ static const int32_t spots[13][SPOTS_MAX][3] = {
     { /* 1 Los Angeles */
         {5360, 4304, 104},
         {-5280, 480, 240},
-        {1952, -4368, 240},
-        {0, 0, 0}, /* the middle of the interchange */
+        {2750, -3850, 240}, /* in front of the fire pit, its edge at the pit's (the user's 2026-12-20: push them in) */
+        {0, 0, 0}, /* the middle of the interchange: the box over the channel (the user's: chaos) */
         {-5376, 5376, 0},
         {8064, 0, 0},
-        {-7632, -4128, 160},
-        {7632, -4128, 176},
+        {-4800, -5432, 0}, /* the bottom straight, just before the corner (the user's 2026-12-20) */
+        {6432, -2928, 240}, /* flat ground beside the southeast corner (was on its bank) */
     },
     { /* 2 Moscow */
         {-808, 808, 0}, /* under the dish's beam */
