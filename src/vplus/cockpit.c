@@ -67,10 +67,8 @@ void cockpit_hud(int view, float vw, float vh, float size, CockpitHud *h)
     }
     float m = 8 * size, w = 119 * size, t = 42 * size;
     h->panel[0] = vw - m - w, h->panel[1] = vh - m - t, h->panel[2] = w, h->panel[3] = t;
-    if (h->mode == 2) {
-        part(p, 97, 196, 139, 219, h->speed);
-        h->panel[1] = p[3] * 198 / VIEW_H - t;
-    } else h->speed[2] = 36 * size, h->speed[3] = 20 * size, h->speed[0] = h->panel[0] - 3 * size - h->speed[2],
+    if (h->mode == 2) part(p, 97, 196, 139, 219, h->speed); /* (the box in the view's corner, as in the other cameras) */
+    else h->speed[2] = 36 * size, h->speed[3] = 20 * size, h->speed[0] = h->panel[0] - 3 * size - h->speed[2],
            h->speed[1] = h->panel[1] + t - h->speed[3];
 }
 int cockpit_mirror_rect(int view, float vw, float vh, float r[4])

@@ -48,7 +48,7 @@ MAX_FILE = 737300
 # King of the Hill's places, x, y, and the ground's height (chosen with the user, map by map, 2026-12-20)
 HILLS = {
     'warehouse': [(-9600, 2400, 0), (-11984, -3355, 0), (-6949, -144, 0), (-12144, 4565, 0), (-7056, 7200, 0),
-                  (-9600, -7200, 0), (-14400, 2400, 0), (-7200, -4944, 0)],
+                  (-9600, -7200, 0), (-14400, 2400, 0), (-4800, -4944, 0)],
 }
 LEVELS = {
     'arena': ('XARENA1', 'tm1-arena', 'TM1 Arena', (40, 40, 40)),

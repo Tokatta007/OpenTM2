@@ -648,6 +648,7 @@ static void draw_cockpit(int player)
     begin();
     mode(0, 0);
     int has = n && sel >= 0 && sel < 10 && ammo[sel] > 0, prev = n > 1 ? have[(at_sel + n - 1) % n] : -1, next = n > 2 ? have[(at_sel + 1) % n] : -1;
+    const float mid = hudlay_cockpit() == 1 ? 78 : 77; /* (the middle of the weapons' half) */
     int bx = 2, bw = 45, top = 18; /* the bars on the left (their left, width and first one's top), the weapons on the right
                                     * (the user's 2026-12-20) */
     hudlay_lives_at[player & 3][0] = lrintf(PX(2) * sq) / sq, hudlay_lives_at[player & 3][1] = q[1] + 7 * ky, hudlay_lives_at[player & 3][2] = 0.86f * u;
@@ -665,11 +666,11 @@ static void draw_cockpit(int player)
         if (has) icon(hud, sel, PX(50), PY(12), u * 0.75f, 0), num[0].v = ammo[sel], num[0].x = PX(50) + (int)(14 * u), num[0].y = PY(20), num[0].k = u * 0.75f, nn = 1;
     } else if (style == 1) {
         if (has) {
-            if (prev >= 0) icon(hud, prev, PX(61), PY(9), u * 0.42f, 1);
-            if (next >= 0) icon(hud, next, PX(96), PY(9), u * 0.42f, 1);
-            icon(hud, sel, PX(79), PY(26), u * 0.8f, 0);
-            weapon_name(hud, sel, PX(79), PY(42), u * 0.85f);
-            num[0].v = ammo[sel], num[0].x = PX(79), num[0].y = PY(7), num[0].k = u * 0.85f, nn = 1;
+            if (prev >= 0) icon(hud, prev, PX(59), PY(9), u * 0.42f, 1);
+            if (next >= 0) icon(hud, next, PX(95), PY(9), u * 0.42f, 1);
+            icon(hud, sel, PX(mid), PY(26), u * 0.8f, 0);
+            weapon_name(hud, sel, PX(mid), PY(42), u * 0.85f);
+            num[0].v = ammo[sel], num[0].x = PX(mid), num[0].y = PY(7), num[0].k = u * 0.85f, nn = 1;
         }
     } else if (list) {
         const int slot[3] = {prev, has ? sel : -1, next};
@@ -684,9 +685,12 @@ static void draw_cockpit(int player)
             num[nn].v = ammo[slot[i]], num[nn].x = PX(98), num[nn].y = y, num[nn++].k = u * (i == 1 ? 0.85f : 0.7f);
         }
     } else if (has) {
-        icon(hud, sel, PX(74), PY(18), u, 0);
-        weapon_name(hud, sel, PX(76), PY(41), u * 0.95f);
-        num[0].v = ammo[sel], num[0].x = PX(98), num[0].y = PY(8), num[0].k = u, nn = 1;
+        int l, r; /* (the weapon and its name in the middle of their half, the count by the picture's top right corner) */
+        sprite_ink(hud, 0x240, sel, &l, &r);
+        icon(hud, sel, PX(mid), PY(18), u, 0);
+        weapon_name(hud, sel, PX(mid), PY(41), u * 0.95f);
+        num[0].v = ammo[sel], num[0].x = PX(mid) + (int)((fmaxf((r - l) / 2.0f + 3, 15) + (ammo[sel] > 9 ? 3 : 0)) * u), num[0].y = PY(9), num[0].k = u, nn = 1;
+        if (num[0].x > PX(98)) num[0].x = PX(98);
     }
     if (bx >= 0)
         for (int i = 0, y = top; i < 3; i++) {
