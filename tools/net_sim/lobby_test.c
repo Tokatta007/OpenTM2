@@ -239,6 +239,31 @@ static int sw_new(void) { return sw_kind(3, 0) && sw_counts(3, 1); }
 static int sw_still(void) { return sw_kind(1, 1) && sw_counts(3, 1); }
 static int sw_moved(void) { return lobby_is_host(lb[2]) && sw_kind(1, 1) && sw_kind(3, 0) && sw_counts(2, 1); }
 static int sw_play(void) { return sw_kind(1, 0) && sw_kind(3, 0) && sw_counts(3, 0); }
+static int ow_is(int i, int node_kind) { return sw_kind(i, node_kind) && lobby_is_owner(lb[i]) && lobby_owner(lb[0]) == lobby_node(lb[i]); }
+static int ow_first(void) { return ow_is(1, 0) && sw_kind(2, 0) && lobby_decider(lb[2]) == lobby_node(lb[1]); }
+static int ow_watch(void) { return ow_is(1, 1) && lobby_owner(lb[2]) == lobby_node(lb[1]); }
+static int ow_gone(void) { return lobby_is_owner(lb[2]) && lobby_owner(lb[0]) == lobby_node(lb[2]); }
+static void owner_watches(void) /* a dedicated server's host to a spectator's place and back: its host all along */
+{
+    static const char names[2][1][LOBBY_NAME] = {{"One"}, {"Two"}};
+    static const char hosts[1][LOBBY_NAME] = {"Server"};
+    lb[0] = lobby_host(PORT + 12, 1, "Dedicated", 1, hosts);
+    lobby_set_dedicated(lb[0], 1);
+    lobby_set_spec_slots(lb[0], 2);
+    lb[1] = lobby_join("127.0.0.1", PORT + 12, 1, 1, names[0]);
+    for (uint32_t t0 = now_ms(); now_ms() - t0 < 700;) { poll_all(); nap(); }
+    lb[2] = lobby_join("127.0.0.1", PORT + 12, 1, 1, names[1]);
+    check("a dedicated server: the first one in is its host", wait_for(ow_first, 5000));
+    check("its host to a spectator's slot: its host still", lobby_switch(lb[1], 1) && wait_for(ow_watch, 5000));
+    for (uint32_t t0 = now_ms(); now_ms() - t0 < 4000;) { poll_all(); nap(); }
+    check("and it stays so", ow_watch());
+    check("a player again: its host still", lobby_switch(lb[1], 0) && wait_for(ow_first, 5000));
+    check("a spectator once more", lobby_switch(lb[1], 1) && wait_for(ow_watch, 5000));
+    lobby_free(lb[1]);
+    lb[1] = NULL;
+    check("it leaves: the player is the host", wait_for(ow_gone, 8000));
+    for (int i = 0; i < N; i++) { lobby_free(lb[i]); lb[i] = NULL; }
+}
 static void switching(void) /* a player to a spectator's place and back, in the server all along */
 {
     static const char names[3][1][LOBBY_NAME] = {{"One"}, {"Two"}, {"Three"}};
@@ -487,6 +512,7 @@ int main(void)
     }
     spectators();
     switching();
+    owner_watches();
     /* a dedicated server: 16 players' machines and the server, which has no player; a player's server: 16 machines */
     for (int ded = 1; ded >= 0; ded--) {
         lb[0] = lobby_host((uint16_t)(PORT + 5 + ded), 1, "Full Server", 1, host_names);
