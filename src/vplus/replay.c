@@ -848,7 +848,8 @@ static int live_pace(uint64_t frame)
     live_at = frame;
     netplay_poll(); /* (run unseen: the VBlanks' own poll, at that speed, is enough; a moment's wait needs this one) */
     uint64_t to = P.b[0].n ? P.b[0].first + P.b[0].n : 0;
-    if (frame >= to && !P.live_end) {
+    if (frame + 1 >= to && !P.live_end) { /* (the one after it too: its inputs are read before its own start; not here yet, they
+                                           * were no one's, and the match parted from there) */
         if (P.b[0].n && !P.fast && live_behind < LIVE_BEHIND_MAX) {
             live_behind += LIVE_BLOCK;
             fprintf(stderr, "spectating: out of frames at %llu: %d frames kept ahead now\n", (unsigned long long)frame, live_behind);
