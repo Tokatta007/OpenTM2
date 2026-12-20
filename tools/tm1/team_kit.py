@@ -215,10 +215,11 @@ darker, just say which. "how they look now.png" shows every car in the four team
 Please keep these private: the textures are from the Twisted Metal 1 disc.
 """
 SCALE = 6
-# a vehicle's name in place of paint_<car> (Gibbers's, 2026-12-14); SEMI1 has only a few of Darkside's parts, SEMI2 the body
+# a vehicle's name in place of paint_<car> (Gibbers's, 2026-12-14); SEMI1 has only Darkside's red parts, SEMI2 the whole
+# body: the user's choice, 2026-12-20: SEMI1
 VEHICLES = {'CAB': 'yellow-jacket', 'COP': 'outlaw', 'DUNEB': 'pit-viper', 'HARLEY': 'mr-grimm', 'HUMVEE': 'warthog',
             'ICE': 'sweet-tooth', 'LAMBO': 'crimson-fury', 'LOWRIDER': 'thumper', 'MADMAX': 'roadkill',
-            'MONSTERT': 'hammerhead', 'SEMI2': 'darkside', 'VETTE': 'spectre', 'TANK': 'minion'}
+            'MONSTERT': 'hammerhead', 'SEMI1': 'darkside', 'VETTE': 'spectre', 'TANK': 'minion'}
 # a car's other pictures: (the car, the picture's place in car.tms)
 OTHERS = {'TANK2': ('minion', 2), 'HUMVEE2': ('warthog', 3)}
 
