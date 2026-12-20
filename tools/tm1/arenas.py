@@ -53,6 +53,10 @@ HILLS = {
                 (16656, 4600, 0), (-12000, -9104, 0), (12000, 9104, 0)],
     'park': [(7200, 2400, 272), (7200, -2400, 272), (2400, -4800, 8), (0, 2400, 0),
              (-2300, -144, 0), (6308, 126, -8), (4800, 7056, 0), (12230, 4656, 0)],  # (1, 2: on the bridges; 6: the ice rink's center)
+    # the overlook between the top tunnels, the canyon pass, the highway's bend, the middle of the top canal, inside the
+    # bottom tunnel, the burger lot, the school's lawn, a crossing between the houses
+    'suburbs': [(14400, 16297, 0), (31056, 9700, 177), (-3600, 5300, 0), (16800, 7850, 0),
+                (17100, -1920, 0), (10900, 12000, 8), (21800, 11900, 8), (4800, 4800, 0)],
 }
 LEVELS = {
     'arena': ('XARENA1', 'tm1-arena', 'TM1 Arena', (40, 40, 40)),
@@ -2459,6 +2463,11 @@ def convert(tm1, tm2, level, mods, ground, sky, people):
     if step:
         print(f'  {len(stands)} health stands: {len(step)} steps and ramps left out with them')
     both_sides(gd, POINTS_BOTH_SIDES.get(level, ()))
+    # (the unused ones left off the map: no way out of them, or a start along a route could be on their long lines
+    # across the town; the user saw them on the map, 2026-12-20)
+    for k, p in enumerate(gd.nodes):
+        if p['x'] == p['y'] == -8000 and not any(k in q['links'] for q in gd.nodes):
+            p['links'] = []
     links = [((p['x'], p['y'], p['z']), (q['x'], q['y'], q['z'])) for p in gd.nodes for q in (gd.nodes[k] for k in p['links'])]
     boxes = wall_boxes([p for p in polys if p[0] == 1], gd.wall_floor, links, OPENINGS.get(level, ()))
     cut = through_walls(gd, boxes)
