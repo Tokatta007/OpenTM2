@@ -65,15 +65,15 @@ static const int32_t spots[13][SPOTS_MAX][3] = {
         {2660, -1500, 4800}, /* the open ice southeast of the mounds, among the last to fall */
         {-10576, 1656, 4800}, /* the far west floe, among the first to fall */
     },
-    { /* 7 Holland */
-        {-560, 3920, 0},
-        {3744, 3744, 0},
-        {960, -5640, 0},
-        {6280, -2400, 0},
-        {1032, -760, 0},
-        {3320, -3704, 0},
-        {4240, 800, 0},
-        {6280, 4000, 0}, /* inside the stone building */
+    { /* 7 Holland (one flat field; the windmills' on the ground, so they last when a windmill is destroyed) */
+        {3880, 3910, 0}, /* the north windmill, inside and around it */
+        {3930, -4090, 0}, /* the south windmill */
+        {2560, 0, 0}, /* the field's middle */
+        {-600, 4600, 0}, /* the northwest corner */
+        {6100, -5200, 0}, /* the southeast corner */
+        {-700, -800, 0}, /* the west side */
+        {6200, 800, 0}, /* the east side */
+        {900, -3900, 0}, /* the southwest field */
     },
     { /* 8 Hong Kong */
         {0, -4800, 400}, /* the temple's statue */
@@ -116,6 +116,7 @@ int hill_spot_height(int arena, int i)
 {
     if (arena == 4 && i == 6) return 390;
     if (arena == 5 && i == 2) return 460; /* New York: under the center building's roof (floor 7120, roof 7600) */
+    if (arena == 7 && i < 2) return 500; /* Holland's windmills: under their decks (540) */
     return 600;
 }
 
