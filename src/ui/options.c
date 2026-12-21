@@ -4513,6 +4513,16 @@ static void net_refresh(void) /* the servers found (LAN: those answering; tests:
 }
 /* the LAN browser: the servers that answered (each frame while the question is out); NET_REBUILD when the list grew */
 static int net_action(int act, int arg); /* (below) */
+static int server_arena_here(const NetServer *s) /* its arena's value on this PC: a mod arena found by its name (its card), else LISTED_MOD_ARENA */
+{
+    if (s->arena < ARENA_MOD_BASE || !s->arena_mod[0]) return listed_arena(s->arena);
+    int idx[ARENA_MODS_MAX], n = mod_arenas(idx), len = (int)strlen(s->arena_mod + 5);
+    if (len > 3 && !strcmp(s->arena_mod + 5 + len - 3, "...")) len -= 3; /* (a long name, cut) */
+    for (int k = 0; k < n; k++)
+        if (!SDL_strncasecmp(mods_get(idx[k])->name, s->arena_mod + 5, (size_t)len) &&
+            (s->arena_mod[5 + len] || !mods_get(idx[k])->name[len])) return ARENA_MOD_BASE + k;
+    return LISTED_MOD_ARENA;
+}
 static const char *server_arena(const NetServer *s) { return s->arena_mod[0] ? s->arena_mod : s->arena ? arena_name(listed_arena(s->arena)) : "RANDOM"; }
 static int net_browser_tick(void)
 {
@@ -9379,7 +9389,7 @@ static void draw_server_browser(const View *v, int sel)
     draw_fill(v->c, X(v, SB_TX), Y(v, dy), S(v, SB_TW), S(v, dh), panel, 200);
     draw_fill(v->c, X(v, SB_TX), Y(v, dy), S(v, SB_TW), t, line, 255);
     if (hl) {
-        draw_arena_box(v, listed_arena(hl->arena), SB_TX + 12, dy + 10, 148, 111);
+        draw_arena_box(v, server_arena_here(hl), SB_TX + 12, dy + 10, 148, 111);
         lettering();
         snprintf(s, sizeof s, "%s", hl->name);
         upper(s);
