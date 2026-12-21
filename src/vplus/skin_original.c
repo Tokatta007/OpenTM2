@@ -10,6 +10,10 @@
  * (FILE_FORMATS.md 2.3), and the invisibility's fade into its palettes. Nothing of the game's is written that is not
  * put back.
  *
+ * Its shadow (node 3, drawn from the game's world models) and its wreck's flying parts (node 5's) are drawn the same way.
+ * The burst of pieces a wreck leaves is a list of meshes the game makes as the car blows up: a second list is made then
+ * from the copy, and drawn in its place (vp_DebrisStartBurst, skin_original_burst).
+ *
  * A car keeps its skin when anything about its copy fails. A character (a mod car of its own) is never changed. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,20 +25,22 @@
 #include "cars.h"
 
 enum { ROOM = 0x80E64000, ROOM_END = 0x81000000, TMS_MAX = 0x60000, /* (mod_cars.c's MOD_FILES; the TMS read at its end) */
-       BANK = 124, BANKS = 4, IMAGES = 32, NODES = 1500, PAIRS = 96, COPIES = 32, CLUT_ANIMS = 20, OBJ = 0x128, OBJ_MODEL = 0x11C, KEYS = 48,
+       BANK = 124, BANKS = 4, IMAGES = 32, NODES = 1500, PAIRS = 160, WORLD_MODELS = 40, BURSTS = 4, BURST_SIZE = 0x228, BURST_PIECES = 0xE8, SHAPE = 255, COPIES = 32, CLUT_ANIMS = 20, OBJ = 0x128, OBJ_MODEL = 0x11C, KEYS = 48,
        ORIGIN = 0x80019C40 };
 typedef struct { uint32_t node; uint16_t id, inst; uint8_t type; } Named;
 typedef struct { uint32_t skin, copy; int32_t t0[3], c0[3]; uint8_t type; } Pair;
 typedef struct { int used, bank, x, y, n, faded; uint16_t color[256]; } Clut;
 typedef struct {
     uint32_t base; /* the skin's model, where the game loaded it; 0 free */
-    int number, team, ok, pairs;
+    int number, team, ok, pairs, shadow;
     Pair pair[PAIRS];
     uint32_t lo, hi;       /* its paired nodes' addresses */
     Clut fade;             /* the palette the invisibility fades (id type * 16 + 8) */
 } Copy;
 static Copy copies[COPIES];
-static uint32_t room_at = ROOM;
+#define ROOM_COPIES (ROOM + 0x1000u) /* (the bursts' second lists before them) */
+static uint32_t room_at = ROOM_COPIES;
+static struct { int n; uint32_t piece[(BURST_SIZE - BURST_PIECES) / 4]; } burst[BURSTS]; /* the game's list each second one stands for */
 static struct { int x, y, w, h; } taken[BANKS][COPIES * 8];
 static int ntaken[BANKS], nclut[BANKS];
 
@@ -43,7 +49,8 @@ void skin_original_drop(void) /* (a load: mod_cars.c reads its files over the co
     memset(copies, 0, sizeof copies);
     memset(ntaken, 0, sizeof ntaken);
     memset(nclut, 0, sizeof nclut);
-    room_at = ROOM;
+    memset(burst, 0, sizeof burst);
+    room_at = ROOM_COPIES;
 }
 
 static int ram(uint32_t a) { return a >= 0x80000000u && a < 0x80000000u + GUEST_RAM_BYTES - 0x60u && !(a & 3); }
@@ -321,6 +328,15 @@ static int make(Copy *c, uint32_t key, int base) /* the base car's copy for the 
     for (int i = 0; i < sroots; i++) collect(0, mem_r32(&M.cpu, c->base + 0x1C + 4u * (uint32_t)i) + sdelta, 0);
     pair_up(c, key);
     int have_root = 0;
+    for (int i = 0, n = c->pairs; i < n; i++) { /* the wreck's flying parts (debrisBreakModel: each an object of its own) */
+        uint32_t s = c->pair[i].skin, o = c->pair[i].copy;
+        if (c->pair[i].type != 1 || (mem_r16(&M.cpu, o + 2) & 15) != 5) continue;
+        for (int k = 0, ks = kids(s), ko = kids(o); ko && k < ks; k++) {
+            uint32_t a = mem_r32(&M.cpu, kid_at(s, k)), b = mem_r32(&M.cpu, kid_at(o, k % ko));
+            if (ram(a) && ram(b) && mem_r8(&M.cpu, a) == 4 && mem_r8(&M.cpu, b) == 4)
+                add_pair(c, mem_r32(&M.cpu, a + 0x14), mem_r32(&M.cpu, b + 0x14), SHAPE);
+        }
+    }
     for (int i = 0; i < c->pairs; i++) {
         uint32_t s = c->pair[i].skin, o = c->pair[i].copy;
         int id = mem_r16(&M.cpu, o + 2);
@@ -367,6 +383,10 @@ static void sync_nodes(const Copy *c) /* what the game changed in the skin's nod
         }
         case 4: case 5: {
             uint32_t t = trans_at(p->type), flags = p->type == 4 ? 0x13u : 0x27u;
+            if (p->type == 5 && (mem_r16(&M.cpu, o + 2) & 15) == 3) { /* the shadow: posed whole (carBodyPoseUpdate) */
+                for (uint32_t k = 4; k < 0x24; k += 4) mem_w32(&M.cpu, o + k, mem_r32(&M.cpu, s + k));
+                break;
+            }
             for (uint32_t k = 0; k < 3; k++)
                 mem_w32(&M.cpu, o + t + 4 * k, (uint32_t)(p->c0[k] + (int32_t)mem_r32(&M.cpu, s + t + 4 * k) - p->t0[k]));
             if (p->type == 5) for (uint32_t k = 0; k < 18; k += 2) mem_w16(&M.cpu, o + 4 + k, mem_r16(&M.cpu, s + 4 + k));
@@ -405,8 +425,71 @@ static void sync_fade(Copy *c, uint32_t key) /* the invisibility's fade (clutAni
     upload(f->bank, f->x, f->y, f->n, 1, row);
 }
 
-static struct { uint32_t at, was; } put[320];
+static struct { uint32_t at, was; } put[320 + WORLD_MODELS + KEYS];
 static int nput;
+static uint32_t copy_of(const Copy *c, uint32_t node) /* 0: none */
+{
+    if (!node || node < c->lo || node > c->hi) return 0;
+    for (int k = 0; k < c->pairs; k++) if (c->pair[k].skin == node) return c->pair[k].copy;
+    return 0;
+}
+static void swap(const Copy *c, uint32_t at)
+{
+    uint32_t was = mem_r32(&M.cpu, at), to = copy_of(c, was);
+    if (!to || nput == (int)(sizeof put / sizeof put[0])) return;
+    put[nput].at = at, put[nput++].was = was;
+    mem_w32(&M.cpu, at, to);
+}
+static int original_on(void)
+{
+    static int test = -1; /* tests: TM2PC_TEST_SKINS_ORIGINAL=1 other players', 2 this player's too */
+    if (test < 0) test = getenv("TM2PC_TEST_SKINS_ORIGINAL") ? atoi(getenv("TM2PC_TEST_SKINS_ORIGINAL")) : 0;
+    return test ? test : mods_skins_original();
+}
+
+/* debrisStartBurst: a car blown up. The game lists its meshes, at most 16, in a free burst (renderDrawObjectUnculled into
+ * lightCurrentSet: no camera, no packets). For a skin drawn as its original car, the same once more with the copy into
+ * this file's room; the game's own burst, its random numbers, and lightCurrentSet stay as they were. */
+void F_8014BAD4_orig(CPU *c);
+void vp_DebrisStartBurst(CPU *c)
+{
+    const uint32_t obj = c->r[4], bursts = GA(0x801A3E70u), set = GA(0x801810F0u);
+    int b = 0;
+    while (b < BURSTS && mem_r32(c, bursts + BURST_SIZE * (uint32_t)b)) b++; /* (debrisFreeBurst's: the first free one) */
+    F_8014BAD4_orig(c);
+    if (b == BURSTS || !ram(obj) || !original_on()) return;
+    burst[b].n = 0;
+    const uint32_t f = bursts + BURST_SIZE * (uint32_t)b, f2 = ROOM + BURST_SIZE * (uint32_t)b, model = mem_r32(c, obj + OBJ_MODEL);
+    if (!mem_r32(c, f)) return;
+    for (int i = 0; i < COPIES; i++) {
+        uint32_t to = copies[i].ok ? copy_of(&copies[i], model) : 0;
+        if (!to) continue;
+        uint32_t was = mem_r32(c, set);
+        sync_nodes(&copies[i]);
+        for (uint32_t a = 0; a < BURST_SIZE; a += 4) mem_w32(c, f2 + a, 0);
+        mem_w32(c, set, f2);
+        mem_w32(c, obj + OBJ_MODEL, to);
+        guest_call(GA(0x801514B8u), obj, 0, 0, 0);
+        mem_w32(c, obj + OBJ_MODEL, model);
+        mem_w32(c, set, was);
+        burst[b].n = (int)mem_r32(c, f + 4);
+        for (uint32_t a = 0; a < BURST_SIZE - BURST_PIECES; a += 4) burst[b].piece[a / 4] = mem_r32(c, f + BURST_PIECES + a);
+        if (getenv("TM2PC_MODS_DEBUG"))
+            fprintf(stderr, "mods: a burst of %d pieces, its original car's %d\n", burst[b].n, (int)mem_r32(c, f2 + 4));
+        return;
+    }
+}
+uint32_t skin_original_burst(uint32_t f) /* (fixes.c vp_FxDebrisDraw) the burst to draw in place of f, 0: f itself */
+{
+    const uint32_t bursts = GA(0x801A3E70u), b = (f - bursts) / BURST_SIZE, f2 = ROOM + BURST_SIZE * b;
+    if (f < bursts || b >= BURSTS || !burst[b].n || !original_on() || burst[b].n != (int)mem_r32(&M.cpu, f + 4)) return 0;
+    int n = burst[b].n < 16 ? burst[b].n : 16;
+    for (int a = 0; a < 5 * n; a++) /* (another burst there since, a rollback's or a joined match's: its own pieces) */
+        if (burst[b].piece[a] != mem_r32(&M.cpu, f + BURST_PIECES + 4u * (uint32_t)a)) return 0;
+    if (!mem_r32(&M.cpu, f2 + 4)) return 0;
+    for (uint32_t a = 0; a < BURST_PIECES; a += 4) if (a != 4) mem_w32(&M.cpu, f2 + a, mem_r32(&M.cpu, f + a)); /* where it is now */
+    return f2;
+}
 int mod_cars_count(void); /* mod_cars.c */
 void vp_skins_view(int before) /* (four.c, round each renderScene) */
 {
@@ -415,9 +498,8 @@ void vp_skins_view(int before) /* (four.c, round each renderScene) */
         nput = 0;
         return;
     }
-    static int test = -1; /* tests: TM2PC_TEST_SKINS_ORIGINAL=1 other players', 2 this player's too */
-    if (test < 0) test = getenv("TM2PC_TEST_SKINS_ORIGINAL") ? atoi(getenv("TM2PC_TEST_SKINS_ORIGINAL")) : 0;
-    if ((!test && !mods_skins_original()) || !mod_cars_count() || !groups()) return;
+    const int test = original_on();
+    if (!test || !mod_cars_count() || !groups()) return;
     static uint32_t images = 1;
     if (images == 1) images = port_sym("portDmdImages");
     if (!images) return;
@@ -465,14 +547,16 @@ void vp_skins_view(int before) /* (four.c, round each renderScene) */
         sync_nodes(c);
         sync_fade(c, key);
         for (int i = 0; i < objs; i++) {
-            uint32_t at = pool + OBJ * (uint32_t)i + OBJ_MODEL, model = mem_r32(&M.cpu, at);
-            if (model < c->lo || model > c->hi || nput == 320) continue;
-            for (int k = 0; k < c->pairs; k++)
-                if (c->pair[k].skin == model) {
-                    put[nput].at = at, put[nput++].was = model;
-                    mem_w32(&M.cpu, at, c->pair[k].copy);
-                    break;
-                }
+            swap(c, pool + OBJ * (uint32_t)i + OBJ_MODEL);
+        }
+        /* the shadow: in the list of world models, and the car's own word for it (the shadow's sorting reads both) */
+        const uint32_t world = GA(0x801A4E1Cu);
+        const int had = nput;
+        for (uint32_t i = 0; i < (world == 0x801A4E1Cu ? 20u : (uint32_t)WORLD_MODELS); i++) swap(c, world + 4 * i);
+        swap(c, groups() + 0x3C8 + 4 * (key >> 4));
+        if (nput - had == 2 && !c->shadow) { /* (told once) */
+            c->shadow = 1;
+            if (getenv("TM2PC_MODS_DEBUG")) fprintf(stderr, "mods: %s's shadow is its original car's\n", mod->name);
         }
     }
 }

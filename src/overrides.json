@@ -112,6 +112,7 @@
   "80121C8C": "wrap:ui_DisplayImage",
   "8015659C": "wrap:vp_ViewSetBgColor",
   "8014C19C": "wrap:vp_FxDebrisDraw",
+  "8014BAD4": "wrap:vp_DebrisStartBurst",
   "801372C4": "wrap:ui_TextDraw",
   "80155E80": "wrap:ui_ViewProc",
   "801291CC": "wrap:ui_ScreenWait",

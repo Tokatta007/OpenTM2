@@ -1885,15 +1885,15 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
 }
 
 /* A super weapon from a pickup (kind SUPER_PICKUP + what): a player's own count (the game takes the pickup away and gives
- * nothing; its room for weapons does not matter: vp_super_room); a computer car the ordinary weapon of its kind; a player's
- * Dark Tooth, whose gun button fires his cones, a napalm for the guns */
+ * nothing; its room for weapons does not matter: vp_super_room); a computer car the ordinary weapon of its kind. A player's
+ * Dark Tooth has no machine guns (his gun button fires his cones): the guns' pickup is more cones for him */
 static char kill_text[CARS_HUMANS_MAX][40]; /* (the message line, below) */
 static uint64_t kill_until[CARS_HUMANS_MAX];
 int vp_pickup_super(uint32_t car, int human, int what)
 {
     if (!human) return what == SUPER_NAPALM ? 411 : what == SUPER_CONES ? 403 : 401;
     int h = (int16_t)mem_r16(&M.cpu, car);
-    if (what == SUPER_GUNS && mem_r32(&M.cpu, car + 0x90) == 0xF0) what = SUPER_NAPALM;
+    if (what == SUPER_GUNS && mem_r32(&M.cpu, car + 0x90) == 0xF0) what = SUPER_CONES;
     super_give(h, what);
     if (h >= 0 && h < CARS_HUMANS_MAX && vp_gv() >= kill_until[h]) { /* (its name in the message line, a kill's first) */
         snprintf(kill_text[h], sizeof kill_text[0], "%s", super_name(what));
@@ -9349,6 +9349,9 @@ void vp_FxDebrisDraw(CPU *c)
         if (told++ < 3) fprintf(stderr, "debris: a burst at %08x with a bad model (%d pieces): not drawn\n", obj, (int)n);
         return;
     }
+    uint32_t skin_original_burst(uint32_t f); /* skin_original.c: another player's skin, its original car's pieces */
+    uint32_t other = skin_original_burst(obj);
+    if (other) c->r[5] = other;
     F_8014C19C_orig(c);
 }
 
