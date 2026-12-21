@@ -2838,6 +2838,7 @@ typedef struct {
     int ranked;                     /* (v1.1.0) 1 Ranked, 2 Unranked, 0 not said */
     int pool;                       /* a dedicated server of the shared pool: 2 free (Host Server's, not listed), 1 in use */
     int specs, spec_slots;          /* its spectators, and the slots for them */
+    char arena_mod[56];             /* the mod arena it plays ("MOD: TM1 WAREHOUSE"), "" not said (an older host) */
 } NetServer;
 void netplay_lan_search(void);                            /* net/game_tm2.c: the LAN browser's question */
 int netplay_lan_results(LobbyListing *out, int max);      /* the servers that answered */
@@ -3654,18 +3655,27 @@ static void net_send_settings(void) /* (host) the game as it is now; (a dedicate
     li.arena = (uint8_t)s.match.arena;
     li.mode = (uint8_t)s.type.mode;
     li.playing = (uint8_t)netplay_in_match();
-    for (int i = 0; i < mods_count(); i++) { /* the server's mods: the host's skins and characters that are on (lobby_mods.c) */
+    static int test_arena = -1; /* tests: TM2PC_TEST_LIST_ARENA=100.., the listing says this arena */
+    if (test_arena < 0) test_arena = getenv("TM2PC_TEST_LIST_ARENA") ? atoi(getenv("TM2PC_TEST_LIST_ARENA")) : 0;
+    if (test_arena) s.match.arena = test_arena, li.arena = (uint8_t)test_arena;
+    int arena_mods[ARENA_MODS_MAX], arena_n = mod_arenas(arena_mods), arena_len = 0;
+    int arena_mod = s.match.arena >= ARENA_MOD_BASE && s.match.arena - ARENA_MOD_BASE < arena_n ? arena_mods[s.match.arena - ARENA_MOD_BASE] : -1;
+    for (int k = -1; k < mods_count(); k++) { /* the server's mods: the host's that are on (lobby_mods.c), the arena played first */
+        int i = k < 0 ? arena_mod : k;
         const Mod *m = mods_get(i);
-        if ((m->kind != MOD_SKIN && m->kind != MOD_CHARACTER) || !mod_on(m) || li.mods == 255) continue;
-        size_t at = strlen(li.mod_names), room = sizeof li.mod_names - 1 - at;
+        if (!m || (k >= 0 && k == arena_mod)) continue;
+        if ((m->kind != MOD_SKIN && m->kind != MOD_CHARACTER && m->kind != MOD_ARENA) || !mod_on(m) || li.mods == 255) continue;
+        size_t at = strlen(li.mod_names), room = sizeof li.mod_names - 2 - at; /* (the last byte: the arena's name's length) */
         char one[64];
         snprintf(one, sizeof one, "%s%s", li.mods ? ", " : "", m->name);
         for (char *q = one + (li.mods ? 2 : 0); *q; q++) if (*q == ',') *q = ' '; /* (commas part the names) */
         if (strlen(one) <= room && !strstr(li.mod_names, "...")) memcpy(li.mod_names + at, one, strlen(one) + 1);
-        else if (!li.mods) snprintf(li.mod_names, sizeof li.mod_names, "%.44s...", one); /* (one long name: cut) */
+        else if (!li.mods) snprintf(li.mod_names, sizeof li.mod_names - 1, "%.43s...", one); /* (one long name: cut) */
         else if (!strstr(li.mod_names, "...") && room >= 5) memcpy(li.mod_names + at, ", ...", 6);
         li.mods++;
+        if (k < 0) arena_len = (int)strlen(li.mod_names);
     }
+    li.mod_names[sizeof li.mod_names - 1] = (char)arena_len;
     lobby_set_listing(l, &li);
 }
 static int ded_max_players(void); /* (below, with dedicated.ini) */
@@ -4493,6 +4503,8 @@ static void net_refresh(void) /* the servers found (LAN: those answering; tests:
         for (unsigned i = 0; i < sizeof sample / sizeof sample[0]; i++) {
             net_list[net_list_n] = sample[i];
             snprintf(net_list[net_list_n].region, 3, "%s", sample_region[i % 12]);
+            if (i == 4 || i == 11) /* (mod arenas) */
+                net_list[net_list_n].arena = 100, snprintf(net_list[net_list_n].arena_mod, sizeof net_list[0].arena_mod, i == 4 ? "MOD: ZION PARK" : "MOD: TM1 WAREHOUSE");
             net_list_n++;
         }
     }
@@ -4501,6 +4513,17 @@ static void net_refresh(void) /* the servers found (LAN: those answering; tests:
 }
 /* the LAN browser: the servers that answered (each frame while the question is out); NET_REBUILD when the list grew */
 static int net_action(int act, int arg); /* (below) */
+static int server_arena_here(const NetServer *s) /* its arena's value on this PC: a mod arena found by its name (its card), else LISTED_MOD_ARENA */
+{
+    if (s->arena < ARENA_MOD_BASE || !s->arena_mod[0]) return listed_arena(s->arena);
+    int idx[ARENA_MODS_MAX], n = mod_arenas(idx), len = (int)strlen(s->arena_mod + 5);
+    if (len > 3 && !strcmp(s->arena_mod + 5 + len - 3, "...")) len -= 3; /* (a long name, cut) */
+    for (int k = 0; k < n; k++)
+        if (!SDL_strncasecmp(mods_get(idx[k])->name, s->arena_mod + 5, (size_t)len) &&
+            (s->arena_mod[5 + len] || !mods_get(idx[k])->name[len])) return ARENA_MOD_BASE + k;
+    return LISTED_MOD_ARENA;
+}
+static const char *server_arena(const NetServer *s) { return s->arena_mod[0] ? s->arena_mod : s->arena ? arena_name(listed_arena(s->arena)) : "RANDOM"; }
 static int net_browser_tick(void)
 {
     if (dj_state == 2) { /* a Join from Discord: that server, once listed */
@@ -4534,6 +4557,7 @@ static int net_browser_tick(void)
         s->game = found[i].game % NET_GAMES;
         s->arena = found[i].arena;
         s->mode = found[i].mode;
+        if (found[i].arena_name[0]) snprintf(s->arena_mod, sizeof s->arena_mod, "MOD: %s", found[i].arena_name), upper(s->arena_mod);
         s->players = found[i].players;
         s->max = found[i].max;
         s->ping = found[i].ping;
@@ -4552,8 +4576,8 @@ static int net_browser_tick(void)
         s->pool = found[i].pool;
         s->specs = found[i].spectators;
         s->spec_slots = found[i].spec_slots;
-        fprintf(stderr, "network: %s server \"%s\" at %s:%d (%d of %d players, %d ms, %d mods%s%s%s%s%s)\n", net_lan ? "LAN" : "online",
-                s->name, s->addr, s->port,
+        fprintf(stderr, "network: %s server \"%s\" at %s:%d (%s, %d of %d players, %d ms, %d mods%s%s%s%s%s)\n", net_lan ? "LAN" : "online",
+                s->name, s->addr, s->port, server_arena(s),
                 s->players, s->max, s->ping, s->mods, s->mods ? ": " : "", s->mods ? s->mod_names : "",
                 s->other_build ? ", another build" : "", s->locked ? ", private" : "",
                 s->ranked == 1 ? ", ranked" : s->ranked == 2 ? ", unranked" : "");
@@ -4604,7 +4628,7 @@ static void net_browser_rows(void)
         snprintf(text[i], sizeof text[i], "%d/%d%s", s->players, s->max, s->locked ? " LOCKED" : npals ? " FRIENDS" :
                  s->ranked == 1 ? " RANKED" : "");
         snprintf(desc[i], sizeof desc[i], "%s on %s. Host %s, %d ms%s.%s%s%s", net_game_values[s->game],
-                 s->arena ? arena_name(listed_arena(s->arena)) : "random arenas", s->host, s->ping, s->mods ? ", with mods" : "",
+                 s->arena ? server_arena(s) : "random arenas", s->host, s->ping, s->mods ? ", with mods" : "",
                  npals ? " Friends here: " : "", pals, npals > 2 ? "..." : "");
         add_page(s->name, s->players < s->max || s->spec_slots ? PAGE_ACTION : PAGE_NONE, desc[i]);
         Row *last = &rows[row_count - 1];
@@ -7290,6 +7314,42 @@ static const struct { uint8_t x, y; uint32_t was, rgb; } axel_jeans[] = {
     {62, 47, 0x944A39, 0x672E22}, {63, 47, 0x7B3929, 0x6B2A1C}, {54, 48, 0x8C4A42, 0x6D3C2F}, {55, 48, 0x733929, 0x63271A}, {56, 48, 0x6B2921, 0x61261B},
     {63, 48, 0x733129, 0x58271D}, {64, 48, 0x843931, 0x682C1E},
 };
+/* Dark Tooth's pictures (Gibbers's: the two portraits and the line-up card; the disc has none): art/dark_tooth_*.png, whose
+ * pixels (0, 255, n) are the game's own, the same place in the sheet's picture n (the flames, the card's frame:
+ * tools/art/dark_tooth_art.py). px NULL: the file or the sheet is missing */
+const char *ui_res_folder(void);
+static Image dark_tooth_art(const char *name, const Image *sheet)
+{
+    char path[1400];
+    snprintf(path, sizeof path, "%sart/%s", ui_res_folder(), name);
+    Image im = image_load_bmp(path);
+    if (!im.px) return im;
+    if (!sheet->px || sheet->h != im.h) { image_free(&im); return im; }
+    for (int y = 0; y < im.h; y++)
+        for (int x = 0; x < im.w; x++) {
+            uint8_t *p = im.px + ((size_t)y * (size_t)im.w + (size_t)x) * 3;
+            if (p[0] == 0 && p[1] == 255 && (p[2] + 1) * im.w <= sheet->w)
+                memcpy(p, sheet->px + ((size_t)y * (size_t)sheet->w + (size_t)(p[2] * im.w + x)) * 3, 3);
+        }
+    return im;
+}
+static void plates_dark_tooth(void) /* his card after the 14, as car 14's */
+{
+    Image card = dark_tooth_art("dark_tooth_card.png", &plates);
+    uint8_t *px = card.px && card.w == 128 && plates.w == 128 * PROFILE_CHARACTERS ? malloc((size_t)(plates.w + 128) * (size_t)plates.h * 3) : NULL;
+    for (int y = 0; px && y < plates.h; y++) {
+        uint8_t *to = px + (size_t)y * (size_t)(plates.w + 128) * 3;
+        memcpy(to, plates.px + (size_t)y * (size_t)plates.w * 3, (size_t)plates.w * 3);
+        memcpy(to + (size_t)plates.w * 3, card.px + (size_t)y * 128 * 3, 128 * 3);
+    }
+    if (px) {
+        free(plates.px);
+        plates.px = px;
+        plates.w += 128;
+    }
+    image_free(&card);
+}
+static int has_plate(int car) { return car >= 0 && plates.px && (car + 1) * 128 <= plates.w; } /* (the 14's, and Dark Tooth's) */
 static Image plates_jeans; /* (plates with Axel's card painted; px NULL: not made) */
 static void plates_jeans_make(void)
 {
@@ -7356,6 +7416,7 @@ static void load_art(void)
     bg_duel = image_load_bmp(path);
     snprintf(path, sizeof path, "%sui/plates.bmp", folder);
     plates = image_load_bmp(path);
+    plates_dark_tooth();
     plates_jeans_make();
     snprintf(path, sizeof path, "%sui/icons.bmp", folder);
     icons = image_load_bmp(path);
@@ -7391,6 +7452,7 @@ static void load_art(void)
         for (int n = 0; n < 2; n++) {
             snprintf(path, sizeof path, "%sui/cars/%d_%d.bmp", folder, PROFILE_CHARACTERS + c, n + 1);
             extra_portraits[c][n] = image_load_bmp(path);
+            if (!c && !extra_portraits[c][n].px) extra_portraits[c][n] = dark_tooth_art(n ? "dark_tooth_2.png" : "dark_tooth_1.png", &portraits);
         }
     if (!bg_options.px || !bg_glass.px || !bar.px)
         fprintf(stderr, "options: menu pictures missing in %sui (tools/art/ui_assets.py makes them)\n", folder);
@@ -8783,7 +8845,7 @@ static void draw_plate_car(const View *v, int car, int x, int y, int w, int h)
     if (car >= 0x20) car = mod_car_base(car);
     if (own) {
         draw_image(v->c, own, 0, 0, (float)own->w, (float)own->h, x, y, w, h, 0);
-    } else if (car >= 0 && car < 14 && plates.px) {
+    } else if (has_plate(car)) {
         draw_image(v->c, plates_pic(), car * 128.0f, 0, 128, 64, x, y, w, h, 0);
     } else {
         draw_fill(v->c, x, y, w, h, dark, 255);
@@ -8932,7 +8994,7 @@ static void draw_lineup_cards(const View *v, int x, int y, int w, int h, int are
             }
             draw_rotated(v->c, NULL, 0, 0, 0, 0, edge, ccx, ccy, (float)(bw + 2 * tt), (float)(bh + 2 * tt), ang);
             if (own) draw_rotated(v->c, own, 0, 0, (float)own->w, (float)own->h, NULL, ccx, ccy, (float)bw, (float)bh, ang);
-            else if (plate >= 0 && plate < PROFILE_CHARACTERS && plates.px) /* (a plate each for the 14; the others: plain) */
+            else if (has_plate(plate)) /* (the others: plain) */
                 draw_rotated(v->c, plates_pic(), plate * 128.0f, 0, 128, 64, NULL, ccx, ccy, (float)bw, (float)bh, ang);
             else
                 draw_rotated(v->c, NULL, 0, 0, 0, 0, dark, ccx, ccy, (float)bw, (float)bh, ang);
@@ -8942,7 +9004,7 @@ static void draw_lineup_cards(const View *v, int x, int y, int w, int h, int are
         if (deal >= 0) {
         } else if (own) {
             draw_image(v->c, own, 0, 0, (float)own->w, (float)own->h, bx, by, bw, bh, 0);
-        } else if (plate >= 0 && plate < PROFILE_CHARACTERS && plates.px) {
+        } else if (has_plate(plate)) {
             draw_image(v->c, plates_pic(), plate * 128.0f, 0, 128, 64, bx, by, bw, bh, 0);
         } else {
             draw_fill(v->c, bx, by, bw, bh, dark, 255);
@@ -9294,7 +9356,10 @@ static void draw_server_browser(const View *v, int sel)
         if (sv->locked) draw_lock(v, X(v, 186) - S(v, 6), cy, S(v, 12), COPPER); /* a password */
         if (sv->game == NET_GAME_TOURNAMENT) /* (its level: "LEVEL 3") */
             snprintf(s, sizeof s, "%s", sv->type && !strncmp(sv->type, "LEVEL ", 6) ? sv->type : "LEVEL 1");
-        else snprintf(s, sizeof s, "%s", sv->arena ? arena_name(listed_arena(sv->arena)) : "RANDOM");
+        else {
+            snprintf(s, sizeof s, "%s", server_arena(sv));
+            if (sv->arena_mod[0] && text_width(s, ss) > S(v, 92)) snprintf(s, sizeof s, "%s", sv->arena_mod + 5); /* (no room for "MOD: ") */
+        }
         sb_cell(v, s, 242, 92, cy, ss, ink);
         snprintf(s, sizeof s, "%s", sv->game == NET_GAME_CHALLENGE ? battle_mode_names[sv->mode % MODE_COUNT] : net_game_values[sv->game]);
         upper(s);
@@ -9324,7 +9389,7 @@ static void draw_server_browser(const View *v, int sel)
     draw_fill(v->c, X(v, SB_TX), Y(v, dy), S(v, SB_TW), S(v, dh), panel, 200);
     draw_fill(v->c, X(v, SB_TX), Y(v, dy), S(v, SB_TW), t, line, 255);
     if (hl) {
-        draw_arena_box(v, listed_arena(hl->arena), SB_TX + 12, dy + 10, 148, 111);
+        draw_arena_box(v, server_arena_here(hl), SB_TX + 12, dy + 10, 148, 111);
         lettering();
         snprintf(s, sizeof s, "%s", hl->name);
         upper(s);
@@ -9341,7 +9406,7 @@ static void draw_server_browser(const View *v, int sel)
             snprintf(l[nl++], sizeof l[0], "LEVEL: %s OF 8", hl->type && !strncmp(hl->type, "LEVEL ", 6) ? hl->type + 6 : "1");
         else if (hl->type) snprintf(l[nl++], sizeof l[0], "GAME TYPE: %s", hl->type);
         if (hl->game != NET_GAME_TOURNAMENT) /* (a co-op tournament's arenas are its levels, in order: no one arena) */
-            snprintf(l[nl++], sizeof l[0], "ARENA: %s", hl->arena ? arena_name(listed_arena(hl->arena)) : "RANDOM");
+            snprintf(l[nl++], sizeof l[0], "ARENA: %s", server_arena(hl));
         snprintf(l[nl++], sizeof l[0], "PLAYERS: %d OF %d%s", hl->players, hl->max, hl->locked ? ", PASSWORD" : "");
         if (hl->spec_slots) snprintf(l[nl++], sizeof l[0], "SPECTATORS: %d OF %d", hl->specs, hl->spec_slots);
         if (hl->ranked) snprintf(l[nl++], sizeof l[0], "%s", hl->ranked == 1 ? "RANKED" : "UNRANKED"); /* (v1.1.0's stats) */
@@ -9644,7 +9709,7 @@ static void draw_vote_cards(const View *v, int top, int counts[3], int voted, in
                 text_draw(v->c, "SPECTATOR", X(v, px + pw / 2) - text_width("SPECTATOR", ss) / 2,
                           text_top_for_center(Y(v, py + ph / 2), ss), ss, WHITE);
             } else if (own) draw_image(v->c, own, 0, 0, (float)own->w, (float)own->h, X(v, px), Y(v, py), S(v, pw), S(v, ph), 0);
-            else if (plate >= 0 && plate < PROFILE_CHARACTERS && plates.px)
+            else if (has_plate(plate))
                 draw_image(v->c, plates_pic(), plate * 128.0f, 0, 128, 64, X(v, px), Y(v, py), S(v, pw), S(v, ph), 0);
             else {
                 draw_fill(v->c, X(v, px), Y(v, py), S(v, pw), S(v, ph), dark, 255);
@@ -19425,8 +19490,8 @@ static void draw_plate(const View *v, const MatchCar *m, int x, int y, int w, in
     const uint8_t *edge = m->human < 0 ? frame : team >= 0 ? TEAM_COLOR[team % BATTLE_TEAM_COLORS] /* teams: the player's team, not P1/P2 */
                        : slot >= 0 ? SB_PLAYER[slot & 1] : frame;
     draw_fill(v->c, x - t, y - t, w + 2 * t, h + 2 * t, edge, 255);
-    if (m->car >= 0 && m->car < 14 && plates.px) draw_image(v->c, plates_pic(), m->car * 128.0f, 0, 128, 64, x, y, w, h, 0);
-    else { /* no card (Dark Tooth, a mod's car without one): its name on the dark card */
+    if (has_plate(m->car)) draw_image(v->c, plates_pic(), m->car * 128.0f, 0, 128, 64, x, y, w, h, 0);
+    else { /* no card (a mod's car without one): its name on the dark card */
         draw_fill(v->c, x, y, w, h, dark, 255);
         char nm[32];
         snprintf(nm, sizeof nm, "%s", m->car >= 0 ? car_label(m->car) : "");
@@ -21859,7 +21924,7 @@ static void tournament_lineup(void)
     for (int i = 0; i < opps && n < 16; i++, n++) { /* (slots 9..15: request 32's port table, through the accessor) */
         if (i == vp_minion_opponent()) { n--; continue; } /* the Juggernaut's Minion: no card (it waits, hidden) */
         int car = (int16_t)guest_call(GA(0x8013783Cu), set, (uint32_t)i, 0, 0); /* (a mod character: its number) */
-        cards[n].car = (car >= 0 && car < PROFILE_CHARACTERS) || mod_car_base(car) >= 0 ? car : -1;
+        cards[n].car = (car >= 0 && car <= 14) || mod_car_base(car) >= 0 ? car : -1;
         cards[n].player = 0;
         cards[n].color = -1;
         cards[n].team = battle_live && battle_match_teams() ? battle_match()->team[i % BATTLE_OPPONENT_SLOTS] % BATTLE_TEAM_COLORS : -1;

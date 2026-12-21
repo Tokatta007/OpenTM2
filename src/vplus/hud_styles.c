@@ -666,12 +666,12 @@ static void wm_hill_one(const WmView *v, float k, int which)
     uint8_t rgb[3];
     if (!vp_hill_mark(which, &hx, &hy, &hz, &half, rgb)) return;
     const int c[3] = {rgb[0], rgb[1], rgb[2]};
-    const double H = 600;
+    const double H = vp_hill_height(which);
     double cx[8], cy[8], cz[8];
     for (int i = 0; i < 8; i++) {
         cx[i] = hx + ((i & 1) ? half : -half);
         cy[i] = hy + ((i & 2) ? half : -half);
-        cz[i] = hz + WM_UP * ((i & 4) ? H : 12); /* (the bottom a little off the ground) */
+        cz[i] = hz + WM_UP * ((i & 4) ? H : 2); /* (the bottom on the ground: 12 up looked floating, the user's 2026-12-20) */
     }
     static const int edge[12][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7}, {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
     float t = 0.7f * k;

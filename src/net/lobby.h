@@ -225,7 +225,11 @@ typedef struct {
     uint16_t port;                      /* its game port */
     uint8_t players, max, game, arena, mode, playing;
     uint8_t mods;                       /* the server's mods (its skins and characters), how many */
-    char mod_names[48];                 /* their names, ", " between, cut with "..." when longer */
+    char mod_names[48];                 /* their names, ", " between, cut with "..." when longer. On a mod arena its
+                                         * name first, and that name's length in the last byte (v1.1.29; an older browser
+                                         * ends the names there, an older host has 0): no longer listing, so every master
+                                         * and version takes it */
+    char arena_name[48];                /* (found) the mod arena's name, "" not said */
     uint8_t same_build;                 /* (found) its build is this one (else it cannot be joined: an update) */
     uint8_t locked;                     /* a private server: joining needs its password (set by the lobby, lobby_set_password) */
     char region[3];                     /* the host's continent ("NA", "SA", "EU", "AF", "AS", "OC"; "" unknown) */

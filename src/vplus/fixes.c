@@ -1720,12 +1720,15 @@ void vp_battle_round(void)
         if (getenv("TM2PC_TEST_HEIGHTMAP")) { /* tests: the ground's height on a grid (worldGroundHeightAt from high up) */
             int step = atoi(getenv("TM2PC_TEST_HEIGHTMAP"));
             if (step < 50) step = 50;
+            const char *from = getenv("TM2PC_TEST_HEIGHTMAP_FROM"); /* (from this high: the floors under the roofs) */
+            const int top = from ? atoi(from) : 12000;
+            if (getenv("TM2PC_TEST_HEIGHTMAP_WIDE")) lo[0] -= 1500, hi[0] += 1500; /* (past the route points: an edge farther out) */
             const uint32_t pos = 0x80CA0300u; /* (world_marks.c's RAM, unused here) */
             for (int y = lo[1] - 1000; y <= hi[1] + 1000; y += step) {
                 char line[4096];
                 int at = snprintf(line, sizeof line, "height row %d:", y);
                 for (int x = lo[0] - 1000; x <= hi[0] + 1000 && at < (int)sizeof line - 8; x += step) {
-                    mem_w32(&M.cpu, pos, (uint32_t)x), mem_w32(&M.cpu, pos + 4, (uint32_t)y), mem_w32(&M.cpu, pos + 8, 12000);
+                    mem_w32(&M.cpu, pos, (uint32_t)x), mem_w32(&M.cpu, pos + 4, (uint32_t)y), mem_w32(&M.cpu, pos + 8, (uint32_t)top);
                     at += snprintf(line + at, sizeof line - (size_t)at, " %d", (int)guest_call(GA(0x800EF340u), pos, 0, 0, 0));
                 }
                 fprintf(stderr, "%s\n", line);
@@ -5362,11 +5365,67 @@ void vp_pickups_restore(void) /* net/rb_state.c: after a state is put in place *
     }
 }
 static void pickup_reroll_do(int n);
+/* a mod arena's random pickups (arena.ini's randomN, mods/mod_arena.c): the slot nearest to each place, found at the round's
+ * start, is another kind at the start and each time it is taken: the weapons the game type has on, with "any" health and
+ * turbo too where they are on, or just the kinds named. Only kinds with a look in the arena; never the same twice in a row
+ * while there is another. The draw is vp_rand's: every machine the same */
+static uint8_t pickup_random[50]; /* 1 + its mod_arena_random */
+static void pickup_randoms_find(void)
+{
+    memset(pickup_random, 0, sizeof pickup_random);
+    const int32_t *at;
+    uint32_t mix;
+    for (int i = 0; (at = mod_arena_random(i, &mix)) != NULL; i++) {
+        int best = -1;
+        int64_t best_d = 600 * 600; /* (a place with no pickup near: none) */
+        for (int n = 0; n < 50; n++) {
+            if (!mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n) || pickup_random[n]) continue;
+            int64_t d = 0;
+            for (int k = 0; k < 3; k++) {
+                int64_t e = (int32_t)mem_r32(&M.cpu, PICKUP_SLOTS + 16u * (uint32_t)n + 4u + 4u * (uint32_t)k) - (int64_t)at[k];
+                d += e * e;
+            }
+            if (d < best_d) best_d = d, best = n;
+        }
+        if (best >= 0) pickup_random[best] = (uint8_t)(i + 1);
+        fprintf(stderr, "pickups: random %d at %d, %d, %d: slot %d\n", i + 1, at[0], at[1], at[2], best);
+    }
+}
+static int pickup_random_kind(int n, int now) /* 0: not a random one, or the game type gives weapons its own way */
+{
+    uint32_t mix;
+    const GameType *t = battle_rules();
+    if (!pickup_random[n] || !t || t->mode == MODE_GUN_GAME || (t->roulette && !t->roulette_add) ||
+        !mod_arena_random(pickup_random[n] - 1, &mix)) return 0;
+    int on[BATTLE_WEAPONS + 3], k = 0, others = 0;
+    for (int w = 0; w < BATTLE_WEAPONS + 3; w++) {
+        int id = w < BATTLE_WEAPONS ? PICKUP_ID[w] : w == BATTLE_WEAPONS ? 417 : w == BATTLE_WEAPONS + 1 ? 418 : 430;
+        int allowed = w < BATTLE_WEAPONS ? (t->weapons >> w) & 1 : id == 430 ? t->turbo : t->health;
+        if (!allowed || !pickup_model[id - 400]) continue;
+        if (mix > 1 ? !((mix >> (id - 400)) & 1) : w >= BATTLE_WEAPONS && (mix != 1 || id == 417)) continue; /* (any: the one
+                                                                              * third health; full health only by name) */
+        on[k++] = id;
+        others += id != now;
+    }
+    if (!k) return 0;
+    int pick = (int)vp_rand() % (others ? others : k);
+    for (int i = 0; i < k; i++)
+        if ((!others || on[i] != now) && !pick--) return on[i];
+    return 0;
+}
 static void pickup_reroll(int n) { pickup_reroll_do(n); pk_note(n); }
 static void pickup_reroll_do(int n)
 {
     uint32_t node = mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n);
     if (!node || pickup_kind0[n] < 401 || pickup_kind0[n] > 430) return;
+    int any = pickup_random_kind(n, mem_r16(&M.cpu, node + 2));
+    if (any) {
+        mem_w16(&M.cpu, node + 2, (uint16_t)any);
+        mem_w32(&M.cpu, pickup_child_at(node), pickup_model[any - 400]);
+        mem_w16(&M.cpu, PICKUP_SLOTS + 16u * (uint32_t)n, (uint16_t)any);
+        if (pickup_debug()) fprintf(stderr, "pickups: step %u slot %d now %d\n", pickup_step, n, any);
+        return;
+    }
     int b = vp_pickup_id(pickup_kind0[n]), keep = b >= 440 ? 40 : 0, base = b - keep;
     /* a turned-off kind's stand-in with no look on this level (each level loads only some pickups' models): another
      * pick, up to 8, so the slot does not keep the old look (Holland's health pickup stayed one with health off, the
@@ -5436,6 +5495,7 @@ static void pickups_round(void)
         if (vp_heart_model(1)) pickup_model[17] = vp_heart_model(1), pickup_model[18] = vp_heart_model(0);
     }
     pickup_models_ready = 1;
+    pickup_randoms_find();
     for (int n = 0; n < 50; n++) pickup_reroll(n); /* (each slot noted: pk_note, rolled or not) */
     for (int n = 0; n < 50 && heart_debug(); n++) { /* (tests: where the health pickups are) */
         uint32_t s = GA(0x80183F7Cu) + 16u * (uint32_t)n;
@@ -5447,6 +5507,8 @@ static void pickups_round(void)
     if (pickup_debug())
         for (int n = 0; n < 50; n++) {
             uint32_t node = mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n);
+            if (node) fprintf(stderr, "pickups: slot %d at %d, %d, %d\n", n, (int32_t)mem_r32(&M.cpu, PICKUP_SLOTS + 16u * (uint32_t)n + 4u),
+                              (int32_t)mem_r32(&M.cpu, PICKUP_SLOTS + 16u * (uint32_t)n + 8u), (int32_t)mem_r32(&M.cpu, PICKUP_SLOTS + 16u * (uint32_t)n + 12u));
             if (node) fprintf(stderr, "pickups: slot %d kind %d -> %d (node %08x, model %08x; weapons %02x, special pickups %d, look %08x)\n", n,
                               pickup_kind0[n], mem_r16(&M.cpu, node + 2), node, mem_r32(&M.cpu, pickup_child_at(node)), battle_rules()->weapons,
                               battle_rules()->special_pickups && battle_rules()->specials, pickup_special_look());
@@ -7390,10 +7452,10 @@ void vp_RadarPlotCar(CPU *c) /* hudRadarPlotCar(type, pos, angle, view) */
 /* Gun Game: "Level: 3 of 7" where the one-view HUD has its Lives line (font 2, its green, centered at 50, 212):
  * the game's line holds 10 letters, so it is left empty and this is printed instead */
 /* ---- King of the Hill ----
- * Hills (the game type's 1-3, koth_hills): each a circle of HILL_RADIUS at one of the arena's chosen spots (koth_spots
+ * Hills (the game type's 1-3, koth_hills): each a square box (HILL_RADIUS from its middle to a side) at one of the arena's chosen spots (koth_spots
  * 0: vplus/hill_spots.c, 5-8 an arena: its landmarks and best battlegrounds) or at a route point (aiRouteNodes 801B1DE8,
  * 24 bytes: x, y s32, z s16) at random; never two on one spot or near each other. They move after the game type's
- * time (1-5 minutes, or never), each to a spot of its own. Each second the cars on a hill (alive, within the radius)
+ * time (1-5 minutes, or never), each to a spot of its own. Each second the cars on a hill (alive, inside its box)
  * score a point if they are all one side (with teams one team, else one car); two sides: contested. The marks: a box
  * over each hill and a square on the radar (hud_styles.c, the radar's plot below): white free or contested, the
  * holder's color. The computer cars go for the nearest hill free or their own side's (on the route, mood 0, the next
@@ -7401,6 +7463,8 @@ void vp_RadarPlotCar(CPU *c) /* hudRadarPlotCar(type, pos, angle, view) */
  * firing as ever at their targets. */
 #define HILL_RADIUS 700
 int hill_spots(int arena, const int32_t (**xyz)[3]); /* vplus/hill_spots.c: the arena's chosen spots (their count) */
+int hill_spot_floe(int arena, int i); /* (Antarctica: the ice floe it needs, -1 none) */
+int hill_spot_height(int arena, int i); /* (its box's height: 600, less under a low ceiling) */
 static int hill_spot_of[HILLS_MAX]; /* the chosen spot each hill is on (-1: a route point) */
 static uint64_t hill_moved, hill_tick;
 static int hill_near(int h, int32_t x, int32_t y) /* another hill (or this one's last spot) too near for a new one */
@@ -7410,6 +7474,15 @@ static int hill_near(int h, int32_t x, int32_t y) /* another hill (or this one's
         if (dx * dx + dy * dy < (4.0 * HILL_RADIUS) * (4.0 * HILL_RADIUS) && (o != h || hill_moved)) return 1;
     }
     return 0;
+}
+/* Antarctica's floes (worldCollapseSections 80187448, 36 bytes: +24 active, +25 falling, +26 about to: 8 s of rumble):
+ * a chosen spot whose floe fell or is falling is no spot any more; soon: nor one about to (not for a new hill) */
+static int hill_spot_gone(int arena, int i, int soon)
+{
+    int f = hill_spot_floe(arena, i);
+    if (f < 0) return 0;
+    uint32_t s = GA(0x80187448u) + 36u * (uint32_t)f;
+    return !mem_r8(&M.cpu, s + 24) || mem_r8(&M.cpu, s + 25) || (soon && mem_r8(&M.cpu, s + 26));
 }
 static void hill_place(int h)
 {
@@ -7422,13 +7495,14 @@ static void hill_place(int h)
         for (int i = 0; i < spots && i < 16; i++) {
             int used = 0;
             for (int o = 0; o < hill_count; o++) if (hill_spot_of[o] == i) used = 1;
-            if (!used) free[m++] = i;
+            if (!used && !hill_spot_gone(arena, i, 1)) free[m++] = i;
         }
         if (m) {
             at = free[(int)vp_rand() % m];
             hill_x[h] = spot[at][0], hill_y[h] = spot[at][1], hill_z[h] = spot[at][2];
         }
     }
+    if (at < 0 && hill_spot_of[h] >= 0) return; /* no other spot left (Antarctica, most of its ice fallen): it stays */
     if (at < 0) { /* a route point, away from the other hills (the first of 40 tries that is) */
         int n = (int)mem_r32(&M.cpu, GA(0x80180AD8u));
         if (n <= 0) return;
@@ -7445,8 +7519,9 @@ static void hill_place(int h)
         hill_x[0] = (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x6FC);
         hill_y[0] = (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x700);
         hill_z[0] = (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x704);
+        hill_spot_of[0] = -1;
     }
-    if (getenv("TM2PC_HILL_SPOT") && h == 0 && spots > 0) { /* tests: hill 1 on this chosen spot (its index) */
+    if (getenv("TM2PC_HILL_SPOT") && h == 0 && spots > 0 && !hill_moved) { /* tests: hill 1 on this chosen spot (its index) */
         int i = atoi(getenv("TM2PC_HILL_SPOT")) % spots;
         hill_x[0] = spot[i][0], hill_y[0] = spot[i][1], hill_z[0] = spot[i][2], hill_spot_of[0] = i;
     }
@@ -7486,16 +7561,22 @@ static int slot_side(int slot) /* a car's side: its team, or (no teams) itself *
     int t = vp_team_of_slot(slot);
     return t >= 0 ? 100 + t : slot;
 }
+int vp_hill_height(int h) /* hill h's box height: 600, less on a spot under a low ceiling */
+{
+    return h >= 0 && h < HILLS_MAX && hill_spot_of[h] >= 0
+               ? hill_spot_height(mem_r8(&M.cpu, GA(0x8016475Cu) + 24), hill_spot_of[h]) : 600;
+}
 static int on_hill(int h, int slot)
 {
     double x, y;
     slot_pos(slot, &x, &y);
-    if ((x - hill_x[h]) * (x - hill_x[h]) + (y - hill_y[h]) * (y - hill_y[h]) > (double)HILL_RADIUS * HILL_RADIUS) return 0;
+    const double half = HILL_RADIUS; /* (the box as drawn: it was a circle inside it, its corners held nothing) */
+    if (fabs(x - hill_x[h]) > half || fabs(y - hill_y[h]) > half) return 0;
     /* and inside its box's height (600 up, drawn by hud_styles.c; a little below for a slope): a car under it (New York's
      * street below a roof's hill) held it (the user's 2026-11-17) */
     int hu = slot_human(slot), k = slot_ai(slot);
     double z = (int32_t)mem_r32(&M.cpu, (hu >= 0 ? HUMAN_REC(hu) + 0x6FC : AI_REC(k < 0 ? 0 : k) + 0x73C) + 8);
-    return z >= hill_z[h] - 200 && z <= hill_z[h] + 600;
+    return z >= hill_z[h] - 200 && z <= hill_z[h] + vp_hill_height(h);
 }
 static void hill_tour(void) /* tests: TM2PC_TOUR="x,y,z;x,y,z;...", player 1 moved to each in turn (150 VBlanks apart) */
 {
@@ -7512,6 +7593,13 @@ static void hill_tour(void) /* tests: TM2PC_TOUR="x,y,z;x,y,z;...", player 1 mov
         }
         next = vp_gv() + 300;
     }
+    static int logged = -1, held = -1;
+    if (n && at >= 0 && held != hill_holder[0]) /* tests: who holds hill 1, and where player 1 is */
+        fprintf(stderr, "tour: hill 1 held by %d, player 1 at %d, %d, %d\n", held = hill_holder[0], (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x6FC),
+                (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x700), (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x704));
+    if (n && at >= 0 && logged < at && vp_gv() + 10 >= next && (logged = at, 1)) /* tests: where the car got to */
+        fprintf(stderr, "tour: player 1 now at %d, %d, %d\n", (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x6FC),
+                (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x700), (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x704));
     if (!n || vp_gv() < next || at + 1 >= n) return;
     next = vp_gv() + 150;
     at++;
@@ -7535,6 +7623,7 @@ static void hill_tour(void) /* tests: TM2PC_TOUR="x,y,z;x,y,z;...", player 1 mov
             px = (int32_t)mem_r32(&M.cpu, nd), py = (int32_t)mem_r32(&M.cpu, nd + 4), pz = (int16_t)mem_r16(&M.cpu, nd + 8);
         }
     }
+    if (getenv("TM2PC_TOUR_FACE")) sscanf(getenv("TM2PC_TOUR_FACE"), "%lf,%lf", &fx, &fy); /* (facing this point) */
     x = px - fx, y = py - fy;
     mem_w32(&M.cpu, r + 0x6FC, (uint32_t)px);
     mem_w32(&M.cpu, r + 0x700, (uint32_t)py);
@@ -7544,9 +7633,45 @@ static void hill_tour(void) /* tests: TM2PC_TOUR="x,y,z;x,y,z;...", player 1 mov
     mem_w32(&M.cpu, r + 0x710, (uint32_t)yaw);
     fprintf(stderr, "tour: spot %d at %d, %d, %d (VBlank %llu)\n", at, p[at][0], p[at][1], p[at][2], (unsigned long long)M.vblanks);
 }
+static void hill_floes(void) /* Antarctica: a hill whose floe falls moves at once to a spot still there; none left: it is gone */
+{
+    int arena = mem_r8(&M.cpu, GA(0x8016475Cu) + 24);
+    static int test = -1; /* tests: TM2PC_TEST_FLOES="25,28,...": those floes fall one after the other, after a short rumble */
+    if (test < 0) test = getenv("TM2PC_TEST_FLOES") != NULL;
+    if (test && arena == 6 && vp_gv() > 2100 && !mem_r8(&M.cpu, GA(0x80180F58u)) && (int32_t)mem_r32(&M.cpu, GA(0x80180F68u)) > 60) {
+        static const char *next;
+        if (!next) next = getenv("TM2PC_TEST_FLOES");
+        if (*next) {
+            uint32_t f = (uint32_t)atoi(next) % 29u, s = GA(0x80187448u) + 36u * f;
+            next = strchr(next, ',') ? strchr(next, ',') + 1 : next + strlen(next);
+            mem_w8(&M.cpu, s + 26, 1), mem_w32(&M.cpu, s + 8, (uint32_t)-60);
+            mem_w8(&M.cpu, GA(0x80180F58u), 1), mem_w32(&M.cpu, GA(0x80180F5Cu), f), mem_w32(&M.cpu, GA(0x80180F68u), 0);
+            fprintf(stderr, "floes: %u falls\n", f);
+        }
+    }
+    for (int h = 0; h < hill_count; h++) {
+        int was = hill_spot_of[h];
+        if (was < 0 || !hill_spot_gone(arena, was, 0)) continue;
+        hill_place(h);
+        int gone = hill_spot_of[h] == was;
+        if (gone) { /* nowhere left: the hills after it move up */
+            for (int o = h; o + 1 < hill_count; o++) {
+                hill_x[o] = hill_x[o + 1], hill_y[o] = hill_y[o + 1], hill_z[o] = hill_z[o + 1];
+                hill_holder[o] = hill_holder[o + 1], hill_contested[o] = hill_contested[o + 1], hill_spot_of[o] = hill_spot_of[o + 1];
+            }
+            hill_count--, h--;
+            hill_retarget = 0; /* (the computer cars' goals are hill numbers) */
+            fprintf(stderr, "king of the hill: a hill gone with its ice, %d left\n", hill_count);
+        }
+        snprintf(flash_text, sizeof flash_text, gone ? "A HILL IS GONE" : hill_count > 1 ? "A HILL MOVED" : "THE HILL MOVED");
+        flash_until = vp_gv() + 120;
+        guest_call(GA(0x800D3334u), 0x1D, 0, 0, 99); /* the select explosion */
+    }
+}
 static void hill_frame(void)
 {
     hill_tour();
+    hill_floes();
     int move = battle_rules()->koth_move; /* minutes, 0: they stay */
     if (move > 0 && vp_gv() >= hill_moved + 3600ull * (uint64_t)move) { /* the hills move, after the game type's time */
         for (int h = 0; h < hill_count; h++) hill_place(h);
@@ -9055,7 +9180,7 @@ void vp_keep_register(void)
     KEEP(spect_retarget); KEEP(team_next); KEEP(equal_next); KEEP(hill_retarget); KEEP(versus);
     KEEP(gu_target); KEEP(gu_node); KEEP(gu_points); KEEP(gu_hp); KEEP(gu_banned); KEEP(gu_best); KEEP(gu_until);
     KEEP(bf_last); KEEP(bf_ticks); KEEP(bf_refill_at); KEEP(bf_roulette_at); KEEP(win_at); KEEP(vs_at); KEEP(freeze_fired); KEEP(fired);
-    KEEP(pickup_step); KEEP(pickup_taken_step); KEEP(pickup_kind0); KEEP(pickup_node); KEEP(pickup_model); KEEP(pickup_models_ready);
+    KEEP(pickup_step); KEEP(pickup_taken_step); KEEP(pickup_kind0); KEEP(pickup_node); KEEP(pickup_model); KEEP(pickup_models_ready); KEEP(pickup_random);
     KEEP(pk_id); KEEP(pk_child);
     KEEP(spec_round_gv); KEEP(spec_done); KEEP(spec_parked);
     KEEP(back_req); KEEP(back_done); /* (the vote to go back to the lobby: back_frame) */ /* (a split screen's spectators: spectators_frame) */ /* (the slots' kinds and looks: vp_pickups_restore) */

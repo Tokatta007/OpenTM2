@@ -18,6 +18,7 @@ typedef struct {
 
 /* fixes.c */
 int vp_mark_cars(WmCar *out, int max);  /* the cars alive */
+int vp_hill_height(int i); /* its box's height (600, less under a low ceiling) */
 int vp_hill_mark(int i, double *x, double *y, double *z, double *half, uint8_t rgb[3]); /* King of the Hill: 1 and hill i */
 int vp_slot_human(int slot);            /* 0-3, or -1 */
 int vp_mark_teammate(int me, int slot, int human); /* 1: the car in slot is human me's teammate (teams, co-op, Survival) */
