@@ -47,7 +47,7 @@ static const int32_t spots[13][SPOTS_MAX][3] = {
     },
     { /* 5 New York */
         {-7800, 7000, 7360}, /* the northwest roof's far corner, 300 from both edges */
-        {7600, -400, 6360}, /* the pool inside the east building, under the skylight */
+        {7600, -775, 6360}, /* the pool inside the east building: from its floor up, all of it (hill_spot_half) */
         {1600, 1200, 7120}, /* under the center building's roof, south of the hill on top */
         {-5200, -2200, 8240}, /* the tower's top */
         {9400, 3000, 7400}, /* the east roof's northeast corner, 300 from both edges */
@@ -117,6 +117,13 @@ int hill_spot_height(int arena, int i)
     if (arena == 4 && i == 6) return 390;
     if (arena == 5 && i == 2) return 460; /* New York: under the center building's roof (floor 7120, roof 7600) */
     return 600;
+}
+
+/* a spot's box: this far from its middle each way. New York's pool (x 7200..8000, y -1600 the ramp's top..0) is longer
+ * than a box: a bigger one, so all of the pool holds it and a little of the tiles around it (the user's 2026-12-20) */
+int hill_spot_half(int arena, int i)
+{
+    return arena == 5 && i == 1 ? 850 : 700;
 }
 
 int hill_spots(int arena, const int32_t (**xyz)[3])

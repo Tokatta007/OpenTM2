@@ -7452,10 +7452,10 @@ void vp_RadarPlotCar(CPU *c) /* hudRadarPlotCar(type, pos, angle, view) */
 /* Gun Game: "Level: 3 of 7" where the one-view HUD has its Lives line (font 2, its green, centered at 50, 212):
  * the game's line holds 10 letters, so it is left empty and this is printed instead */
 /* ---- King of the Hill ----
- * Hills (the game type's 1-3, koth_hills): each a circle of HILL_RADIUS at one of the arena's chosen spots (koth_spots
+ * Hills (the game type's 1-3, koth_hills): each a square box (HILL_RADIUS from its middle to a side) at one of the arena's chosen spots (koth_spots
  * 0: vplus/hill_spots.c, 5-8 an arena: its landmarks and best battlegrounds) or at a route point (aiRouteNodes 801B1DE8,
  * 24 bytes: x, y s32, z s16) at random; never two on one spot or near each other. They move after the game type's
- * time (1-5 minutes, or never), each to a spot of its own. Each second the cars on a hill (alive, within the radius)
+ * time (1-5 minutes, or never), each to a spot of its own. Each second the cars on a hill (alive, inside its box)
  * score a point if they are all one side (with teams one team, else one car); two sides: contested. The marks: a box
  * over each hill and a square on the radar (hud_styles.c, the radar's plot below): white free or contested, the
  * holder's color. The computer cars go for the nearest hill free or their own side's (on the route, mood 0, the next
@@ -7464,6 +7464,7 @@ void vp_RadarPlotCar(CPU *c) /* hudRadarPlotCar(type, pos, angle, view) */
 #define HILL_RADIUS 700
 int hill_spots(int arena, const int32_t (**xyz)[3]); /* vplus/hill_spots.c: the arena's chosen spots (their count) */
 int hill_spot_height(int arena, int i); /* (its box's height: 600, less under a low ceiling) */
+int hill_spot_half(int arena, int i); /* (its box, from its middle to a side: HILL_RADIUS, New York's pool bigger) */
 static int hill_spot_of[HILLS_MAX]; /* the chosen spot each hill is on (-1: a route point) */
 static uint64_t hill_moved, hill_tick;
 static int hill_near(int h, int32_t x, int32_t y) /* another hill (or this one's last spot) too near for a new one */
@@ -7555,11 +7556,17 @@ int vp_hill_height(int h) /* hill h's box height: 600, less on a spot under a lo
     return h >= 0 && h < HILLS_MAX && hill_spot_of[h] >= 0
                ? hill_spot_height(mem_r8(&M.cpu, GA(0x8016475Cu) + 24), hill_spot_of[h]) : 600;
 }
+static int vp_hill_half(int h) /* hill h's box, from its middle to a side */
+{
+    return h >= 0 && h < HILLS_MAX && hill_spot_of[h] >= 0
+               ? hill_spot_half(mem_r8(&M.cpu, GA(0x8016475Cu) + 24), hill_spot_of[h]) : HILL_RADIUS;
+}
 static int on_hill(int h, int slot)
 {
     double x, y;
     slot_pos(slot, &x, &y);
-    if ((x - hill_x[h]) * (x - hill_x[h]) + (y - hill_y[h]) * (y - hill_y[h]) > (double)HILL_RADIUS * HILL_RADIUS) return 0;
+    const double half = vp_hill_half(h); /* (the box as drawn: it was a circle inside it, its corners held nothing) */
+    if (fabs(x - hill_x[h]) > half || fabs(y - hill_y[h]) > half) return 0;
     /* and inside its box's height (600 up, drawn by hud_styles.c; a little below for a slope): a car under it (New York's
      * street below a roof's hill) held it (the user's 2026-11-17) */
     int hu = slot_human(slot), k = slot_ai(slot);
@@ -7581,7 +7588,10 @@ static void hill_tour(void) /* tests: TM2PC_TOUR="x,y,z;x,y,z;...", player 1 mov
         }
         next = vp_gv() + 300;
     }
-    static int logged = -1;
+    static int logged = -1, held = -1;
+    if (n && at >= 0 && held != hill_holder[0]) /* tests: who holds hill 1, and where player 1 is */
+        fprintf(stderr, "tour: hill 1 held by %d, player 1 at %d, %d, %d\n", held = hill_holder[0], (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x6FC),
+                (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x700), (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x704));
     if (n && at >= 0 && logged < at && vp_gv() + 10 >= next && (logged = at, 1)) /* tests: where the car got to */
         fprintf(stderr, "tour: player 1 now at %d, %d, %d\n", (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x6FC),
                 (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x700), (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x704));
@@ -7840,7 +7850,7 @@ int vp_mark_cars(WmCar *out, int max) /* the cars alive: place, health, color (t
 int vp_hill_mark(int i, double *x, double *y, double *z, double *half, uint8_t rgb[3]) /* King of the Hill: hill i and its color */
 {
     if (!mode_is(MODE_KING_OF_THE_HILL) || !battle_rules() || i < 0 || i >= hill_count) return 0;
-    *x = hill_x[i], *y = hill_y[i], *z = hill_z[i], *half = HILL_RADIUS;
+    *x = hill_x[i], *y = hill_y[i], *z = hill_z[i], *half = vp_hill_half(i);
     rgb[0] = rgb[1] = rgb[2] = 235; /* white while nobody holds it (contested too), else the holder's color */
     int holder = hill_holder[i];
     if (!hill_contested[i] && holder >= 0) {
