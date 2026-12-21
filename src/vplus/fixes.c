@@ -7464,7 +7464,6 @@ void vp_RadarPlotCar(CPU *c) /* hudRadarPlotCar(type, pos, angle, view) */
 #define HILL_RADIUS 700
 int hill_spots(int arena, const int32_t (**xyz)[3]); /* vplus/hill_spots.c: the arena's chosen spots (their count) */
 int hill_spot_height(int arena, int i); /* (its box's height: 600, less under a low ceiling) */
-int hill_spot_half(int arena, int i); /* (its box, from its middle to a side: HILL_RADIUS, New York's pool bigger) */
 static int hill_spot_of[HILLS_MAX]; /* the chosen spot each hill is on (-1: a route point) */
 static uint64_t hill_moved, hill_tick;
 static int hill_near(int h, int32_t x, int32_t y) /* another hill (or this one's last spot) too near for a new one */
@@ -7556,16 +7555,11 @@ int vp_hill_height(int h) /* hill h's box height: 600, less on a spot under a lo
     return h >= 0 && h < HILLS_MAX && hill_spot_of[h] >= 0
                ? hill_spot_height(mem_r8(&M.cpu, GA(0x8016475Cu) + 24), hill_spot_of[h]) : 600;
 }
-static int vp_hill_half(int h) /* hill h's box, from its middle to a side */
-{
-    return h >= 0 && h < HILLS_MAX && hill_spot_of[h] >= 0
-               ? hill_spot_half(mem_r8(&M.cpu, GA(0x8016475Cu) + 24), hill_spot_of[h]) : HILL_RADIUS;
-}
 static int on_hill(int h, int slot)
 {
     double x, y;
     slot_pos(slot, &x, &y);
-    const double half = vp_hill_half(h); /* (the box as drawn: it was a circle inside it, its corners held nothing) */
+    const double half = HILL_RADIUS; /* (the box as drawn: it was a circle inside it, its corners held nothing) */
     if (fabs(x - hill_x[h]) > half || fabs(y - hill_y[h]) > half) return 0;
     /* and inside its box's height (600 up, drawn by hud_styles.c; a little below for a slope): a car under it (New York's
      * street below a roof's hill) held it (the user's 2026-11-17) */
@@ -7850,7 +7844,7 @@ int vp_mark_cars(WmCar *out, int max) /* the cars alive: place, health, color (t
 int vp_hill_mark(int i, double *x, double *y, double *z, double *half, uint8_t rgb[3]) /* King of the Hill: hill i and its color */
 {
     if (!mode_is(MODE_KING_OF_THE_HILL) || !battle_rules() || i < 0 || i >= hill_count) return 0;
-    *x = hill_x[i], *y = hill_y[i], *z = hill_z[i], *half = vp_hill_half(i);
+    *x = hill_x[i], *y = hill_y[i], *z = hill_z[i], *half = HILL_RADIUS;
     rgb[0] = rgb[1] = rgb[2] = 235; /* white while nobody holds it (contested too), else the holder's color */
     int holder = hill_holder[i];
     if (!hill_contested[i] && holder >= 0) {
