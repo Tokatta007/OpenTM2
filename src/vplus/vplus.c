@@ -42,6 +42,9 @@ const VpChangeId vp_menu_order[VP_COUNT] = {
 };
 
 static const char *const carsel_multi_values[3] = {"original", "split", "shared"};
+/* the tournament's lives: for the run (a loaded save starts with all of them again), at every level's start, or for the whole
+ * tournament (a save keeps how many were left: Noopy's and the user's 2026-12-21); an older "off": per run, "on": per level */
+static const char *const lives_values[3] = {"per run", "per level", "per tournament"};
 static const char *const kill_cam_values[4] = {"off", "1", "2", "3"}; /* (the final kill cam's shots; an older "on": 3) */
 static const char *const far_cam_values[3] = {"off", "far", "farthest"}; /* (the specials' camera; an older "on": farthest) */
 
@@ -78,7 +81,8 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_NO_MENU_TIMEOUT] = { "no_menu_timeout", "No menu timeout", VP_CAT_MENUS,
         "Menus wait for you instead of going back to the title after a while." },
     [VP_LIVES_PER_LEVEL] = { "lives_per_level", "Lives", VP_CAT_TOURNAMENT,
-        "2 extra lives at the start of every level (3 players: 1, 4 players: 0).\nOff: 3 lives for the whole run." },
+        "Per level: 2 extra lives at the start of every level (3 players: 1, 4 players: 0).\nPer run: 3 lives until they are gone; loading a save "
+        "gives all of them again. Per tournament: a save keeps the lives you had.", lives_values, 3, 1 },
     [VP_NO_ROUND_RESTARTS] = { "no_round_restarts", "No round restart on death", VP_CAT_TOURNAMENT,
         "A player losing a life now respawns, instead of resetting the match." },
     [VP_HIDE_LOCKED_DRIVERS] = { "hide_locked_drivers", "Hide locked drivers", VP_CAT_CAR_SELECT,
@@ -216,6 +220,7 @@ int vp_on(VpChangeId id)
     init();
     if (id == VP_LIVES_PER_LEVEL || id == VP_COOP_SPECTATE || id == VP_NO_ROUND_RESTARTS) {
         int ui_tour_rule(int id); /* ui/options.c: a tournament's own (its Tournament Rules, its save's, the host's; -1 none) */
+        if (id == VP_LIVES_PER_LEVEL) return (ui_tour_rule(id) >= 0 ? ui_tour_rule(id) : enabled[id]) == 1;
         if (ui_tour_rule(id) >= 0) return ui_tour_rule(id);
         if (id == VP_NO_ROUND_RESTARTS && vp_online_rules()) return 1; /* (an online battle: a respawn, the same everywhere) */
     }

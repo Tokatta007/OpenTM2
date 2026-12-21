@@ -97,6 +97,11 @@ void vp_ModelEmit(CPU *c)
                 static uint32_t far_copies = 1;
                 if (far_copies == 1) far_copies = port_sym("portFarSprites");
                 if (!bad && prims == mesh + 0x30 && far_copies && mesh - far_copies < 0x40000u) prims = 0;
+                /* (Paris's church roof, hidden from below: two copies of its meshes' headers, the primitives the nave's own.
+                 * Taken for damaged until 2026-12-21: a roof missing, and the log's lines) */
+                static uint32_t roof = 1;
+                if (roof == 1) roof = port_sym("portHiddenRoof");
+                if (!bad && roof && mesh - roof < 0x58u) prims = 0;
                 if (!bad && mesh - 0x80CFC000u < 0x1000u && prims - 0x80CFC000u < 0x1000u && prims > mesh) prims = 0;
                 if (!bad && prims && prims != mesh + 0x2C && prims != mesh + 0x58) {
                     static int told;

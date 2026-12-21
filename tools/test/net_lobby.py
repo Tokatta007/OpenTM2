@@ -63,6 +63,19 @@ def one(secs, script, pad):
         extra['music'] = [l.strip() for l in os.environ['NET_MUSIC'].split(';')]
     if os.environ.get('NET_VIDEO'):  # (other [video] lines: NET_VIDEO="textures = playstation;...")
         extra['ini'] = list(extra.get('ini', ())) + [l.strip() for l in os.environ['NET_VIDEO'].split(';')]
+    if os.environ.get('NET_SAVE'):  # (a tournament save in slot 1, and the test player's own online id, which the save asks for:
+        # --machine-env K:NET_SAVE=file on every machine, the host's with TM2PC_TEST_TOUR_LOAD=1; written as the run ends)
+        keep, restore = Path(os.environ['NET_SAVE']), cb.restore
+        if keep.exists():
+            for part in keep.read_text(encoding='utf-8').split('[')[1:]:
+                extra['CBTest'][part.split(']')[0]] = [l for l in part.splitlines() if ' = ' in l]
+
+        def kept():
+            text = (cb.DEV / 'profiles' / 'CBTest.ini').read_text(encoding='utf-8')
+            keep.write_text(''.join('[%s]%s\n' % (n, text.split('[%s]' % n, 1)[1].split('\n[', 1)[0])
+                                    for n in ('save1', 'online') if '[%s]' % n in text), encoding='utf-8')
+            restore()
+        cb.restore = kept
     print(cb.run('tm2pc-hooks.exe', os.environ['NET_NAME'], 'b', secs, os.environ.get('NET_SHOTS', '5000v'), env, extra))  # (NET_SHOTS: other shots)
 
 

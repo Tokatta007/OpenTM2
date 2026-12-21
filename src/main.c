@@ -442,14 +442,28 @@ void rt_pace_vblank(void)
 }
 /* the wait to the next VBlank's time (also an extra frame's: the kill cam's slow shot, vplus/interp.c, so the VBlanks
  * after it are not hurried to catch up and shown in the same refresh) */
+static double pace_next;
+/* (net/game_tm2.c) a step held for the other machines, `secs`: the VBlanks' times that much later. Without it the pacing took
+ * the hold for its own lateness and ran the next VBlanks with no wait, so the next step came early and was held again: every
+ * step's spare time went into the hold, where no in-between picture is drawn, for as long as the lateness stayed under the
+ * 250 ms below (Noopy's 2026-12-21, and nineteen battles in the players' logs: 20-40 pictures a second, then suddenly 60) */
+void rt_pace_held(double secs)
+{
+    static int off = -1; /* (tests: as before) */
+    if (off < 0) off = getenv("TM2PC_NET_NO_PACE_HOLD") != NULL;
+    if (!off && pace_next != 0 && secs > 0) pace_next += secs;
+}
 void rt_pace_wait(void)
 {
-    static double next;
+#define next pace_next
     static int slow = -1; /* tests (TM2PC_TEST_SLOW_MS=N): N ms more work each VBlank, a slower PC (over 16: under 60 FPS) */
     if (slow < 0) slow = getenv("TM2PC_TEST_SLOW_MS") ? atoi(getenv("TM2PC_TEST_SLOW_MS")) : 0;
 #ifdef _WIN32
     if (slow) Sleep((DWORD)slow);
 #endif
+    static long long hitch_at = -1, hitch_ms; /* tests (TM2PC_TEST_HITCH=V,ms): one VBlank that much later (a hitch) */
+    if (hitch_at < 0 && (!getenv("TM2PC_TEST_HITCH") || sscanf(getenv("TM2PC_TEST_HITCH"), "%lld,%lld", &hitch_at, &hitch_ms) != 2)) hitch_at = 0;
+    if (hitch_at && M.vblanks == (uint64_t)hitch_at) SDL_Delay((Uint32)hitch_ms);
     double t = now_seconds();
     if (next == 0 || t - next > 0.25)
         next = t;
@@ -463,6 +477,7 @@ void rt_pace_wait(void)
         if (next - t > 0.002) SDL_DelayNS(1000000); /* (v1.1.13 had none here: a whole core, busy waiting) */
 #endif
     }
+#undef next
 }
 
 static int load_tape(const char *path)

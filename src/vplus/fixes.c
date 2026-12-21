@@ -332,6 +332,13 @@ void vp_LevelStart(CPU *c)
         if (mode == 2) mem_w8(c, SETTINGS_BLOCK + 21, (uint8_t)lives);
         if (M.trace) fprintf(stderr, "vplus: lives per level: %d\n", lives);
     }
+    int ui_tour_saved_lives(void); /* ui/options.c: a loaded save's (lives per tournament) */
+    int kept = ui_tour_saved_lives();
+    if (kept > 0 && (mode == 1 || mode == 2)) {
+        mem_w8(c, SETTINGS_BLOCK + 20, (uint8_t)kept);
+        if (mode == 2) mem_w8(c, SETTINGS_BLOCK + 21, (uint8_t)kept);
+        fprintf(stderr, "tournament: the save's lives: %d\n", kept);
+    }
     /* the opponents drawn from the game's random numbers, whose seed started the same at each launch: the first tournament
      * (or save) always met the same drivers in the same order (Shuriken8147's report). A new seed, offline only (online the
      * match's, the same on every machine; tests: TM2PC_SEED seeds SDL's) */
@@ -594,6 +601,17 @@ static void spawn_remember(int32_t x, int32_t y)
     spawn_recent[k][1] = y;
     spawn_recent_at[k] = vp_gv() ? vp_gv() : 1;
 }
+/* ground under a route node (the arena's piece there may have fallen: Antarctica's ice. Oaf's 2026-12-21: a car back in over
+ * the ocean, on a node whose ice was gone) */
+static int node_ground(int i)
+{
+    CPU *c = &M.cpu;
+    const uint32_t q = 0x80DF6C40u; /* (the port's scratch: x, y, z of the probe) */
+    int32_t x, y, z = (int16_t)mem_r16(c, ROUTE_NODES + 24u * (uint32_t)i + 8);
+    node_xy(i, &x, &y);
+    mem_w32(c, q, (uint32_t)x), mem_w32(c, q + 4, (uint32_t)y), mem_w32(c, q + 8, (uint32_t)(z + 256));
+    return (int)guest_call(GA(0x800EF340u), q, 0, 0, 0) >= z - 160; /* worldGroundHeightAt */
+}
 void F_800F636C_orig(CPU *c);
 void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
 {
@@ -632,7 +650,14 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
     if (getenv("TM2PC_SPAWN_TRACE")) fprintf(stderr, "spawn: node %d nearest car %.0f (vblank %llu)\n", id, sqrt((double)nearest_car2(x, y)),
                                              (unsigned long long)vp_gv());
     int64_t game_d = nearest_car2(x, y);
-    if (game_d >= clear2) { spawn_remember(x, y); return; } /* the game's pick is clear */
+    int game_ground = node_ground(id);
+    if (getenv("TM2PC_SPAWN_TRACE")) {
+        fprintf(stderr, "spawn: ground under node %d: %d; none under:", id, game_ground);
+        for (int i = 0; i < n; i++) if (!node_ground(i)) fprintf(stderr, " %d", i);
+        fprintf(stderr, "\n");
+    }
+    if (game_d >= clear2 && game_ground) { spawn_remember(x, y); return; } /* the game's pick is clear */
+    if (!game_ground) game_d = -1; /* (its ground gone: any other place) */
     /* the clearest start point not taken */
     int best = -1, best_k = -1;
     int64_t best_d = -1;
@@ -642,7 +667,7 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
         if (s < 0 || s >= n) continue;
         node_xy(s, &x, &y);
         int64_t d = nearest_car2(x, y);
-        if (d > best_d) { best_d = d; best = s; best_k = k; }
+        if (d > best_d && node_ground(s)) { best_d = d; best = s; best_k = k; }
     }
     if (best >= 0 && best_d >= clear2) {
         mem_w8(c, START_TAKEN + (uint32_t)best_k, 1);
@@ -673,7 +698,7 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
                 if (pass == 0 && level < 8) continue;
                 node_xy(i, &x, &y);
                 int64_t d = nearest_car2(x, y);
-                if (d > best_d) { best_d = d; best = i; }
+                if (d > best_d && node_ground(i)) { best_d = d; best = i; }
             }
         /* (no clearer place than the game's own: keep it. Every node taken (Suicide Swamp's 8 are its 8 start points),
          * the clearest was another car's too, the same one for every car: the humans placed again after the computer
@@ -2859,6 +2884,8 @@ static void place_away(uint32_t rec, int self)
         int n = (int16_t)mem_r16(&M.cpu, list + 2u * (uint32_t)e);
         double nx = (int32_t)mem_r32(&M.cpu, nodes + 24u * (uint32_t)n), ny = (int32_t)mem_r32(&M.cpu, nodes + 24u * (uint32_t)n + 4);
         double nearest = 1e18;
+        near_d[e] = -1;
+        if (!node_ground(n)) continue; /* (the arena's piece there fallen) */
         for (int k = 0; k < humans + ais && (k < humans || k - humans < cars_ai_max()); k++) {
             uint32_t r = k < humans ? HUMAN_REC(k) : AI_REC(k - humans), pos = r + (k < humans ? 0x6FCu : 0x73Cu);
             if (k == self || mem_r8(&M.cpu, r + (k < humans ? 0x9Cu : 0x6Cu))) continue; /* itself, or a wreck */

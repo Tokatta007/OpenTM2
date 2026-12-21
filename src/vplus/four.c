@@ -1094,9 +1094,11 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
         mem_w32(c, GA(0x80180A6Cu), radar);
         mem_w32(c, GA(0x80180A70u), list);
         /* except: Select + Left turns the radar on and off (the game's radar key, +0xDA); Select + Down the next HUD
-         * style (TM2 Icon, TM2 List, TM:Black, TM:2012; the weapon list key, +0xDB), kept */
+         * style (TM2 Icon, TM2 List, TM:Black, TM:2012; the weapon list key, +0xDB), kept. Online, not in a step run again
+         * (each replayed the press: a style or several skipped, and whichever it ended on saved: Noopy's 2026-12-21); the two
+         * flags stay this machine's across a batch (net/rb_state.c) and the host's state (net/game_tm2.c) */
         static uint8_t radar_held[4], list_held[4];
-        if (who >= 0 && who < 4 && !mem_r8(c, car + 0xA7) && !mem_r8(c, car + 0x9C)) {
+        if (!again && who >= 0 && who < 4 && !mem_r8(c, car + 0xA7) && !mem_r8(c, car + 0x9C)) {
             uint8_t rk = mem_r8(c, car + 0xDA), lk = mem_r8(c, car + 0xDB);
             if (rk && !radar_held[who])
                 mem_w8(c, GA(0x80180A6Cu) + (uint32_t)who, (uint8_t)!mem_r8(c, GA(0x80180A6Cu) + (uint32_t)who)); /* hudRadarVisible */
@@ -1107,7 +1109,7 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
                 if (i % 4 < 2) h->full_weapons = i % 4;
                 mem_w8(c, GA(0x80180A70u) + (uint32_t)who, (uint8_t)(i % 4 == 1)); /* hudWeaponListVisible */
                 if (profile_hud_owner(who)[0]) profile_hud_save(who);
-                fprintf(stderr, "hud: player %d style %d\n", who + 1, i % 4);
+                fprintf(stderr, "hud: player %d style %d (VBlank %llu)\n", who + 1, i % 4, (unsigned long long)M.vblanks);
             }
             radar_held[who] = rk;
             list_held[who] = lk;

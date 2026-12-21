@@ -101,6 +101,9 @@ static void keep_init(void)
      * batch, not the loaded state's (vplus/four.c, mirrors_rear_pair) */
     rbs_live(mem_direct(&M.cpu, GA(0x801809DCu), 4), 4); /* rtRearViewActive */
     rbs_live(mem_direct(&M.cpu, GA(0x801809E0u), 4), 4); /* rtRearViewAllowed */
+    /* the radar and the weapon list shown, each player's (hudRadarVisible, hudWeaponListVisible: keys of their own too) */
+    rbs_live(mem_direct(&M.cpu, GA(0x80180A6Cu), 4), 4);
+    rbs_live(mem_direct(&M.cpu, GA(0x80180A70u), 4), 4);
     /* the sound repeat throttle (soundThrottleLastTime, soundThrottleLastGap), not in the table's
      * snapshot ("the sound side"), but it is the state: Paris's sink zones (the fountain, carParisSinkZonesUpdate) call it
      * once, and a second time (a second rand()) when its first answer is no, so its words decide the game's seed. Left out,

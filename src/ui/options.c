@@ -2815,11 +2815,18 @@ static int net_tour_load_level(void) { return net_tour_save_loaded() ? net_tour_
  * host's): lives per level, modern tournament lives, no round restarts. Kept as 8 | a bit each (tour_rule_ids' order) */
 static const VpChangeId tour_rule_ids[3] = {VP_LIVES_PER_LEVEL, VP_COOP_SPECTATE, VP_NO_ROUND_RESTARTS};
 static int tour_local_rules; /* a loaded save's (8 | bits), 0 none: this machine's own settings (the Tournament Rules page's) */
+/* one rule's value in the word: the lives (0 per run, 1 per level, 2 per tournament) are bits 0 and 4 */
+static int tour_rule_of(int r, int k) { return k == 0 ? (r & 16 ? 2 : r & 1) : r >> k & 1; }
+static int tour_rule_with(int r, int k, int v)
+{
+    if (k == 0) return (r & ~17) | (v == 2 ? 16 : v == 1);
+    return v ? r | 1 << k : r & ~(1 << k);
+}
 static int tour_rules_mine(void)
 {
     int r = 8;
-    for (int k = 0; k < 3; k++) r |= (vp_value(tour_rule_ids[k]) != 0) << k;
-    return r;
+    for (int k = 1; k < 3; k++) r |= (vp_value(tour_rule_ids[k]) != 0) << k;
+    return tour_rule_with(r, 0, vp_value(VP_LIVES_PER_LEVEL));
 }
 static int net_rules_match; /* online: the match's, set as it starts: the same on every machine until it ends, whatever
                              * changes meanwhile (a new host with its own saves and settings) */
@@ -2837,8 +2844,18 @@ int ui_tour_rule(int id) /* vplus.c: a tournament's rule now (-1: not a tourname
     if (mode != 1 && mode != 2 && !tour_custom_on()) return -1;
     int r = netplay_in_match() ? net_rules_now() : tour_local_rules;
     for (int k = 0; k < 3; k++)
-        if (tour_rule_ids[k] == id && (r & 8)) return r >> k & 1;
+        if (tour_rule_ids[k] == id && (r & 8)) return tour_rule_of(r, k);
     return -1;
+}
+/* fixes.c, at a tournament level's start: the lives a loaded save kept (lives per tournament), once; 0 none */
+static int tour_saved_lives;
+int ui_tour_saved_lives(void) { int n = tour_saved_lives; tour_saved_lives = 0; return n; }
+/* a tournament lost: from the level's start again only with lives per level (the user's 2026-12-21: per run and per
+ * tournament, only QUIT; a save goes on from where it was made) */
+static int tour_no_restart(void)
+{
+    int tour_custom_on(void);
+    return !tour_custom_on() && !vp_on(VP_LIVES_PER_LEVEL);
 }
 static struct { int game, room, mods, ping, hide_private, sort; } net_filter = {0, 0, 0, 0, 0, 0}; /* game: the mode filter's */
 typedef struct {
@@ -3002,7 +3019,7 @@ static int get_net_server(int a)
     case NS_LAG: return net_server.lag_wait;
     case NS_SPEC: return net_server.spec_slots;
     case NS_COOP_RANKED: return net_server.coop_ranked;
-    case NS_TOUR_RULE0: case NS_TOUR_RULE1: case NS_TOUR_RULE2: return net_rules_now() >> (a - NS_TOUR_RULE0) & 1;
+    case NS_TOUR_RULE0: case NS_TOUR_RULE1: case NS_TOUR_RULE2: return tour_rule_of(net_rules_now(), a - NS_TOUR_RULE0);
     case NS_TOUR_LOAD: return net_tour_slot;
     case NS_TOUR_MODE: return net_tour_custom ? 2 : net_tour_loading;
     case NS_SLOTS: { int x[3]; net_slots_get(x); return x[0] + x[1] + x[2] - 2; }
@@ -3042,11 +3059,9 @@ static void set_net_server(int a, int v)
     case NS_LAG: net_server.lag_wait = v; break;
     case NS_SPEC: net_server.spec_slots = v; break;
     case NS_COOP_RANKED: net_server.coop_ranked = v; break;
-    case NS_TOUR_RULE0: case NS_TOUR_RULE1: case NS_TOUR_RULE2: {
-        int bit = 1 << (a - NS_TOUR_RULE0);
-        net_server.tour_rules = v ? net_rules_now() | bit : net_rules_now() & ~bit;
+    case NS_TOUR_RULE0: case NS_TOUR_RULE1: case NS_TOUR_RULE2:
+        net_server.tour_rules = tour_rule_with(net_rules_now(), a - NS_TOUR_RULE0, v);
         break;
-    }
     case NS_TOUR_LOAD: /* (a save: its difficulty too) */
         net_tour_slot = v;
         if (net_tour_save_loaded()) net_server.tour_difficulty = net_tour_save_loaded()->difficulty % 3;
@@ -3739,7 +3754,7 @@ static void net_take_settings(const NetSettings *s) /* the game of these setting
     net_server.lag_wait = s->lag_wait;
     net_server.spec_slots = SDL_clamp(s->spec_slots, 0, SES_SPECTATORS_MAX);
     net_server.tour_difficulty = s->tour_difficulty;
-    net_server.tour_rules = s->tour_rules & 8 ? s->tour_rules & 15 : 0;
+    net_server.tour_rules = s->tour_rules & 8 ? s->tour_rules & 31 : 0;
     net_server.coop_ranked = s->coop_ranked;
     survival_arena = s->survival_arena;
     survival_boss_pick = s->survival_boss;
@@ -4359,7 +4374,7 @@ static int net_sync(void)
             net_server.bots = s->bots;
             net_server.voice = s->voice;
             net_server.spec_slots = SDL_clamp(s->spec_slots, 0, SES_SPECTATORS_MAX); /* (this machine the host next: as it was) */
-            net_server.tour_rules = s->tour_rules & 8 ? s->tour_rules & 15 : 0; /* (the host's Tournament Rules) */
+            net_server.tour_rules = s->tour_rules & 8 ? s->tour_rules & 31 : 0; /* (the host's Tournament Rules) */
             if (net_host_kill_cam != (s->kill_cam >= 1 && s->kill_cam <= 4 ? s->kill_cam - 1 : -1))
                 fprintf(stderr, "network: the host's kill cam: %d shots\n", s->kill_cam - 1);
             net_host_kill_cam = s->kill_cam >= 1 && s->kill_cam <= 4 ? s->kill_cam - 1 : -1;
@@ -6134,23 +6149,24 @@ static int tour_rules_next; /* the Tournament Rules page's last row: 0 Start (a 
 /* the three Tournament Rules rows: online the host's (NS_TOUR_RULEx), else this machine's settings; a save's shown, locked */
 static void add_tour_rule_rows(const ProfileSave *sv, int online)
 {
-    static const char *const lives_shown[2] = {"PER TOURNAMENT", "PER LEVEL"};
+    static const char *const lives_shown[3] = {"PER RUN", "PER LEVEL", "PER TOURNAMENT"};
     static const char *const desc[3] = {
-        "PER LEVEL: 2 extra lives at the start of every level (3 players: 1, 4 players: 0). PER TOURNAMENT: 3 lives for "
-        "the whole run.",
+        "PER LEVEL: full lives each level. PER RUN: until they are gone; loading resets them. PER TOURNAMENT: saves keep them.",
         "Game over only when every player is out of lives. Off: one death with no lives left is game over.",
         "A player who loses a life comes back on their own; the round doesn't start over."};
     for (int k = 0; k < 3; k++) {
         const char *const *values = k == 0 ? lives_shown : onoff_values;
         const char *name = vp_changes[tour_rule_ids[k]].name;
         if (sv && (sv->rules & 8)) {
-            add_locked(name, "The saved tournament's.", values[sv->rules >> k & 1]);
+            static char kept[64];
+            snprintf(kept, sizeof kept, "The saved tournament's: %d extra %s left.", sv->lives - 1, sv->lives == 2 ? "life" : "lives");
+            add_locked(name, k == 0 && sv->lives ? kept : "The saved tournament's.", values[tour_rule_of(sv->rules, k)]);
         } else if (k == 1 && !online && play_players < 2) {
             add_locked(name, "With 2 or more players.", values[vp_value(tour_rule_ids[k]) != 0]); /* (one player: no others) */
         } else if (online) {
-            add_choice(name, desc[k], get_net_server, set_net_server, NS_TOUR_RULE0 + k, values, 2);
+            add_choice(name, desc[k], get_net_server, set_net_server, NS_TOUR_RULE0 + k, values, k == 0 ? 3 : 2);
         } else {
-            add_choice(name, desc[k], get_change, set_change, tour_rule_ids[k], values, 2);
+            add_choice(name, desc[k], get_change, set_change, tour_rule_ids[k], values, k == 0 ? 3 : 2);
         }
     }
 }
@@ -12055,7 +12071,8 @@ static int run(PageId start)
                                                     saving.online ? (const unsigned char (*)[8])saving.ids : NULL);
                     profile_set_tournament_save_skins(r->arg, (const char (*)[40])saving.skins);
                     profile_set_tournament_save_rules(r->arg, saving.online ? net_rules_now()
-                                                      : tour_local_rules & 8 ? tour_local_rules : tour_rules_mine());
+                                                      : tour_local_rules & 8 ? tour_local_rules : tour_rules_mine(),
+                                                      mem_r8(&M.cpu, GA(0x8016475Cu) + 20)); /* (the lives left) */
                     saving.saved = r->arg + 1;
                     fprintf(stderr, "tournament: saved in slot %d (level %d)\n", r->arg + 1, saving.level);
                     menu_sound(1);
@@ -13667,7 +13684,7 @@ int ui_tour_lives(int p) /* fixes.c, at a stage's start: a player's lives (0: no
         return vp_versus_duelist(p) ? 1 : 1 + (battle_tour()->versus_lives > 0 ? battle_tour()->versus_lives : 0);
     if (p > 3) return 0;
     if (trun.duel || trun.versus) return 1; /* the final battle: one life each */
-    return vp_on(VP_LIVES_PER_LEVEL) ? tour_start_lives() : trun.lives[p] > 0 ? trun.lives[p] : 1;
+    return vp_on(VP_LIVES_PER_LEVEL) /* (1: at every stage) */ ? tour_start_lives() : trun.lives[p] > 0 ? trun.lives[p] : 1;
 }
 static void tour_stage_setup(void)
 {
@@ -14745,11 +14762,12 @@ static uint32_t local_play_from(int two_menu)
         }
     }
     /* the Tournament Rules: a loaded save's (one from before them: the player's own, as a new one's) */
+    tour_saved_lives = r >= LOCAL_LOAD && r < LOCAL_LOAD + PROFILE_SAVES && (loaded.rules & 16) ? loaded.lives : 0;
     tour_local_rules = r >= LOCAL_LOAD && r < LOCAL_LOAD + PROFILE_SAVES && (loaded.rules & 8) ? loaded.rules : 0;
     { /* (the log: which rules, and whose) */
         int rules = tour_local_rules ? tour_local_rules : tour_rules_mine();
         fprintf(stderr, "tournament rules: %s, lives per %s, modern lives %s, round restarts %s\n", tour_local_rules ? "the save's" : "this machine's",
-                rules & 1 ? "level" : "tournament", rules & 2 ? "on" : "off", rules & 4 ? "off" : "on");
+                rules & 16 ? "tournament" : rules & 1 ? "level" : "run", rules & 2 ? "on" : "off", rules & 4 ? "off" : "on");
     }
     if (r == LOCAL_PASSWORD) { /* as a save of that level: 1 player, its car, this difficulty */
         loaded.used = 1;
@@ -15233,6 +15251,8 @@ static void net_play(CPU *c, int resume)
                 guest_call(GA(0x801378E8u), S, 0, 0, 0);
                 guest_call(GA(0x80137820u), S, 0, 6, 0);
                 guest_call(GA(0x80137820u), S, 1, 6, 0);
+                tour_saved_lives = net_tour_save_loaded() && (net_tour_save_loaded()->rules & 16) ? net_tour_save_loaded()->lives : 0; /* (the
+                                                                         * host's save's: the others' come with its state) */
                 mem_w8(&M.cpu, S + 36, (uint8_t)(net_match_level >= 5 && net_match_difficulty == 0 ? 1 : net_match_difficulty)); /*
                                                                          * (the host's; a save's from level 5: as a password's) */
                 int8_t cars[14];
@@ -18700,7 +18720,7 @@ static void net_tour_save(void) /* (host) SAVE between levels: the next level, e
         profile_set_tournament_save_who(slot, saving.level, saving.players, saving.cars, saving.difficulty, 1,
                                         (const char (*)[32])saving.who, (const unsigned char (*)[8])saving.ids);
         profile_set_tournament_save_skins(slot, (const char (*)[40])saving.skins);
-        profile_set_tournament_save_rules(slot, net_rules_now());
+        profile_set_tournament_save_rules(slot, net_rules_now(), mem_r8(&M.cpu, S + 20));
         saving.saved = slot + 1;
     } else run(PAGE_LOAD);
     saving.active = 0;
@@ -18734,7 +18754,9 @@ static int net_tour_choose(int level, int kind)
                 menu_items_y = kind ? 140 : 172;
                 tmenu_poll = tour_wait_poll;
                 tmenu_inert = -1;
-                choice = tournament_menu(kind ? "GAME OVER" : "", kind ? lost : won, 2);
+                int none = kind && tour_no_restart();
+                choice = tournament_menu(kind ? "GAME OVER" : "", kind ? lost + none : won, 2 - none);
+                if (choice == 0 && none) choice = 1;
                 tmenu_poll = NULL;
                 menu_items_y = 140;
                 menu_keep_frame = 1;
@@ -18753,7 +18775,9 @@ static int net_tour_choose(int level, int kind)
                 int can_save = !kind && !net_custom_coop() && profile_signed_in() && play_players <= PROFILE_SAVE_PLAYERS; /* (in the host's profile) */
                 menu_items_y = kind ? 140 : 172;
                 menu_note_y = 100;
-                int pick = tournament_menu(kind ? "GAME OVER" : "", kind ? lost : can_save ? won_save : won, can_save ? 3 : 2);
+                int none = kind && tour_no_restart();
+                int pick = tournament_menu(kind ? "GAME OVER" : "", kind ? lost + none : can_save ? won_save : won, can_save ? 3 : 2 - none);
+                if (pick == 0 && none) pick = 1;
                 menu_items_y = 140;
                 menu_note_y = 205;
                 static int test_saved; /* tests: TM2PC_TEST_TOUR_SAVE, each level's SAVE taken by itself (once a level) */
@@ -18881,7 +18905,8 @@ static void tournament_after(CPU *c, uint32_t next, int mode, int level)
     }
     if (runner_result == RUNNER_LOST && next == TITLE_SCREEN) {
         static const char *const items[2] = {"RESTART", "QUIT"};
-        if (tournament_menu("GAME OVER", items, 2) == 0) {
+        int none = tour_no_restart();
+        if (tournament_menu("GAME OVER", items + none, 2 - none) == 0 && !none) {
             tournament_restart(level, mode);
             c->r[2] = NEXT_LEVEL_SCREEN;
             fprintf(stderr, "tournament: restart level %d\n", level);

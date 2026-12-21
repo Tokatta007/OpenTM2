@@ -191,6 +191,7 @@ void menu_fiber_yield(void);
 /* (ui/options.c) a replay paused: the game's clock held (no VBlank or timer interrupt for it): the game's own counters (its
  * VBlank count) went on through the pause, and the replay's frames after it unlike the recording's */
 int rt_game_held;
+uint64_t net_held_ns; /* net/game_tm2.c: the time a step was held for the other machines, for the battle speed's log below */
 void rt_vblank(void)
 {
     if (menu_fiber_inside()) { menu_fiber_yield(); return; } /* (a page's wait for a VBlank: the game's own VBlank runs it) */
@@ -240,22 +241,22 @@ void rt_vblank(void)
     {
         extern unsigned gpu_shown; /* runtime/gpu_psyz.c: the pictures shown */
         int feats_in_battle(void);
-        static uint64_t s_at, s_game, s_dma, s_gpu, s_port, s_pace;
+        static uint64_t s_held, s_at, s_game, s_dma, s_gpu, s_port, s_pace;
         static unsigned s_v, s_shown, s_told;
         static int s_all = -1, s_first = 1;
         if (s_all < 0) s_all = getenv("TM2PC_SLOW_LOG") != NULL;
         if (!feats_in_battle()) s_first = 1;
         if (!feats_in_battle() || rt_game_held || !last_ns || now - last_ns > 1000000000ull) s_at = 0; /* (a load: again) */
-        else if (!s_at) s_at = now, s_game = s_dma = s_gpu = s_port = s_pace = 0, s_v = 0, s_shown = gpu_shown;
+        else if (!s_at) s_at = now, net_held_ns = 0, s_held = s_game = s_dma = s_gpu = s_port = s_pace = 0, s_v = 0, s_shown = gpu_shown;
         else {
-            s_v++, s_game += t0 - last_ns, s_dma += gpu_dma_ns, s_gpu += t1 - t0, s_port += t2 - t1, s_pace += t3 - t2;
+            s_v++, s_held += net_held_ns, net_held_ns = 0, s_game += t0 - last_ns, s_dma += gpu_dma_ns, s_gpu += t1 - t0, s_port += t2 - t1, s_pace += t3 - t2;
             if (now - s_at >= 10000000000ull) {
                 double secs = (now - s_at) / 1e9, per = 1e6 * s_v;
                 if (s_all || s_first || (s_v / secs < 57.0 && s_told++ < 12)) {
                     s_first = 0;
                     fprintf(stderr, "battle speed: %.1f VBlanks and %.1f pictures a second (each VBlank: the game %.1f ms, drawing lists %.1f "
-                            "of it, the GPU's VBlank %.1f, the port's %.1f, pacing %.1f)\n", s_v / secs, (gpu_shown - s_shown) / secs,
-                            s_game / per, s_dma / per, s_gpu / per, s_port / per, s_pace / per);
+                            "of it, held for the others online %.1f of it, the GPU's VBlank %.1f, the port's %.1f, pacing %.1f)\n", s_v / secs, (gpu_shown - s_shown) / secs,
+                            s_game / per, s_dma / per, s_held / per, s_gpu / per, s_port / per, s_pace / per);
                 }
                 s_at = 0;
             }
