@@ -110,6 +110,14 @@ static const int32_t spots[13][SPOTS_MAX][3] = {
 };
 static const int spot_count[13] = {0, 8, 5, 8, 8, 8, 8, 8, 8, 0, 0, 8, 8};
 
+/* a spot under a low ceiling: its box (and who holds it) only this high, not 600, so nobody holds it from above
+ * (Amazonia's tunnel: floor -600, roof -200, the lava at 0; the user's 2026-12-20) */
+int hill_spot_height(int arena, int i)
+{
+    if (arena == 4 && i == 6) return 390;
+    return 600;
+}
+
 int hill_spots(int arena, const int32_t (**xyz)[3])
 {
     if (arena < 1 || arena > 12 || !spot_count[arena]) return 0;

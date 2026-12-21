@@ -666,7 +666,7 @@ static void wm_hill_one(const WmView *v, float k, int which)
     uint8_t rgb[3];
     if (!vp_hill_mark(which, &hx, &hy, &hz, &half, rgb)) return;
     const int c[3] = {rgb[0], rgb[1], rgb[2]};
-    const double H = 600;
+    const double H = vp_hill_height(which);
     double cx[8], cy[8], cz[8];
     for (int i = 0; i < 8; i++) {
         cx[i] = hx + ((i & 1) ? half : -half);

@@ -7460,6 +7460,7 @@ void vp_RadarPlotCar(CPU *c) /* hudRadarPlotCar(type, pos, angle, view) */
  * firing as ever at their targets. */
 #define HILL_RADIUS 700
 int hill_spots(int arena, const int32_t (**xyz)[3]); /* vplus/hill_spots.c: the arena's chosen spots (their count) */
+int hill_spot_height(int arena, int i); /* (its box's height: 600, less under a low ceiling) */
 static int hill_spot_of[HILLS_MAX]; /* the chosen spot each hill is on (-1: a route point) */
 static uint64_t hill_moved, hill_tick;
 static int hill_near(int h, int32_t x, int32_t y) /* another hill (or this one's last spot) too near for a new one */
@@ -7504,6 +7505,7 @@ static void hill_place(int h)
         hill_x[0] = (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x6FC);
         hill_y[0] = (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x700);
         hill_z[0] = (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x704);
+        hill_spot_of[0] = -1;
     }
     if (getenv("TM2PC_HILL_SPOT") && h == 0 && spots > 0) { /* tests: hill 1 on this chosen spot (its index) */
         int i = atoi(getenv("TM2PC_HILL_SPOT")) % spots;
@@ -7545,6 +7547,11 @@ static int slot_side(int slot) /* a car's side: its team, or (no teams) itself *
     int t = vp_team_of_slot(slot);
     return t >= 0 ? 100 + t : slot;
 }
+int vp_hill_height(int h) /* hill h's box height: 600, less on a spot under a low ceiling */
+{
+    return h >= 0 && h < HILLS_MAX && hill_spot_of[h] >= 0
+               ? hill_spot_height(mem_r8(&M.cpu, GA(0x8016475Cu) + 24), hill_spot_of[h]) : 600;
+}
 static int on_hill(int h, int slot)
 {
     double x, y;
@@ -7554,7 +7561,7 @@ static int on_hill(int h, int slot)
      * street below a roof's hill) held it (the user's 2026-11-17) */
     int hu = slot_human(slot), k = slot_ai(slot);
     double z = (int32_t)mem_r32(&M.cpu, (hu >= 0 ? HUMAN_REC(hu) + 0x6FC : AI_REC(k < 0 ? 0 : k) + 0x73C) + 8);
-    return z >= hill_z[h] - 200 && z <= hill_z[h] + 600;
+    return z >= hill_z[h] - 200 && z <= hill_z[h] + vp_hill_height(h);
 }
 static void hill_tour(void) /* tests: TM2PC_TOUR="x,y,z;x,y,z;...", player 1 moved to each in turn (150 VBlanks apart) */
 {
