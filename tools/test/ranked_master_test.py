@@ -220,6 +220,23 @@ try:
     flags = (WORK / 'tm2_flags.log').read_text(encoding='utf-8') if (WORK / 'tm2_flags.log').exists() else ''
     after = json.loads((WORK / 'tm2_ranked.json').read_text(encoding='utf-8'))['totals']['matches']
     check('impossible numbers: refused and flagged', 'impossible numbers' in flags and after == before + 15)
+    # 11. the live counts: a player's server (Alpha hosting, Bravo in it), a dedicated server Charlie is on and an empty
+    # one, each dedicated with a profile of its own (not a player): 2 servers open, 3 players
+    def listing(players, pool):
+        b = bytearray(400)
+        b[98], b[397] = players, pool
+        return bytes(b)
+    hosts = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(3)]
+    for s, (who, players, pool) in zip(hosts, ((0, 2, 0), (3, 1, 1), (4, 0, 2))):
+        s.sendto(bytes([CH, 1]) + listing(players, pool), ('127.0.0.1', PORT))
+        send(s, who, ID, names[who].encode().ljust(24, b'\0') + bytes([1, 0]))
+    for who, host in ((1, hosts[0]), (2, hosts[1])):  # (in a server: the host's address, 16 bytes, and the port)
+        send(sock, who, ID, names[who].encode().ljust(24, b'\0') + bytes([2]) + b'127.0.0.1'.ljust(16, b'\0') +
+             struct.pack('<H', host.getsockname()[1]) + bytes([0]))
+    time.sleep(1.5)
+    live = json.loads((WORK / 'tm2_ranked.json').read_text(encoding='utf-8'))['live']
+    check('live: the empty dedicated server left out, dedicated profiles no players: %s' % live,
+          live == {'players_online': 3, 'servers_open': 2, 'players_in_servers': 3})
     # 10. v1.1.14 and before: key bytes 4-6 a count each machine keeps itself (machines that joined at different times
     # differ there): one match; and a Deathmatch score below 0 (more suicides than kills): 0, not refused
     neg = [player(ids[0], 0, 0, 7, 0xFF, 1, 1, 2, 0, 300), player(ids[1], 1, 1, 8, 0xFF, 2, 0, 0xFFFE, 1, 50),

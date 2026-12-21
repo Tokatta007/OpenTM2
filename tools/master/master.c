@@ -62,6 +62,13 @@ static void listing_name(const char *addr, uint16_t port, char *out, int size) /
     Machine *h = find(addr, port, 0, now_ms());
     if (h && h->listing_len >= 8 + 32 && now_ms() - h->registered <= MASTER_EXPIRE_MS) snprintf(out, (size_t)size, "%.31s", (const char *)h->listing + 8); /* (magic, build, name) */
 }
+static int listing_use(const char *addr, uint16_t port) /* (accounts.c: a dedicated server or a player's; the listing's bytes: lobby.c put_listing) */
+{
+    Machine *h = find(addr, port, 0, now_ms());
+    if (!h || h->listing_len < 104 || now_ms() - h->registered > MASTER_EXPIRE_MS) return 0;
+    if (h->listing_len >= 398 && h->listing[397]) return h->listing[397] == 2 ? 2 : 1; /* (the shared pool's) */
+    return h->listing[98] ? 0 : 2; /* (no players at all: a dedicated server outside the pool) */
+}
 
 /* tm2_servers.json (beside the data file, every SERVERS_EVERY_MS): the servers listed now, read from their listings
  * (src/net/lobby.c put_listing), for the Discord channel (deploy/discord_servers.py). Never their addresses. Not one of
@@ -124,7 +131,7 @@ int main(int argc, char **argv)
     fprintf(stderr, "master: listening on UDP %u\n", (unsigned)port);
     setvbuf(stderr, NULL, _IONBF, 0);
     const char *db = argc > 2 ? argv[2] : "tm2_master.db";
-    accounts_load(db, listing_name);
+    accounts_load(db, listing_name, listing_use);
     { /* the ranked stats (v1.1.0): their database beside the accounts' */
         char rdb[1100];
         snprintf(rdb, sizeof rdb, "%s", db);
