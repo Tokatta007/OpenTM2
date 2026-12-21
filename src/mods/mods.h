@@ -74,6 +74,8 @@ int mods_cpu_skins(void);
 void mods_set_cpu_skins(int on);
 int mods_skin_portraits(void); /* car select shows a skin's own driver portrait */
 void mods_set_skin_portraits(int on);
+int mods_skins_original(void); /* other players' skins drawn as their original cars, on this PC only (vplus/skin_original.c) */
+void mods_set_skins_original(int on);
 /* Online: a server's mods are on and every other mod is off while it is set (uids: 32 hex digits each, and each one's
  * fingerprint: exactly that version; count of them); NULL clears it (back to Options > Mods). */
 void mods_online_set(const char (*uids)[40], const unsigned long long *fingerprints, int count);

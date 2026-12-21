@@ -1401,6 +1401,8 @@ static int get_cpu_characters(int a) { (void)a; return mods_cpu_characters(); }
 static void set_cpu_characters(int a, int v) { (void)a; mods_set_cpu_characters(v); }
 static int get_cpu_skins(int a) { (void)a; return mods_cpu_skins(); }
 static void set_cpu_skins(int a, int v) { (void)a; mods_set_cpu_skins(v); }
+static int get_skins_original(int a) { (void)a; return mods_skins_original(); }
+static void set_skins_original(int a, int v) { (void)a; mods_set_skins_original(v); }
 static int get_skin_portraits(int a) { (void)a; return mods_skin_portraits(); }
 static void set_skin_portraits(int a, int v) { (void)a; mods_set_skin_portraits(v); }
 static int get_mod_on(int i) { const Mod *m = mods_get(i); return m && mod_on(m); } /* Options > Mods */
@@ -6327,6 +6329,9 @@ static void build(PageId page)
         rc = add_choice("Skin Portraits", "On: car select shows a skin's own driver portrait. Off: its car's driver.",
                         get_skin_portraits, set_skin_portraits, 0, onoff_values, 2);
         rc->locked = !mods_used();
+        static const char *const other_skins[2] = {"SHOWN", "ORIGINAL CARS"};
+        add_choice("Other Players' Skins", "Original Cars: you see other drivers' skins as the normal car. Only on your screen; your "
+                   "own skin stays.", get_skins_original, set_skins_original, 0, other_skins, 2);
         for (int k = 0; k < 3; k++) {
             int n = 0;
             for (int i = 0; i < mods_count(); i++) n += mods_get(i)->kind == kinds[k];

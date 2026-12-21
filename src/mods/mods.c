@@ -600,8 +600,17 @@ void mods_set_skin_portraits(int on)
     skin_portraits = on;
     settings_save_section("mods");
 }
+static int skins_original; /* other players' skins drawn as their original cars (Noopy's, 2026-12-21; off at first) */
+int mods_skins_original(void) { return skins_original; }
+void mods_set_skins_original(int on)
+{
+    if (skins_original == on) return;
+    skins_original = on;
+    settings_save_section("mods");
+}
 void mods_ini_key(const char *key, const char *val)
 {
+    if (!SDL_strcasecmp(key, "other_skins")) { skins_original = SDL_strcasecmp(val, "original") == 0; return; }
     if (!SDL_strcasecmp(key, "use_mods")) { use_mods = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "random_skins")) { cpu_skins = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "random_characters")) { cpu_characters = SDL_strcasecmp(val, "off") != 0; return; }
@@ -620,6 +629,8 @@ void mods_ini_write(FILE *f)
     fprintf(f, "random_skins = %s\n", cpu_skins ? "on" : "off");
     fprintf(f, "; skin_portraits: car select shows a skin's own driver portrait (if it has one): on or off\n");
     fprintf(f, "skin_portraits = %s\n", skin_portraits ? "on" : "off");
+    fprintf(f, "; other_skins: other players' and computer cars' skins on this PC: shown, or original (their car's own look)\n");
+    fprintf(f, "other_skins = %s\n", skins_original ? "original" : "shown");
     fprintf(f, "; each mod on or off (Options > Mods), by its uid; a mod not listed is on\n");
     for (int i = 0; i < switch_count; i++) {
         const char *name = "";

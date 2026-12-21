@@ -382,6 +382,8 @@ void mod_cars_load(int humans)
     struct { int m; uint32_t tms, tms_n, dmd, dmd_n; } read[16];
     int nread = 0;
     carsel_inplace_drop(); /* (car select's big models' buffers: MOD_FILES is this load's now) */
+    void skin_original_drop(void); /* skin_original.c: its copies too */
+    skin_original_drop();
     uint32_t at = MOD_FILES;
     for (int car = 0; car < humans + opponents && car < 32; car++) {
         int number;

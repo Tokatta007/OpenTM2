@@ -8214,6 +8214,23 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
         fprintf(stderr, "team colors: group %d car %d team %d, %d entries\n", n, car, team, changed);
 }
 
+/* (skin_original.c) a car's own TMS in RAM, in its team's color, as the load colors the game's cars */
+int vp_slot_team(int slot) { return slot_team(slot); }
+void vp_team_car_file(uint32_t buf, int car, int team)
+{
+    if (car < 0 || car > 13 || team < 0 || team >= BATTLE_TEAM_COLORS) return;
+    uint32_t body = buf + 4u * (4u + mem_r32(&M.cpu, buf + 12) + 1u + 5u);
+    uint32_t pblk = body - 12 + mem_r32(&M.cpu, body - 12), pix = pblk + 12;
+    team_split_pixels(car, body, pix, (int)mem_r16(&M.cpu, pblk + 8) * 2, (int)mem_r16(&M.cpu, pblk + 10));
+    for (int i = 0; i < 256; i++) {
+        uint16_t e = mem_r16(&M.cpu, body + 2u * (uint32_t)i);
+        if (axel_eye_entry(car, i)) continue;
+        if (team_paint[car][i >> 3] & (1 << (i & 7))) e = team_recolor(e, team_hue[team], car);
+        else e = team_accent_color(e, i, car, team);
+        mem_w16(&M.cpu, body + 2u * (uint32_t)i, e);
+    }
+}
+
 /* ---- 2 players and computer cars (a Challenge Match) ----
  * The challenge mode with both players (as co-op Survival). The game would
  * end the round when either player is destroyed, and win it only when player

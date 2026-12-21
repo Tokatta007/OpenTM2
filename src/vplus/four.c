@@ -544,6 +544,8 @@ void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the mai
     vp_shim_view(view, 1);
     vp_pickup_view(view, 1);
     vp_shield_view(view, 1);
+    void vp_skins_view(int before); /* (skin_original.c: other players' skins as their original cars) */
+    vp_skins_view(1);
     static int pkt_log = -1;
     if (pkt_log < 0) pkt_log = getenv("TM2PC_PKT_LOG") != NULL;
     uint32_t pkt_from = pkt_log ? mem_r32(c, rec0 + 8) : 0;
@@ -600,6 +602,7 @@ void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the mai
     if (pkt_log) /* tests: the packet space a view's world took, and what was left of its record's */
         fprintf(stderr, "pkt: %llu view %d rec %08X used %u left %d\n", (unsigned long long)M.vblanks, view, rec0,
                 mem_r32(c, rec0 + 8) - pkt_from, (int)(mem_r32(c, rec0 + 0xC) - mem_r32(c, rec0 + 8)));
+    vp_skins_view(0);
     vp_shield_view(view, 0);
     vp_pickup_view(view, 0);
     vp_shim_view(view, 0);
