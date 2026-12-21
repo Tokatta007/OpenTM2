@@ -37,9 +37,9 @@ def plain(text):
     return out
 
 
-def arena(a):
-    if a >= 100:
-        return 'a mod arena'
+def arena(a, name=''):
+    if a >= 100:  # (its name: hosts from v1.1.29)
+        return f'Mod: {plain(name)}' if name.strip() else 'a mod arena'
     return ARENAS[a] if 0 <= a < len(ARENAS) else 'random arenas'
 
 
@@ -47,7 +47,7 @@ def what(s):
     g = s['game']
     if g == 0:
         mode = MODES[s['mode']] if 0 <= s['mode'] < len(MODES) else 'Challenge Match'
-        return f"Challenge Match, {mode} on {arena(s['arena'])}"
+        return f"Challenge Match, {mode} on {arena(s['arena'], s.get('arena_name', ''))}"
     if g == 1:
         t = s['type'].strip().capitalize()  # ("LEVEL 3", "CUSTOM, 5 STAGES")
         return f'Co-op Tournament, {t}' if t else 'Co-op Tournament'
