@@ -7463,6 +7463,7 @@ void vp_RadarPlotCar(CPU *c) /* hudRadarPlotCar(type, pos, angle, view) */
  * firing as ever at their targets. */
 #define HILL_RADIUS 700
 int hill_spots(int arena, const int32_t (**xyz)[3]); /* vplus/hill_spots.c: the arena's chosen spots (their count) */
+int hill_spot_floe(int arena, int i); /* (Antarctica: the ice floe it needs, -1 none) */
 int hill_spot_height(int arena, int i); /* (its box's height: 600, less under a low ceiling) */
 static int hill_spot_of[HILLS_MAX]; /* the chosen spot each hill is on (-1: a route point) */
 static uint64_t hill_moved, hill_tick;
@@ -7473,6 +7474,15 @@ static int hill_near(int h, int32_t x, int32_t y) /* another hill (or this one's
         if (dx * dx + dy * dy < (4.0 * HILL_RADIUS) * (4.0 * HILL_RADIUS) && (o != h || hill_moved)) return 1;
     }
     return 0;
+}
+/* Antarctica's floes (worldCollapseSections 80187448, 36 bytes: +24 active, +25 falling, +26 about to: 8 s of rumble):
+ * a chosen spot whose floe fell or is falling is no spot any more; soon: nor one about to (not for a new hill) */
+static int hill_spot_gone(int arena, int i, int soon)
+{
+    int f = hill_spot_floe(arena, i);
+    if (f < 0) return 0;
+    uint32_t s = GA(0x80187448u) + 36u * (uint32_t)f;
+    return !mem_r8(&M.cpu, s + 24) || mem_r8(&M.cpu, s + 25) || (soon && mem_r8(&M.cpu, s + 26));
 }
 static void hill_place(int h)
 {
@@ -7485,13 +7495,14 @@ static void hill_place(int h)
         for (int i = 0; i < spots && i < 16; i++) {
             int used = 0;
             for (int o = 0; o < hill_count; o++) if (hill_spot_of[o] == i) used = 1;
-            if (!used) free[m++] = i;
+            if (!used && !hill_spot_gone(arena, i, 1)) free[m++] = i;
         }
         if (m) {
             at = free[(int)vp_rand() % m];
             hill_x[h] = spot[at][0], hill_y[h] = spot[at][1], hill_z[h] = spot[at][2];
         }
     }
+    if (at < 0 && hill_spot_of[h] >= 0) return; /* no other spot left (Antarctica, most of its ice fallen): it stays */
     if (at < 0) { /* a route point, away from the other hills (the first of 40 tries that is) */
         int n = (int)mem_r32(&M.cpu, GA(0x80180AD8u));
         if (n <= 0) return;
@@ -7510,7 +7521,7 @@ static void hill_place(int h)
         hill_z[0] = (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x704);
         hill_spot_of[0] = -1;
     }
-    if (getenv("TM2PC_HILL_SPOT") && h == 0 && spots > 0) { /* tests: hill 1 on this chosen spot (its index) */
+    if (getenv("TM2PC_HILL_SPOT") && h == 0 && spots > 0 && !hill_moved) { /* tests: hill 1 on this chosen spot (its index) */
         int i = atoi(getenv("TM2PC_HILL_SPOT")) % spots;
         hill_x[0] = spot[i][0], hill_y[0] = spot[i][1], hill_z[0] = spot[i][2], hill_spot_of[0] = i;
     }
@@ -7621,9 +7632,45 @@ static void hill_tour(void) /* tests: TM2PC_TOUR="x,y,z;x,y,z;...", player 1 mov
     mem_w32(&M.cpu, r + 0x710, (uint32_t)yaw);
     fprintf(stderr, "tour: spot %d at %d, %d, %d (VBlank %llu)\n", at, p[at][0], p[at][1], p[at][2], (unsigned long long)M.vblanks);
 }
+static void hill_floes(void) /* Antarctica: a hill whose floe falls moves at once to a spot still there; none left: it is gone */
+{
+    int arena = mem_r8(&M.cpu, GA(0x8016475Cu) + 24);
+    static int test = -1; /* tests: TM2PC_TEST_FLOES="25,28,...": those floes fall one after the other, after a short rumble */
+    if (test < 0) test = getenv("TM2PC_TEST_FLOES") != NULL;
+    if (test && arena == 6 && vp_gv() > 2100 && !mem_r8(&M.cpu, GA(0x80180F58u)) && (int32_t)mem_r32(&M.cpu, GA(0x80180F68u)) > 60) {
+        static const char *next;
+        if (!next) next = getenv("TM2PC_TEST_FLOES");
+        if (*next) {
+            uint32_t f = (uint32_t)atoi(next) % 29u, s = GA(0x80187448u) + 36u * f;
+            next = strchr(next, ',') ? strchr(next, ',') + 1 : next + strlen(next);
+            mem_w8(&M.cpu, s + 26, 1), mem_w32(&M.cpu, s + 8, (uint32_t)-60);
+            mem_w8(&M.cpu, GA(0x80180F58u), 1), mem_w32(&M.cpu, GA(0x80180F5Cu), f), mem_w32(&M.cpu, GA(0x80180F68u), 0);
+            fprintf(stderr, "floes: %u falls\n", f);
+        }
+    }
+    for (int h = 0; h < hill_count; h++) {
+        int was = hill_spot_of[h];
+        if (was < 0 || !hill_spot_gone(arena, was, 0)) continue;
+        hill_place(h);
+        int gone = hill_spot_of[h] == was;
+        if (gone) { /* nowhere left: the hills after it move up */
+            for (int o = h; o + 1 < hill_count; o++) {
+                hill_x[o] = hill_x[o + 1], hill_y[o] = hill_y[o + 1], hill_z[o] = hill_z[o + 1];
+                hill_holder[o] = hill_holder[o + 1], hill_contested[o] = hill_contested[o + 1], hill_spot_of[o] = hill_spot_of[o + 1];
+            }
+            hill_count--, h--;
+            hill_retarget = 0; /* (the computer cars' goals are hill numbers) */
+            fprintf(stderr, "king of the hill: a hill gone with its ice, %d left\n", hill_count);
+        }
+        snprintf(flash_text, sizeof flash_text, gone ? "A HILL IS GONE" : hill_count > 1 ? "A HILL MOVED" : "THE HILL MOVED");
+        flash_until = vp_gv() + 120;
+        guest_call(GA(0x800D3334u), 0x1D, 0, 0, 99); /* the select explosion */
+    }
+}
 static void hill_frame(void)
 {
     hill_tour();
+    hill_floes();
     int move = battle_rules()->koth_move; /* minutes, 0: they stay */
     if (move > 0 && vp_gv() >= hill_moved + 3600ull * (uint64_t)move) { /* the hills move, after the game type's time */
         for (int h = 0; h < hill_count; h++) hill_place(h);

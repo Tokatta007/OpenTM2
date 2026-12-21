@@ -55,15 +55,15 @@ static const int32_t spots[13][SPOTS_MAX][3] = {
         {-1200, -3300, 6400}, /* the south street, up to its south edge, partly in the tunnel under the bridge */
         {-3000, 800, 7840}, /* the cream roof */
     },
-    { /* 6 Antarctica */
-        {2424, 2712, 4800},
-        {15256, -2736, 4000},
-        {-200, -1040, 4800},
-        {-2320, 5040, 4480}, /* the ice caves */
-        {-2200, 1656, 4480},
-        {-2280, -1656, 4480},
-        {8672, 4896, 4800},
-        {-11360, 1776, 4800},
+    { /* 6 Antarctica (its floes fall in the match: hill_spot_floe) */
+        {224, 128, 5200}, /* the west ice mound's top */
+        {2870, 1470, 5200}, /* the east ice mound's top */
+        {15035, -3100, 4000}, /* the UFO's island, its middle */
+        {-2187, 1656, 4480}, /* the ice canyon's middle */
+        {-4600, 1656, 4800}, /* the crashed plane, between its halves */
+        {-2830, -5800, 5080}, /* the icy hill at the south end */
+        {2660, -1500, 4800}, /* the open ice southeast of the mounds, among the last to fall */
+        {-10576, 1656, 4800}, /* the far west floe, among the first to fall */
     },
     { /* 7 Holland */
         {-560, 3920, 0},
@@ -117,6 +117,15 @@ int hill_spot_height(int arena, int i)
     if (arena == 4 && i == 6) return 390;
     if (arena == 5 && i == 2) return 460; /* New York: under the center building's roof (floor 7120, roof 7600) */
     return 600;
+}
+
+/* Antarctica: the floe (worldCollapseSections' index) a spot needs, -1 none (the two mounds, floes 29 and 30, never
+ * fall). The floes fall in groups: 0-5, 6-17, 18-24, then 25-28. The island's is the one its teleporter is on
+ * ((800, 2784), worldWarps 0): once it fell nobody can get there (the user's 2026-12-20) */
+int hill_spot_floe(int arena, int i)
+{
+    static const int8_t floe[8] = {-1, -1, 28, 26, 21, 6, 25, 0};
+    return arena == 6 && i >= 0 && i < 8 ? floe[i] : -1;
 }
 
 int hill_spots(int arena, const int32_t (**xyz)[3])
