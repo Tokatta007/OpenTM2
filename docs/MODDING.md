@@ -294,7 +294,7 @@ tm1-crimson-fury = endings/crimson_fury/            ; a movie or pictures (secti
 | `card.bmp` (required), `wide.bmp`, `lineup.bmp`, `radar.bmp` | its level-select card (344 x 260, 4:3, its name on it, as the game's `SC-*` cards: the browser, the lobbies), a 2:1 picture in the brick frame (Survival; made from the card if missing), the line-up's background, its radar map | a mod arena without a card is listed with the reason and cannot be turned on |
 | `music.*` (optional) | its music (MP3, FLAC, OGG or WAV, as Custom Music) | each mod arena gets a row in Options > Custom Music (default: its own music, or a game track it names); the page scrolls |
 
-**Random pickups** (after v1.1.28): a pickup placed as usual in `arena.dmd` (any kind, 401-430) comes back as another kind
+**Random pickups** (since v1.1.29): a pickup placed as usual in `arena.dmd` (any kind, 401-430) comes back as another kind
 each time it is taken, and starts each round as a random one, when `arena.ini` names its place:
 
 ```

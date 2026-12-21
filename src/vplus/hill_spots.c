@@ -58,7 +58,7 @@ static const int32_t spots[13][SPOTS_MAX][3] = {
     { /* 6 Antarctica (its floes fall in the match: hill_spot_floe) */
         {224, 128, 5200}, /* the west ice mound's top */
         {2870, 1470, 5200}, /* the east ice mound's top */
-        {15035, -3100, 4000}, /* the UFO's island, its middle */
+        {15035, -3100, 4000}, /* the island, its middle */
         {-2187, 1656, 4480}, /* the ice canyon's middle */
         {-4600, 1656, 4800}, /* the crashed plane, between its halves */
         {-2830, -5800, 5080}, /* the icy hill at the south end */
