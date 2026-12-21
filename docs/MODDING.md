@@ -332,6 +332,25 @@ The pickup needs no model of its own: when the arena has none (419), the port dr
 `randomN` line, at any pickup placed in `arena.dmd`. The `weapons` and `any` places can give lightning too, only in an
 arena with a `lightningN` line. Older versions of the game leave these lines alone.
 
+**Jump pads** (since v1.1.30): a place on the ground that throws any car driving onto it, computer cars included. Up to
+16, numbered 1, 2, 3... with no number left out. Each is a square `width` units across; what it looks like is up to the
+arena's own ground or models. There are two kinds:
+
+```
+jump1 = 2552, 1500, 16, 300, to, -1500, 1500, 16, 500   ; x, y, z, width, to, x, y, z, height
+jump2 = 1500, 1500, 16, 300, push, 0, 1500, 900         ; x, y, z, width, push, x, y, z
+```
+
+- `to` is the gentle one: it always carries the car to the place named, along an arc that tops `height` units (40 to 8000,
+  300 if left out) above the higher of the two ends. A car hit on the way is knocked about and still gets there. Give
+  the landing place's real ground height as its z, and leave the way there clear of walls and roofs.
+- `push` is the strong one: it adds the speed given, in units a second each way (6000 at most), to what the car already
+  has. Up is the third number and must be above 0; 900 is a flight of about a second and a half and some 340 units
+  high. Where the car lands depends on how it drove on, so leave room for it. A wall ends the push sideways.
+
+After landing, a computer car drives on from the route point nearest to it, so put route points near the landing place.
+Computer cars drive onto a pad when their route leads over it. Older versions of the game leave these lines alone.
+
 **Picture templates:** `mods/arenas/_TEMPLATE/` holds `card_template.png` (a card's stone border, 344 x 260, the inside
 transparent) and `wide_template.png` (the 2:1 pictures' brick frame, 512 x 256, its opening x 15..496, y 8..248
 transparent), with `PICTURES.txt`: the scene goes under them, saved as `card.bmp` / `wide.bmp`. They are cut from the

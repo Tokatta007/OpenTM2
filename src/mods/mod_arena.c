@@ -12,7 +12,8 @@
  * arena.ini ([arena]): name, sky = r, g, b, points (route points, at most 140), starts (route points, up to 15),
  * sections (GRP, at most 35), surfaces (RMP, at most 225), surfaces_extra, short_chase (0 or 1), and
  * warpN = x, y, z, to x, y, z, its pair (0..2), fall_limit and fall_death (the heights a car is lost and destroyed
- * at), lightningN = x, y, z, range (where the lightning weapon strikes). Its music: music.wav / .mp3 / .flac / .ogg in its folder (music/music.c), else another arena's track. */
+ * at), lightningN = x, y, z, range (where the lightning weapon strikes), jumpN
+ * (jump pads: jump_pads.c). Its music: music.wav / .mp3 / .flac / .ogg in its folder (music/music.c), else another arena's track. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,6 +61,8 @@ static struct {
     uint32_t random_mix[MOD_ARENA_RANDOMS];
     int lightnings;                    /* lightningN = x, y, z, range */
     int lightning[MOD_ARENA_LIGHTNINGS][4];
+    int jumps;                         /* jumpN (MaJump) */
+    MaJump jump[MOD_ARENA_JUMPS];
 } ma;
 static int chosen; /* a mod arena is chosen (ma filled) */
 static char chosen_uid[40]; /* its mod's uid (a replay's battle names it) */
@@ -127,6 +130,18 @@ static int read_ini(const char *path)
                 if (SDL_strcasestr(val, "super")) mix |= 7u << 21; /* (421-423: vplus/super_weapons.h) */
                 ma.random_mix[k] = mix ? mix : SDL_strcasestr(val, "any") ? 1u : 0u;
                 ma.randoms++;
+            }
+        }
+        else if (!SDL_strncasecmp(key, "jump", 4)) {
+            int k = atoi(key + 4) - 1, v[8], push = SDL_strcasestr(val, "push") != NULL, n = numbers(val, v, 8);
+            if (k == ma.jumps && k < MOD_ARENA_JUMPS && n >= 7) { /* (1, 2, 3... in order) */
+                MaJump *j = &ma.jump[k];
+                memcpy(j->at, v, sizeof j->at), memcpy(j->to, v + 4, sizeof j->to);
+                j->width = v[3] < 40 ? 40 : v[3] > 4000 ? 4000 : v[3], j->push = push;
+                j->height = n > 7 ? v[7] : 300;
+                j->height = j->height < 40 ? 40 : j->height > 8000 ? 8000 : j->height;
+                for (int i = 0; push && i < 3; i++) j->to[i] = j->to[i] < -6000 ? -6000 : j->to[i] > 6000 ? 6000 : j->to[i];
+                ma.jumps++;
             }
         }
         else if (!SDL_strncasecmp(key, "lightning", 9)) {
@@ -197,6 +212,11 @@ const int32_t *mod_arena_random(int i, uint32_t *mix)
     if (!mod_arena_on() || i < 0 || i >= ma.randoms) return NULL;
     *mix = ma.random_mix[i];
     return ma.random[i];
+}
+int mod_arena_jumps(const MaJump **out)
+{
+    *out = ma.jump;
+    return ma.jumps && mod_arena_on() ? ma.jumps : 0;
 }
 int mod_arena_on(void) { return chosen && mem_r8(&M.cpu, SETTINGS + 24) == MOD_ARENA_LEVEL; }
 

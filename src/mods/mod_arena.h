@@ -17,6 +17,13 @@ const int32_t *mod_arena_random(int i, uint32_t *mix);
 #define MOD_ARENA_LIGHTNINGS 4
 int mod_arena_lightning(void);          /* how many points, 0 none */
 int ma_lightning(struct CPU *c);        /* weaponLightningScan(car, human) in such an arena: 1 done here */
+/* jumpN = x, y, z, width, to, x, y, z, height | x, y, z, width, push, x, y, z: jump pads (jump_pads.c) */
+#define MOD_ARENA_JUMPS 16
+typedef struct { int at[3], width, push, to[3], height; } MaJump; /* to: the landing place, or the push, units a second */
+int mod_arena_jumps(const MaJump **out); /* how many, 0 none */
+void jump_pads_keep(void);
+void jump_pads_round(void);
+void jump_pads_tick(uint32_t rec, int human, int key);
 int mod_arena_on(void);                 /* the session's level is the chosen mod arena */
 const char *mod_arena_name(void);
 const char *mod_arena_music(void);      /* its own music file, "" none */

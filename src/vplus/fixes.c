@@ -1670,6 +1670,7 @@ void vp_battle_round(void)
     vp_lives_round();
     dm_round_start();
     super_round(); /* (vplus/super_weapons.c) */
+    jump_pads_round(); /* (mods/jump_pads.c) */
     hud_round();
     pickups_round();
     /* the draw distance (Options > Video): the far value D_80180DAC and its working copy
@@ -2157,6 +2158,7 @@ void vp_HumanCarTick(CPU *c)
 {
     uint32_t rec = c->r[4];
     int32_t before = (int32_t)mem_r32(c, rec + 0x1F0u);
+    jump_pads_tick(rec, 1, (int)((rec - HUMAN_REC(0)) / HUMAN_REC_SIZE)); /* (a mod arena's) */
     F_800DC88C_orig(c);
     static uint64_t dbg_next;
     if (getenv("TM2PC_HUMANS_DEBUG") && vp_gv() >= dbg_next) {
@@ -2177,6 +2179,7 @@ void vp_AiCarDrive(CPU *c)
 {
     uint32_t rec = c->r[4];
     int32_t before = (int32_t)mem_r32(c, rec + 0x5A0u);
+    jump_pads_tick(rec, 0, CARS_HUMANS_MAX + (int)((rec - AI_REC(0)) / AI_REC_SIZE));
     F_800E7EDC_orig(c);
     fall_rescue(c, rec, 0, before);
 }
@@ -9272,6 +9275,7 @@ void vp_keep_register(void)
     void feats_keep_register(void); /* profile/feat_hooks.c: the last hits */
     feats_keep_register();
     super_keep(); /* vplus/super_weapons.c */
+    jump_pads_keep(); /* mods/jump_pads.c */
     void ui_keep_register(void); /* ui/options.c: a Versus Tournament's totals (the honorable mentions), its computer cars */
     ui_keep_register();
     KEEP(spect_retarget); KEEP(team_next); KEEP(equal_next); KEEP(hill_retarget); KEEP(versus);
