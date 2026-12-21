@@ -35,7 +35,7 @@
 uint32_t hd_crc32(const uint8_t *p, size_t n); /* assets/uibuild.c */
 const char *ui_folder(void);
 
-enum { FIRST_SLOT = 16, SLOTS = 192, MAX_PICS = 512 };
+enum { FIRST_SLOT = 16, SLOTS = 1008, MAX_PICS = 512 }; /* (an arena has 232 to 382 textures) */
 
 typedef struct { uint32_t crc; int w, h; uint8_t *rgba; } Pic;
 static Pic pics[MAX_PICS];
@@ -113,15 +113,48 @@ static uint32_t vram_crc(int x, int y, int w, int h)
 
 static void show(int on) /* the slots to the renderer, or away (the heart's: by its own switch) */
 {
-    for (int i = 0; i < nslots; i++) {
-        const Slot *s = &slots[i];
-        if ((s->pic == &heart ? vp_on(VP_HEALTH_HEART) : on || s->pack) && s->on)
-            Psyz_VideoSetTextureColorsHD(FIRST_SLOT + i, s->page_x, s->page_y, s->clut, s->u0, s->v0, s->u1, s->v1,
-                                         s->pic->rgba, s->pic->w, s->pic->h);
-        else
-            Psyz_VideoClearTextureHD(FIRST_SLOT + i);
-    }
+    int none = 0;
+    for (int size = 512, less = 4096; less > 32; less = size, size /= 2) /* (the biggest first: no gaps left between them) */
+        for (int i = 0; i < nslots; i++) {
+            const Slot *s = &slots[i];
+            int side = s->pic->w > s->pic->h ? s->pic->w : s->pic->h;
+            if (side >= less || (side < size && size > 32)) continue;
+            if ((s->pic == &heart ? vp_on(VP_HEALTH_HEART) : on || s->pack) && s->on)
+                none += !Psyz_VideoSetTextureColorsHD(FIRST_SLOT + i, s->page_x, s->page_y, s->clut, s->u0, s->v0, s->u1, s->v1,
+                                                      s->pic->rgba, s->pic->w, s->pic->h);
+            else
+                Psyz_VideoClearTextureHD(FIRST_SLOT + i);
+        }
+    if (none) fprintf(stderr, "hd textures: %d not shown (no room)\n", none);
     shown = 1;
+}
+
+/* more than the renderer's 12.4 million pixels for them (every texture of an arena at four times its size): the packs'
+ * biggest pictures at half their size until they fit (a tenth left for the gaps between them) */
+static size_t room_of(const Pic *p) { return (size_t)((p->w + 31) & ~31) * (size_t)((p->h + 31) & ~31); }
+static void fit_packs(void)
+{
+    const size_t most = 11200000;
+    size_t all = 0;
+    int shrunk = 0;
+    for (int i = 0; i < nslots; i++) all += room_of(slots[i].pic);
+    while (all > most) {
+        Pic *p = NULL;
+        for (int i = 0; i < npack; i++) if (!p || room_of(&pack_pics[i]) > room_of(p)) p = &pack_pics[i];
+        if (!p || p->w < 64 || p->h < 64) break;
+        all -= room_of(p);
+        const int w = p->w / 2, h = p->h / 2;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                for (int k = 0; k < 4; k++) {
+                    const uint8_t *q = p->rgba + 4 * ((size_t)(2 * y) * p->w + 2 * x) + k;
+                    p->rgba[4 * ((size_t)y * w + x) + k] = (uint8_t)((q[0] + q[4] + q[4 * p->w] + q[4 * p->w + 4] + 2) / 4);
+                }
+        p->w = w, p->h = h, shrunk++;
+        all += room_of(p);
+    }
+    if (getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "texture packs: %u pixels of room for %d pictures\n", (unsigned)all, nslots);
+    if (shrunk) fprintf(stderr, "texture packs: %d of the biggest pictures at half their size (not enough room)\n", shrunk);
 }
 
 static void clear_all(void)
@@ -131,7 +164,7 @@ static void clear_all(void)
     nslots = shown = npack = 0;
 }
 
-/* a texture pack's picture for a texture (NULL: none): any size to 256 x 256; magenta (see-through where the PS1's texel
+/* a texture pack's picture for a texture (NULL: none): any size to 512 x 512; magenta (see-through where the PS1's texel
  * is) takes its neighbors' color, so the smooth edges have none in them */
 static const Pic *pack_pic(uint32_t key)
 {
@@ -271,6 +304,7 @@ void hdtex_arena_parsed(uint32_t buf)
     /* (the heart's slots after the PC version's: theirs as without it, each in its own place in the renderer) */
     for (int i = 0; i < npcs && nslots < SLOTS - (nhearts ? 4 : 0); i++) slots[nslots++] = pcs[i];
     for (int i = 0; i < nhearts && nslots < SLOTS; i++) slots[nslots++] = hearts[i];
+    if (npack) fit_packs();
     if (nslots) show(settings_video.textures == 0);
     if (npack) fprintf(stderr, "texture packs: %d of the arena's textures%s\n", npack, full ? " (more than there is room for: some left out)" : "");
     if (getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "hd textures: %d of the arena's sharper\n", nslots);

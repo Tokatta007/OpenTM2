@@ -114,7 +114,7 @@ int mods_generation(void);
  * and none travels. The first pack that is on and has the file: its path in out (1), else 0 */
 int mods_texture_file(const char *name, char *out, int size);
 int mod_texture_name(const char *name, unsigned *key); /* "0123abcd.bmp": a picture's key (1), else 0 */
-enum { MOD_TEXTURE_SIZE = 256 }; /* (a side, at most: a place in the renderer's atlas) */
+enum { MOD_TEXTURE_SIZE = 512 }; /* (a side, at most: a place in the renderer's atlas) */
 /* Options > Mods: Random computer drivers include the characters that are on (Challenge Match, Custom Tournament and
  * Survival; the game's Tournament never), [mods] random_characters */
 int mods_cpu_characters(void);

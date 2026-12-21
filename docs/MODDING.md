@@ -324,7 +324,7 @@ Local Play > Tournament gains two entries:
 ...                                                 ; as every mod; requires = the arenas and bosses it needs
 [tournament]
 levels = 6                                          ; 1 to 8
-drivers = any                                       ; who the players may pick: every driver (a list: to come)
+drivers = any                                       ; who the players may pick: every driver
 opponents = tm1-sweet-tooth, Twister, ...           ; the computer cars are drawn from these, each once a stage, never a
                                                     ; player's own car (none, or too few for a stage: the regular drivers)
 [level1]

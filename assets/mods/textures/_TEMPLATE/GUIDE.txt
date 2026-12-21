@@ -21,11 +21,12 @@ Please don't share the exported pictures as they are: they're the game's art. Sh
 
 The files
 ---------
-0123abcd.bmp   an arena's texture. BMP, 24-bit. Any size up to 256 x 256; two or four times the original is best, with the
+0123abcd.bmp   an arena's texture. BMP, 24-bit. Any size up to 512 x 512; two or four times the original is best, with the
                same shape. The same texture in several arenas has one name, so one picture changes all of them.
 hole.bmp       the bullet holes in the windshield. Up to 32 x 32, even sizes. Magenta (255, 0, 255) is see-through.
 
 See-through places stay where the original has them (magenta in the exported pictures): a pack can't make a wall
-see-through, or fill in a fence. An arena can have up to 188 of your pictures at a time; any past that stay the original.
+see-through, or fill in a fence. A pack can replace every texture of an arena (232 to 382 of them), all at four times the
+original size. If a pack's pictures are bigger than there is room for, the biggest are shown at half their size.
 
 If two packs that are on have the same picture, the first one in the list is used.
