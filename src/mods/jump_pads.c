@@ -6,6 +6,10 @@
  * - "push" (strong): a speed, x y z, added to what the car has. It flies on from there, so where it lands depends on how it
  *   came in; what is left of the push when it lands runs out over a few steps.
  *
+ * - "speed": along the ground at the speed given (x y), whichever way the car came on. The car keeps its wheels, its steering
+ *   and its own speed; each step moves it on along the pad's way by what its own driving lacks of the pad's speed, so it
+ *   stays flat and can turn or slide. Full for SPEED_FULL ticks, then less and less, down to the car's own speed.
+ *
  * A car in the air is, to the game, four wheels in the air (car_wheels.c: touch, a fall speed, a level each). A flight
  * gives every wheel the fall speed that takes it to the arc's height each step, before the car's own tick, and moves the
  * car's place sideways; the game does the rest: the way over ledges and ramps, the landing (the wheels' own test), walls,
@@ -24,12 +28,14 @@ void killcam_keep(void *p, size_t n);
 enum { GRAVITY = 85 };        /* 1/256 units a tick (1/60 s), each tick: a third of a unit, about the game's own hop */
 enum { FALL_MOST = 45 * 256 }; /* the fastest a pushed car falls, a tick */
 enum { HOLD = 120 };          /* ticks past its time a gentle flight waits for the ground, then the game's own fall */
-enum { F_NONE, F_AIR, F_SLIDE };
+enum { SPEED_FULL = 45, SPEED_EASE = 105 }; /* ticks */
+enum { F_NONE, F_AIR, F_SLIDE, F_SPEED };
 static struct {
     uint8_t state, pad; /* F_*, its pad */
     int32_t t, end;     /* ticks flown; a gentle flight's time */
     int32_t z0, vz;     /* its start height; its first upward speed, 1/256 a tick */
-    int32_t px, py;     /* a push, 1/256 a tick */
+    int32_t px, py;     /* a push, 1/256 a tick (a speed pad: its whole speed) */
+    int32_t x, y;       /* a speed pad: where the last step put the car (from there, its own driving) */
 } fly[CARS_HUMANS_MAX + CARS_MAX];
 
 void jump_pads_keep(void) { killcam_keep(fly, sizeof fly); } /* (rollback, replays, the kill cam) */
@@ -108,9 +114,17 @@ void jump_pads_tick(uint32_t rec, int human, int key)
         z /= 4;
         for (int k = 0; k < n; k++) {
             const MaJump *p = &pads[k];
+            if (p->push == 2 && fly[key].state == F_SPEED && fly[key].pad == k && fly[key].t < 30) continue; /* (still on it) */
             if (abs(x - p->at[0]) > p->width / 2 || abs(y - p->at[1]) > p->width / 2 || z < p->at[2] - 60 || z > p->at[2] + 100) continue;
             memset(&fly[key], 0, sizeof fly[key]);
             fly[key].state = F_AIR, fly[key].pad = (uint8_t)k, fly[key].z0 = z;
+            if (p->push == 2) {
+                fly[key].state = F_SPEED, fly[key].x = x, fly[key].y = y;
+                fly[key].px = p->to[0] * 256 / 60, fly[key].py = p->to[1] * 256 / 60;
+                sound(pos);
+                if (debug()) fprintf(stderr, "jump pad: car %d on speed pad %d at %d, %d, %d\n", key, k + 1, x, y, z);
+                break;
+            }
             if (p->push) {
                 fly[key].px = p->to[0] * 256 / 60, fly[key].py = p->to[1] * 256 / 60, fly[key].vz = p->to[2] * 256 / 60;
             } else {
@@ -137,6 +151,28 @@ void jump_pads_tick(uint32_t rec, int human, int key)
     if (fly[key].pad >= n) { fly[key].state = F_NONE; return; }
     const MaJump *p = &pads[fly[key].pad];
 
+    if (fly[key].state == F_SPEED) {
+        const uint32_t contact = rec + (human ? 0x234u : 0xD8u);
+        const int32_t vx = fly[key].px, vy = fly[key].py, full = root((int64_t)vx * vx + (int64_t)vy * vy);
+        const int32_t t = fly[key].t;
+        int32_t want = t < SPEED_FULL ? full : (int32_t)((int64_t)full * (SPEED_FULL + SPEED_EASE - t) / SPEED_EASE);
+        /* what its own driving did since the last step, along the pad's way */
+        int32_t own = full && t ? (int32_t)(((int64_t)(x - fly[key].x) * vx + (int64_t)(y - fly[key].y) * vy) * 256 / full / ticks) : 0;
+        /* a wall: the game's own flag, or the game having put the car back most of the way the pad took it */
+        int wall = t > 0 && ((mem_r8(c, contact + 2) && mem_r8(c, contact + 0x34C + 1)) || own < -want * 7 / 10);
+        int32_t more = want - own;
+        if (more > want) more = want; /* (driving against it: no more than the pad's own) */
+        if (debug()) fprintf(stderr, "speed pad: car %d t %d at %d, %d, %d own %d of %d%s\n", key, t, x, y, (int32_t)mem_r32(c, pos + 8), own * 60 / 256, want * 60 / 256, wall ? " WALL" : "");
+        if (wall || !full || t >= SPEED_FULL + SPEED_EASE || (t >= SPEED_FULL && more <= 0)) {
+            fly[key].state = F_NONE;
+            if (!human && !mem_r8(c, rec + 0x83u)) guest_call(GA(0x800E9578u), rec, 0, 0, 0); /* aiReplanRoute */
+            return;
+        }
+        if (more > 0) x += (int32_t)((int64_t)more * vx / full) * ticks / 256, y += (int32_t)((int64_t)more * vy / full) * ticks / 256;
+        fly[key].x = x, fly[key].y = y, fly[key].t += ticks;
+        mem_w32(c, pos, (uint32_t)x), mem_w32(c, pos + 4, (uint32_t)y);
+        return;
+    }
     /* sideways */
     if (p->push) {
         const uint32_t contact = rec + (human ? 0x234u : 0xD8u);

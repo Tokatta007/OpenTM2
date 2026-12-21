@@ -332,14 +332,17 @@ The pickup needs no model of its own: when the arena has none (419), the port dr
 `randomN` line, at any pickup placed in `arena.dmd`. The `weapons` and `any` places can give lightning too, only in an
 arena with a `lightningN` line. Older versions of the game leave these lines alone.
 
-**Jump pads** (since v1.1.30): a place on the ground that throws any car driving onto it, computer cars included. Up to
-16, numbered 1, 2, 3... with no number left out. Each is a square `width` units across. The game draws it in light: green
-rings on the ground for the gentle kind, a blue tunnel of wind blowing the way it throws for the strong kind.
-`jump1_look = none` leaves pad 1's look to the arena's own ground or models. There are two kinds:
+**Jump pads and speed pads** (since v1.1.30): a place on the ground that throws any car driving onto it, or speeds it along
+the ground, computer cars included. Up to
+16, numbered 1, 2, 3... with no number left out. Each is a square `width` units across. The game draws it in light: blue
+rings on the ground for the gentle kind, a blue tunnel of wind blowing the way it throws for the strong kind,
+and orange arrows running along the ground for a speed pad.
+`jump1_look = none` leaves pad 1's look to the arena's own ground or models. There are three kinds:
 
 ```
 jump1 = 2552, 1500, 16, 300, to, -1500, 1500, 16, 500   ; x, y, z, width, to, x, y, z, height
 jump2 = 1500, 1500, 16, 300, push, 0, 1500, 900         ; x, y, z, width, push, x, y, z
+jump3 = 0, 1500, 16, 300, speed, 0, 3000                ; x, y, z, width, speed, x, y
 ```
 
 - `to` is the gentle one: it always carries the car to the place named, along an arc that tops `height` units (40 to 8000,
@@ -348,6 +351,10 @@ jump2 = 1500, 1500, 16, 300, push, 0, 1500, 900         ; x, y, z, width, push, 
 - `push` is the strong one: it adds the speed given, in units a second each way (6000 at most), to what the car already
   has. Up is the third number and must be above 0; 900 is a flight of about a second and a half and some 340 units
   high. Where the car lands depends on how it drove on, so leave room for it. A wall ends the push sideways.
+- `speed` keeps the car on the ground and carries it along at the speed given, in units a second each way (6000 at most;
+  a car flat out does 1,000 to 1,600), whichever way it drove on. The driver can still steer and slide. It is full for
+  three quarters of a second, then eases off for up to a second and three quarters, down to the car's own speed: 3000
+  carries a car some 4,500 units, so leave that much room. A wall ends it.
 
 After landing, a computer car drives on from the route point nearest to it, so put route points near the landing place.
 Computer cars drive onto a pad when their route leads over it. Older versions of the game leave these lines alone.
@@ -379,7 +386,8 @@ event1_show = 4110
   4109. Its hit boxes move with it. The nodes above it may move it, not turn it.
   - `4100, tip, x, y, z, toward, degrees, seconds, delay`: it falls over the hinge at x, y, z, faster and faster. `toward`
     is the way it falls: 0 is +y, 90 is +x.
-  - `4100, move, x, y, z, seconds, delay`: it slides that far (a gate, a lift, a bridge dropping).
+  - `4100, move, x, y, z, seconds, delay`: it slides that far, in world units (a gate, a lift, a bridge dropping). A part
+    meant to vanish into the floor should end 100 or more below it: nearer, it can still show.
   - `delay` is seconds after the start, 0 if left out. Seconds can have a fraction (2.5).
 - When the last part has stopped:
   - `event1_ground = section, first, last, ...`: the section's drivable ground is now surfaces first to last of

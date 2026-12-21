@@ -26,7 +26,8 @@ uint32_t port_sym(const char *name);
 static struct {
     uint32_t part[PARTS], model[MODELS]; /* the nodes, 0 none */
     int16_t r[PARTS][9];                 /* the parts at rest */
-    int32_t at[PARTS][3], from[PARTS][3]; /* from: where the nodes above it put it (they only move it), model units (8 a unit) */
+    int32_t at[PARTS][3], from[PARTS][3]; /* from: where the nodes above it put it (they only move it), its own units */
+    int8_t fine[PARTS];                  /* its units: 2^fine a world unit (part_fine) */
     struct { uint8_t state; int32_t t; } ev[MOD_ARENA_EVENTS]; /* 0 waiting, 1 under way, 2 over */
     int32_t clock;                       /* ticks of battle since the arena's loading */
 } sp;
@@ -38,6 +39,44 @@ static int debug(void)
     if (on < 0) on = getenv("TM2PC_MODS_DEBUG") != NULL;
     return on;
 }
+/* A node's places are in the units of its branch of the model: the file's own (its shift, 3 in every arena: plain world
+ * units), or a scale node's (type 12, its shift) above it. The branch searched as dbscanHierarchy walks it (decomp
+ * engine_clut_anim.c); -1 not in it. */
+#define FILE_SHIFT 0x80019C50u /* arena.dmd: its shift; +8 how many roots, +0xC the roots */
+static int part_shift(uint32_t node, uint32_t part, int shift, int deep)
+{
+    CPU *c = &M.cpu;
+    if (node == part) return shift;
+    if (deep > 40 || node < 0x80000000u || node >= 0x81000000u || (node & 3)) return -1;
+    uint32_t n = 0, at = 0, more = 0;
+    switch (mem_r8(c, node)) {
+    case 1: n = mem_r8(c, node + 20), at = 24; break;
+    case 2: n = mem_r32(c, node + 16), at = 20, more = 1; break; /* (each a record, its node at +8) */
+    case 3: n = mem_r8(c, node + 11), at = 32; break;
+    case 4: n = mem_r8(c, node + 18), at = 20; break;
+    case 5: n = mem_r8(c, node + 38), at = 40; break;
+    case 9: n = mem_r8(c, node + 6), at = 16; break;
+    case 11: n = 2, at = 8; break;
+    case 12: n = mem_r16(c, node + 6), at = 8, shift = mem_r16(c, node + 4); break;
+    }
+    for (uint32_t i = 0; i < n && i < 4096; i++) {
+        uint32_t to = mem_r32(c, node + at + 4 * i);
+        if (more) to = mem_r32(c, to + 8);
+        int found = part_shift(to, part, shift, deep + 1);
+        if (found >= 0) return found;
+    }
+    return -1;
+}
+static int part_fine(uint32_t part)
+{
+    int file = (int)mem_r32(&M.cpu, FILE_SHIFT), n = (int)mem_r32(&M.cpu, FILE_SHIFT + 8);
+    for (int i = 0; i < n && i < 256; i++) {
+        int shift = part_shift(mem_r32(&M.cpu, FILE_SHIFT + 0xC + 4 * (uint32_t)i), part, file, 0);
+        if (shift >= 0 && shift - file >= -12 && shift - file <= 12) return shift - file;
+    }
+    return 0;
+}
+static int32_t own_units(int k, int32_t world) { return sp.fine[k] >= 0 ? world * (1 << sp.fine[k]) : world / (1 << -sp.fine[k]); }
 static void part_put(int k, const int16_t r[9], const int32_t at[3])
 {
     if (!sp.part[k]) return;
@@ -63,11 +102,13 @@ void ma_WorldLoadObject(CPU *c)
     if (type != (id < 4110 ? 5 : 9)) { fprintf(stderr, "mod arena: object %d is a node of type %d, not %d\n", id, type, id < 4110 ? 5 : 9); return; }
     if (id >= 4110) { sp.model[k] = node; return; }
     sp.part[k] = node;
+    sp.fine[k] = (int8_t)part_fine(node);
+    if (debug()) fprintf(stderr, "set piece: part %d: 2^%d of its units a world unit\n", id, sp.fine[k]);
     if (debug()) fprintf(stderr, "set piece: part %d at %d, %d, %d (its own %d, %d, %d)\n", id, (int32_t)mem_r32(&M.cpu, c->r[6]), (int32_t)mem_r32(&M.cpu, c->r[6] + 4), (int32_t)mem_r32(&M.cpu, c->r[6] + 8), (int32_t)mem_r32(&M.cpu, node + 0x18), (int32_t)mem_r32(&M.cpu, node + 0x1C), (int32_t)mem_r32(&M.cpu, node + 0x20));
     for (uint32_t i = 0; i < 9; i++) sp.r[k][i] = (int16_t)mem_r16(&M.cpu, node + 4 + 2 * i);
     for (uint32_t i = 0; i < 3; i++) {
         sp.at[k][i] = (int32_t)mem_r32(&M.cpu, node + 0x18 + 4 * i);
-        sp.from[k][i] = (int32_t)mem_r32(&M.cpu, c->r[6] + 4 * i) * 8 - sp.at[k][i];
+        sp.from[k][i] = own_units(k, (int32_t)mem_r32(&M.cpu, c->r[6] + 4 * i)) - sp.at[k][i];
     }
 }
 
@@ -138,7 +179,7 @@ static void part_move(const MaPart *p, int t) /* t ticks into its movement */
     int16_t r[9];
     if (!p->tip) { /* moved: from rest to rest */
         u = (3 * u * u - 2 * u * u * u / 4096) / 4096;
-        for (int i = 0; i < 3; i++) at[i] = sp.at[k][i] + (int32_t)(p->to[i] * 8 * u / 4096);
+        for (int i = 0; i < 3; i++) at[i] = sp.at[k][i] + (int32_t)((int64_t)own_units(k, p->to[i]) * u / 4096);
         part_put(k, sp.r[k], at);
         return;
     }
@@ -150,7 +191,7 @@ static void part_move(const MaPart *p, int t) /* t ticks into its movement */
                           M12(M12(ax, ay), v), c + M12(M12(ay, ay), v), -M12(ax, s),
                           -M12(ay, s), M12(ax, s), c};
     int32_t pivot[3];
-    for (int i = 0; i < 3; i++) pivot[i] = p->to[i] * 8 - sp.from[k][i];
+    for (int i = 0; i < 3; i++) pivot[i] = own_units(k, p->to[i]) - sp.from[k][i];
     for (int i = 0; i < 3; i++) {
         int64_t sum = 0;
         for (int j = 0; j < 3; j++) sum += (int64_t)q[i * 3 + j] * (sp.at[k][j] - pivot[j]);

@@ -196,7 +196,8 @@ static int read_ini(const char *path)
             if (k >= 0 && k < ma.jumps) ma.jump[k].look = SDL_strcasestr(val, "none") == NULL;
         }
         else if (!SDL_strncasecmp(key, "jump", 4)) {
-            int k = atoi(key + 4) - 1, v[8], push = SDL_strcasestr(val, "push") != NULL, n = numbers(val, v, 8);
+            int k = atoi(key + 4) - 1, v[8], push = SDL_strcasestr(val, "speed") ? 2 : SDL_strcasestr(val, "push") != NULL, n = numbers(val, v, 8);
+            if (push == 2) v[6] = 0, n += n == 6; /* (a speed pad: no height) */
             if (k == ma.jumps && k < MOD_ARENA_JUMPS && n >= 7) { /* (1, 2, 3... in order) */
                 MaJump *j = &ma.jump[k];
                 memcpy(j->at, v, sizeof j->at), memcpy(j->to, v + 4, sizeof j->to);

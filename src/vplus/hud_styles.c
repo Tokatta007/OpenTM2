@@ -1135,22 +1135,42 @@ static void wm_pads(const WmView *v)
         const double fade = dist < 5000 ? 1 : 1 - (dist - 5000) / (4000 + half);
         const int near_by = dist < 3500 + half;
         int c[3];
+        if (p->push == 2) { /* a speed pad: arrows running along the ground its way, orange (the jump pads are blue) */
+            const double len = sqrt((double)p->to[0] * p->to[0] + (double)p->to[1] * p->to[1]) + 1, ux = p->to[0] / len, uy = p->to[1] / len;
+            const int arrows = near_by ? 3 : 2;
+            for (int i = 0; i < arrows; i++) {
+                double f = T * 1.1 + (double)i / arrows;
+                f -= floor(f);
+                const double at = half * (2.1 * f - 0.9), back = half * 0.5, side = half * 0.6;
+                pad_color(c, 255, 140, 30, fade * 1.3 * (f < 0.2 ? f / 0.2 : f > 0.75 ? (1 - f) / 0.25 : 1));
+                const double tip[3] = {p->at[0] + ux * at, p->at[1] + uy * at, p->at[2] + 6.0};
+                for (int s = -1; s <= 1; s += 2) {
+                    const double end[3] = {tip[0] - ux * back - uy * side * s, tip[1] - uy * back + ux * side * s, tip[2]};
+                    const double mid[3] = {(tip[0] + end[0]) / 2, (tip[1] + end[1]) / 2, tip[2]};
+                    pad_streak(v, tip, mid, half * 0.07, c), pad_streak(v, mid, end, half * 0.07, c);
+                }
+            }
+            const double edge[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 5.0};
+            pad_color(c, 255, 120, 20, fade * 0.6);
+            pad_ring(v, edge, half, half * 0.05, c, near_by ? 4 : 1);
+            continue;
+        }
         if (!p->push) {
             for (int i = 0; i < 3; i++) { /* outward on the ground */
                 double f = T * 0.6 + i / 3.0;
                 f -= floor(f);
                 const double at[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 6.0};
-                pad_color(c, 40, 220, 110, fade * (1 - f) * 1.2);
+                pad_color(c, 5, 60, 230, fade * (1 - f) * 1.2);
                 pad_ring(v, at, half * (0.15 + 0.85 * f), half * 0.09, c, near_by ? 4 : 1);
             }
             const double edge[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 5.0};
-            pad_color(c, 60, 230, 120, fade * 0.6);
+            pad_color(c, 10, 75, 240, fade * 0.7);
             pad_ring(v, edge, half, half * 0.05, c, near_by ? 4 : 1);
             for (int i = 0; i < 3; i++) { /* rising */
                 double f = T * 0.45 + i / 3.0;
                 f -= floor(f);
                 const double at[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 10 + f * (half < 300 ? half * 1.4 : 420)};
-                pad_color(c, 50, 200, 110, fade * 0.6 * (1 - f));
+                pad_color(c, 20, 90, 255, fade * 0.7 * (1 - f));
                 pad_ring(v, at, half * 0.92, half * 0.03, c, near_by ? 3 : 1);
             }
             continue;
