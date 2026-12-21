@@ -5472,7 +5472,7 @@ static int pickup_random_kind(int n, int now) /* 0: not a random one, or the gam
     for (int w = 0; w < BATTLE_WEAPONS + 3; w++) {
         int id = w < BATTLE_WEAPONS ? PICKUP_ID[w] : w == BATTLE_WEAPONS ? 417 : w == BATTLE_WEAPONS + 1 ? 418 : 430;
         int allowed = w < BATTLE_WEAPONS ? (t->weapons >> w) & 1 : id == 430 ? t->turbo : t->health;
-        if (!allowed || !pickup_model[id - 400]) continue;
+        if (!allowed || !pickup_model[id - 400] || (id == 419 && !mod_arena_lightning())) continue; /* (no lightning here) */
         if (mix > 1 ? !((mix >> (id - 400)) & 1) : w >= BATTLE_WEAPONS && (mix != 1 || id == 417)) continue; /* (any: the one
                                                                               * third health; full health only by name) */
         on[k++] = id;
@@ -5571,6 +5571,7 @@ static void pickups_round(void)
         uint32_t vp_heart_model(int full);
         if (vp_heart_model(1)) pickup_model[17] = vp_heart_model(1), pickup_model[18] = vp_heart_model(0);
     }
+    if (mod_arena_lightning() && !pickup_model[19]) pickup_model[19] = lightning_look(); /* (419; few levels have its model) */
     if (vp_super_on()) super_looks(&pickup_model[SUPER_PICKUP - 400]); /* (the port's own, on any level) */
     pickup_models_ready = 1;
     pickup_randoms_find();

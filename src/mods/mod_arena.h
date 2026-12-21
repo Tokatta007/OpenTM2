@@ -12,6 +12,11 @@ int mod_arena_choose(const char *id);   /* by id or uid: 1 if found and read */
 /* randomN = x, y, z, weapons | any | kinds (401..430): the pickup nearest to it comes back as another each time. The i-th
  * one's place, NULL: no more; mix: bit 0 any (health and turbo too), bits 1..30 just these kinds (400 + bit), 0 weapons */
 const int32_t *mod_arena_random(int i, uint32_t *mix);
+/* lightningN = x, y, z, range (MOD_ARENA_LIGHTNINGS at most): the lightning weapon works here, each point striking every
+ * car within its range (each way by itself, as the game measures it) */
+#define MOD_ARENA_LIGHTNINGS 4
+int mod_arena_lightning(void);          /* how many points, 0 none */
+int ma_lightning(struct CPU *c);        /* weaponLightningScan(car, human) in such an arena: 1 done here */
 int mod_arena_on(void);                 /* the session's level is the chosen mod arena */
 const char *mod_arena_name(void);
 const char *mod_arena_music(void);      /* its own music file, "" none */

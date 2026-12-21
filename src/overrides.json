@@ -30,6 +30,7 @@
   "8010B5C4": "wrap:feat_Splash",
   "800D6710": "wrap:feat_EiffelStart",
   "80107B00": "wrap:feat_Lightning",
+  "80103FB8": "wrap:ma_FireSelected",
   "800E5628": "wrap:feat_Damage",
   "8011BE10": "wrap:feat_Destroyed",
   "800D1318": "wrap:ui_MainLoop",

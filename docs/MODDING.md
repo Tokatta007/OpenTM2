@@ -315,6 +315,23 @@ Tooth's cones (423). `super` is any of the three; the numbers name one. They nee
 their pictures are the port's. With super weapons on, the `weapons` and `any` places may give one too, as likely as any
 other weapon. With them off, a `super` place is a Random Weapon.
 
+**Lightning** (since v1.1.30): the lightning weapon works in an arena whose `arena.ini` says where it strikes, up to four
+places:
+
+```
+lightning1 = 0, 0, 2560, 2800         ; x, y, z, range
+random5 = 1200, 300, 8, 419           ; a pickup that always gives lightning
+```
+
+Firing it strikes from every place at once: each car within `range` of one (each way by itself, so a box) is hit from the
+nearest, the car that fired included, as on the game's own arenas. Put a place high up, on a tower or in the sky: the bolts
+start there. Los Angeles's is -4608, -2192, 800 with a range of 2000, and Hong Kong's is 0, 0, 2560 with 2800. Without a
+range it is 2000. Number the lines 1 to 4 in order.
+
+The pickup needs no model of its own: when the arena has none (419), the port draws the weapon's icon. Name 419 in a
+`randomN` line, at any pickup placed in `arena.dmd`. The `weapons` and `any` places can give lightning too, only in an
+arena with a `lightningN` line. Older versions of the game leave these lines alone.
+
 **Picture templates:** `mods/arenas/_TEMPLATE/` holds `card_template.png` (a card's stone border, 344 x 260, the inside
 transparent) and `wide_template.png` (the 2:1 pictures' brick frame, 512 x 256, its opening x 15..496, y 8..248
 transparent), with `PICTURES.txt`: the scene goes under them, saved as `card.bmp` / `wide.bmp`. They are cut from the

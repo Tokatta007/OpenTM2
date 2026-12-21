@@ -232,39 +232,42 @@ void super_tick_after(CPU *c, uint32_t rec)
 #define LOOKS 0x80CA9000u /* 0x80 each: a group, its mesh, its one primitive, its centre */
 #define HUD_ICON(slot) (RB_hudPlayerRecords + 0x240u + 0x14u * (uint32_t)(slot))
 int hudstyle_feed_pic_at(int k, uint32_t *tpage, int uv[4]); /* hud_styles.c */
-int super_looks(uint32_t out[SUPER_COUNT]) /* 0: none here (a level with no weapon pickup of the usual shape) */
+static uint32_t card_look(int k) /* k-th: SUPER_*, SUPER_COUNT the lightning; 0: none here (a level with no weapon pickup of the usual shape) */
 {
     CPU *c = &M.cpu;
     static uint32_t at = 1;
     if (at == 1) at = port_sym("portPickupSpecial");
-    out[0] = out[1] = out[2] = 0;
     if (!at || !mem_r32(c, at)) return 0;
-    for (int k = 0; k < SUPER_COUNT; k++) {
-        uint32_t g = LOOKS + 0x80u * (uint32_t)k, mesh = g + 0x20, prim = mesh + 0x2C, vert = prim + 0x24;
-        for (uint32_t i = 0; i < 0x20; i += 4) mem_w32(c, g + i, mem_r32(c, at + 0x0C + i));
-        for (uint32_t i = 0; i < 0x2C; i += 4) mem_w32(c, mesh + i, mem_r32(c, at + 0x2C + i));
-        for (uint32_t i = 0; i < 0x24; i += 4) mem_w32(c, prim + i, mem_r32(c, at + 0x58 + i));
-        for (uint32_t i = 0; i < 8; i += 4) mem_w32(c, vert + i, mem_r32(c, at + 0x7C + i));
-        mem_w32(c, g + 0x18, mesh);
-        mem_w32(c, mesh + 4, vert);
-        mem_w32(c, mesh + 0x0C, prim);
-        uint32_t tpage = 0, clut = 0;
-        int uv[4] = {0};
-        if (k == SUPER_NAPALM) { /* the HUD's napalm */
-            uint32_t uvc = mem_r32(c, HUD_ICON(5) + 12), wh = mem_r32(c, HUD_ICON(5) + 16), md = RB_hudPlayerRecords + 0x240 + 0x14 * 10 + 12 * 5;
-            uint32_t e1 = mem_r32(c, md + 4);
-            if ((e1 >> 24) != 0xE1) e1 = mem_r32(c, md + 8);
-            tpage = e1 & 0x9FF, clut = uvc >> 16;
-            uv[0] = (int)(uvc & 0xFF), uv[1] = (int)(uvc >> 8 & 0xFF), uv[2] = uv[0] + (int)(wh & 0xFFFF) - 1, uv[3] = uv[1] + (int)(wh >> 16) - 1;
-        } else if (k == SUPER_GUNS && !hudstyle_feed_pic_at(0, &tpage, uv)) tpage = 0; /* the kill feed's machine gun */
-        mem_w32(c, prim + 0x10, 0x2C2828FFu); /* (red; the cones: the special's own picture) */
-        if (tpage) {
-            mem_w32(c, prim + 0x14, clut << 16 | (uint32_t)(uv[1] << 8 | uv[0]));
-            mem_w32(c, prim + 0x18, tpage << 16 | (uint32_t)(uv[1] << 8 | uv[2]));
-            mem_w32(c, prim + 0x1C, (uint32_t)(uv[3] << 8 | uv[0]));
-            mem_w32(c, prim + 0x20, (uint32_t)(uv[3] << 8 | uv[2]));
-        }
-        out[k] = g;
+    uint32_t g = LOOKS + 0x80u * (uint32_t)k, mesh = g + 0x20, prim = mesh + 0x2C, vert = prim + 0x24;
+    for (uint32_t i = 0; i < 0x20; i += 4) mem_w32(c, g + i, mem_r32(c, at + 0x0C + i));
+    for (uint32_t i = 0; i < 0x2C; i += 4) mem_w32(c, mesh + i, mem_r32(c, at + 0x2C + i));
+    for (uint32_t i = 0; i < 0x24; i += 4) mem_w32(c, prim + i, mem_r32(c, at + 0x58 + i));
+    for (uint32_t i = 0; i < 8; i += 4) mem_w32(c, vert + i, mem_r32(c, at + 0x7C + i));
+    mem_w32(c, g + 0x18, mesh);
+    mem_w32(c, mesh + 4, vert);
+    mem_w32(c, mesh + 0x0C, prim);
+    uint32_t tpage = 0, clut = 0;
+    int uv[4] = {0};
+    if (k == SUPER_NAPALM || k == SUPER_COUNT) { /* the HUD's napalm, its lightning */
+        const uint32_t w = k == SUPER_NAPALM ? 5 : 7;
+        uint32_t uvc = mem_r32(c, HUD_ICON(w) + 12), wh = mem_r32(c, HUD_ICON(w) + 16), md = RB_hudPlayerRecords + 0x240 + 0x14 * 10 + 12 * w;
+        uint32_t e1 = mem_r32(c, md + 4);
+        if ((e1 >> 24) != 0xE1) e1 = mem_r32(c, md + 8);
+        tpage = e1 & 0x9FF, clut = uvc >> 16;
+        uv[0] = (int)(uvc & 0xFF), uv[1] = (int)(uvc >> 8 & 0xFF), uv[2] = uv[0] + (int)(wh & 0xFFFF) - 1, uv[3] = uv[1] + (int)(wh >> 16) - 1;
+    } else if (k == SUPER_GUNS && !hudstyle_feed_pic_at(0, &tpage, uv)) tpage = 0; /* the kill feed's machine gun */
+    mem_w32(c, prim + 0x10, k == SUPER_COUNT ? 0x2C808080u : 0x2C2828FFu); /* (the super weapons red; the cones: the special's own picture) */
+    if (tpage) {
+        mem_w32(c, prim + 0x14, clut << 16 | (uint32_t)(uv[1] << 8 | uv[0]));
+        mem_w32(c, prim + 0x18, tpage << 16 | (uint32_t)(uv[1] << 8 | uv[2]));
+        mem_w32(c, prim + 0x1C, (uint32_t)(uv[3] << 8 | uv[0]));
+        mem_w32(c, prim + 0x20, (uint32_t)(uv[3] << 8 | uv[2]));
     }
-    return 1;
+    return g;
 }
+int super_looks(uint32_t out[SUPER_COUNT])
+{
+    for (int k = 0; k < SUPER_COUNT; k++) out[k] = card_look(k);
+    return out[0] != 0;
+}
+uint32_t lightning_look(void) { return card_look(SUPER_COUNT); } /* a mod arena with lightning and no model of its pickup */

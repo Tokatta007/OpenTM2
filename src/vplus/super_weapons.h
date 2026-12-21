@@ -15,4 +15,5 @@ int super_selected(int h);             /* SUPER_NAPALM or SUPER_CONES chosen, -1
 const char *super_name(int what);
 void super_tick_before(CPU *c, uint32_t rec);
 void super_tick_after(CPU *c, uint32_t rec);
+uint32_t lightning_look(void);         /* the lightning pickup's card, for a mod arena without its model (0 none) */
 int super_looks(uint32_t out[SUPER_COUNT]);

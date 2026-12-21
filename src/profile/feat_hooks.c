@@ -11,6 +11,7 @@
 #include "feats.h"
 #include "profile.h"
 #include "vplus/cars.h"
+#include "mods/mod_arena.h"
 #include "vplus/vplus.h"
 extern int killcam_replaying; /* vplus/killcam.c */
 void killcam_destroyed(int own, int killer);
@@ -255,6 +256,7 @@ void feat_Lightning(CPU *c) /* sub_80107B00(caster, human) */
     int human = c->r[5] != 0;
     lightning_caster = r16s(car + (human ? 4u : 6u));
     lightning_until = vp_gv() + 180; /* (the gameplay clock: a step run again sees the same) */
+    if (ma_lightning(c)) return; /* (a mod arena's: mods/mod_arena.c) */
     F_80107B00_orig(c);
 }
 

@@ -139,6 +139,9 @@ Planned (not read yet):
 
     hill1 = x, y, z             ; King of the Hill hills (5 to 8)
 
+    lightning1 = x, y, z, 2000  ; the lightning weapon strikes from here, this far each way (up to 4)
+    random1 = x, y, z, 419      ; the pickup nearest to this place always gives lightning
+
 Where the game's code has per-level rules that no line above sets (the computer cars' strength, for one), a mod
 arena plays by Holland's.
 
