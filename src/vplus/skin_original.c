@@ -326,6 +326,9 @@ static int make(Copy *c, uint32_t key, int base) /* the base car's copy for the 
         int id = mem_r16(&M.cpu, o + 2);
         if (id >= 0x10 && id <= 0xF0 && !(id & 15)) { /* (a car's root) */
             have_root = 1;
+            /* the ice: the root's third child is the game's record of this car (carFreezeBuild), shared as it is */
+            uint32_t ice = kids(s) > 2 ? mem_r32(&M.cpu, s + 0x20) : 0, recs = groups() + 0xF08;
+            if (kids(o) > 2 && ice >= recs && ice < recs + 264 * KEYS) mem_w32(&M.cpu, o + 0x20, ice);
             /* the damage stages: the root's first child, a select without an id (carChoiceRegisterGroup) */
             uint32_t a = kids(s) ? mem_r32(&M.cpu, kid_at(s, 0)) : 0, b = kids(o) ? mem_r32(&M.cpu, kid_at(o, 0)) : 0;
             if (ram(a) && ram(b) && mem_r8(&M.cpu, a) == 9 && mem_r8(&M.cpu, b) == 9 && !mem_r16(&M.cpu, b + 2)) add_pair(c, a, b, 9);
@@ -357,7 +360,7 @@ static void sync_nodes(const Copy *c) /* what the game changed in the skin's nod
         uint32_t s = p->skin, o = p->copy;
         switch (p->type) {
         case 1: mem_w8(&M.cpu, o + 0x15, mem_r8(&M.cpu, s + 0x15)); break;
-        case 3: { /* the frame; the ice (id 7 of its car): its frame 0 is the game's record of this car (carFreezeBuild) */
+        case 3: { /* the frame */
             int n = mem_r8(&M.cpu, o + 0x0B), f = mem_r8(&M.cpu, s + 0x0C);
             if (n) mem_w8(&M.cpu, o + 0x0C, (uint8_t)(f < n ? f : n - 1));
             break;
@@ -404,6 +407,7 @@ static void sync_fade(Copy *c, uint32_t key) /* the invisibility's fade (clutAni
 
 static struct { uint32_t at, was; } put[320];
 static int nput;
+int mod_cars_count(void); /* mod_cars.c */
 void vp_skins_view(int before) /* (four.c, round each renderScene) */
 {
     if (!before) {
@@ -453,6 +457,9 @@ void vp_skins_view(int before) /* (four.c, round each renderScene) */
             c->ok = make(c, key, mod->base);
             fprintf(stderr, "mods: %s drawn as its original car%s (slot %d, team %d, %d nodes)\n", mod->name,
                     c->ok ? "" : ": not made, the skin instead", slot, team, c->pairs);
+            if (getenv("TM2PC_MODS_DEBUG"))
+                for (int i = 0; i < c->pairs; i++)
+                    fprintf(stderr, "mods:   node %u type %d\n", mem_r16(&M.cpu, c->pair[i].copy + 2), c->pair[i].type);
         }
         if (!c->ok) continue;
         sync_nodes(c);

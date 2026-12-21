@@ -3334,7 +3334,7 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
                         (int16_t)mem_r16(&M.cpu, r + 0x4FC + 0x50),
                         mem_r8(&M.cpu, r + 0x808 + 0x0A)); /* (weapons.fire_chance: [ai] fire_chance, decomp request 87) */        }
     }
-    static const char *freeze_list; /* tests: TM2PC_TEST_FREEZE="1@2900": player P frozen at VBlank V, as by a freeze missile */
+    static const char *freeze_list; /* tests: TM2PC_TEST_FREEZE="1@2900": player P frozen at VBlank V, as by a freeze missile; "1i@2900" invisible */
     static int freeze_read;
 
     if (!freeze_read) freeze_read = 1, freeze_list = getenv("TM2PC_TEST_FREEZE");
@@ -3345,6 +3345,15 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
         if (who >= 1 && who <= 4 && vp_gv() >= strtoull(at + 1, NULL, 10) && !(freeze_fired & (1u << (n & 31)))) {
             uint32_t rec = HUMAN_REC(who - 1);
             freeze_fired |= 1u << (n & 31);
+            if (p[1] == 'i') {
+                mem_w8(&M.cpu, rec + 0x7CC, 1);
+                mem_w16(&M.cpu, rec + 0x7FC, 120);
+                fprintf(stderr, "test: player %d invisible\n", who);
+                p = strchr(at, ',');
+                if (!p) break;
+                p++;
+                continue;
+            }
             mem_w8(&M.cpu, rec + 0xA9, 1);     /* weaponSlamSwing's freeze (type 14): frozen, */
             mem_w16(&M.cpu, rec + 0x166, 300); /* the countdown, */
             mem_w16(&M.cpu, rec + 0x168, 1);   /* by a missile, */
