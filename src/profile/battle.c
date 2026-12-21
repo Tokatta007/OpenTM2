@@ -35,6 +35,7 @@ void battle_type_defaults(GameType *t, int mode)
     t->specials = 1;
     t->special_recharge = SPECIAL_NORMAL;
     t->special_ammo = 1;
+    t->super_rarity = 10;
     t->hazards = ALL_HAZARDS;
     t->destructibles = ALL_DEST;
     t->spawn_shield = 2;
@@ -121,6 +122,8 @@ int battle_type_playable(const GameType *t)
     a.team_lives = b.team_lives;
     a.mines = b.mines;
     a.turbo_random = b.turbo_random;
+    a.super_weapons = b.super_weapons;
+    a.super_rarity = b.super_rarity;
     a.koth_move = b.koth_move;
     a.respawn = b.respawn; /* made: every mode (Last Car Standing's: with lives) */
     if (a.mode != MODE_LAST_CAR) a.mode = b.mode; /* the modes with respawns: made */
@@ -456,6 +459,8 @@ static void type_key(GameType *t, const char *key, const char *val)
         {"team_lives", offsetof(GameType, team_lives), 0, 1},
         {"mines", offsetof(GameType, mines), 0, MINES_COUNT - 1},
         {"turbo_random", offsetof(GameType, turbo_random), 0, 1},
+        {"super_weapons", offsetof(GameType, super_weapons), 0, 1},
+        {"super_rarity", offsetof(GameType, super_rarity), 0, 100},
     };
     static const struct { const char *key; size_t at; unsigned all; } masks[] = {
         {"drivers", offsetof(GameType, drivers), ALL_DRIVERS},
@@ -650,6 +655,7 @@ static void type_write(FILE *f, const GameType *t)
         fprintf(f, "team_lives = %d\n", t->team_lives);
         fprintf(f, "mines = %d\n", t->mines);
         fprintf(f, "turbo_random = %d\n", t->turbo_random);
+        fprintf(f, "super_weapons = %d\nsuper_rarity = %d\n", t->super_weapons, t->super_rarity);
     }
 }
 

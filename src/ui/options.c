@@ -1852,7 +1852,7 @@ enum { GT_INFINITE, GT_HEALTH, GT_TURBO, GT_TURBO_RANDOM, GT_RESPAWN, GT_SPECIAL
        GT_SPAWN_SHIELD, GT_JUGG_HEALTH, GT_JUGG_HEAL, GT_JUGG_WEAPON, GT_JUGG_RAM, GT_JUGG_INFINITE, GT_JUGG_FORCE, GT_JUGG_CAR,
        GT_GUN_ORDER, GT_GUN_INFINITE, GT_GUN_AMMO, GT_HUNTED_COUNT, GT_HUNTED_ATTACK, GT_KOTH_MOVE,
        GT_KOTH_HILLS, GT_KOTH_SPOTS, GT_HUNTED_TEAMS, GT_JUGG_INVISIBLE, GT_HAZARDS, GT_DESTRUCTIBLES, GT_SUDDEN,
-       GT_SUDDEN_END, GT_MINES, GT_SUDDEN_START, GT_TEAM_LIVES };
+       GT_SUDDEN_END, GT_MINES, GT_SUDDEN_START, GT_TEAM_LIVES, GT_SUPER, GT_SUPER_RARITY };
 /* how long a mine stays (decomp request 127; MINES_x: never back as a choice, the user's 2026-11-27) */
 static const char *const mines_values[MINES_COUNT] = {"AFTER DEATH", "AFTER LAID", "NEVER"};
 /* Last Car Standing's sudden death: its countdown once two cars are left (the user's 2026-11-25) */
@@ -1890,6 +1890,10 @@ static void log_game_type(const char *who, const GameType *gt)
         fprintf(stderr, ", Juggernaut health %d%% weapons %d%% rams %d%%", gt->jugg_health, gt->jugg_weapon, gt->jugg_ram);
     fputs("\n", stderr);
 }
+/* the super weapons' rarity: the chance that a weapon's spot comes up as one */
+enum { RARITY_STEPS = 9 };
+static const int rarity_steps[RARITY_STEPS] = {0, 5, 10, 15, 20, 25, 35, 50, 100};
+static const char *const rarity_values[RARITY_STEPS] = {"RANDOM SPOTS ONLY", "5%", "10%", "15%", "20%", "25%", "35%", "50%", "100%"};
 /* seconds for the timed rows (index 0: off) */
 static const int secs_steps[8] = {0, 5, 10, 15, 20, 30, 45, 60};
 static const char *const secs_values[9] = {"OFF", "5 SECONDS", "10 SECONDS", "15 SECONDS", "20 SECONDS", "30 SECONDS",
@@ -1937,6 +1941,8 @@ static int get_gt_flag(int a)
            : a == GT_SUDDEN_START ? edit_gt.sudden_death_start
            : a == GT_TEAM_LIVES ? edit_gt.team_lives
            : a == GT_MINES ? edit_gt.mines
+           : a == GT_SUPER ? edit_gt.super_weapons
+           : a == GT_SUPER_RARITY ? step_of(rarity_steps, RARITY_STEPS, edit_gt.super_rarity)
            : a == GT_JUGG_HEALTH ? step_of(pct_steps, PCT_STEPS, edit_gt.jugg_health)
            : a == GT_JUGG_HEAL ? edit_gt.jugg_full_heal
            : a == GT_JUGG_WEAPON ? step_of(pct_steps, PCT_STEPS, edit_gt.jugg_weapon)
@@ -1957,6 +1963,8 @@ static void set_gt_flag(int a, int v)
     else if (a == GT_HEALTH) edit_gt.health = v;
     else if (a == GT_TURBO) { edit_gt.turbo = v; rebuild_page = 1; } /* (Turbo in random: locked while off) */
     else if (a == GT_TURBO_RANDOM) edit_gt.turbo_random = v;
+    else if (a == GT_SUPER) { edit_gt.super_weapons = v; rebuild_page = 1; } /* (its rarity: locked while off) */
+    else if (a == GT_SUPER_RARITY) edit_gt.super_rarity = rarity_steps[v % RARITY_STEPS];
     else if (a == GT_SPECIALS) { edit_gt.specials = v; rebuild_page = 1; }
     else if (a == GT_RECHARGE) edit_gt.special_recharge = recharge_stored[v % RECHARGE_SHOWN];
     else if (a == GT_SPECIAL_PICKUPS) edit_gt.special_pickups = v;
@@ -2128,6 +2136,7 @@ static int rules_lines(const GameType *t, char lines[][48], int max)
     if (t->mines == MINES_AFTER_LAID) LINE("Mines: 15 s after laid");
     if (t->mines == MINES_NEVER) LINE("Mines: stay");
     if (t->turbo_random && t->turbo) LINE("Turbo in random");
+    if (t->super_weapons) LINE("Super weapons");
     if (t->mode == MODE_JUGGERNAUT) { /* the mode's own settings, always listed (the user's) */
         LINE("Juggernaut toughness: %d%%", t->jugg_health);
         LINE("Juggernaut weapons: %d%%, rams: %d%%", t->jugg_weapon, t->jugg_ram);
@@ -2444,6 +2453,12 @@ static void build_battle(PageId page)
                    2)->icon = ICON_TURBO + 1;
         add_choice("Turbo in random", "On: a random pickup spot can also come up as turbo (a spot whose pickup is turned off).",
                    get_gt_flag, set_gt_flag, GT_TURBO_RANDOM, onoff_values, 2)->locked = !edit_gt.turbo;
+        add(ROW_HEADER, "Super weapons", NULL);
+        int no_super = edit_gt.mode == MODE_GUN_GAME || (edit_gt.roulette && !edit_gt.roulette_add);
+        add_choice("Super weapons", "On: red pickups give a Super Napalm, Super Machine Guns, or Dark Tooth's cones.",
+                   get_gt_flag, set_gt_flag, GT_SUPER, onoff_values, 2)->locked = no_super;
+        add_choice("Super weapon rarity", "How often a weapon pickup comes up as a super weapon instead.", get_gt_flag, set_gt_flag,
+                   GT_SUPER_RARITY, rarity_values, RARITY_STEPS)->locked = no_super || !edit_gt.super_weapons;
         int same_ammo = !memcmp(edit_gt.ammo, d.ammo, sizeof d.ammo);
         h = add(ROW_HEADER, "Pickup ammo", NULL);
         h->col2 = same_ammo ? "DEFAULT" : "CUSTOM";
@@ -3417,7 +3432,7 @@ static void ranked_rules_type(RankedRules *r, const GameType *t)
     GameType d;
     battle_type_defaults(&d, t->mode);
     r->mode_custom = t->hunted_count != d.hunted_count || t->hunted_attack != d.hunted_attack || t->hunted_teams != d.hunted_teams ||
-                     t->koth_move != d.koth_move || t->koth_hills != d.koth_hills || t->koth_spots != d.koth_spots;
+                     t->super_weapons || t->koth_move != d.koth_move || t->koth_hills != d.koth_hills || t->koth_spots != d.koth_spots;
 }
 /* a game type alone Unranked online: as a public internet server's with 3 machines and no computer cars would have it */
 static int gt_unranked(const GameType *t)

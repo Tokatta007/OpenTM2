@@ -70,6 +70,8 @@ typedef struct {
     int team_lives;                    /* Last Car Standing with teams: each team's extra lives pooled (the user's 2026-11-27) */
     int mines;                         /* how long a mine stays: MINES_x (decomp request 127) */
     int turbo_random;                  /* a turned-off pickup may come up as turbo too (Boxes's 2026-11-30) */
+    int super_weapons, super_rarity;   /* the super weapons' pickups (vplus/super_weapons.c): on; the chance, %, that a weapon's
+                                        * spot comes up as one (0: only random weapon spots) */
 } GameType;
 enum { MINES_AFTER_DEATH, MINES_AFTER_LAID, MINES_NEVER, MINES_COUNT }; /* removed 15 s after its owner's car is destroyed (the
                                                             * default), 15 s after it was laid, or never (the user's

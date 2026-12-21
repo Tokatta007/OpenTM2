@@ -238,10 +238,13 @@ void vp_SessionLoad(CPU *c)
     if (dt_ordinary) fprintf(stderr, "cars: Dark Tooth as an ordinary opponent (%d)\n", dts);
     unsigned specials = vp_gun_specials();
     uint32_t spec_load = port_sym("portCarSpecialLoad");
-    if (spec_load) mem_w32(c, spec_load, specials & BATTLE_SPECIAL_FILES);
-    if (specials && cars_banks()) banks = 1;
+    int vp_super_on(void); /* vplus/super_weapons.c: Dark Tooth's cones look like Sweet Tooth's special, in his car file */
+    int supers = vp_super_on();
+    if (spec_load) mem_w32(c, spec_load, (specials & BATTLE_SPECIAL_FILES) | (supers ? 0x2u : 0u));
+    if ((specials || supers) && cars_banks()) banks = 1;
+    if (supers) fprintf(stderr, "super weapons: on\n");
     if (specials) fprintf(stderr, "gun game: special levels %04X (car files %04X)\n", specials, specials & BATTLE_SPECIAL_FILES);
-    if (opt) mem_w32(c, opt, 0x2u | (total > 11 ? 0xCu : 0u) | (specials || dts > 1 ? 0x8u : 0u) | (sound ? 0x10u : 0u) | (banks ? 0x20u : 0u) |
+    if (opt) mem_w32(c, opt, 0x2u | (total > 11 ? 0xCu : 0u) | (specials || supers || dts > 1 ? 0x8u : 0u) | (sound ? 0x10u : 0u) | (banks ? 0x20u : 0u) |
                              (ui_survival_boss() ? 0x40u : 0u) | (vp_dt_player_offered() ? 0x100u : 0u) |
                              (dt_ordinary ? 0x400u : 0u));
     if (total > 11) fprintf(stderr, "cars: %d in the match (the variant's 16-car switches on)\n", total);

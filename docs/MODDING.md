@@ -301,6 +301,7 @@ each time it is taken, and starts each round as a random one, when `arena.ini` n
 random1 = 2552, 2008, 0, weapons      ; Random Weapon: any weapon the game type has on
 random2 = 4392, -600, 8, any          ; Random Pickup: health and turbo too, where the game type has them on
 random3 = 384, 4208, 8, 404, 411      ; just these kinds
+random4 = 1200, 300, 8, super         ; a super weapon (since v1.1.30), in a match that has them on
 ```
 
 `x, y, z` is the pickup's place (the pickup nearest to it, within 600 units); number the lines 1, 2, 3... in order, 50 at
@@ -308,6 +309,11 @@ most. Its model always shows what it gives, and it is never the same twice in a 
 kinds with a model on one of the arena's pickups can come up, so place each kind you want at least once. Gun Game and a
 roulette that replaces weapons give weapons their own way: there the pickup stays as placed. Older versions of the game
 leave these lines alone, and the pickup stays as placed.
+
+**Super weapons** (since v1.1.30): a game type can turn them on: a Super Napalm (421), Super Machine Guns (422), and Dark
+Tooth's cones (423). `super` is any of the three; the numbers name one. They need no pickup of their own in `arena.dmd`:
+their pictures are the port's. With super weapons on, the `weapons` and `any` places may give one too, as likely as any
+other weapon. With them off, a `super` place is a Random Weapon.
 
 **Picture templates:** `mods/arenas/_TEMPLATE/` holds `card_template.png` (a card's stone border, 344 x 260, the inside
 transparent) and `wide_template.png` (the 2:1 pictures' brick frame, 512 x 256, its opening x 15..496, y 8..248

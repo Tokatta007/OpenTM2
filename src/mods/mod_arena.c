@@ -119,6 +119,7 @@ static int read_ini(const char *path)
                 uint32_t mix = 0;
                 for (int i = 0; i < 3; i++) ma.random[k][i] = v[i];
                 for (int i = 3; i < n; i++) if (v[i] >= 401 && v[i] <= 430) mix |= 1u << (v[i] - 400);
+                if (SDL_strcasestr(val, "super")) mix |= 7u << 21; /* (421-423: vplus/super_weapons.h) */
                 ma.random_mix[k] = mix ? mix : SDL_strcasestr(val, "any") ? 1u : 0u;
                 ma.randoms++;
             }

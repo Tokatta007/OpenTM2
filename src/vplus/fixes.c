@@ -23,6 +23,7 @@ void killcam_forget(void);
 void killcam_round_end(void);
 extern int killcam_replaying;
 #include "vplus.h"
+#include "super_weapons.h"
 #include "profile/battle.h"
 #include "profile/profile.h"
 #include "ui/ui.h"
@@ -1561,9 +1562,23 @@ static int respawn_extra(void) /* the game type's respawn time, seconds after th
 }
 /* the computer cars' retargeting clocks (gameplay: kept with the kill cam's machine, vp_keep_register) */
 static uint64_t spect_retarget, team_next, equal_next, hill_retarget;
+static int super_test_rarity(void) /* tests: TM2PC_TEST_SUPER=N, the match with super weapons at rarity N */
+{
+    static int n = -2;
+    if (n == -2) n = getenv("TM2PC_TEST_SUPER") ? atoi(getenv("TM2PC_TEST_SUPER")) : -1;
+    return n;
+}
 static int battle_lives(void) { return ui_survival() ? 1 : vp_dm() ? 99 : battle_match()->lives; }
 
 static int roulette_w = -1; /* the roulette's weapon now (BATTLE_WEAPONS index; -1 none yet) */
+/* super weapons (vplus/super_weapons.c): the game type's switch; none in Gun Game, nor with a roulette that replaces
+ * everyone's weapons. Its rarity: the chance (%) that a weapon's own spot comes up as one (0: only the random spots) */
+int vp_super_on(void)
+{
+    const GameType *t = battle_rules();
+    return t && (t->super_weapons || super_test_rarity() >= 0) && t->mode != MODE_GUN_GAME && !(t->roulette && !t->roulette_add);
+}
+static int super_rarity(void) { return !vp_super_on() ? 0 : super_test_rarity() >= 0 ? super_test_rarity() : battle_rules()->super_rarity; }
 int vp_pickup_id(int id)
 {
     const GameType *t = battle_rules();
@@ -1580,12 +1595,14 @@ int vp_pickup_id(int id)
         if (base == PICKUP_ID[w] && !((t->weapons >> w) & 1)) off = 1;
     if (!off) return id;
     if (t->mode == MODE_GUN_GAME && !ui_survival()) return PICKUP_NOTHING + keep; /* (Gun Game: the level's weapon only) */
-    int on[BATTLE_WEAPONS + 2], n = 0; /* turned off: one of the weapons on, at random (none on: nothing) */
+    int on[BATTLE_WEAPONS + 2 + SUPER_COUNT], n = 0; /* turned off: one of the weapons on, at random (none on: nothing) */
     for (int k = 0; k < BATTLE_WEAPONS; k++) if ((t->weapons >> k) & 1) on[n++] = k;
     if (t->special_pickups && t->specials) on[n++] = -1; /* or a special */
     if (t->turbo_random && t->turbo) on[n++] = -2; /* or a turbo (the game type's Turbo in random, Boxes's 2026-11-30) */
+    if (vp_super_on()) for (int k = 0; k < SUPER_COUNT; k++) on[n++] = -10 - k; /* or a super weapon */
     if (!n) return PICKUP_NOTHING + keep;
     int pick = on[(int)vp_rand() % n];
+    if (pick <= -10) return SUPER_PICKUP + (-10 - pick) + keep;
     return pick == -1 ? PICKUP_SPECIAL + keep : pick == -2 ? 430 + keep : PICKUP_ID[pick] + keep;
 }
 
@@ -1652,6 +1669,7 @@ void vp_battle_round(void)
     interp_round_start(); /* (the animators' random stream: from the same seed each round, in every build) */
     vp_lives_round();
     dm_round_start();
+    super_round(); /* (vplus/super_weapons.c) */
     hud_round();
     pickups_round();
     /* the draw distance (Options > Video): the far value D_80180DAC and its working copy
@@ -1765,10 +1783,17 @@ void vp_WeaponTick(CPU *c) /* weaponTick(car, human) */
     uint32_t car = c->r[4];
     int lift = fight_back(c, car, (c->r[5] & 0xFF) != 0);
     if (lift) mem_w8(c, car + 0xA9, 0), fight_back_car = car;
+    int super = (c->r[5] & 0xFF) && vp_super_on(); /* (vplus/super_weapons.c: a player's own, round the game's step) */
+    if (super) {
+        uint32_t a1 = c->r[5];
+        super_tick_before(c, car);
+        c->r[4] = car, c->r[5] = a1; /* (its calls may use the argument registers) */
+    }
     static int dbg = -1; /* (tests: TM2PC_MOVE_DEBUG, a caught player's fire and guns asked, the gun's cooldown after) */
     if (dbg < 0) dbg = getenv("TM2PC_MOVE_DEBUG") != NULL;
     int fire = lift && dbg ? mem_r8(c, car + 0xEA) : 0, guns = lift && dbg ? mem_r8(c, car + 0xEB) : 0;
     F_8010388C_orig(c);
+    if (super) super_tick_after(c, car);
     if (lift && dbg)
         fprintf(stderr, "controls: caught (%s), fire %d guns %d asked (BB %d, word %04X): weapons step run unfrozen at VBlank %llu\n",
                 mem_r8(c, car + 0xB9) ? "claw" : "tornado", fire, guns, mem_r8(c, car + 0xBB), humans_held((int16_t)mem_r16(c, car)),
@@ -1857,6 +1882,24 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
     /* a freeze asked for and now done or refused: the rear fire flag it may have carried (the rear freeze, above) not left
      * for the next weapon (a launch clears it itself; a refusal, too little energy, did not) */
     if (asked && !mem_r8(c, car + 0xEC) && (int8_t)mem_r8(c, car + 0x7D4) == 100) mem_w8(c, car + 0x7CD, 0);
+}
+
+/* A super weapon from a pickup (kind SUPER_PICKUP + what): a player's own count (the game takes the pickup away and gives
+ * nothing; its room for weapons does not matter: vp_super_room); a computer car the ordinary weapon of its kind; a player's
+ * Dark Tooth, whose gun button fires his cones, a napalm for the guns */
+static char kill_text[CARS_HUMANS_MAX][40]; /* (the message line, below) */
+static uint64_t kill_until[CARS_HUMANS_MAX];
+int vp_pickup_super(uint32_t car, int human, int what)
+{
+    if (!human) return what == SUPER_NAPALM ? 411 : what == SUPER_CONES ? 403 : 401;
+    int h = (int16_t)mem_r16(&M.cpu, car);
+    if (what == SUPER_GUNS && mem_r32(&M.cpu, car + 0x90) == 0xF0) what = SUPER_NAPALM;
+    super_give(h, what);
+    if (h >= 0 && h < CARS_HUMANS_MAX && vp_gv() >= kill_until[h]) { /* (its name in the message line, a kill's first) */
+        snprintf(kill_text[h], sizeof kill_text[0], "%s", super_name(what));
+        kill_until[h] = vp_gv() + 120;
+    }
+    return PICKUP_NOTHING;
 }
 
 /* A special from a pickup: the game takes the pickup away (as an id it does
@@ -4769,6 +4812,7 @@ void hudlay_force(int group);
 void hudlay_player(int p);
 void hudlay_mirror(void);
 void hudstyle_draw(int player, int view_w, int view_h); /* hud_styles.c */
+void hudstyle_super(int player, int view_w, int view_h); /* hud_styles.c: the super weapons held */
 void hudstyle_marks(int player, int view_w, int view_h); /* hud_styles.c: the markers, the reticle, the hill */
 void hudstyle_tm2_turbo(int player, int src);
 void hudlay_end(void);
@@ -4801,6 +4845,7 @@ static void vp_HudDrawSplitVertical_body(CPU *c)
         hudlay_force(G_C);
         survival_banner_print(c, 80, 90, 0.75f);
         hudstyle_draw(player, 160, 240);
+        hudstyle_super(player, 160, 240);
         hudstyle_tm2_turbo(player, 1);
         hudstyle_marks(player, 160, 240);
         hudlay_end();
@@ -4871,6 +4916,7 @@ static void vp_HudDrawSplitHorizontal_body(CPU *c)
         hudlay_force(G_C);
         survival_banner_print(c, w / 2, 40, w <= 160 ? 0.5f : 0.75f); /* (under the message bar; a quarter smaller) */
         hudstyle_draw(who, w, h);
+        hudstyle_super(who, w, h);
         hudstyle_tm2_turbo(who, 2);
         hudstyle_marks(who, w, h);
         hudlay_end();
@@ -4939,7 +4985,7 @@ static void vp_HudDraw_body(CPU *c)
         for (int m = 0; m < 2; m++)
             if (render_stats_line(line, sizeof line, m)) hud_text_print(c, 160, 62 + 10 * m, line, 1);
     }
-    if (hudlay_adaptive()) { hudstyle_draw(player, 320, 240); hudstyle_tm2_turbo(player, 0); }
+    if (hudlay_adaptive()) { hudstyle_draw(player, 320, 240); hudstyle_super(player, 320, 240); hudstyle_tm2_turbo(player, 0); }
     hudstyle_marks(player, 320, 240);
     hudlay_end();
 }
@@ -5406,7 +5452,17 @@ static int pickup_random_kind(int n, int now) /* 0: not a random one, or the gam
     const GameType *t = battle_rules();
     if (!pickup_random[n] || !t || t->mode == MODE_GUN_GAME || (t->roulette && !t->roulette_add) ||
         !mod_arena_random(pickup_random[n] - 1, &mix)) return 0;
-    int on[BATTLE_WEAPONS + 3], k = 0, others = 0;
+    /* the super weapons, in a match that has them: at the weapons' and the "any" spots as likely as any other weapon, and
+     * where named; a spot of super weapons alone in a match without them: any weapon */
+    const uint32_t supers = ((1u << SUPER_COUNT) - 1) << (SUPER_PICKUP - 400);
+    if (mix > 1 && !(mix & ~supers) && !vp_super_on()) mix = 0;
+    int on[BATTLE_WEAPONS + 3 + SUPER_COUNT], k = 0, others = 0;
+    for (int w = 0; vp_super_on() && w < SUPER_COUNT; w++) {
+        int id = SUPER_PICKUP + w;
+        if (!pickup_model[id - 400] || (mix > 1 && !((mix >> (id - 400)) & 1))) continue;
+        on[k++] = id;
+        others += id != now;
+    }
     for (int w = 0; w < BATTLE_WEAPONS + 3; w++) {
         int id = w < BATTLE_WEAPONS ? PICKUP_ID[w] : w == BATTLE_WEAPONS ? 417 : w == BATTLE_WEAPONS + 1 ? 418 : 430;
         int allowed = w < BATTLE_WEAPONS ? (t->weapons >> w) & 1 : id == 430 ? t->turbo : t->health;
@@ -5428,6 +5484,12 @@ static void pickup_reroll_do(int n)
     uint32_t node = mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n);
     if (!node || pickup_kind0[n] < 401 || pickup_kind0[n] > 430) return;
     int any = pickup_random_kind(n, mem_r16(&M.cpu, node + 2));
+    if (!any && super_rarity() > 0 && pickup_model[SUPER_PICKUP - 400]) /* a weapon's own spot: now and then a super one in its place */
+        for (int w = 0; w < BATTLE_WEAPONS; w++)
+            if (pickup_kind0[n] == PICKUP_ID[w]) {
+                if ((int)vp_rand() % 100 < super_rarity()) any = SUPER_PICKUP + (int)vp_rand() % SUPER_COUNT;
+                break;
+            }
     if (any) {
         mem_w16(&M.cpu, node + 2, (uint16_t)any);
         mem_w32(&M.cpu, pickup_child_at(node), pickup_model[any - 400]);
@@ -5503,6 +5565,7 @@ static void pickups_round(void)
         uint32_t vp_heart_model(int full);
         if (vp_heart_model(1)) pickup_model[17] = vp_heart_model(1), pickup_model[18] = vp_heart_model(0);
     }
+    if (vp_super_on()) super_looks(&pickup_model[SUPER_PICKUP - 400]); /* (the port's own, on any level) */
     pickup_models_ready = 1;
     pickup_randoms_find();
     for (int n = 0; n < 50; n++) pickup_reroll(n); /* (each slot noted: pk_note, rolled or not) */
@@ -9201,6 +9264,7 @@ void vp_keep_register(void)
     KEEP(duo_win_team); KEEP(prev_easy); KEEP(prev_pad); KEEP(prev_trade); KEEP(hill_goal); KEEP(jugg_damage); KEEP(jugg_frac); KEEP(jc_pending); KEEP(jc_driver);
     void feats_keep_register(void); /* profile/feat_hooks.c: the last hits */
     feats_keep_register();
+    super_keep(); /* vplus/super_weapons.c */
     void ui_keep_register(void); /* ui/options.c: a Versus Tournament's totals (the honorable mentions), its computer cars */
     ui_keep_register();
     KEEP(spect_retarget); KEEP(team_next); KEEP(equal_next); KEEP(hill_retarget); KEEP(versus);
@@ -9370,6 +9434,7 @@ static void hud_next_weapon_in(void)
         uint32_t rec = HUMAN_REC(h);
         int8_t s = (int8_t)mem_r8(&M.cpu, rec + 0x7D5);
         hud_sel_was[h] = s;
+        if (super_selected(h) >= 0) { mem_w8(&M.cpu, rec + 0x7D5, 8); continue; } /* (a super weapon chosen: none of the game's) */
         if (s >= 0 && s < 8 && (int16_t)mem_r16(&M.cpu, rec + 0x7D6 + 2u * (uint32_t)s) > 0) continue; /* (one with ammo) */
         int at = s >= 0 && s < 8 ? s : 0, start = at;
         do at = (at + 1) % 8;
