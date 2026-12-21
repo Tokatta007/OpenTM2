@@ -19,11 +19,26 @@ int mod_arena_lightning(void);          /* how many points, 0 none */
 int ma_lightning(struct CPU *c);        /* weaponLightningScan(car, human) in such an arena: 1 done here */
 /* jumpN = x, y, z, width, to, x, y, z, height | x, y, z, width, push, x, y, z: jump pads (jump_pads.c) */
 #define MOD_ARENA_JUMPS 16
-typedef struct { int at[3], width, push, to[3], height; } MaJump; /* to: the landing place, or the push, units a second */
+typedef struct { int at[3], width, push, to[3], height, look; } MaJump; /* to: the landing place, or the push, units a second */
 int mod_arena_jumps(const MaJump **out); /* how many, 0 none */
 void jump_pads_keep(void);
 void jump_pads_round(void);
 void jump_pads_tick(uint32_t rec, int human, int key);
+/* eventN and its lines: set pieces (set_pieces.c) */
+#define MOD_ARENA_EVENTS 4
+enum { MA_EVENT_NONE, MA_EVENT_BREAK, MA_EVENT_BOMB, MA_EVENT_TIME };
+typedef struct { int id, tip, to[3], toward, degrees, ticks, delay; } MaPart; /* to: the pivot (tip) or the way (move) */
+typedef struct {
+    int how, at[3], range; /* (a time: at[0], seconds) */
+    int parts; MaPart part[8];
+    int grounds, ground[24], links, link[48], closes, close[8], shows, show[8];
+    int blasts, blast[4][5], smokes, smoke[8][3];
+} MaEvent;
+int mod_arena_events(const MaEvent **out);
+void set_pieces_keep(void);
+void set_pieces_forget(void);
+void set_pieces_reset(void);
+void set_pieces_step(void);
 int mod_arena_on(void);                 /* the session's level is the chosen mod arena */
 const char *mod_arena_name(void);
 const char *mod_arena_music(void);      /* its own music file, "" none */

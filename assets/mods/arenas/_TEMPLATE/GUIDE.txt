@@ -143,6 +143,8 @@ Planned (not read yet):
     random1 = x, y, z, 419      ; the pickup nearest to this place always gives lightning
     jump1 = x, y, z, 300, to, x, y, z, 500  ; a jump pad (300 wide): a car is carried to the second place, 500 high
     jump2 = x, y, z, 300, push, 0, 1500, 900 ; a jump pad that adds a speed (east, north, up; units a second)
+    jump1_look = none           ; the pad not drawn by the game (else green rings, or a blue tunnel of wind)
+    event1 = bomb, x, y, z, 1200 ; a set piece (big destruction): docs/MODDING.md has its lines
 
 Where the game's code has per-level rules that no line above sets (the computer cars' strength, for one), a mod
 arena plays by Holland's.

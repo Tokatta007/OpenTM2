@@ -1059,6 +1059,139 @@ void hudstyle_podium(const WmView *v)
 
 uint64_t vp_gv(void); /* killcam.c: the gameplay clock (the target diamond's pulse) */
 
+/* A mod arena's jump pads (mods/jump_pads.c), made of light: blended onto what is behind (added), never hiding a car.
+ * - The gentle one ("to"): square rings on the ground, running outward, and faint ones rising over it.
+ * - The strong one ("push"): a tunnel of wind: streaks and hoops flying the way a car is thrown, along its curve.
+ * Each piece sorted at its depth as the hill's; the pads far off with fewer pieces, farther still none. */
+#include "mods/mod_arena.h"
+static int pad_pieces; /* left for this view */
+static void pad_glow(const float x[4], const float y[4], const float w[4], const int c[3])
+{
+    uint32_t cur = mem_r32(&M.cpu, wm_rec + 8), end = mem_r32(&M.cpu, wm_rec + 0xC);
+    if (pad_pieces <= 0 || cur + 32 + 4096 > end) return;
+    for (int i = 0; i < 4; i++) if (wm_far(x[i], y[i])) return;
+    pad_pieces--;
+    uint32_t q = wm_world_node();
+    if (!q) return;
+    mem_w32(&M.cpu, q, (0x2Au << 24) | wm_rgb(c));
+    for (int i = 0; i < 4; i++) wm_vertex(q + 4 + 4u * (uint32_t)i, x[i], y[i], w[i]);
+    cur = mem_r32(&M.cpu, wm_rec + 8); /* its blending, drawn before it */
+    mem_w32(&M.cpu, wm_rec + 8, cur + 8);
+    uint32_t slot = mem_r32(&M.cpu, wm_rec) + 4u * (uint32_t)wm_otz, link = mem_r32(&M.cpu, slot);
+    mem_w32(&M.cpu, cur, (1u << 24) | (link & 0xFFFFFF));
+    mem_w32(&M.cpu, cur + 4, 0xE1000000u | 0x200u | (1u << 5));
+    mem_w32(&M.cpu, slot, (link & 0xFF000000u) | (cur & 0xFFFFFF));
+}
+static void pad_streak(const WmView *v, const double a[3], const double b[3], double wide, const int c[3]) /* wide: world units */
+{
+    double x0, y0, d0, x1, y1, d1;
+    if (!wm_project(v, a[0], a[1], a[2], &x0, &y0, &d0) || !wm_project(v, b[0], b[1], b[2], &x1, &y1, &d1)) return;
+    double dx = x1 - x0, dy = y1 - y0, len = sqrt(dx * dx + dy * dy);
+    if (len < 0.05) return;
+    double t0 = wide * v->hy / d0 / 2, t1 = wide * v->hy / d1 / 2;
+    if (t0 < 0.3) t0 = 0.3;
+    if (t1 < 0.3) t1 = 0.3;
+    double nx = -dy / len * sq, ny = dx / len;
+    const float x[4] = {(float)(x0 + nx * t0), (float)(x1 + nx * t1), (float)(x0 - nx * t0), (float)(x1 - nx * t1)};
+    const float y[4] = {(float)(y0 + ny * t0), (float)(y1 + ny * t1), (float)(y0 - ny * t0), (float)(y1 - ny * t1)};
+    const float w[4] = {(float)d0, (float)d1, (float)d0, (float)d1};
+    int z = wm_otz_of((d0 + d1) / 2);
+    wm_otz = z - z / 16 < 1 ? 1 : z - z / 16;
+    pad_glow(x, y, w, c);
+}
+static void pad_ring(const WmView *v, const double at[3], double half, double wide, const int c[3], int cuts)
+{
+    static const int cx[5] = {-1, 1, 1, -1, -1}, cy[5] = {-1, -1, 1, 1, -1};
+    for (int s = 0; s < 4; s++)
+        for (int i = 0; i < cuts; i++) {
+            double f = (double)i / cuts, g = (double)(i + 1) / cuts;
+            const double a[3] = {at[0] + half * (cx[s] + (cx[s + 1] - cx[s]) * f), at[1] + half * (cy[s] + (cy[s + 1] - cy[s]) * f), at[2]};
+            const double b[3] = {at[0] + half * (cx[s] + (cx[s + 1] - cx[s]) * g), at[1] + half * (cy[s] + (cy[s + 1] - cy[s]) * g), at[2]};
+            pad_streak(v, a, b, wide, c);
+        }
+}
+static void pad_color(int c[3], int r, int g, int b, double k)
+{
+    k = k < 0 ? 0 : k > 1 ? 1 : k;
+    c[0] = (int)(r * k), c[1] = (int)(g * k), c[2] = (int)(b * k);
+}
+static void pad_curve(const MaJump *p, double t, double o[3]) /* t seconds after the pad (jump_pads.c's gravity) */
+{
+    o[0] = p->at[0] + p->to[0] * t, o[1] = p->at[1] + p->to[1] * t;
+    o[2] = p->at[2] + p->to[2] * t - 85.0 / 256 * 3600 / 2 * t * t;
+}
+static void wm_pads(const WmView *v)
+{
+    double interp_redraw_t(void);
+    const MaJump *p;
+    int n = mod_arena_jumps(&p);
+    if (!n) return;
+    const double T = ((double)vp_gv() + (interp_redraw_t() - 1) * 2) / 60; /* seconds */
+    pad_pieces = 700;
+    for (int k = 0; k < n; k++, p++) {
+        const double dx = p->at[0] + v->eye[0], dy = p->at[1] + v->eye[1], dz = p->at[2] + v->eye[2];
+        const double dist = sqrt(dx * dx + dy * dy + dz * dz), half = p->width / 2.0;
+        if (!p->look || dist > 9000 + half) continue;
+        const double fade = dist < 5000 ? 1 : 1 - (dist - 5000) / (4000 + half);
+        const int near_by = dist < 3500 + half;
+        int c[3];
+        if (!p->push) {
+            for (int i = 0; i < 3; i++) { /* outward on the ground */
+                double f = T * 0.6 + i / 3.0;
+                f -= floor(f);
+                const double at[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 6.0};
+                pad_color(c, 40, 220, 110, fade * (1 - f) * 1.2);
+                pad_ring(v, at, half * (0.15 + 0.85 * f), half * 0.09, c, near_by ? 4 : 1);
+            }
+            const double edge[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 5.0};
+            pad_color(c, 60, 230, 120, fade * 0.6);
+            pad_ring(v, edge, half, half * 0.05, c, near_by ? 4 : 1);
+            for (int i = 0; i < 3; i++) { /* rising */
+                double f = T * 0.45 + i / 3.0;
+                f -= floor(f);
+                const double at[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 10 + f * (half < 300 ? half * 1.4 : 420)};
+                pad_color(c, 50, 200, 110, fade * 0.6 * (1 - f));
+                pad_ring(v, at, half * 0.92, half * 0.03, c, near_by ? 3 : 1);
+            }
+            continue;
+        }
+        /* the wind: how far it shows, in seconds of flight, and the two ways across it */
+        const double speed = sqrt((double)p->to[0] * p->to[0] + (double)p->to[1] * p->to[1] + (double)p->to[2] * p->to[2]) + 1;
+        double show = (half * 7 < 700 ? 700 : half * 7) / speed, level = sqrt((double)p->to[0] * p->to[0] + (double)p->to[1] * p->to[1]);
+        double u[3] = {1, 0, 0}, w[3];
+        if (level > 1) u[0] = -p->to[1] / level, u[1] = p->to[0] / level;
+        const double d[3] = {p->to[0] / speed, p->to[1] / speed, p->to[2] / speed};
+        w[0] = d[1] * u[2] - d[2] * u[1], w[1] = d[2] * u[0] - d[0] * u[2], w[2] = d[0] * u[1] - d[1] * u[0];
+        const int streaks = near_by ? 60 : 16;
+        for (int i = 0; i < streaks; i++) {
+            double seed = i * 0.61803398875, f = T * (0.9 + 0.35 * (seed * 7 - floor(seed * 7))) + i * 0.7548776662;
+            f -= floor(f);
+            const double turn = i * 2.39996 + f * 0.8, r = half * (0.35 + 0.6 * sqrt(fmod(i * 0.37, 1.0)));
+            double from[3], to[3], off[3];
+            pad_curve(p, f * show, from), pad_curve(p, (f + 0.2) * show, to);
+            for (int e = 0; e < 3; e++) off[e] = r * (cos(turn) * u[e] + sin(turn) * w[e]) * (1 - 0.25 * f), from[e] += off[e], to[e] += off[e];
+            if (from[2] < p->at[2] + 4) { if (to[2] < p->at[2] + 4) continue; from[2] = p->at[2] + 4; }
+            pad_color(c, 70, 170, 255, fade * (f < 0.15 ? f / 0.15 : (1 - f) * 1.1));
+            pad_streak(v, from, to, half * 0.035, c);
+        }
+        for (int i = 0; near_by && i < 5; i++) { /* the hoops */
+            double f = T * 0.8 + i / 5.0, mid[3];
+            f -= floor(f);
+            pad_curve(p, f * show, mid);
+            pad_color(c, 40, 110, 220, fade * 0.7 * (f < 0.2 ? f / 0.2 : (1 - f)));
+            for (int s = 0; s < 14; s++) {
+                double a[3], b[3], g = s * 6.2831853 / 14, h = (s + 1) * 6.2831853 / 14, r = half * (0.95 - 0.2 * f);
+                for (int e = 0; e < 3; e++) a[e] = mid[e] + r * (cos(g) * u[e] + sin(g) * w[e]), b[e] = mid[e] + r * (cos(h) * u[e] + sin(h) * w[e]);
+                if (a[2] < p->at[2] || b[2] < p->at[2]) continue;
+                pad_streak(v, a, b, half * 0.05, c);
+            }
+        }
+        const double edge[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 5.0};
+        pad_color(c, 60, 150, 255, fade * 0.7);
+        pad_ring(v, edge, half, half * 0.05, c, near_by ? 4 : 1);
+    }
+}
+
 /* four.c, after a view's world is built (renderScene; not a mirror's): the hill's box into its order table */
 float hudlay_wk(void);
 void hudstyle_world_marks(int view, uint32_t rec)
@@ -1069,6 +1202,7 @@ void hudstyle_world_marks(int view, uint32_t rec)
     sq = 1 / hudlay_wk();
     wm_rec = rec;
     wm_hill(&v, k);
+    wm_pads(&v);
     hudstyle_podium(&v);
     wm_rec = 0;
     sq = 1;

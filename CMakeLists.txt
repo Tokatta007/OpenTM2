@@ -220,6 +220,7 @@ add_executable(tm2pc
     src/mods/mod_files.c
     src/mods/mod_wav.c
     src/mods/mod_video.c
+    src/mods/set_pieces.c
     src/mods/jump_pads.c
     src/mods/mod_arena.c
     third_party/miniz/miniz.c

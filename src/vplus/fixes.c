@@ -2087,6 +2087,7 @@ void vp_battle_frame(void)
                 (unsigned long long)M.vblanks, (unsigned)(uint16_t)~M.pad_buttons[0], mem_r8(&M.cpu, r + 0xE0),
                 mem_r8(&M.cpu, r + 0xDF), (int16_t)mem_r16(&M.cpu, r + 0x6DC), (int16_t)mem_r16(&M.cpu, r + 0x6DC + 0x14));
     }
+    set_pieces_step(); /* (a mod arena's: mods/set_pieces.c) */
     vp_lives_frame();
     render_stats_frame();
     if (battle_rules()) giveup_frame(); /* (a Challenge Match's or Survival's computer cars) */
@@ -9276,6 +9277,7 @@ void vp_keep_register(void)
     feats_keep_register();
     super_keep(); /* vplus/super_weapons.c */
     jump_pads_keep(); /* mods/jump_pads.c */
+    set_pieces_keep(); /* mods/set_pieces.c */
     void ui_keep_register(void); /* ui/options.c: a Versus Tournament's totals (the honorable mentions), its computer cars */
     ui_keep_register();
     KEEP(spect_retarget); KEEP(team_next); KEEP(equal_next); KEEP(hill_retarget); KEEP(versus);

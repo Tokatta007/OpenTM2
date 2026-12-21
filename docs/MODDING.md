@@ -333,8 +333,9 @@ The pickup needs no model of its own: when the arena has none (419), the port dr
 arena with a `lightningN` line. Older versions of the game leave these lines alone.
 
 **Jump pads** (since v1.1.30): a place on the ground that throws any car driving onto it, computer cars included. Up to
-16, numbered 1, 2, 3... with no number left out. Each is a square `width` units across; what it looks like is up to the
-arena's own ground or models. There are two kinds:
+16, numbered 1, 2, 3... with no number left out. Each is a square `width` units across. The game draws it in light: green
+rings on the ground for the gentle kind, a blue tunnel of wind blowing the way it throws for the strong kind.
+`jump1_look = none` leaves pad 1's look to the arena's own ground or models. There are two kinds:
 
 ```
 jump1 = 2552, 1500, 16, 300, to, -1500, 1500, 16, 500   ; x, y, z, width, to, x, y, z, height
@@ -357,7 +358,44 @@ transparent), with `PICTURES.txt`: the scene goes under them, saved as `card.bmp
 player's own disc art, so they are made, not shipped: `python tools/art/ui_assets.py --out <any> --templates
 <game folder>/mods/arenas/_TEMPLATE`.
 
-**Hazards:** an arena's own events (LA's quakes, Moscow's collapse, Paris's tower) are code; a mod arena gets the
+**Set pieces** (since v1.1.30): big destruction, as Paris's tower. Up to four events, each with one start, parts of the
+arena's model that move, and what changes once they have. This is Paris's tower itself, from its clone
+(`tools/mods/clone_arena.py`, level 3):
+
+```
+event1 = bomb, 0, -6144, 240, 1200                       ; how it starts
+event1_part1 = 4100, tip, 0, -5482, 1344, 8, 96, 3, 1    ; the top of the tower falls over
+event1_smoke = 100, -6044, 400, 0, -6144, 700            ; small explosions on the way, at each place in turn
+event1_blast1 = 0, -3000, 300, 600, 30                   ; the end: a big explosion that hurts
+event1_ground = 13, 54, 66, 15, 54, 66                   ; and what it opens
+event1_links = 90, 2, 92, 2, 93, 2
+event1_show = 4110
+```
+
+- `event1 =` how it starts, once: `bomb, x, y, z, range` (a remote bomb goes off that near; 1200 if left out),
+  `break, x, y, z` (the breakable within 400 of the place is destroyed), or `time, seconds` (from the arena's
+  appearing, the opening shot included). It must come before its other lines.
+- `event1_part1` to `part8`: a part of the model, a transform node (type 5) in `arena.dmd` whose object id is 4100 to
+  4109. Its hit boxes move with it. The nodes above it may move it, not turn it.
+  - `4100, tip, x, y, z, toward, degrees, seconds, delay`: it falls over the hinge at x, y, z, faster and faster. `toward`
+    is the way it falls: 0 is +y, 90 is +x.
+  - `4100, move, x, y, z, seconds, delay`: it slides that far (a gate, a lift, a bridge dropping).
+  - `delay` is seconds after the start, 0 if left out. Seconds can have a fraction (2.5).
+- When the last part has stopped:
+  - `event1_ground = section, first, last, ...`: the section's drivable ground is now surfaces first to last of
+    `arena.rmp`. Put both the old and the new ground in the file, and start the section on the old.
+  - `event1_links = route point, links, ...`: how many of the point's links (4 at most) computer cars now use. Put the
+    links that open last, and start the point with the lower count.
+  - `event1_close = section, ...`: the section is gone; cars on it fall.
+  - `event1_show = 4110, ...`: a select node (type 9) with an object id 4110 to 4119 shows its second child in place of
+    its first (rubble).
+  - `event1_blast1` to `blast4` `= x, y, z, range, damage`: an explosion, and damage to every car within range (each
+    way). A car has 100 or so health.
+
+What has fallen stays down until the arena is loaded again, as in Paris. Older versions of the game leave these lines
+alone.
+
+**Hazards:** the original arenas' own events (LA's quakes, Moscow's collapse) are code; a mod arena gets the set pieces above and the
 generic ones (breakables, pedestrians, teleporters if the game's warps can be set as data: to be checked).
 
 ### 8.2 A guide and a checker
