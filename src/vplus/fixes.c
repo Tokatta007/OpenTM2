@@ -7623,6 +7623,7 @@ static void hill_tour(void) /* tests: TM2PC_TOUR="x,y,z;x,y,z;...", player 1 mov
             px = (int32_t)mem_r32(&M.cpu, nd), py = (int32_t)mem_r32(&M.cpu, nd + 4), pz = (int16_t)mem_r16(&M.cpu, nd + 8);
         }
     }
+    if (getenv("TM2PC_TOUR_FACE")) sscanf(getenv("TM2PC_TOUR_FACE"), "%lf,%lf", &fx, &fy); /* (facing this point) */
     x = px - fx, y = py - fy;
     mem_w32(&M.cpu, r + 0x6FC, (uint32_t)px);
     mem_w32(&M.cpu, r + 0x700, (uint32_t)py);

@@ -76,14 +76,14 @@ static const int32_t spots[13][SPOTS_MAX][3] = {
         {900, -3900, 0}, /* the southwest field */
     },
     { /* 8 Hong Kong */
-        {0, -4800, 400}, /* the temple's statue */
-        {11680, -880, -128}, /* the tunnel */
-        {-11680, -3920, -128}, /* the tunnel */
-        {0, 1064, 400},
-        {5840, -10560, 400},
-        {-2400, -10640, 400},
-        {0, 0, 1776}, /* the high platform */
-        {4440, -5960, 400},
+        {0, 0, 1776}, /* the temple's top */
+        {-9600, -13100, 400}, /* the southwest dead end, between the buildings */
+        {7150, -11600, 0}, /* the east harbor, on the shallow water between its two docks */
+        {11680, -2400, -128}, /* the train tunnel, the middle of its east curve */
+        {-9600, 0, 400}, /* the west crossroads */
+        {-4800, -7200, 400}, /* the street under the southwest train bridge */
+        {0, -13100, 400}, /* the middle pier's end, against its fence */
+        {9600, 2900, 400}, /* the northeast dead end */
     },
     {{0}}, /* 9, 10: Dark Tooth's arenas (the route's points) */
     {{0}},
