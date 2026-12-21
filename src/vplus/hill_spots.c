@@ -116,7 +116,6 @@ int hill_spot_height(int arena, int i)
 {
     if (arena == 4 && i == 6) return 390;
     if (arena == 5 && i == 2) return 460; /* New York: under the center building's roof (floor 7120, roof 7600) */
-    if (arena == 7 && i < 2) return 500; /* Holland's windmills: under their decks (540) */
     return 600;
 }
 
