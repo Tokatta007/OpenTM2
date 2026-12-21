@@ -2,6 +2,7 @@
  * settings and the profile's own game types are kept in the profile file:
  * [battle] and [game_type1] .. [game_type24]. */
 #include "battle.h"
+#include "vplus/super_weapons.h" /* SUPER_WEAPONS_READY */
 
 #include <SDL3/SDL.h>
 #include <stddef.h>
@@ -459,7 +460,7 @@ static void type_key(GameType *t, const char *key, const char *val)
         {"team_lives", offsetof(GameType, team_lives), 0, 1},
         {"mines", offsetof(GameType, mines), 0, MINES_COUNT - 1},
         {"turbo_random", offsetof(GameType, turbo_random), 0, 1},
-        {"super_weapons", offsetof(GameType, super_weapons), 0, 1},
+        {"super_weapons", offsetof(GameType, super_weapons), 0, SUPER_WEAPONS_READY},
         {"super_rarity", offsetof(GameType, super_rarity), 0, 100},
     };
     static const struct { const char *key; size_t at; unsigned all; } masks[] = {

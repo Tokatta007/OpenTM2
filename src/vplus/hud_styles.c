@@ -1135,7 +1135,7 @@ static void wm_pads(const WmView *v)
         const double fade = dist < 5000 ? 1 : 1 - (dist - 5000) / (4000 + half);
         const int near_by = dist < 3500 + half;
         int c[3];
-        if (p->push == 2) { /* a speed pad: arrows running along the ground its way, orange (the jump pads are blue) */
+        if (p->push == 2) { /* a speed pad: arrows running along the ground its way, orange (the jump pads are green and blue) */
             const double len = sqrt((double)p->to[0] * p->to[0] + (double)p->to[1] * p->to[1]) + 1, ux = p->to[0] / len, uy = p->to[1] / len;
             const int arrows = near_by ? 3 : 2;
             for (int i = 0; i < arrows; i++) {
@@ -1160,17 +1160,17 @@ static void wm_pads(const WmView *v)
                 double f = T * 0.6 + i / 3.0;
                 f -= floor(f);
                 const double at[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 6.0};
-                pad_color(c, 5, 60, 230, fade * (1 - f) * 1.2);
+                pad_color(c, 40, 220, 110, fade * (1 - f) * 1.2);
                 pad_ring(v, at, half * (0.15 + 0.85 * f), half * 0.09, c, near_by ? 4 : 1);
             }
             const double edge[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 5.0};
-            pad_color(c, 10, 75, 240, fade * 0.7);
+            pad_color(c, 60, 230, 120, fade * 0.6);
             pad_ring(v, edge, half, half * 0.05, c, near_by ? 4 : 1);
             for (int i = 0; i < 3; i++) { /* rising */
                 double f = T * 0.45 + i / 3.0;
                 f -= floor(f);
                 const double at[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 10 + f * (half < 300 ? half * 1.4 : 420)};
-                pad_color(c, 20, 90, 255, fade * 0.7 * (1 - f));
+                pad_color(c, 50, 200, 110, fade * 0.6 * (1 - f));
                 pad_ring(v, at, half * 0.92, half * 0.03, c, near_by ? 3 : 1);
             }
             continue;

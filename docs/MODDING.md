@@ -301,7 +301,6 @@ each time it is taken, and starts each round as a random one, when `arena.ini` n
 random1 = 2552, 2008, 0, weapons      ; Random Weapon: any weapon the game type has on
 random2 = 4392, -600, 8, any          ; Random Pickup: health and turbo too, where the game type has them on
 random3 = 384, 4208, 8, 404, 411      ; just these kinds
-random4 = 1200, 300, 8, super         ; a super weapon (since v1.1.30), in a match that has them on
 ```
 
 `x, y, z` is the pickup's place (the pickup nearest to it, within 600 units); number the lines 1, 2, 3... in order, 50 at
@@ -310,17 +309,12 @@ kinds with a model on one of the arena's pickups can come up, so place each kind
 roulette that replaces weapons give weapons their own way: there the pickup stays as placed. Older versions of the game
 leave these lines alone, and the pickup stays as placed.
 
-**Super weapons** (since v1.1.30): a game type can turn them on: a Super Napalm (421), Super Machine Guns (422), and Dark
-Tooth's cones (423). `super` is any of the three; the numbers name one. They need no pickup of their own in `arena.dmd`:
-their pictures are the port's. With super weapons on, the `weapons` and `any` places may give one too, as likely as any
-other weapon. With them off, a `super` place is a Random Weapon.
-
 **Lightning** (since v1.1.30): the lightning weapon works in an arena whose `arena.ini` says where it strikes, up to four
 places:
 
 ```
 lightning1 = 0, 0, 2560, 2800         ; x, y, z, range
-random5 = 1200, 300, 8, 419           ; a pickup that always gives lightning
+random4 = 1200, 300, 8, 419           ; a pickup that always gives lightning
 ```
 
 Firing it strikes from every place at once: each car within `range` of one (each way by itself, so a box) is hit from the
@@ -334,7 +328,7 @@ arena with a `lightningN` line. Older versions of the game leave these lines alo
 
 **Jump pads and speed pads** (since v1.1.30): a place on the ground that throws any car driving onto it, or speeds it along
 the ground, computer cars included. Up to
-16, numbered 1, 2, 3... with no number left out. Each is a square `width` units across. The game draws it in light: blue
+16, numbered 1, 2, 3... with no number left out. Each is a square `width` units across. The game draws it in light: green
 rings on the ground for the gentle kind, a blue tunnel of wind blowing the way it throws for the strong kind,
 and orange arrows running along the ground for a speed pad.
 `jump1_look = none` leaves pad 1's look to the arena's own ground or models. There are three kinds:

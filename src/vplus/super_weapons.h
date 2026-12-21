@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include "runtime/runtime.h"
 enum { SUPER_NAPALM, SUPER_GUNS, SUPER_CONES, SUPER_COUNT };
+#define SUPER_WEAPONS_READY 0 /* 1: offered to players. 0 until their own icons are drawn (the user's 2026-12-21): not in the
+                               * options, off in every saved game type; the tests' TM2PC_TEST_SUPER still turns them on */
 #define SUPER_PICKUP 421 /* their pickups' kinds, 421..423 (the game has none there; in its pickups' range, 401..480) */
 int vp_super_on(void);                 /* fixes.c: the match's game type has them */
 void super_keep(void);                 /* their state kept with the machine's (rollback, replays, the kill cam) */

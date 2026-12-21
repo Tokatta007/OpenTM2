@@ -34,6 +34,7 @@
 #include "net/ranked.h"
 #include "vplus/vplus.h"
 #include "vplus/podium.h"
+#include "vplus/super_weapons.h" /* SUPER_WEAPONS_READY */
 #include "music/music.h"
 #include "controls/bindings.h"
 #include "profile/profile.h"
@@ -2453,12 +2454,14 @@ static void build_battle(PageId page)
                    2)->icon = ICON_TURBO + 1;
         add_choice("Turbo in random", "On: a random pickup spot can also come up as turbo (a spot whose pickup is turned off).",
                    get_gt_flag, set_gt_flag, GT_TURBO_RANDOM, onoff_values, 2)->locked = !edit_gt.turbo;
+        if (SUPER_WEAPONS_READY) {
         add(ROW_HEADER, "Super weapons", NULL);
         int no_super = edit_gt.mode == MODE_GUN_GAME || (edit_gt.roulette && !edit_gt.roulette_add);
         add_choice("Super weapons", "On: red pickups give a Super Napalm, Super Machine Guns, or Dark Tooth's cones.",
                    get_gt_flag, set_gt_flag, GT_SUPER, onoff_values, 2)->locked = no_super;
         add_choice("Super weapon rarity", "How often a weapon pickup comes up as a super weapon instead.", get_gt_flag, set_gt_flag,
                    GT_SUPER_RARITY, rarity_values, RARITY_STEPS)->locked = no_super || !edit_gt.super_weapons;
+        }
         int same_ammo = !memcmp(edit_gt.ammo, d.ammo, sizeof d.ammo);
         h = add(ROW_HEADER, "Pickup ammo", NULL);
         h->col2 = same_ammo ? "DEFAULT" : "CUSTOM";

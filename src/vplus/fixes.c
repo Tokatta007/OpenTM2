@@ -1601,7 +1601,7 @@ static int roulette_w = -1; /* the roulette's weapon now (BATTLE_WEAPONS index; 
 int vp_super_on(void)
 {
     const GameType *t = battle_rules();
-    return t && (t->super_weapons || super_test_rarity() >= 0) && t->mode != MODE_GUN_GAME && !(t->roulette && !t->roulette_add);
+    return t && ((SUPER_WEAPONS_READY && t->super_weapons) || super_test_rarity() >= 0) && t->mode != MODE_GUN_GAME && !(t->roulette && !t->roulette_add);
 }
 static int super_rarity(void) { return !vp_super_on() ? 0 : super_test_rarity() >= 0 ? super_test_rarity() : battle_rules()->super_rarity; }
 int vp_pickup_id(int id)
