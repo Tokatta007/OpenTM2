@@ -27,6 +27,7 @@
 #include "vplus.h"
 #include "hud_layout.h"
 #include "cars.h" /* HUMAN_REC */
+#include "super_weapons.h"
 #include <SDL3/SDL_filesystem.h>
 #include <psyz/video.h>
 #include "ui/draw.h" /* image_load_bmp: the kill feed's pictures */
@@ -362,6 +363,13 @@ int hudstyle_feed_pic_width(int k, int h) /* picture k's width at height h; 0: n
     if (k < 0 || k >= FEED_PICS || !feed_pics_ready() || !feed_pic_w[k]) return 0;
     return h * feed_pic_w[k] / feed_pic_h[k];
 }
+int hudstyle_feed_pic_at(int k, uint32_t *tpage, int uv[4]) /* picture k's texture page and corners (vplus/super_weapons.c) */
+{
+    if (k < 0 || k >= FEED_PICS || !feed_pics_ready() || !feed_pic_w[k]) return 0;
+    *tpage = FEED_TPAGE;
+    uv[0] = feed_pic_u[k], uv[1] = FEED_V, uv[2] = uv[0] + feed_pic_w[k] - 1, uv[3] = FEED_V + feed_pic_h[k] - 1;
+    return 1;
+}
 void hudstyle_feed_pic(int k, int x, int cy, int h) /* picture k, h tall, its left at x and middle at cy (the HUD's units) */
 {
     int w = hudstyle_feed_pic_width(k, h);
@@ -409,6 +417,106 @@ void hudstyle_tm2_turbo(int player, int src)
     guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0); /* (through the layout) */
 }
 static void draw_style(int player, int vw, int vh);
+static int box_top[4], box_right[4]; /* a style's box, its top and right (draw_style): the super weapons over it */
+/* The super weapons (vplus/super_weapons.c), red: the napalm and the special's globe (the cones) from the HUD's icons, the
+ * machine gun the kill feed's picture; h tall, centered (test pictures, until theirs are painted) */
+static void super_icon(uint32_t hud, int what, int cx, int cy, int h, int semi)
+{
+    const uint32_t red = 0x2828FFu;
+    if (what != SUPER_GUNS) {
+        int slot = what == SUPER_NAPALM ? 5 : 0, l, r;
+        int sh = (int)(mem_r32(&M.cpu, hud + 0x240 + 0x14u * (uint32_t)slot + 16) >> 16);
+        if (sh <= 0) return;
+        float s = (float)h / sh;
+        sprite_ink(hud, 0x240, slot, &l, &r);
+        sprite(hud, 0x240, slot, cx - (int)((l + r) * s / 2 + 0.5f), cy, s, semi, red, 1);
+        return;
+    }
+    int hudstyle_feed_pic_at(int k, uint32_t *tpage, int uv[4]), uv[4];
+    uint32_t tpage;
+    if (!hudstyle_feed_pic_at(0, &tpage, uv)) return;
+    mode(0, tpage);
+    uint32_t p = node(9);
+    if (!p) return;
+    int w = h, x0 = cx - w / 2, y0 = cy - h / 2;
+    mem_w32(&M.cpu, p, (0x2Cu << 24) | red);
+    mem_w32(&M.cpu, p + 4, xy(x0, y0));
+    mem_w32(&M.cpu, p + 8, (uint32_t)(uv[1] << 8 | uv[0]));
+    mem_w32(&M.cpu, p + 12, xy(x0 + w, y0));
+    mem_w32(&M.cpu, p + 16, tpage << 16 | (uint32_t)(uv[1] << 8 | (uv[2] + 1)));
+    mem_w32(&M.cpu, p + 20, xy(x0, y0 + h));
+    mem_w32(&M.cpu, p + 24, (uint32_t)((uv[3] + 1) << 8 | uv[0]));
+    mem_w32(&M.cpu, p + 28, xy(x0 + w, y0 + h));
+    mem_w32(&M.cpu, p + 32, (uint32_t)((uv[3] + 1) << 8 | (uv[2] + 1)));
+}
+static int super_kinds(int h) /* how many kinds a human holds */
+{
+    int n = 0;
+    for (int k = 0; h >= 0 && k < SUPER_COUNT; k++) n += super_held(h, k) > 0;
+    return n;
+}
+static int super_list(int player) /* this view has the TM2 List: rows under it */
+{
+    return !hudstyle() && mem_r8(&M.cpu, GA(0x80180A70u) + (uint32_t)(player & 3)) != 0;
+}
+int hudstyle_super_rows(int player) /* hud_layout.c: the list raised by this many rows */
+{
+    if (!vp_super_on() || player < 0 || player > 3 || !super_list(player)) return 0;
+    return super_kinds((int16_t)mem_r16(&M.cpu, VIEW_REC(player)));
+}
+int hudlay_br_block(int p, float b[4], float *scale); /* hud_layout.c */
+void hudstyle_super(int player, int vw, int vh)
+{
+    if (!vp_super_on() || vp_watch_hud(player) || player < 0 || player > 3) return;
+    uint32_t rec = VIEW_REC(player), hud = RB_hudPlayerRecords + HUD_RECORD * (uint32_t)player;
+    int h = (int16_t)mem_r16(&M.cpu, rec), chosen = super_selected(h);
+    if (!super_kinds(h)) return;
+    hudstyle_raw = 1;
+    float wk = hudlay_wk(), b[4], s = 1;
+    sq = 1 / wk;
+    vw = (int)lrintf(vw * wk);
+    int seen = hudlay_br_block(player, b, &s);
+    begin();
+    mode(0, 0);
+    static const int order[SUPER_COUNT] = {SUPER_NAPALM, SUPER_CONES, SUPER_GUNS};
+    int num[SUPER_COUNT][3], nn = 0; /* the counts, after the pictures: value, x, y */
+    if (super_list(player)) {
+        if (seen) {
+            int x0 = (int)(b[2] * wk + 0.5f), x1 = (int)(b[3] * wk + 0.5f), rh = (int)(SUPER_ROW * s + 0.5f), y = (int)(b[1] + 0.5f) + 1;
+            for (int i = 0; i < SUPER_COUNT; i++) {
+                int k = order[i];
+                if (super_held(h, k) <= 0) continue;
+                rect(x0, y, x1 - x0, rh - 1, k == chosen ? 0 : 0, k == chosen ? 140 : 0, k == chosen ? 10 : 0, k != chosen);
+                super_icon(hud, k, x0 + (x1 - x0) * 2 / 3, y + (rh - 1) / 2, rh, 0);
+                num[nn][0] = super_held(h, k), num[nn][1] = x0 + (x1 - x0) / 4, num[nn][2] = y + rh / 2, nn++;
+                y += rh;
+            }
+        }
+    } else { /* small, side by side over the block in the corner; the chosen one is in the box itself */
+        int right = hudstyle() ? box_right[player] : seen ? (int)(b[3] * wk) : vw - 4;
+        int top = hudstyle() ? box_top[player] : seen ? (int)b[0] : vh - 66;
+        if (hudstyle()) s = vh <= 120 && vw <= (int)(170 * wk) ? 0.6f : 0.9f; /* (a quarter: smaller) */
+        int ih = (int)(13 * s), cell = (int)(30 * s), x = right, cy = top - ih / 2 - 3;
+        for (int i = SUPER_COUNT - 1; i >= 0; i--) {
+            int k = order[i];
+            if (super_held(h, k) <= 0 || k == chosen) continue;
+            x -= cell;
+            super_icon(hud, k, x + ih / 2 + 1, cy, ih, 0);
+            num[nn][0] = super_held(h, k), num[nn][1] = x + ih + (cell - ih) / 2, num[nn][2] = cy, nn++;
+        }
+        if (!hudstyle() && chosen >= 0 && seen) { /* TM2 Icon: the chosen one where the game has its weapon's icon, under the energy */
+            int mid = (int)((b[2] + b[3]) / 2 * wk), y = (int)(b[1] + 16 * s);
+            super_icon(hud, chosen, mid + (int)(8 * s), y, (int)(24 * s), 0);
+            num[nn][0] = super_held(h, chosen), num[nn][1] = (int)(b[2] * wk + 6 * s), num[nn][2] = y, nn++;
+        }
+    }
+    guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
+    float k = s * (super_list(player) ? 0.65f : 0.8f); /* (number(): its letters' middle is 10 k over the y given plus 5) */
+    for (int i = 0; i < nn; i++) number(num[i][0], num[i][1], num[i][2] - 5 + (int)lrintf(10 * k), k);
+    hudlay_force(-1);
+    sq = 1;
+    hudstyle_raw = 0;
+}
 /* the box the speedometer stands beside (TM:Black: energy and turbo; TM:2012: health and turbo), per player, in the
  * view's own coordinates: its outer left and bottom edges (hud_layout.c puts the speedometer's right and bottom there) */
 int hudstyle_box_ok[4], hudstyle_box_left[4], hudstyle_box_bottom[4];
@@ -472,8 +580,16 @@ static void draw_style(int player, int vw, int vh)
         hudstyle_box_left[player & 3] = x0 - gap; /* (the user's: the speedometer as far from the box as the box is from
                                                    * the weapons and health above it, bottoms level) */
         hudstyle_box_bottom[player & 3] = bars ? ly + bars * lh + (bars + 1) * gap : y0 + bh;
+        box_top[player & 3] = y0, box_right[player & 3] = x0 + lw;
         if (energy_on) bar(x0 + gap, ly + gap, (lw - 2 * gap) * en_pct / 100, lh, 20, 60, 160, 60, 140, 255); /* energy: blue */
         if (turbo_on) bar(x0 + gap, ly + gap + energy_on * (gap + lh), (lw - 2 * gap) * tu_pct / 100, lh, 160, 60, 0, 255, 150, 20); /* turbo: orange */
+        int sup = super_selected((int16_t)mem_r16(&M.cpu, rec));
+        if (sup >= 0) { /* a super weapon chosen: its picture in the box, its count over it */
+            super_icon(hud, sup, x0 + bw / 2, y0 + bh / 2 + (int)(5 * s), (int)(26 * s), 0);
+            guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
+            number(super_held((int16_t)mem_r16(&M.cpu, rec), sup), x0 + bw / 2, y0 + (int)lrintf(20.5f * s) - 5, s);
+            return;
+        }
         if (n && ammo[sel] > 0) {
             int prev = n > 1 ? have[(at_sel - 1 + n) % n] : -1, next = n > 2 ? have[(at_sel + 1) % n] : -1;
             int cy = y0 + bh / 2 + (int)(5 * s), ty = y0 + (int)(13 * s);
@@ -508,11 +624,20 @@ static void draw_style(int player, int vw, int vh)
         hudstyle_box_ok[player & 3] = 1;
         hudstyle_box_left[player & 3] = rx - (int)(5 * s) - 2; /* (the speedometer a little apart from the bars) */
         hudstyle_box_bottom[player & 3] = ry + bh + (turbo_bar ? 2 + th : 0) + 1;
+        box_top[player & 3] = ry, box_right[player & 3] = rx + bw;
         frame(rx, ry, bw, bh, 1);
         bar(rx, ry, bw * hp_pct / 100, bh, hc[0], hc[1], hc[2], hc[3], hc[4], hc[5]); /* (emptying right to left) */
         if (turbo_bar) {
             frame(rx, ry + bh + 2, bw, th, 1);
             bar(rx, ry + bh + 2, bw * tu_pct / 100, th, 160, 60, 0, 255, 150, 20);
+        }
+        int sup = super_selected((int16_t)mem_r16(&M.cpu, rec));
+        if (sup >= 0) { /* a super weapon chosen: alone in the middle */
+            float is = (s < 0.85f ? 0.85f : s) * QUARTER;
+            super_icon(hud, sup, vw / 2, vh - m - (int)(9 * is), (int)(20 * is), 0);
+            guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
+            number(super_held((int16_t)mem_r16(&M.cpu, rec), sup), vw / 2 + (int)(12 * is), vh - m + 5 < vh - 2 ? vh - m + 5 : vh - 2, is);
+            return;
         }
         if (n) {
             /* in line with the bars: the chosen weapon's bottom on their bottom edge, its count on its
@@ -934,6 +1059,159 @@ void hudstyle_podium(const WmView *v)
 
 uint64_t vp_gv(void); /* killcam.c: the gameplay clock (the target diamond's pulse) */
 
+/* A mod arena's jump pads (mods/jump_pads.c), made of light: blended onto what is behind (added), never hiding a car.
+ * - The gentle one ("to"): square rings on the ground, running outward, and faint ones rising over it.
+ * - The strong one ("push"): a tunnel of wind: streaks and hoops flying the way a car is thrown, along its curve.
+ * Each piece sorted at its depth as the hill's; the pads far off with fewer pieces, farther still none. */
+#include "mods/mod_arena.h"
+static int pad_pieces; /* left for this view */
+static void pad_glow(const float x[4], const float y[4], const float w[4], const int c[3])
+{
+    uint32_t cur = mem_r32(&M.cpu, wm_rec + 8), end = mem_r32(&M.cpu, wm_rec + 0xC);
+    if (pad_pieces <= 0 || cur + 32 + 4096 > end) return;
+    for (int i = 0; i < 4; i++) if (wm_far(x[i], y[i])) return;
+    pad_pieces--;
+    uint32_t q = wm_world_node();
+    if (!q) return;
+    mem_w32(&M.cpu, q, (0x2Au << 24) | wm_rgb(c));
+    for (int i = 0; i < 4; i++) wm_vertex(q + 4 + 4u * (uint32_t)i, x[i], y[i], w[i]);
+    cur = mem_r32(&M.cpu, wm_rec + 8); /* its blending, drawn before it */
+    mem_w32(&M.cpu, wm_rec + 8, cur + 8);
+    uint32_t slot = mem_r32(&M.cpu, wm_rec) + 4u * (uint32_t)wm_otz, link = mem_r32(&M.cpu, slot);
+    mem_w32(&M.cpu, cur, (1u << 24) | (link & 0xFFFFFF));
+    mem_w32(&M.cpu, cur + 4, 0xE1000000u | 0x200u | (1u << 5));
+    mem_w32(&M.cpu, slot, (link & 0xFF000000u) | (cur & 0xFFFFFF));
+}
+static void pad_streak(const WmView *v, const double a[3], const double b[3], double wide, const int c[3]) /* wide: world units */
+{
+    double x0, y0, d0, x1, y1, d1;
+    if (!wm_project(v, a[0], a[1], a[2], &x0, &y0, &d0) || !wm_project(v, b[0], b[1], b[2], &x1, &y1, &d1)) return;
+    double dx = x1 - x0, dy = y1 - y0, len = sqrt(dx * dx + dy * dy);
+    if (len < 0.05) return;
+    double t0 = wide * v->hy / d0 / 2, t1 = wide * v->hy / d1 / 2;
+    if (t0 < 0.3) t0 = 0.3;
+    if (t1 < 0.3) t1 = 0.3;
+    double nx = -dy / len * sq, ny = dx / len;
+    const float x[4] = {(float)(x0 + nx * t0), (float)(x1 + nx * t1), (float)(x0 - nx * t0), (float)(x1 - nx * t1)};
+    const float y[4] = {(float)(y0 + ny * t0), (float)(y1 + ny * t1), (float)(y0 - ny * t0), (float)(y1 - ny * t1)};
+    const float w[4] = {(float)d0, (float)d1, (float)d0, (float)d1};
+    int z = wm_otz_of((d0 + d1) / 2);
+    wm_otz = z - z / 16 < 1 ? 1 : z - z / 16;
+    pad_glow(x, y, w, c);
+}
+static void pad_ring(const WmView *v, const double at[3], double half, double wide, const int c[3], int cuts)
+{
+    static const int cx[5] = {-1, 1, 1, -1, -1}, cy[5] = {-1, -1, 1, 1, -1};
+    for (int s = 0; s < 4; s++)
+        for (int i = 0; i < cuts; i++) {
+            double f = (double)i / cuts, g = (double)(i + 1) / cuts;
+            const double a[3] = {at[0] + half * (cx[s] + (cx[s + 1] - cx[s]) * f), at[1] + half * (cy[s] + (cy[s + 1] - cy[s]) * f), at[2]};
+            const double b[3] = {at[0] + half * (cx[s] + (cx[s + 1] - cx[s]) * g), at[1] + half * (cy[s] + (cy[s + 1] - cy[s]) * g), at[2]};
+            pad_streak(v, a, b, wide, c);
+        }
+}
+static void pad_color(int c[3], int r, int g, int b, double k)
+{
+    k = k < 0 ? 0 : k > 1 ? 1 : k;
+    c[0] = (int)(r * k), c[1] = (int)(g * k), c[2] = (int)(b * k);
+}
+static void pad_curve(const MaJump *p, double t, double o[3]) /* t seconds after the pad (jump_pads.c's gravity) */
+{
+    o[0] = p->at[0] + p->to[0] * t, o[1] = p->at[1] + p->to[1] * t;
+    o[2] = p->at[2] + p->to[2] * t - 85.0 / 256 * 3600 / 2 * t * t;
+}
+static void wm_pads(const WmView *v)
+{
+    double interp_redraw_t(void);
+    const MaJump *p;
+    int n = mod_arena_jumps(&p);
+    if (!n) return;
+    const double T = ((double)vp_gv() + (interp_redraw_t() - 1) * 2) / 60; /* seconds */
+    pad_pieces = 700;
+    for (int k = 0; k < n; k++, p++) {
+        const double dx = p->at[0] + v->eye[0], dy = p->at[1] + v->eye[1], dz = p->at[2] + v->eye[2];
+        const double dist = sqrt(dx * dx + dy * dy + dz * dz), half = p->width / 2.0;
+        if (!p->look || dist > 9000 + half) continue;
+        const double fade = dist < 5000 ? 1 : 1 - (dist - 5000) / (4000 + half);
+        const int near_by = dist < 3500 + half;
+        int c[3];
+        if (p->push == 2) { /* a speed pad: arrows running along the ground its way, orange (the jump pads are green and blue) */
+            const double len = sqrt((double)p->to[0] * p->to[0] + (double)p->to[1] * p->to[1]) + 1, ux = p->to[0] / len, uy = p->to[1] / len;
+            const int arrows = near_by ? 3 : 2;
+            for (int i = 0; i < arrows; i++) {
+                double f = T * 1.1 + (double)i / arrows;
+                f -= floor(f);
+                const double at = half * (2.1 * f - 0.9), back = half * 0.5, side = half * 0.6;
+                pad_color(c, 255, 140, 30, fade * 1.3 * (f < 0.2 ? f / 0.2 : f > 0.75 ? (1 - f) / 0.25 : 1));
+                const double tip[3] = {p->at[0] + ux * at, p->at[1] + uy * at, p->at[2] + 6.0};
+                for (int s = -1; s <= 1; s += 2) {
+                    const double end[3] = {tip[0] - ux * back - uy * side * s, tip[1] - uy * back + ux * side * s, tip[2]};
+                    const double mid[3] = {(tip[0] + end[0]) / 2, (tip[1] + end[1]) / 2, tip[2]};
+                    pad_streak(v, tip, mid, half * 0.07, c), pad_streak(v, mid, end, half * 0.07, c);
+                }
+            }
+            const double edge[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 5.0};
+            pad_color(c, 255, 120, 20, fade * 0.6);
+            pad_ring(v, edge, half, half * 0.05, c, near_by ? 4 : 1);
+            continue;
+        }
+        if (!p->push) {
+            for (int i = 0; i < 3; i++) { /* outward on the ground */
+                double f = T * 0.6 + i / 3.0;
+                f -= floor(f);
+                const double at[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 6.0};
+                pad_color(c, 40, 220, 110, fade * (1 - f) * 1.2);
+                pad_ring(v, at, half * (0.15 + 0.85 * f), half * 0.09, c, near_by ? 4 : 1);
+            }
+            const double edge[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 5.0};
+            pad_color(c, 60, 230, 120, fade * 0.6);
+            pad_ring(v, edge, half, half * 0.05, c, near_by ? 4 : 1);
+            for (int i = 0; i < 3; i++) { /* rising */
+                double f = T * 0.45 + i / 3.0;
+                f -= floor(f);
+                const double at[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 10 + f * (half < 300 ? half * 1.4 : 420)};
+                pad_color(c, 50, 200, 110, fade * 0.6 * (1 - f));
+                pad_ring(v, at, half * 0.92, half * 0.03, c, near_by ? 3 : 1);
+            }
+            continue;
+        }
+        /* the wind: how far it shows, in seconds of flight, and the two ways across it */
+        const double speed = sqrt((double)p->to[0] * p->to[0] + (double)p->to[1] * p->to[1] + (double)p->to[2] * p->to[2]) + 1;
+        double show = (half * 7 < 700 ? 700 : half * 7) / speed, level = sqrt((double)p->to[0] * p->to[0] + (double)p->to[1] * p->to[1]);
+        double u[3] = {1, 0, 0}, w[3];
+        if (level > 1) u[0] = -p->to[1] / level, u[1] = p->to[0] / level;
+        const double d[3] = {p->to[0] / speed, p->to[1] / speed, p->to[2] / speed};
+        w[0] = d[1] * u[2] - d[2] * u[1], w[1] = d[2] * u[0] - d[0] * u[2], w[2] = d[0] * u[1] - d[1] * u[0];
+        const int streaks = near_by ? 60 : 16;
+        for (int i = 0; i < streaks; i++) {
+            double seed = i * 0.61803398875, f = T * (0.9 + 0.35 * (seed * 7 - floor(seed * 7))) + i * 0.7548776662;
+            f -= floor(f);
+            const double turn = i * 2.39996 + f * 0.8, r = half * (0.35 + 0.6 * sqrt(fmod(i * 0.37, 1.0)));
+            double from[3], to[3], off[3];
+            pad_curve(p, f * show, from), pad_curve(p, (f + 0.2) * show, to);
+            for (int e = 0; e < 3; e++) off[e] = r * (cos(turn) * u[e] + sin(turn) * w[e]) * (1 - 0.25 * f), from[e] += off[e], to[e] += off[e];
+            if (from[2] < p->at[2] + 4) { if (to[2] < p->at[2] + 4) continue; from[2] = p->at[2] + 4; }
+            pad_color(c, 70, 170, 255, fade * (f < 0.15 ? f / 0.15 : (1 - f) * 1.1));
+            pad_streak(v, from, to, half * 0.035, c);
+        }
+        for (int i = 0; near_by && i < 5; i++) { /* the hoops */
+            double f = T * 0.8 + i / 5.0, mid[3];
+            f -= floor(f);
+            pad_curve(p, f * show, mid);
+            pad_color(c, 40, 110, 220, fade * 0.7 * (f < 0.2 ? f / 0.2 : (1 - f)));
+            for (int s = 0; s < 14; s++) {
+                double a[3], b[3], g = s * 6.2831853 / 14, h = (s + 1) * 6.2831853 / 14, r = half * (0.95 - 0.2 * f);
+                for (int e = 0; e < 3; e++) a[e] = mid[e] + r * (cos(g) * u[e] + sin(g) * w[e]), b[e] = mid[e] + r * (cos(h) * u[e] + sin(h) * w[e]);
+                if (a[2] < p->at[2] || b[2] < p->at[2]) continue;
+                pad_streak(v, a, b, half * 0.05, c);
+            }
+        }
+        const double edge[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 5.0};
+        pad_color(c, 60, 150, 255, fade * 0.7);
+        pad_ring(v, edge, half, half * 0.05, c, near_by ? 4 : 1);
+    }
+}
+
 /* four.c, after a view's world is built (renderScene; not a mirror's): the hill's box into its order table */
 float hudlay_wk(void);
 void hudstyle_world_marks(int view, uint32_t rec)
@@ -944,6 +1222,7 @@ void hudstyle_world_marks(int view, uint32_t rec)
     sq = 1 / hudlay_wk();
     wm_rec = rec;
     wm_hill(&v, k);
+    wm_pads(&v);
     hudstyle_podium(&v);
     wm_rec = 0;
     sq = 1;

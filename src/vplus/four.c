@@ -238,10 +238,13 @@ void vp_SessionLoad(CPU *c)
     if (dt_ordinary) fprintf(stderr, "cars: Dark Tooth as an ordinary opponent (%d)\n", dts);
     unsigned specials = vp_gun_specials();
     uint32_t spec_load = port_sym("portCarSpecialLoad");
-    if (spec_load) mem_w32(c, spec_load, specials & BATTLE_SPECIAL_FILES);
-    if (specials && cars_banks()) banks = 1;
+    int vp_super_on(void); /* vplus/super_weapons.c: Dark Tooth's cones look like Sweet Tooth's special, in his car file */
+    int supers = vp_super_on();
+    if (spec_load) mem_w32(c, spec_load, (specials & BATTLE_SPECIAL_FILES) | (supers ? 0x2u : 0u));
+    if ((specials || supers) && cars_banks()) banks = 1;
+    if (supers) fprintf(stderr, "super weapons: on\n");
     if (specials) fprintf(stderr, "gun game: special levels %04X (car files %04X)\n", specials, specials & BATTLE_SPECIAL_FILES);
-    if (opt) mem_w32(c, opt, 0x2u | (total > 11 ? 0xCu : 0u) | (specials || dts > 1 ? 0x8u : 0u) | (sound ? 0x10u : 0u) | (banks ? 0x20u : 0u) |
+    if (opt) mem_w32(c, opt, 0x2u | (total > 11 ? 0xCu : 0u) | (specials || supers || dts > 1 ? 0x8u : 0u) | (sound ? 0x10u : 0u) | (banks ? 0x20u : 0u) |
                              (ui_survival_boss() ? 0x40u : 0u) | (vp_dt_player_offered() ? 0x100u : 0u) |
                              (dt_ordinary ? 0x400u : 0u));
     if (total > 11) fprintf(stderr, "cars: %d in the match (the variant's 16-car switches on)\n", total);
@@ -544,6 +547,8 @@ void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the mai
     vp_shim_view(view, 1);
     vp_pickup_view(view, 1);
     vp_shield_view(view, 1);
+    void vp_skins_view(int before); /* (skin_original.c: other players' skins as their original cars) */
+    vp_skins_view(1);
     static int pkt_log = -1;
     if (pkt_log < 0) pkt_log = getenv("TM2PC_PKT_LOG") != NULL;
     uint32_t pkt_from = pkt_log ? mem_r32(c, rec0 + 8) : 0;
@@ -600,6 +605,7 @@ void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the mai
     if (pkt_log) /* tests: the packet space a view's world took, and what was left of its record's */
         fprintf(stderr, "pkt: %llu view %d rec %08X used %u left %d\n", (unsigned long long)M.vblanks, view, rec0,
                 mem_r32(c, rec0 + 8) - pkt_from, (int)(mem_r32(c, rec0 + 0xC) - mem_r32(c, rec0 + 8)));
+    vp_skins_view(0);
     vp_shield_view(view, 0);
     vp_pickup_view(view, 0);
     vp_shim_view(view, 0);
@@ -1088,9 +1094,11 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
         mem_w32(c, GA(0x80180A6Cu), radar);
         mem_w32(c, GA(0x80180A70u), list);
         /* except: Select + Left turns the radar on and off (the game's radar key, +0xDA); Select + Down the next HUD
-         * style (TM2 Icon, TM2 List, TM:Black, TM:2012; the weapon list key, +0xDB), kept */
+         * style (TM2 Icon, TM2 List, TM:Black, TM:2012; the weapon list key, +0xDB), kept. Online, not in a step run again
+         * (each replayed the press: a style or several skipped, and whichever it ended on saved: Noopy's 2026-12-21); the two
+         * flags stay this machine's across a batch (net/rb_state.c) and the host's state (net/game_tm2.c) */
         static uint8_t radar_held[4], list_held[4];
-        if (who >= 0 && who < 4 && !mem_r8(c, car + 0xA7) && !mem_r8(c, car + 0x9C)) {
+        if (!again && who >= 0 && who < 4 && !mem_r8(c, car + 0xA7) && !mem_r8(c, car + 0x9C)) {
             uint8_t rk = mem_r8(c, car + 0xDA), lk = mem_r8(c, car + 0xDB);
             if (rk && !radar_held[who])
                 mem_w8(c, GA(0x80180A6Cu) + (uint32_t)who, (uint8_t)!mem_r8(c, GA(0x80180A6Cu) + (uint32_t)who)); /* hudRadarVisible */
@@ -1101,7 +1109,7 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
                 if (i % 4 < 2) h->full_weapons = i % 4;
                 mem_w8(c, GA(0x80180A70u) + (uint32_t)who, (uint8_t)(i % 4 == 1)); /* hudWeaponListVisible */
                 if (profile_hud_owner(who)[0]) profile_hud_save(who);
-                fprintf(stderr, "hud: player %d style %d\n", who + 1, i % 4);
+                fprintf(stderr, "hud: player %d style %d (VBlank %llu)\n", who + 1, i % 4, (unsigned long long)M.vblanks);
             }
             radar_held[who] = rk;
             list_held[who] = lk;

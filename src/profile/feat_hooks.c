@@ -11,6 +11,7 @@
 #include "feats.h"
 #include "profile.h"
 #include "vplus/cars.h"
+#include "mods/mod_arena.h"
 #include "vplus/vplus.h"
 extern int killcam_replaying; /* vplus/killcam.c */
 void killcam_destroyed(int own, int killer);
@@ -255,6 +256,7 @@ void feat_Lightning(CPU *c) /* sub_80107B00(caster, human) */
     int human = c->r[5] != 0;
     lightning_caster = r16s(car + (human ? 4u : 6u));
     lightning_until = vp_gv() + 180; /* (the gameplay clock: a step run again sees the same) */
+    if (ma_lightning(c)) return; /* (a mod arena's: mods/mod_arena.c) */
     F_80107B00_orig(c);
 }
 
@@ -593,6 +595,7 @@ int vp_pickup_special(uint32_t car, int human);
 void feat_Pickup(CPU *c) /* sub_8010AFC8(car, human, id, map slot) */
 {
     int given = (int)c->r[6] >= 441 ? (int)c->r[6] - 40 : (int)c->r[6];
+    if (given < 421 || given > 423) /* (the port's super weapons, below) */
     if (given != 417 && given != 418 && given != 430 && given >= 401 && given <= 430) vp_gun_resupply(c->r[4], c->r[5] & 0xFF);
     int asked = (int)c->r[6];
     c->r[6] = (uint32_t)vp_pickup_id((int)c->r[6]);
@@ -601,6 +604,16 @@ void feat_Pickup(CPU *c) /* sub_8010AFC8(car, human, id, map slot) */
     if (dbg) fprintf(stderr, "pickup: %s %d took kind %d at slot %d: gave %d\n", c->r[5] & 0xFF ? "player" : "computer car",
                      r16s(c->r[4] + (c->r[5] & 0xFF ? 0u : 2u)), asked, (int)c->r[7], (int)c->r[6]);
     if (c->r[6] == 400 || c->r[6] == 440) c->r[6] = (uint32_t)vp_pickup_special(c->r[4], c->r[5] & 0xFF) + (c->r[6] == 440 ? 40 : 0);
+    /* a super weapon (vplus/super_weapons.c): a player's own count, the pickup gone however full the car's bay is */
+    int super = (int)c->r[6] >= 461 ? (int)c->r[6] - 461 : (int)c->r[6] - 421, room = 0;
+    uint32_t car = c->r[4];
+    if (super >= 0 && super <= 2) {
+        int vp_pickup_super(uint32_t car, int human, int what);
+        int keep = (int)c->r[6] >= 461 ? 40 : 0;
+        c->r[6] = (uint32_t)(vp_pickup_super(car, c->r[5] & 0xFF, super) + keep);
+        room = (c->r[5] & 0xFF) != 0;
+        if (room) mem_w16(c, car + 0x7EC, (uint16_t)(mem_r16(c, car + 0x7EC) + 1000));
+    }
     if (c->r[5] && in_battle) {
         int h = r16s(c->r[4]), id = (int)c->r[6];
         if (h >= 0 && h < 2) {
@@ -617,6 +630,7 @@ void feat_Pickup(CPU *c) /* sub_8010AFC8(car, human, id, map slot) */
                                                 * a split PC's player 1's pickups read on player 2's screen, player 2's
                                                 * nowhere, Godslayer's nephew's 2026-12-04) */
     F_8010AFC8_orig(c);
+    if (room) mem_w16(c, car + 0x7EC, (uint16_t)(mem_r16(c, car + 0x7EC) - 1000));
     vp_msg_player = -1;
     vp_pickup_taken(slot);
 }

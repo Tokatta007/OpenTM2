@@ -888,6 +888,7 @@ static void state_apply(void) /* the host's state kept: in place now (this machi
             n = delta_over(in, (size_t)ng.pend_len, base_raw, base_len, work, w, ng.raw);
     }
     uint32_t rear = mem_r32(&M.cpu, GA(0x801809DCu)), rear_ok = mem_r32(&M.cpu, GA(0x801809E0u)); /* (this machine's mirror) */
+    uint32_t radar = mem_r32(&M.cpu, GA(0x80180A6Cu)), list = mem_r32(&M.cpu, GA(0x80180A70u)); /* (and its HUD's: hudRadarVisible, hudWeaponListVisible) */
     /* this machine's drawing kept (request 57: neither snapshot nor hash, the drawing's only): the frame records (views
      * 0, 1, the mirror: OT, packet cursor, environments), which one is drawn into (D_80180EE4, renderBufferView1,
      * renderBufferRearView) and libgpu's control shadow. The host's, taken in mid-battle (a boss phase, a Survival
@@ -914,6 +915,8 @@ static void state_apply(void) /* the host's state kept: in place now (this machi
                                            * came with its state); its record: mirrors_rear_pair */
         mem_w32(&M.cpu, GA(0x801809DCu), rear);
         mem_w32(&M.cpu, GA(0x801809E0u), rear_ok);
+        mem_w32(&M.cpu, GA(0x80180A6Cu), radar);
+        mem_w32(&M.cpu, GA(0x80180A70u), list);
     }
     if (ng.loaded && feats_in_battle()) sounds_again();
     if (ng.loaded) rbs_dmd_again(); /* (the host's models: the list made again) */
@@ -1478,11 +1481,13 @@ static void frame_body(void)
     int heard_n = ng.packets_in;
     int noticed = 0;
     int caught = 0; /* (rollback: a step caught up in this call already) */
+    uint64_t held_from = 0, turn_at = 0; /* (the wait's start; the turn of the loop now) */
     ng.in_frame = 1;
     ses_set_away(ng.ses, SES_AWAY_NONE); /* (stepping: any wait now is the others') */
     if (!ng.last_ms || t0 - ng.last_ms > 1000) ses_forgive_quiet(ng.ses, t0); /* (back from a replay, or the battle's
                                                                                  * load: no one gone for the quiet) */
     for (;;) {
+        turn_at = SDL_GetTicksNS();
         const SesStats *ms = ses_stats(ng.ses);
         if (ms->migrations != ng.migrations_seen) { /* the host left: the machine there longest carries on as the host */
             ng.migrations_seen = ms->migrations;
@@ -1660,10 +1665,17 @@ static void frame_body(void)
             ng.on = 0;
             return;
         }
+        if (!held_from) held_from = SDL_GetTicksNS();
         SDL_PumpEvents(); /* (the window stays responsive while waiting) */
         SDL_Delay(1);
     }
     ng.in_frame = 0;
+    if (held_from && turn_at > held_from) { /* (held for the others: not this machine's lateness) */
+        void rt_pace_held(double secs); /* main.c */
+        extern uint64_t net_held_ns;    /* runtime/hle.c: the battle speed's log */
+        net_held_ns += turn_at - held_from;
+        rt_pace_held((double)(turn_at - held_from) / 1e9);
+    }
     if (noticed) ui_net_wait_notice(NULL, NULL);
     ng.last_ms = now_ms();
     if (!ng.rollback) slot_events(rb_now(ses_rollback(ng.ses)) - 1);

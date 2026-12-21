@@ -15,3 +15,4 @@ typedef struct {
 void hudlay_compute(HudLayout *L, int src, int vw, int vh, int mirror);
 int hudlay_group_of(int src, int x, int y, int mirror);
 int hudlay_adaptive(void);
+enum { SUPER_ROW = 9 }; /* a super weapon's row under the TM2 List (hud_styles.c), in the layout's units */

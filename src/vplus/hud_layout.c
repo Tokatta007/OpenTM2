@@ -199,9 +199,10 @@ static uint32_t cur_addr; /* (below: the primitive's address) */
 static int in_retail(uint32_t a, uint32_t lo, uint32_t hi) { return a >= GA(lo) && a - GA(lo) < hi - lo; }
 extern int hudstyle_box_ok[4], hudstyle_box_left[4], hudstyle_box_bottom[4]; /* hud_styles.c */
 int hudstyle(void);
-typedef struct { float radar_top, radar_left, bar_top, bar_bot, feed_top, lives_bot, lives_left, box_bot, fix_bot, bl_bot, bl_left; } HudSeen;
+typedef struct { float br_top, br_bot, br_left, br_right; float radar_top, radar_left, bar_top, bar_bot, feed_top, lives_bot, lives_left, box_bot, fix_bot, bl_bot, bl_left; } HudSeen;
 static HudSeen seen[4];
 static struct { float tm, feed, blx, bly; int key, mode, bar_seen; uint64_t at; } fix[4]; /* mode: the feed's place (feed_corner) */
+static float br_was[4][4]; /* the bottom right block (the weapons, the energy), the frame before: top, bottom, left, right */
 static int feed_on, feed_corner; /* feed_corner: 1 its corner (the radar's top), 2 under the bar, 3 under the mirror */
 int vp_watch_hud(int player);
 static void seen_reset(HudSeen *m)
@@ -209,6 +210,7 @@ static void seen_reset(HudSeen *m)
     m->radar_top = m->bar_top = m->feed_top = m->box_bot = 1e9f;
     m->radar_left = m->lives_left = m->bl_left = 1e9f;
     m->lives_bot = m->bar_bot = m->fix_bot = m->bl_bot = -1e9f;
+    m->br_top = m->br_left = 1e9f, m->br_bot = m->br_right = -1e9f;
 }
 static void fix_update(int p) /* the last frame's measures into the corrections */
 {
@@ -252,6 +254,7 @@ static void fix_update(int p) /* the last frame's measures into the corrections 
     float *f[4] = {&fix[p].tm, &fix[p].feed, &fix[p].blx, &fix[p].bly};
     for (int i = 0; i < 4; i++) if (*f[i] > lim || *f[i] < -lim) *f[i] = 0; /* (something else moved: start over) */
     fix[p].bar_seen = m->bar_bot > -1e8f; /* (hudlay_bar_empty) */
+    if (m->br_top < 1e8f) br_was[p][0] = m->br_top, br_was[p][1] = m->br_bot, br_was[p][2] = m->br_left, br_was[p][3] = m->br_right;
     seen_reset(m);
 }
 static void measure(int g, int x0, int y0, int x1, int y1, int sprite)
@@ -277,6 +280,12 @@ static void measure(int g, int x0, int y0, int x1, int y1, int sprite)
         if (y1 > m->lives_bot) m->lives_bot = (float)y1;
         if (x0 < m->lives_left) m->lives_left = (float)x0;
     }
+    if (!sprite && g == G_BR && x1 > x0 && y1 > y0) {
+        if (y0 < m->br_top) m->br_top = (float)y0;
+        if (y1 > m->br_bot) m->br_bot = (float)y1;
+        if (x0 < m->br_left) m->br_left = (float)x0;
+        if (x1 > m->br_right) m->br_right = (float)x1;
+    }
     if (!sprite && (g == G_BR || g == G_VIEW) && y1 > -1e8f && (m->box_bot > 1e8f || y1 > m->box_bot)) m->box_bot = (float)y1;
 }
 /* fixes.c: the message bar was not drawn last frame (no words in it): the timer's and team scores' row takes its place,
@@ -286,6 +295,15 @@ int hudlay_bar_empty(void)
     if (!active || !hud_rec) return 0;
     int q = (int)((hud_rec - RB_hudPlayerRecords) / 1900u) & 3;
     return fix[q].at && !fix[q].bar_seen;
+}
+/* the bottom right block as the last frame had it (top, bottom, left, right; the view's units as drawn) and its scale: the
+ * super weapons' rows go there (hud_styles.c). 0: not seen */
+int hudlay_br_block(int p, float b[4], float *scale)
+{
+    if (!active) return 0;
+    memcpy(b, br_was[p & 3], sizeof br_was[0]);
+    *scale = lay.scale[G_BR];
+    return b[1] > b[0] && b[3] > b[2];
 }
 void hudlay_feed_measure(int on) { feed_on = on; }   /* fixes.c: the kill feed's letters follow */
 void hudlay_player(int p) /* the player whose HUD is laid out (split screen: their own mirror, or none) */
@@ -302,6 +320,7 @@ void hudlay_player(int p) /* the player whose HUD is laid out (split screen: the
         if (fix[q].at != M.vblanks) { fix[q].at = M.vblanks; fix_update(q); } /* (a new frame: the last one's measures) */
         lay.vy[G_TM] += fix[q].tm;
         lay.vy[G_BL] += fix[q].bly;
+        { int hudstyle_super_rows(int player); lay.vy[G_BR] -= hudstyle_super_rows(q) * SUPER_ROW * lay.scale[G_BR]; } /* (TM2 List: room for them) */
         lay.vx[G_BL] += fix[q].blx * (lay.wk > 1 ? lay.wk : 1);
     }
 }

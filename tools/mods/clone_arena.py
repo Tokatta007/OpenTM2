@@ -17,12 +17,22 @@ SECTOR, DATA = 2352, 24  # Mode 2 Form 1: 2048 bytes of user data after a 24-byt
 LEVELS = {
     7: ('DEN', 'DEN', 'Holland Clone', (0x8F, 0x6F, 0x50), 58,
         [0, 2, 13, 15, 17, 19, 21, 25, 27, 30, 34, 43, 45, 46, 47], 7, 8, 0),
+    3: ('PARIS', 'PARIS', 'Paris Clone', (80, 105, 110), 118, [0, 13, 15, 31, 36, 44, 58, 62, 72, 91, 96], 22, 67, 0),
 }
 # the rest of each level's arena.ini: its teleporters (worldWarpsSetup), the computer cars' exits (aiWarpSetExitNode:
 # side 0, else sides 1 and 2), its hidden health spot (carTick: the square's low corner)
 EXTRA = {
     7: ['warp1 = 4800, 4600, 24, 4072, 3960, 520, 2', 'warp2 = 4752, -4960, 24, 4112, -4160, 520, 2',
         'warp1_exit = 46, 9', 'warp2_exit = 47, 38', 'warp3_exit = 47, 38', 'health_spot = -1168, -6200'],
+    # Paris: its tower as a set piece (docs/MODDING.md), the retail one's numbers (eiffelTowerUpdate)
+    3: ['warp1 = -384, 7920, 192, 0, 7584, 832, 2', 'warp2 = 0, -6144, 232, 0, -6144, 1344, 2',
+        'event1 = bomb, 0, -6144, 240, 1200',
+        'event1_part1 = 4100, tip, 0, -5482, 1344, 8, 96, 3, 1',
+        'event1_smoke = 100, -6044, 400, -100, -6244, 400, 0, -6144, 700',
+        'event1_ground = 13, 54, 66, 15, 54, 66',
+        'event1_links = 90, 2, 92, 2, 93, 2, 95, 2, 100, 2, 104, 2, 106, 2',
+        'event1_show = 4110',
+        'event1_blast1 = 0, -3000, 300, 600, 30'],
 }
 
 
@@ -69,6 +79,17 @@ class Disc:
         return self.read(lba, size)
 
 
+def own_ids(data, ids):
+    """The nodes a level's code moves (id: node type, new id) as a mod arena's set pieces: each id found once."""
+    data = bytearray(data)
+    for old, (kind, new) in ids.items():
+        at = [i for i in range(0, len(data) - 4, 4) if data[i] == kind
+              and struct.unpack_from('<H', data, i + 2)[0] == old]
+        assert len(at) == 1, f'id {old}: {len(at)} nodes'
+        struct.pack_into('<H', data, at[0] + 2, new)
+    return bytes(data)
+
+
 def write_bmp(path, w, h, rgb):
     row = (w * 3 + 3) & ~3
     with open(path, 'wb') as f:
@@ -90,6 +111,8 @@ def main():
              'arena.grp': f'TERRAIN\\{tstem}.GRP', 'arena.rmp': f'TERRAIN\\{tstem}.RMP'}
     for mine, theirs in files.items():
         data = disc.find(theirs)
+        if level == 3 and mine == 'arena.dmd':
+            data = own_ids(data, {3201: (5, 4100), 3200: (9, 4110)})
         open(os.path.join(out, mine), 'wb').write(data)
         print(f'{mine}: {theirs}, {len(data)} bytes')
     with open(os.path.join(out, 'arena.ini'), 'w', newline='\n') as f:

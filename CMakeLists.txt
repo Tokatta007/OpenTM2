@@ -177,6 +177,8 @@ add_executable(tm2pc
     src/vplus/humans.c
     src/vplus/render_stats.c
     src/vplus/mod_cars.c
+    src/vplus/skin_original.c
+    src/vplus/super_weapons.c
     src/vplus/mod_sounds.c
     src/vplus/dt_flames.c
     src/music/music.c
@@ -218,6 +220,8 @@ add_executable(tm2pc
     src/mods/mod_files.c
     src/mods/mod_wav.c
     src/mods/mod_video.c
+    src/mods/set_pieces.c
+    src/mods/jump_pads.c
     src/mods/mod_arena.c
     third_party/miniz/miniz.c
     ${GEN_SOURCES})
@@ -235,7 +239,7 @@ if(WIN32)
     target_link_libraries(tm2pc PRIVATE ws2_32 winhttp) # net/net_udp.c; runtime/update.c
 endif()
 # The version (runtime/update.c compares it with the newest release's tag); the updater's zips (miniz, MIT, 3.0.2)
-set(TM2PC_VERSION "v1.1.29")
+set(TM2PC_VERSION "v1.1.30")
 target_compile_definitions(tm2pc PRIVATE TM2PC_VERSION="${TM2PC_VERSION}")
 target_include_directories(tm2pc PRIVATE third_party/miniz)
 set_source_files_properties(third_party/miniz/miniz.c PROPERTIES COMPILE_OPTIONS "-w")

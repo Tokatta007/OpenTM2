@@ -382,6 +382,8 @@ void mod_cars_load(int humans)
     struct { int m; uint32_t tms, tms_n, dmd, dmd_n; } read[16];
     int nread = 0;
     carsel_inplace_drop(); /* (car select's big models' buffers: MOD_FILES is this load's now) */
+    void skin_original_drop(void); /* skin_original.c: its copies too */
+    skin_original_drop();
     uint32_t at = MOD_FILES;
     for (int car = 0; car < humans + opponents && car < 32; car++) {
         int number;
@@ -395,6 +397,10 @@ void mod_cars_load(int humans)
             if (byte != mod_car_base(number)) continue; /* (a number left from another match: the car the settings hold) */
         } else /* settingsGetOpponentCar: the mod's number while its byte is the base, else the byte */
             number = (int)guest_call(GA(0x8013783Cu), S, (uint32_t)(car - humans), 0, 0);
+        static int all = -1; /* tests: TM2PC_TEST_ALL_SKINS=K, every car on its Kth skin (or its last; none: its own look) */
+        if (all < 0) all = getenv("TM2PC_TEST_ALL_SKINS") ? atoi(getenv("TM2PC_TEST_ALL_SKINS")) : 0;
+        for (int k = 0, left = all, of = number; all && of < FIRST && k < mod_cars_count() && left; k++)
+            if (mods_get(skin_mod[k])->kind == MOD_SKIN && mods_get(skin_mod[k])->base == of) number = FIRST + k, left--;
         int m = number - FIRST;
         if (m < 0 || m >= mod_cars_count() || !mod_car_on(number)) continue;
         const Mod *mod = mods_get(skin_mod[m]);

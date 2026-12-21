@@ -139,6 +139,64 @@ static void assign(void)
     mark_players();
 }
 
+/* Joysticks with no known layout, open and not used until one of their buttons is pressed: a gaming keyboard or mouse may
+ * list a "joystick" of its own (a Razer keyboard's, here), which must not become a player's controller */
+enum { STICKS_MAX = 8, STICK_BUTTONS = 32 };
+static struct { SDL_JoystickID id; SDL_Joystick *j; uint32_t up; } sticks[STICKS_MAX]; /* up: the buttons seen up since it was opened */
+static int stick_n;
+static int stick_wait(SDL_JoystickID id) /* 1: waiting (or now is); 0: not a stick to map */
+{
+    for (int k = 0; k < stick_n; k++) if (sticks[k].id == id) return 1;
+    SDL_JoystickType type = SDL_GetJoystickTypeForID(id);
+    if (stick_n == STICKS_MAX || !SDL_GetJoystickProductForID(id) || type == SDL_JOYSTICK_TYPE_WHEEL || type == SDL_JOYSTICK_TYPE_THROTTLE) return 0;
+    const char *path = SDL_GetJoystickPathForID(id);
+    if (path && (strstr(path, "&MI_") || strstr(path, "&mi_")) && (strstr(path, "&COL") || strstr(path, "&Col") || strstr(path, "&col")))
+        return 0; /* (Windows: one part of one interface of a device with several: a keyboard's or a mouse's) */
+    SDL_Joystick *j = SDL_OpenJoystick(id);
+    if (!j) return 0;
+    if (SDL_GetNumJoystickButtons(j) < 4 || (SDL_GetNumJoystickAxes(j) < 2 && !SDL_GetNumJoystickHats(j))) { SDL_CloseJoystick(j); return 0; }
+    sticks[stick_n].id = id, sticks[stick_n].j = j, sticks[stick_n++].up = 0;
+    const char *name = SDL_GetJoystickName(j);
+    fprintf(stderr, "controllers: %s (vendor %04X product %04X): no known layout; a press of one of its buttons starts using it\n",
+            name ? name : "?", SDL_GetJoystickVendor(j), SDL_GetJoystickProduct(j));
+    return 1;
+}
+static int sticks_waiting(void) /* (each input poll) 1: one pressed, and mapped now */
+{
+    int mapped = 0;
+    for (int k = 0; k < stick_n;) {
+        SDL_Joystick *j = sticks[k].j;
+        if (SDL_IsJoystickVirtual(sticks[k].id)) /* tests: X down every other second */
+            SDL_SetJoystickVirtualButton(j, 2, SDL_GetTicks() / 1000 % 2 != 0);
+        int gone = !SDL_JoystickConnected(j), buttons = SDL_GetNumJoystickButtons(j), press = 0;
+        for (int b = 0; b < buttons && b < STICK_BUTTONS && !gone; b++) {
+            if (!SDL_GetJoystickButton(j, b)) sticks[k].up |= 1u << b;
+            else if ((sticks[k].up >> b) & 1) press = 1;
+        }
+        if (!gone && !press) { k++; continue; }
+        if (press) {
+            static const char *const as[12] = {"y", "b", "a", "x", "leftshoulder", "rightshoulder", "lefttrigger", "righttrigger",
+                                               "back", "start", "leftstick", "rightstick"};
+            int axes = SDL_GetNumJoystickAxes(j), hats = SDL_GetNumJoystickHats(j), at;
+            char guid[64], map[640], clean[64];
+            const char *name = SDL_GetJoystickName(j);
+            SDL_GUIDToString(SDL_GetJoystickGUID(j), guid, (int)sizeof guid);
+            snprintf(clean, sizeof clean, "%s", name && name[0] ? name : "USB Joystick");
+            for (char *q = clean; *q; q++) if (*q == ',' || *q == ':') *q = ' ';
+            at = snprintf(map, sizeof map, "%s,%s,", guid, clean);
+            for (int b = 0; b < 12 && b < buttons; b++) at += snprintf(map + at, sizeof map - (size_t)at, "%s:b%d,", as[b], b);
+            if (hats) at += snprintf(map + at, sizeof map - (size_t)at, "dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,");
+            else at += snprintf(map + at, sizeof map - (size_t)at, "dpleft:-a0,dpright:+a0,dpup:-a1,dpdown:+a1,");
+            if (hats && axes >= 2) snprintf(map + at, sizeof map - (size_t)at, "leftx:a0,lefty:a1,");
+            mapped |= SDL_AddGamepadMapping(map) >= 0;
+            fprintf(stderr, "controllers: %s (%d axes, %d hats, %d buttons): the common layout used: %s\n", clean, axes, hats, buttons, map);
+        }
+        SDL_CloseJoystick(j);
+        sticks[k] = sticks[--stick_n];
+    }
+    return mapped;
+}
+
 /* Controllers SDL has no gamepad mapping for on this system: a PlayStation Classic controller (Sony 054C:0CDA, SDL's
  * mapping is Linux's only: on Windows a 10-button "Controller", Kusanagi765's 2026-12-14), and any listed in
  * gamecontrollerdb.txt next to the game (SDL's format, e.g. from github.com/mdqinc/SDL_GameControllerDB). The others
@@ -155,6 +213,18 @@ static void add_mappings(void)
         if (SDL_GetPathInfo(path, &info)) {
             int n = SDL_AddGamepadMappingsFromFile(path);
             fprintf(stderr, "controllers: %d mappings from %s\n", n < 0 ? 0 : n, path);
+        }
+    }
+    static int fake = -1; /* tests (TM2PC_TEST_JOYSTICK=axes,hats,buttons): a joystick SDL has no layout for */
+    if (fake < 0) {
+        int fa, fh, fb;
+        fake = getenv("TM2PC_TEST_JOYSTICK") && sscanf(getenv("TM2PC_TEST_JOYSTICK"), "%d,%d,%d", &fa, &fh, &fb) == 3;
+        if (fake) {
+            SDL_VirtualJoystickDesc d;
+            SDL_INIT_INTERFACE(&d);
+            d.type = SDL_JOYSTICK_TYPE_UNKNOWN, d.vendor_id = 0x0079, d.product_id = 0x0006, d.name = "Generic   USB  Joystick";
+            d.naxes = (Uint16)fa, d.nhats = (Uint16)fh, d.nbuttons = (Uint16)fb;
+            if (!SDL_AttachVirtualJoystick(&d)) fprintf(stderr, "test: no virtual joystick: %s\n", SDL_GetError());
         }
     }
     int n = 0;
@@ -177,6 +247,12 @@ static void add_mappings(void)
         int seen = 0;
         for (int k = 0; k < told_n; k++) seen |= told[k] == ids[i];
         if (seen) continue;
+        /* any other with a stick or a hat and four buttons: the layout of the USB boards arcade sticks and PlayStation
+         * adapters are made with (DragonRise 0079:0006, "Generic USB Joystick", "Microntek USB Joystick": SDL knows it by two
+         * of its names only; Enough Boxes's arcade cabinet, 2026-12-21). Buttons 1-4 Triangle, Circle, X, Square, then L1, R1,
+         * L2, R2, Select, Start, L3, R3; the player changes them under Controls, or a gamecontrollerdb.txt line does. From its
+         * first button press only (sticks_waiting) */
+        if (stick_wait(ids[i])) continue; /* (asked again: its first press maps it) */
         if (told_n < 16) told[told_n++] = ids[i];
         const char *name = SDL_GetJoystickNameForID(ids[i]);
         fprintf(stderr, "controllers: not a known gamepad: %s (vendor %04X product %04X, %s): a gamecontrollerdb.txt line "
@@ -220,6 +296,7 @@ static void open_gamepads(void)
 void input_list(void)
 {
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    add_mappings();
     int n = 0;
     SDL_JoystickID *ids = SDL_GetGamepads(&n);
     printf("%d controller(s)\n", n);
@@ -462,7 +539,7 @@ uint16_t input_key_pad_bits(int p) /* a player's PS1 buttons held on the keyboar
 void input_poll(void)
 {
     static int frames;
-    if (++frames % 60 == 0)
+    if (sticks_waiting() || ++frames % 60 == 0)
         open_gamepads(); /* pick up controllers plugged in while running */
     SDL_UpdateGamepads();
     const bool *keys = input_keys(0);
@@ -683,7 +760,7 @@ int input_menu_triangle_key(void)
 uint16_t input_menu_buttons(int *menu_key)
 {
     static int calls;
-    if (++calls % 60 == 0) open_gamepads(); /* plugged in while a menu is up (as input_poll in the game) */
+    if (sticks_waiting() || ++calls % 60 == 0) open_gamepads(); /* plugged in while a menu is up (as input_poll in the game) */
     SDL_UpdateGamepads();
     const bool *keys = input_keys(0);
     uint16_t bits = 0;

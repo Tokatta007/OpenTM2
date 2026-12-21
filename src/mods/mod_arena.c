@@ -12,7 +12,8 @@
  * arena.ini ([arena]): name, sky = r, g, b, points (route points, at most 140), starts (route points, up to 15),
  * sections (GRP, at most 35), surfaces (RMP, at most 225), surfaces_extra, short_chase (0 or 1), and
  * warpN = x, y, z, to x, y, z, its pair (0..2), fall_limit and fall_death (the heights a car is lost and destroyed
- * at). Its music: music.wav / .mp3 / .flac / .ogg in its folder (music/music.c), else another arena's track. */
+ * at), lightningN = x, y, z, range (where the lightning weapon strikes), jumpN
+ * (jump pads: jump_pads.c). Its music: music.wav / .mp3 / .flac / .ogg in its folder (music/music.c), else another arena's track. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +25,7 @@
 #include "mod_arena.h"
 #include "music/music.h"
 #include "ui/draw.h"
+#include "vplus/cars.h"
 
 #define SETTINGS GA(0x8016475Cu)            /* sessionSettings (+0x18 the level) */
 #define ROUTE_NODES GA(0x801B1DE8u)         /* aiRouteNodes: 140 x 24 bytes */
@@ -43,6 +45,8 @@
 #define GRP_BYTES 6036
 #define RMP_BYTES 6300
 
+uint64_t vp_gv(void); /* vplus/killcam.c: the gameplay clock */
+static void lightning_ram(void);
 static struct {
     char dir[600];
     char name[64];
@@ -55,6 +59,12 @@ static struct {
     int randoms;                       /* randomN = x, y, z, what it may be (mod_arena_random) */
     int32_t random[MOD_ARENA_RANDOMS][3];
     uint32_t random_mix[MOD_ARENA_RANDOMS];
+    int lightnings;                    /* lightningN = x, y, z, range */
+    int lightning[MOD_ARENA_LIGHTNINGS][4];
+    int jumps;                         /* jumpN (MaJump) */
+    MaJump jump[MOD_ARENA_JUMPS];
+    int events;                        /* eventN (MaEvent) */
+    MaEvent event[MOD_ARENA_EVENTS];
 } ma;
 static int chosen; /* a mod arena is chosen (ma filled) */
 static char chosen_uid[40]; /* its mod's uid (a replay's battle names it) */
@@ -78,6 +88,62 @@ static int numbers(const char *v, int *out, int max)
         v = end;
     }
     return n;
+}
+/* eventN's line: "", partM, ground, links, close, show, blastM, smoke */
+static int ticks_of(const char *v, int nth, int none) /* the nth number (0..) as seconds, in ticks; fractions allowed */
+{
+    int n = 0;
+    while (*v) {
+        char *end;
+        double x = SDL_strtod(v, &end);
+        if (end == v) { v++; continue; }
+        if (n++ == nth) return x < 0 ? 0 : x > 600 ? 36000 : (int)(x * 60 + 0.5);
+        v = end;
+    }
+    return none;
+}
+static int within(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static void read_event(int k, const char *what, const char *val)
+{
+    MaEvent *e = &ma.event[k];
+    int v[48], n = numbers(val, v, 48);
+    if (!*what) {
+        if (k != ma.events) return; /* (1, 2, 3... in order, each before its other lines) */
+        if (SDL_strcasestr(val, "break") && n >= 3) e->how = MA_EVENT_BREAK;
+        else if (SDL_strcasestr(val, "bomb") && n >= 3) e->how = MA_EVENT_BOMB, e->range = n > 3 ? within(v[3], 100, 20000) : 1200;
+        else if (SDL_strcasestr(val, "time") && n >= 1) e->how = MA_EVENT_TIME;
+        else return;
+        memcpy(e->at, v, (size_t)(n < 3 ? n : 3) * sizeof(int));
+        ma.events++;
+        return;
+    }
+    if (k >= ma.events) return;
+    if (!SDL_strncasecmp(what, "_part", 5)) {
+        int tip = SDL_strcasestr(val, "tip") != NULL;
+        if (e->parts >= 8 || n < 5 || v[0] < 4100 || v[0] > 4109) return;
+        MaPart *p = &e->part[e->parts++];
+        p->id = v[0] - 4100, p->tip = tip;
+        for (int i = 0; i < 3; i++) p->to[i] = within(v[1 + i], -30000, 30000);
+        p->toward = tip && n > 4 ? ((v[4] % 360) + 360) % 360 : 0, p->degrees = tip && n > 5 ? within(v[5], 0, 180) : 90;
+        p->ticks = within(ticks_of(val, tip ? 6 : 4, 180), 1, 36000), p->delay = ticks_of(val, tip ? 7 : 5, 0);
+    } else if (!SDL_strncasecmp(what, "_blast", 6)) {
+        if (e->blasts >= 4 || n < 4) return;
+        int *b = e->blast[e->blasts++];
+        memcpy(b, v, 3 * sizeof(int)), b[3] = within(v[3], 50, 10000), b[4] = n > 4 ? within(v[4], 0, 1000) : 0;
+    } else if (!SDL_strcasecmp(what, "_smoke")) {
+        for (int i = 0; i + 2 < n && e->smokes < 8; i += 3) memcpy(e->smoke[e->smokes++], v + i, 3 * sizeof(int));
+    } else if (!SDL_strcasecmp(what, "_ground")) {
+        for (int i = 0; i + 2 < n && e->grounds < 24; i += 3)
+            if (v[i] >= 0 && v[i] < ma.sections && v[i + 1] >= 0 && v[i + 1] <= v[i + 2] && v[i + 2] < ma.surfaces)
+                memcpy(e->ground + e->grounds, v + i, 3 * sizeof(int)), e->grounds += 3;
+    } else if (!SDL_strcasecmp(what, "_links")) {
+        for (int i = 0; i + 1 < n && e->links < 48; i += 2)
+            if (v[i] >= 0 && v[i] < ma.points && v[i + 1] >= 0 && v[i + 1] <= 4) memcpy(e->link + e->links, v + i, 2 * sizeof(int)), e->links += 2;
+    } else if (!SDL_strcasecmp(what, "_close")) {
+        for (int i = 0; i < n && e->closes < 8; i++) if (v[i] >= 0 && v[i] < ma.sections) e->close[e->closes++] = v[i];
+    } else if (!SDL_strcasecmp(what, "_show")) {
+        for (int i = 0; i < n && e->shows < 8; i++) if (v[i] >= 4110 && v[i] < 4120) e->show[e->shows++] = v[i] - 4110;
+    }
 }
 static int read_ini(const char *path)
 {
@@ -119,8 +185,37 @@ static int read_ini(const char *path)
                 uint32_t mix = 0;
                 for (int i = 0; i < 3; i++) ma.random[k][i] = v[i];
                 for (int i = 3; i < n; i++) if (v[i] >= 401 && v[i] <= 430) mix |= 1u << (v[i] - 400);
+                if (SDL_strcasestr(val, "super")) mix |= 7u << 21; /* (421-423: vplus/super_weapons.h) */
                 ma.random_mix[k] = mix ? mix : SDL_strcasestr(val, "any") ? 1u : 0u;
                 ma.randoms++;
+            }
+        }
+        else if (!SDL_strncasecmp(key, "event", 5) && key[5] >= '1' && key[5] < '1' + MOD_ARENA_EVENTS) read_event(key[5] - '1', key + 6, val);
+        else if (!SDL_strncasecmp(key, "jump", 4) && SDL_strcasestr(key, "_look")) {
+            int k = atoi(key + 4) - 1;
+            if (k >= 0 && k < ma.jumps) ma.jump[k].look = SDL_strcasestr(val, "none") == NULL;
+        }
+        else if (!SDL_strncasecmp(key, "jump", 4)) {
+            int k = atoi(key + 4) - 1, v[8], push = SDL_strcasestr(val, "speed") ? 2 : SDL_strcasestr(val, "push") != NULL, n = numbers(val, v, 8);
+            if (push == 2) v[6] = 0, n += n == 6; /* (a speed pad: no height) */
+            if (k == ma.jumps && k < MOD_ARENA_JUMPS && n >= 7) { /* (1, 2, 3... in order) */
+                MaJump *j = &ma.jump[k];
+                memcpy(j->at, v, sizeof j->at), memcpy(j->to, v + 4, sizeof j->to);
+                j->look = 1;
+                j->width = v[3] < 40 ? 40 : v[3] > 4000 ? 4000 : v[3], j->push = push;
+                j->height = n > 7 ? v[7] : 300;
+                j->height = j->height < 40 ? 40 : j->height > 8000 ? 8000 : j->height;
+                for (int i = 0; push && i < 3; i++) j->to[i] = j->to[i] < -6000 ? -6000 : j->to[i] > 6000 ? 6000 : j->to[i];
+                ma.jumps++;
+            }
+        }
+        else if (!SDL_strncasecmp(key, "lightning", 9)) {
+            int k = atoi(key + 9) - 1, v[4] = {0, 0, 0, 2000}, n = numbers(val, v, 4);
+            if (k == ma.lightnings && k < MOD_ARENA_LIGHTNINGS && n >= 3) { /* (1, 2, 3, 4 in order) */
+                if (v[3] < 100) v[3] = 100;
+                if (v[3] > 20000) v[3] = 20000;
+                memcpy(ma.lightning[k], v, sizeof v);
+                ma.lightnings++;
             }
         }
         else if (!SDL_strncasecmp(key, "warp", 4) && key[4] >= '1' && key[4] <= '3' && !SDL_strcasecmp(key + 5, "_exit")) {
@@ -183,6 +278,16 @@ const int32_t *mod_arena_random(int i, uint32_t *mix)
     *mix = ma.random_mix[i];
     return ma.random[i];
 }
+int mod_arena_jumps(const MaJump **out)
+{
+    *out = ma.jump;
+    return ma.jumps && mod_arena_on() ? ma.jumps : 0;
+}
+int mod_arena_events(const MaEvent **out)
+{
+    *out = ma.event;
+    return ma.events && mod_arena_on() ? ma.events : 0;
+}
 int mod_arena_on(void) { return chosen && mem_r8(&M.cpu, SETTINGS + 24) == MOD_ARENA_LEVEL; }
 
 /* tests: TM2PC_TEST_MOD_ARENA=<id>: a Challenge Match's arena is that mod's (read once) */
@@ -244,6 +349,7 @@ int mod_arena_file(CPU *c, uint32_t dest, const char *name)
     const char *file = !SDL_strncasecmp(name, "DMD", 3) ? "arena.dmd" : !SDL_strncasecmp(name, "TMS", 3) ? "arena.tms" : NULL;
     if (!file) return 0;
     int n = load_file(file, dest, 0x200000);
+    if (file[6] == 'd') set_pieces_forget();
     c->r[2] = (uint32_t)(n > 0 ? n : 0);
     fprintf(stderr, "mod arena: %s, %d bytes at %08X\n", file, n, dest);
     return 1;
@@ -283,6 +389,8 @@ void ma_ArenaLoadHolland(CPU *c)
     mem_w32(&M.cpu, SURFACE_EXTRA, (uint32_t)ma.extra);
     for (uint32_t i = 0; i < RMP_BYTES; i++) mem_w8(&M.cpu, SURFACES + i, 0);
     load_file("arena.rmp", SURFACES, RMP_BYTES);
+    lightning_ram();
+    set_pieces_reset();
     music_mod_arena_loaded(); /* (its round music: its own file, or another arena's track) */
     fprintf(stderr, "mod arena: %s loaded\n", ma.name);
     c->r[2] = 1;
@@ -295,13 +403,118 @@ void ma_ArenaLoadHolland(CPU *c)
  * own (the secret arenas' AI); Holland's 240 / 180 frames, and nothing in that function singles out 7 */
 static int ai_rank; /* (set only for the call) */
 void ma_ai_rank(int on) { ai_rank = on; }
+static int bombs; /* (set only for the call: a remote bomb's code; the arena has an event of one: Paris) */
+static int firing_lightning; /* (set only for the call: weaponFireSelected, the lightning chosen) */
 void F_80129AF8_orig(CPU *c);
 void ma_GameGetLevel(CPU *c)
 {
     F_80129AF8_orig(c);
-    if (c->r[2] == MOD_ARENA_LEVEL && chosen) c->r[2] = MOD_ARENA_PLAYS_AS;
+    if (c->r[2] == MOD_ARENA_LEVEL && chosen) c->r[2] = firing_lightning ? 8 : bombs ? 3 : MOD_ARENA_PLAYS_AS; /* (8: Hong Kong) */
     else if (ai_rank && (int32_t)c->r[2] > 8) c->r[2] = MOD_ARENA_PLAYS_AS;
 }
+
+/* Lightning in a mod arena (arena.ini's lightningN). The game allows it on levels 1, 2, and 8 only (weaponFireSelected asks
+ * gameGetLevel: 8 for that call here), and its scan (weaponLightningScan 80107B00, feat_Lightning's wrap) knows only their
+ * points: here every point strikes at once, each car from the nearest point that reaches it, else exactly as the game's
+ * own scan does it (Los Angeles's: the arc, the spark, the spin, the explosion, one arc of its own a point, the flash) */
+#define F_ARC_FIND GA(0x80107574u)    /* weaponArcSlotFind(id) */
+#define F_SPARK GA(0x80112600u)       /* fxLightningSpark(pos, 1) */
+#define F_EXPLOSION48 GA(0x801116E0u) /* fxExplosion48(pos, 0) */
+#define F_SHEET GA(0x800DC45Cu)       /* fxSheetStart(time, r, g, b) */
+#define F_SPIN GA(0x800E5FFCu)        /* carSpinOut(car, human, kind, keep_motion) */
+#define F_HUMAN_OBJECT GA(0x8011CB50u)
+#define F_AI_OBJECT GA(0x8011CB70u)
+#define LIGHTNING_RAM 0x80CA9300u     /* free high RAM (super_weapons.c's block): the points, x y z, the arcs' starts */
+int mod_arena_lightning(void) { return mod_arena_on() ? ma.lightnings : 0; }
+static uint32_t arc_at(int slot)
+{
+    static uint32_t at = 1;
+    if (at == 1 && !(at = port_sym("weaponArcs"))) at = GA(0x801847B4u);
+    return at + 20u * (uint32_t)slot;
+}
+static void arc_set(uint32_t arc, int target, uint32_t from, uint32_t to)
+{
+    mem_w16(&M.cpu, arc + 4, 40);
+    mem_w16(&M.cpu, arc + 8, (uint16_t)target);
+    mem_w32(&M.cpu, arc + 0x10, to);
+    mem_w32(&M.cpu, arc + 0x0C, from);
+    mem_w16(&M.cpu, arc + 6, 1);
+}
+static void lightning_ram(void)
+{
+    for (int k = 0; k < MOD_ARENA_LIGHTNINGS; k++)
+        for (int i = 0; i < 3; i++) mem_w32(&M.cpu, LIGHTNING_RAM + 12u * (uint32_t)k + 4u * (uint32_t)i, (uint32_t)ma.lightning[k][i]);
+}
+int ma_lightning(CPU *c)
+{
+    int points = mod_arena_lightning();
+    if (!points) return 0;
+    lightning_ram();
+    int struck = 0;
+    int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)) /* humanCarTotal */, ais = cars_ai_count();
+    for (int i = 0; i < humans + ais; i++) {
+        int human = i < humans, k = human ? i : i - humans;
+        uint32_t rec = human ? HUMAN_REC(k) : AI_REC(k), pos = rec + (human ? 0x6FCu : 0x73Cu);
+        if (!human && (int32_t)mem_r32(&M.cpu, rec + 0x5A0) <= 0) continue;
+        int best = -1, best_d = 0;
+        for (int p = 0; p < points; p++) {
+            int d = 0;
+            for (int a = 0; a < 3; a++) {
+                int e = abs((int32_t)mem_r32(&M.cpu, pos + 4u * (uint32_t)a) - ma.lightning[p][a]);
+                if (e > d) d = e;
+            }
+            if (d < ma.lightning[p][3] && (best < 0 || d < best_d)) best = p, best_d = d;
+        }
+        if (best < 0) continue;
+        int slot = (int32_t)guest_call(F_ARC_FIND, (uint32_t)(human ? k : k + 100), 0, 0, 0);
+        if (slot < 0) continue;
+        uint32_t obj = guest_call(human ? F_HUMAN_OBJECT : F_AI_OBJECT, (uint32_t)k, 0, 0, 0);
+        int id = (int32_t)mem_r32(&M.cpu, obj + 0x118);
+        arc_set(arc_at(slot), id < 0 ? -1 : id, LIGHTNING_RAM + 12u * (uint32_t)best, id < 0 ? 0 : pos);
+        guest_call(F_SPARK, obj + 0xA8, 1, 0, 0);
+        guest_call(F_SPIN, rec, (uint32_t)human, 6, 0);
+        guest_call(F_EXPLOSION48, pos, 0, 0, 0);
+        struck++;
+    }
+    for (int p = 0; p < points; p++) {
+        int slot = (int32_t)guest_call(F_ARC_FIND, (uint32_t)-1, 0, 0, 0);
+        if (slot >= 0) arc_set(arc_at(slot), -1, LIGHTNING_RAM + 12u * (uint32_t)p, 0);
+    }
+    guest_call(F_SHEET, 5, 250, 200, 200);
+    static int debug = -1; /* tests: TM2PC_MODS_DEBUG */
+    if (debug < 0) debug = getenv("TM2PC_MODS_DEBUG") != NULL;
+    if (debug) fprintf(stderr, "mod arena: lightning, %d of %d cars struck\n", struck, humans + ais);
+    c->r[2] = 1;
+    return 1;
+}
+/* weaponFireSelected(car, human) */
+void F_80103FB8_orig(CPU *c);
+void ma_FireSelected(CPU *c)
+{
+    uint32_t w = c->r[4] + ((c->r[5] & 0xFF) ? 0x7C8u : 0x808u);
+    static int give = -1, give_at, give_slot = 7; /* tests: TM2PC_TEST_LIGHTNING=N@V[:slot]: every human has N lightning (or that weapon), chosen, at gameplay VBlank V */
+    if (give < 0 && (give = 0, getenv("TM2PC_TEST_LIGHTNING"))) sscanf(getenv("TM2PC_TEST_LIGHTNING"), "%d@%d:%d", &give, &give_at, &give_slot);
+    if (give && (c->r[5] & 0xFF) && vp_gv() >= (uint64_t)give_at && vp_gv() < (uint64_t)give_at + 3) {
+        mem_w16(&M.cpu, w + 0x0E + 2u * (uint32_t)give_slot, (uint16_t)give);
+        mem_w16(&M.cpu, w + 0x22, (uint16_t)(mem_r16(&M.cpu, w + 0x22) + give));
+        mem_w8(&M.cpu, w + 0x0D, (uint8_t)give_slot);
+    }
+    firing_lightning = mod_arena_lightning() && (int8_t)mem_r8(&M.cpu, w + 0x0D) == 7;
+    F_80103FB8_orig(c);
+    firing_lightning = 0;
+}
+
+/* weaponDropWrite and weaponDropCheckHit (the remote bomb's explosions) */
+static int bomb_events(void)
+{
+    const MaEvent *e;
+    for (int n = mod_arena_events(&e), k = 0; k < n; k++) if (e[k].how == MA_EVENT_BOMB) return 1;
+    return 0;
+}
+void F_801096F4_orig(CPU *c);
+void ma_DropWrite(CPU *c) { bombs = bomb_events(); F_801096F4_orig(c); bombs = 0; }
+void F_80109A9C_orig(CPU *c);
+void ma_DropCheckHit(CPU *c) { bombs = bomb_events(); F_80109A9C_orig(c); bombs = 0; }
 
 /* roundStartMusic(level) 80128DB4: the music mode is level + 1 (13 none at all): a mod arena's is Holland's, the
  * level it plays as; music.c then plays its own file, the Custom Music row, or another arena's track */
