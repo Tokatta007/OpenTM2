@@ -1800,9 +1800,17 @@ void vp_WeaponTick(CPU *c) /* weaponTick(car, human) */
                 (unsigned long long)M.vblanks);
     if (lift) mem_w8(c, car + 0xA9, 1), fight_back_car = 0;
 }
+static void energy_attack(CPU *c);
+void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
+{
+    uint32_t car = c->r[4];
+    int human = (c->r[5] & 0xFF) != 0;
+    energy_attack(c);
+    if (human) super_guns_now(c, car); /* (weaponTick: the guns are next) */
+}
 int vp_ai_spam_full(uint32_t car, int human, int which); /* (below: computer cars' attack limit) */
 void vp_ai_spam_used(uint32_t car, int human, int which);
-void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
+static void energy_attack(CPU *c)
 {
     const GameType *t = battle_rules();
     if (t) {
@@ -1885,15 +1893,13 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
 }
 
 /* A super weapon from a pickup (kind SUPER_PICKUP + what): a player's own count (the game takes the pickup away and gives
- * nothing; its room for weapons does not matter: vp_super_room); a computer car the ordinary weapon of its kind. A player's
- * Dark Tooth has no machine guns (his gun button fires his cones): the guns' pickup is more cones for him */
+ * nothing; its room for weapons does not matter: vp_super_room); a computer car the ordinary weapon of its kind */
 static char kill_text[CARS_HUMANS_MAX][40]; /* (the message line, below) */
 static uint64_t kill_until[CARS_HUMANS_MAX];
 int vp_pickup_super(uint32_t car, int human, int what)
 {
     if (!human) return what == SUPER_NAPALM ? 411 : what == SUPER_CONES ? 403 : 401;
     int h = (int16_t)mem_r16(&M.cpu, car);
-    if (what == SUPER_GUNS && mem_r32(&M.cpu, car + 0x90) == 0xF0) what = SUPER_CONES;
     super_give(h, what);
     if (h >= 0 && h < CARS_HUMANS_MAX && vp_gv() >= kill_until[h]) { /* (its name in the message line, a kill's first) */
         snprintf(kill_text[h], sizeof kill_text[0], "%s", super_name(what));

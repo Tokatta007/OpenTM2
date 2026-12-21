@@ -8,6 +8,7 @@ int vp_super_on(void);                 /* fixes.c: the match's game type has the
 void super_keep(void);                 /* their state kept with the machine's (rollback, replays, the kill cam) */
 void super_round(void);                /* a round's start: none held */
 void super_clear(int h);
+void super_guns_now(CPU *c, uint32_t rec); /* weaponTick, just before its guns: Dark Tooth's super shots, not his cones */
 void super_give(int h, int what);      /* a pickup's worth */
 int super_held(int h, int what);       /* how many a human has: napalms, shots, cones */
 int super_selected(int h);             /* SUPER_NAPALM or SUPER_CONES chosen, -1 a game's weapon */

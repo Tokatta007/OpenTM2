@@ -21,6 +21,9 @@
 #define REC_ARMED 0xE9u
 #define REC_FIRE 0xEAu
 #define REC_READY 0xEDu
+#define REC_GUN 0x224u   /* its stats' machine-gun place: x (the other side's negative), y ahead, z up, from the car's middle */
+#define DT_GUN_X (-36)   /* Dark Tooth's for his super shots: his own (87 out, at his middle, 116 off the ground) shoots over */
+#define DT_GUN_Z (-85)   /* and past every ordinary car; the others' guns are 25 to 60 up */
 #define REC_WEAP 0x7C8u  /* the weapons block: rear fire +5, the guns' side +7, mega guns +8, mega napalm +9, selected +0xD, */
 #define REC_AMMO 0x7D6u  /* the counts, held 0x7EA, the fire's cooldown 0x7EE */
 enum { CONE_GAP = 10, SHOTS_MOST = 99, NAPALMS_MOST = 9, CONES_MOST = 40 };
@@ -120,7 +123,7 @@ static int cone_fire(CPU *c, uint32_t rec, int h)
 }
 
 /* weaponTick (fixes.c vp_WeaponTick), a player's car: before the game's own step, and after it */
-static struct { int used, napalm, ammo5, held, selected, mega_napalm, cooldown, mega_guns, side, guns, hold; } was;
+static struct { int used, napalm, ammo5, held, selected, mega_napalm, cooldown, mega_guns, side, guns, hold, dark_tooth, gun_x, gun_z; } was;
 void super_tick_before(CPU *c, uint32_t rec)
 {
     int h = (int16_t)mem_r16(c, rec);
@@ -184,9 +187,27 @@ void super_tick_before(CPU *c, uint32_t rec)
         mem_w8(c, w + 8, 1);
     }
 }
+/* A player's Dark Tooth: his gun button fires his cones (portCarDtPlayerGuns takes the request, by his type) and he has no
+ * machine guns of his own. With super shots he fires those until they are used up, then his cones again: for the rest of
+ * this step (the guns only; his swoop and energy attacks are done) the game sees an ordinary car, his guns' places
+ * lower and closer in than his stats have them */
+void super_guns_now(CPU *c, uint32_t rec)
+{
+    if (!was.guns || was.dark_tooth || mem_r32(c, rec + 0x90) != 0xF0) return;
+    was.dark_tooth = 1;
+    mem_w32(c, rec + 0x90, 0x80); /* (Spectre's: nothing of the guns' depends on it) */
+    was.gun_x = mem_r16(c, rec + REC_GUN), was.gun_z = mem_r16(c, rec + REC_GUN + 4);
+    mem_w16(c, rec + REC_GUN, (uint16_t)DT_GUN_X);
+    mem_w16(c, rec + REC_GUN + 4, (uint16_t)DT_GUN_Z);
+}
 void super_tick_after(CPU *c, uint32_t rec)
 {
     if (!was.used) return;
+    if (was.dark_tooth) {
+        mem_w32(c, rec + 0x90, 0xF0);
+        mem_w16(c, rec + REC_GUN, (uint16_t)was.gun_x);
+        mem_w16(c, rec + REC_GUN + 4, (uint16_t)was.gun_z);
+    }
     int h = (int16_t)mem_r16(c, rec);
     uint32_t w = rec + REC_WEAP;
     if (was.napalm) {
