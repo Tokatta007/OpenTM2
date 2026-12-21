@@ -46,14 +46,14 @@ static const int32_t spots[13][SPOTS_MAX][3] = {
         {0, 5600, 200}, /* the north hub's middle */
     },
     { /* 5 New York */
-        {-4400, 3600, 7360},
-        {6296, -3400, 6600},
-        {-1200, -3400, 6400},
-        {-5200, -2400, 8240},
-        {6400, 0, 7400},
-        {800, 2400, 7600},
-        {280, -2400, 7360}, /* by the billboard */
-        {-3000, 800, 7840},
+        {-7800, 7000, 7360}, /* the northwest roof's far corner, 300 from both edges */
+        {7600, -400, 6360}, /* the pool inside the east building, under the skylight */
+        {1600, 1200, 7120}, /* under the center building's roof, south of the hill on top */
+        {-5200, -2200, 8240}, /* the tower's top */
+        {9400, 3000, 7400}, /* the east roof's northeast corner, 300 from both edges */
+        {1600, 2800, 7600}, /* the center building's top */
+        {-1200, -3300, 6400}, /* the south street, up to its south edge, partly in the tunnel under the bridge */
+        {-3000, 800, 7840}, /* the cream roof */
     },
     { /* 6 Antarctica */
         {2424, 2712, 4800},
@@ -115,6 +115,7 @@ static const int spot_count[13] = {0, 8, 5, 8, 8, 8, 8, 8, 8, 0, 0, 8, 8};
 int hill_spot_height(int arena, int i)
 {
     if (arena == 4 && i == 6) return 390;
+    if (arena == 5 && i == 2) return 460; /* New York: under the center building's roof (floor 7120, roof 7600) */
     return 600;
 }
 

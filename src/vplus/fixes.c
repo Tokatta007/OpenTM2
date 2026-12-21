@@ -1720,12 +1720,15 @@ void vp_battle_round(void)
         if (getenv("TM2PC_TEST_HEIGHTMAP")) { /* tests: the ground's height on a grid (worldGroundHeightAt from high up) */
             int step = atoi(getenv("TM2PC_TEST_HEIGHTMAP"));
             if (step < 50) step = 50;
+            const char *from = getenv("TM2PC_TEST_HEIGHTMAP_FROM"); /* (from this high: the floors under the roofs) */
+            const int top = from ? atoi(from) : 12000;
+            if (getenv("TM2PC_TEST_HEIGHTMAP_WIDE")) lo[0] -= 1500, hi[0] += 1500; /* (past the route points: an edge farther out) */
             const uint32_t pos = 0x80CA0300u; /* (world_marks.c's RAM, unused here) */
             for (int y = lo[1] - 1000; y <= hi[1] + 1000; y += step) {
                 char line[4096];
                 int at = snprintf(line, sizeof line, "height row %d:", y);
                 for (int x = lo[0] - 1000; x <= hi[0] + 1000 && at < (int)sizeof line - 8; x += step) {
-                    mem_w32(&M.cpu, pos, (uint32_t)x), mem_w32(&M.cpu, pos + 4, (uint32_t)y), mem_w32(&M.cpu, pos + 8, 12000);
+                    mem_w32(&M.cpu, pos, (uint32_t)x), mem_w32(&M.cpu, pos + 4, (uint32_t)y), mem_w32(&M.cpu, pos + 8, (uint32_t)top);
                     at += snprintf(line + at, sizeof line - (size_t)at, " %d", (int)guest_call(GA(0x800EF340u), pos, 0, 0, 0));
                 }
                 fprintf(stderr, "%s\n", line);
