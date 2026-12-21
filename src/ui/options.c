@@ -2838,6 +2838,7 @@ typedef struct {
     int ranked;                     /* (v1.1.0) 1 Ranked, 2 Unranked, 0 not said */
     int pool;                       /* a dedicated server of the shared pool: 2 free (Host Server's, not listed), 1 in use */
     int specs, spec_slots;          /* its spectators, and the slots for them */
+    char arena_mod[56];             /* the mod arena it plays ("MOD: TM1 WAREHOUSE"), "" not said (an older host) */
 } NetServer;
 void netplay_lan_search(void);                            /* net/game_tm2.c: the LAN browser's question */
 int netplay_lan_results(LobbyListing *out, int max);      /* the servers that answered */
@@ -3654,18 +3655,27 @@ static void net_send_settings(void) /* (host) the game as it is now; (a dedicate
     li.arena = (uint8_t)s.match.arena;
     li.mode = (uint8_t)s.type.mode;
     li.playing = (uint8_t)netplay_in_match();
-    for (int i = 0; i < mods_count(); i++) { /* the server's mods: the host's skins and characters that are on (lobby_mods.c) */
+    static int test_arena = -1; /* tests: TM2PC_TEST_LIST_ARENA=100.., the listing says this arena */
+    if (test_arena < 0) test_arena = getenv("TM2PC_TEST_LIST_ARENA") ? atoi(getenv("TM2PC_TEST_LIST_ARENA")) : 0;
+    if (test_arena) s.match.arena = test_arena, li.arena = (uint8_t)test_arena;
+    int arena_mods[ARENA_MODS_MAX], arena_n = mod_arenas(arena_mods), arena_len = 0;
+    int arena_mod = s.match.arena >= ARENA_MOD_BASE && s.match.arena - ARENA_MOD_BASE < arena_n ? arena_mods[s.match.arena - ARENA_MOD_BASE] : -1;
+    for (int k = -1; k < mods_count(); k++) { /* the server's mods: the host's that are on (lobby_mods.c), the arena played first */
+        int i = k < 0 ? arena_mod : k;
         const Mod *m = mods_get(i);
-        if ((m->kind != MOD_SKIN && m->kind != MOD_CHARACTER) || !mod_on(m) || li.mods == 255) continue;
-        size_t at = strlen(li.mod_names), room = sizeof li.mod_names - 1 - at;
+        if (!m || (k >= 0 && k == arena_mod)) continue;
+        if ((m->kind != MOD_SKIN && m->kind != MOD_CHARACTER && m->kind != MOD_ARENA) || !mod_on(m) || li.mods == 255) continue;
+        size_t at = strlen(li.mod_names), room = sizeof li.mod_names - 2 - at; /* (the last byte: the arena's name's length) */
         char one[64];
         snprintf(one, sizeof one, "%s%s", li.mods ? ", " : "", m->name);
         for (char *q = one + (li.mods ? 2 : 0); *q; q++) if (*q == ',') *q = ' '; /* (commas part the names) */
         if (strlen(one) <= room && !strstr(li.mod_names, "...")) memcpy(li.mod_names + at, one, strlen(one) + 1);
-        else if (!li.mods) snprintf(li.mod_names, sizeof li.mod_names, "%.44s...", one); /* (one long name: cut) */
+        else if (!li.mods) snprintf(li.mod_names, sizeof li.mod_names - 1, "%.43s...", one); /* (one long name: cut) */
         else if (!strstr(li.mod_names, "...") && room >= 5) memcpy(li.mod_names + at, ", ...", 6);
         li.mods++;
+        if (k < 0) arena_len = (int)strlen(li.mod_names);
     }
+    li.mod_names[sizeof li.mod_names - 1] = (char)arena_len;
     lobby_set_listing(l, &li);
 }
 static int ded_max_players(void); /* (below, with dedicated.ini) */
@@ -4493,6 +4503,8 @@ static void net_refresh(void) /* the servers found (LAN: those answering; tests:
         for (unsigned i = 0; i < sizeof sample / sizeof sample[0]; i++) {
             net_list[net_list_n] = sample[i];
             snprintf(net_list[net_list_n].region, 3, "%s", sample_region[i % 12]);
+            if (i == 4 || i == 11) /* (mod arenas) */
+                net_list[net_list_n].arena = 100, snprintf(net_list[net_list_n].arena_mod, sizeof net_list[0].arena_mod, i == 4 ? "MOD: ZION PARK" : "MOD: TM1 WAREHOUSE");
             net_list_n++;
         }
     }
@@ -4501,6 +4513,7 @@ static void net_refresh(void) /* the servers found (LAN: those answering; tests:
 }
 /* the LAN browser: the servers that answered (each frame while the question is out); NET_REBUILD when the list grew */
 static int net_action(int act, int arg); /* (below) */
+static const char *server_arena(const NetServer *s) { return s->arena_mod[0] ? s->arena_mod : s->arena ? arena_name(listed_arena(s->arena)) : "RANDOM"; }
 static int net_browser_tick(void)
 {
     if (dj_state == 2) { /* a Join from Discord: that server, once listed */
@@ -4534,6 +4547,7 @@ static int net_browser_tick(void)
         s->game = found[i].game % NET_GAMES;
         s->arena = found[i].arena;
         s->mode = found[i].mode;
+        if (found[i].arena_name[0]) snprintf(s->arena_mod, sizeof s->arena_mod, "MOD: %s", found[i].arena_name), upper(s->arena_mod);
         s->players = found[i].players;
         s->max = found[i].max;
         s->ping = found[i].ping;
@@ -4552,8 +4566,8 @@ static int net_browser_tick(void)
         s->pool = found[i].pool;
         s->specs = found[i].spectators;
         s->spec_slots = found[i].spec_slots;
-        fprintf(stderr, "network: %s server \"%s\" at %s:%d (%d of %d players, %d ms, %d mods%s%s%s%s%s)\n", net_lan ? "LAN" : "online",
-                s->name, s->addr, s->port,
+        fprintf(stderr, "network: %s server \"%s\" at %s:%d (%s, %d of %d players, %d ms, %d mods%s%s%s%s%s)\n", net_lan ? "LAN" : "online",
+                s->name, s->addr, s->port, server_arena(s),
                 s->players, s->max, s->ping, s->mods, s->mods ? ": " : "", s->mods ? s->mod_names : "",
                 s->other_build ? ", another build" : "", s->locked ? ", private" : "",
                 s->ranked == 1 ? ", ranked" : s->ranked == 2 ? ", unranked" : "");
@@ -4604,7 +4618,7 @@ static void net_browser_rows(void)
         snprintf(text[i], sizeof text[i], "%d/%d%s", s->players, s->max, s->locked ? " LOCKED" : npals ? " FRIENDS" :
                  s->ranked == 1 ? " RANKED" : "");
         snprintf(desc[i], sizeof desc[i], "%s on %s. Host %s, %d ms%s.%s%s%s", net_game_values[s->game],
-                 s->arena ? arena_name(listed_arena(s->arena)) : "random arenas", s->host, s->ping, s->mods ? ", with mods" : "",
+                 s->arena ? server_arena(s) : "random arenas", s->host, s->ping, s->mods ? ", with mods" : "",
                  npals ? " Friends here: " : "", pals, npals > 2 ? "..." : "");
         add_page(s->name, s->players < s->max || s->spec_slots ? PAGE_ACTION : PAGE_NONE, desc[i]);
         Row *last = &rows[row_count - 1];
@@ -9332,7 +9346,10 @@ static void draw_server_browser(const View *v, int sel)
         if (sv->locked) draw_lock(v, X(v, 186) - S(v, 6), cy, S(v, 12), COPPER); /* a password */
         if (sv->game == NET_GAME_TOURNAMENT) /* (its level: "LEVEL 3") */
             snprintf(s, sizeof s, "%s", sv->type && !strncmp(sv->type, "LEVEL ", 6) ? sv->type : "LEVEL 1");
-        else snprintf(s, sizeof s, "%s", sv->arena ? arena_name(listed_arena(sv->arena)) : "RANDOM");
+        else {
+            snprintf(s, sizeof s, "%s", server_arena(sv));
+            if (sv->arena_mod[0] && text_width(s, ss) > S(v, 92)) snprintf(s, sizeof s, "%s", sv->arena_mod + 5); /* (no room for "MOD: ") */
+        }
         sb_cell(v, s, 242, 92, cy, ss, ink);
         snprintf(s, sizeof s, "%s", sv->game == NET_GAME_CHALLENGE ? battle_mode_names[sv->mode % MODE_COUNT] : net_game_values[sv->game]);
         upper(s);
@@ -9379,7 +9396,7 @@ static void draw_server_browser(const View *v, int sel)
             snprintf(l[nl++], sizeof l[0], "LEVEL: %s OF 8", hl->type && !strncmp(hl->type, "LEVEL ", 6) ? hl->type + 6 : "1");
         else if (hl->type) snprintf(l[nl++], sizeof l[0], "GAME TYPE: %s", hl->type);
         if (hl->game != NET_GAME_TOURNAMENT) /* (a co-op tournament's arenas are its levels, in order: no one arena) */
-            snprintf(l[nl++], sizeof l[0], "ARENA: %s", hl->arena ? arena_name(listed_arena(hl->arena)) : "RANDOM");
+            snprintf(l[nl++], sizeof l[0], "ARENA: %s", server_arena(hl));
         snprintf(l[nl++], sizeof l[0], "PLAYERS: %d OF %d%s", hl->players, hl->max, hl->locked ? ", PASSWORD" : "");
         if (hl->spec_slots) snprintf(l[nl++], sizeof l[0], "SPECTATORS: %d OF %d", hl->specs, hl->spec_slots);
         if (hl->ranked) snprintf(l[nl++], sizeof l[0], "%s", hl->ranked == 1 ? "RANKED" : "UNRANKED"); /* (v1.1.0's stats) */

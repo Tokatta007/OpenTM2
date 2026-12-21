@@ -109,6 +109,10 @@ static void write_servers(uint32_t now)
                 s[100], s[101], s[102], s[103]);
         fprintf(f, ", \"mods\": %d, \"locked\": %d, \"region\": ", len >= 105 ? s[104] : 0, len >= 154 ? s[153] : 0);
         if (len >= 156) json_str(f, s + 154, 2); else fputs("\"\"", f);
+        if (len >= 153 && s[101] >= 100 && s[152] > 0 && s[152] < 47) { /* (a mod arena's name: lobby.h mod_names) */
+            fputs(", \"arena_name\": ", f);
+            json_str(f, s + 105, s[152]);
+        }
         fputs(", \"who\": ", f);
         if (len >= 396) json_str(f, s + 156, 240); else fputs("\"\"", f);
         fprintf(f, ", \"ranked\": %d, \"pool\": %d}", len >= 397 ? s[396] : 0, len >= 398 ? s[397] : 0);

@@ -1097,6 +1097,7 @@ static int get_listing(const uint8_t *r, int len, LobbyListing *s)
     s->port = (uint16_t)(r[0] | r[1] << 8); r += 2;
     s->players = *r++; s->max = *r++; s->game = *r++; s->arena = *r++; s->mode = *r++; s->playing = *r++;
     if (len >= LISTING_MODS) { s->mods = *r++; memcpy(s->mod_names, r, 48); s->mod_names[47] = 0; r += 48; }
+    if (len >= LISTING_MODS && s->arena >= 100 && r[-1] > 0 && r[-1] < 47) snprintf(s->arena_name, sizeof s->arena_name, "%.*s", r[-1], s->mod_names);
     if (len >= LISTING_LOCKED) s->locked = *r++;
     if (len >= LISTING_REGION) { memcpy(s->region, r, 2); s->region[2] = 0; r += 2; }
     if (len >= LISTING_WHO) { memcpy(s->who, r, 240); s->who[239] = 0; r += 240; }
