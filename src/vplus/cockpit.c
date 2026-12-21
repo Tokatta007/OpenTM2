@@ -190,6 +190,11 @@ static void load(int view, int mod)
         snprintf(path, sizeof path, "%shole.bmp", m->dir);
         if (!which && SDL_GetPathInfo(path, NULL)) ho = image_load_bmp(path);
     }
+    if (!which && mods_texture_file("hole.bmp", path, sizeof path)) { /* (a texture pack's: every car's) */
+        image_free(&ho);
+        ho = image_load_bmp(path);
+        fprintf(stderr, "cockpit: view %d, a texture pack's bullet holes\n", view + 1);
+    }
     uint8_t *cell = calloc(CELL * CELL, 4);
     if (cell) {
         int on = im.px && im.w == VIEW_W && im.h == VIEW_H;

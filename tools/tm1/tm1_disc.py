@@ -109,16 +109,16 @@ class Disc:
 # every file on Twisted Metal (USA), SCUS-94304 (Disc.fingerprint)
 USA = '8623a1f7abd0a1e80075a5ea71f6d5ab5eb7ccf2b53b169c31573b9d87445272'
 
-# the TM1 mods' uids: fixed numbers, the same on every PC (arenas 1-6, skins 7-15, characters 16-19, the tournament 20)
+# the TM1 mods' uids: fixed numbers, the same on every PC (arenas 1-6, skins 7-15, characters 16-19, the tournament 20, the bullet holes 21)
 MOD_NUMBERS = ['tm1-arena', 'tm1-warehouse', 'tm1-freeway', 'tm1-park', 'tm1-suburbs', 'tm1-rooftops',
                'tm1-sweet-tooth', 'tm1-outlaw', 'tm1-thumper', 'tm1-warthog', 'tm1-mr-grimm', 'tm1-spectre',
                'tm1-hammerhead', 'tm1-roadkill', 'tm1-minion',
                'tm1-yellow-jacket', 'tm1-darkside', 'tm1-crimson-fury', 'tm1-pit-viper',
-               'tm1-tournament']
+               'tm1-tournament', 'tm1-bullet-holes']
 
 
 def mod_uid(mod_id):
-    """a TM1 mod's uid: its number (1-20) as 32 digits, e.g. tm1-arena 00000000000000000000000000000001"""
+    """a TM1 mod's uid: its number (1-21) as 32 digits, e.g. tm1-arena 00000000000000000000000000000001"""
     return '%032d' % (MOD_NUMBERS.index(mod_id) + 1)
 
 

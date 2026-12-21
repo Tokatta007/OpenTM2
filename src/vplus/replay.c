@@ -235,7 +235,7 @@ static void header(void)
     }
     for (int i = 0; i < mods_count() && w < end - 96; i++) {
         const Mod *m = mods_get(i);
-        if (mod_on(m) && m->kind != MOD_SKIN && m->kind != MOD_CHARACTER)
+        if (mod_on(m) && m->kind != MOD_SKIN && m->kind != MOD_CHARACTER && m->kind != MOD_TEXTURES)
             w += snprintf(w, (size_t)(end - w), "mod = %s %016llx %s\n", m->uid, m->fingerprint, m->name);
     }
     chunk_text('H', t);

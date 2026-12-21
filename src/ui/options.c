@@ -6793,12 +6793,13 @@ static void build(PageId page)
     }
     case PAGE_MODS: { /* the kinds of mods, a page each (the user's 2026-11-29: a page of ~120 rows held them all) */
         static char counts[MOD_KINDS][8];
-        static const int kinds[MOD_KINDS] = {MOD_SKIN, MOD_CHARACTER, MOD_ARENA, MOD_TOURNAMENT};
-        static const char *const names[MOD_KINDS] = {"Skins", "Vehicles", "Arenas", "Tournaments"};
+        static const int kinds[MOD_KINDS] = {MOD_SKIN, MOD_CHARACTER, MOD_ARENA, MOD_TOURNAMENT, MOD_TEXTURES};
+        static const char *const names[MOD_KINDS] = {"Skins", "Vehicles", "Arenas", "Tournaments", "Texture Packs"};
         static const char *const descs3[MOD_KINDS] = {"New looks for the game's cars: turn each on or off.",
                                               "Cars of their own, after the game's in car select: turn each on or off.",
                                               "New arenas, in every arena list: turn each on or off.",
-                                              "Ready-made tournaments, in Local Play (Tournament, Mod Tournament): turn each on or off."};
+                                              "Ready-made tournaments, in Local Play (Tournament, Mod Tournament): turn each on or off.",
+                                              "New pictures for arenas and bullet holes, on your screen only: turn each on or off."};
         add_choice("Use mods", "Off: no mods, and your choices are kept for when it's on again. Servers you join still use theirs.",
                    get_use_mods, set_use_mods, 0, onoff_values, 2);
         Row *rc = add_choice("Mod Cars in Random", "On: Random computer drivers can be mod cars, in Challenge Match, Custom "
@@ -6843,6 +6844,9 @@ static void build(PageId page)
                 snprintf(descs[i], sizeof descs[i], "An arena%s%s%s%s. It is in every arena list: Challenge Match, Survival, "
                          "Custom Tournament, and Random.", m->author[0] ? ", by " : "", m->author, m->version[0] ? ", version " : "",
                          m->version);
+            else if (m->kind == MOD_TEXTURES)
+                snprintf(descs[i], sizeof descs[i], "A texture pack%s%s%s%s. Only you see it. An arena's pictures change the "
+                         "next time it loads.", m->author[0] ? ", by " : "", m->author, m->version[0] ? ", version " : "", m->version);
             else
                 snprintf(descs[i], sizeof descs[i], "A tournament%s%s%s%s. It is in Local Play: Tournament, Mod Tournament.",
                          m->author[0] ? ", by " : "", m->author, m->version[0] ? ", version " : "", m->version);

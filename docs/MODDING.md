@@ -400,6 +400,15 @@ The arena guide explains each file, the route rules (points kept off edges, ever
 run-up and landing point as New York's), and `tools/routes/` as working examples. A checker (section 9) runs the
 route walk our generators' validators run, so a modder sees "section 12 cannot reach section 3" before playing.
 
+## 8.3 Texture packs
+
+`mods/textures/<pack>/` (guide: `assets/mods/textures/_TEMPLATE/GUIDE.txt`; code: `src/vplus/hd_textures.c`): pictures for
+the arenas' textures, each named by its key (the CRC-32 of the texture's palette and pixels: `0123abcd.bmp`), and
+`hole.bmp`, the windshield's bullet holes. Only on the player's own screen: a server's mods never turn one on or off, and
+none travels. See-through places stay the original's. With a folder `mods/textures/_EXPORT`, each arena that loads writes
+its textures there. `start = off` in a mod's `[mod]` keeps it off until the player turns it on. Later: the cars' and the
+HUD's pictures.
+
 ## 9. Checks the game makes (and a modder's tool)
 
 At start, for every mod:

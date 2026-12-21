@@ -1,0 +1,31 @@
+Texture packs
+=============
+
+A texture pack puts your own pictures on the arenas, and on the bullet holes in the windshield. It changes only what you
+see: the game plays the same, online too, and other players never see or download your pack. It stays on in any server.
+
+
+Making one
+----------
+1. Make the folder:   OpenTM2.exe --new-mod textures my-textures
+2. Get the pictures the game uses: make an empty folder named mods/textures/_EXPORT and play an arena. Every texture it
+   loads is saved there, in a folder with the arena's name, as 0123abcd.bmp.
+3. Copy the ones you want to change into your pack's folder and paint them. KEEP THE NAME: it says which texture your
+   picture is for.
+4. Check it:          OpenTM2.exe --check-mod mods/textures/my-textures
+5. Turn it on in Options > Mods > Texture Packs. An arena's pictures change the next time it loads.
+6. Delete the _EXPORT folder when you are done with it (arenas load a little slower with it there).
+
+Please don't share the exported pictures as they are: they're the game's art. Share the ones you made.
+
+
+The files
+---------
+0123abcd.bmp   an arena's texture. BMP, 24-bit. Any size up to 256 x 256; two or four times the original is best, with the
+               same shape. The same texture in several arenas has one name, so one picture changes all of them.
+hole.bmp       the bullet holes in the windshield. Up to 32 x 32, even sizes. Magenta (255, 0, 255) is see-through.
+
+See-through places stay where the original has them (magenta in the exported pictures): a pack can't make a wall
+see-through, or fill in a fence. An arena can have up to 188 of your pictures at a time; any past that stay the original.
+
+If two packs that are on have the same picture, the first one in the list is used.

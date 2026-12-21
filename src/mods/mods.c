@@ -14,8 +14,8 @@
 #include "mods.h"
 #include "mod_files.h"
 
-const char *const mod_kind_folders[MOD_KINDS] = {"characters", "skins", "arenas", "tournaments"};
-static const char *const kind_names[MOD_KINDS] = {"character", "skin", "arena", "tournament"};
+const char *const mod_kind_folders[MOD_KINDS] = {"characters", "skins", "arenas", "tournaments", "textures"};
+static const char *const kind_names[MOD_KINDS] = {"character", "skin", "arena", "tournament", "textures"};
 static const char *const car_names[15] = { /* car-select numbers 0..14 (profile.c's characters, then Dark Tooth) */
     "Hammerhead", "Outlaw 2", "Warthog", "Mr. Grimm", "Grasshopper", "Thumper", "Spectre",
     "Roadkill", "Twister", "Axel", "Mr. Slam", "Shadow", "Sweet Tooth", "Minion", "Dark Tooth",
@@ -371,6 +371,7 @@ static void check_manifest(Mod *m, const Ini *ini)
     v = ini_get(ini, "mod", "kind");
     if (!v || SDL_strcasecmp(v, kind_names[m->kind]))
         problem(m, "kind = %s in mod.ini, but it is in mods/%s", v ? v : "(none)", mod_kind_folders[m->kind]);
+    m->start_off = (v = ini_get(ini, "mod", "start")) && !SDL_strcasecmp(v, "off");
     if (m->format < 1) problem(m, "mod.ini has no game_version");
     else if (m->format > MODS_FORMAT) problem(m, "made for a newer game (game_version %d; this game reads %d)", m->format, MODS_FORMAT);
 }
@@ -559,6 +560,20 @@ static void check_kind(Mod *m, const Ini *ini)
     case MOD_TOURNAMENT:
         check_tour_pack(m, ini);
         break;
+    case MOD_TEXTURES: { /* pictures by their key, and hole.bmp (a windshield's bullet hole: vplus/cockpit.c) */
+        int n = 0, pictures = 0, w, h;
+        char **list = SDL_GlobDirectory(m->dir, "*.bmp", 0, &n);
+        for (int i = 0; list && i < n; i++) {
+            int hole = !strcmp(list[i], "hole.bmp"), most = hole ? MOD_HOLE : MOD_TEXTURE_SIZE;
+            if (!hole && !mod_texture_name(list[i], NULL)) { problem(m, "%s is not a texture's name (0123abcd.bmp)", list[i]); continue; }
+            pictures++;
+            if (bmp_size(m, list[i], &w, &h) > 0 && (w > most || h > most || (hole && ((w | h) & 1))))
+                problem(m, "%s is %d x %d: at most %d x %d%s", list[i], w, h, most, most, hole ? ", even" : "");
+        }
+        SDL_free(list);
+        if (!pictures) problem(m, "no pictures (0123abcd.bmp, or hole.bmp)");
+        break;
+    }
     }
 }
 int mods_tour_pack(int i, TourPack *out)
@@ -808,6 +823,10 @@ int mods_find(const char *uid, unsigned long long fingerprint)
 int mod_on(const Mod *m)
 {
     if (!m->ok) return 0;
+    if (m->kind == MOD_TEXTURES) { /* (this PC's screen only: the player's own switch, in a server too) */
+        const Switch *t = switch_of(m->uid, 0);
+        return use_mods && !m->alt && (t ? t->on : !m->start_off);
+    }
     if (online_count >= 0) { /* a server's: its mods only, exactly its versions */
         for (int i = 0; i < online_count; i++)
             if (!strcmp(online_uids[i], m->uid) && online_fps[i] == m->fingerprint) return 1;
@@ -816,7 +835,22 @@ int mod_on(const Mod *m)
     if (m->alt) return 0; /* (a server's other version: offline the player's own) */
     if (!use_mods) return 0;
     const Switch *w = switch_of(m->uid, 0);
-    return !w || w->on;
+    return w ? w->on : !m->start_off;
+}
+int mod_texture_name(const char *name, unsigned *key)
+{
+    if (strspn(name, "0123456789abcdef") != 8 || strcmp(name + 8, ".bmp")) return 0;
+    if (key) *key = (unsigned)strtoul(name, NULL, 16);
+    return 1;
+}
+int mods_texture_file(const char *name, char *out, int size)
+{
+    for (int i = 0; i < count; i++) {
+        if (mods[i].kind != MOD_TEXTURES || !mod_on(&mods[i])) continue;
+        snprintf(out, (size_t)size, "%s%s", mods[i].dir, name);
+        if (SDL_GetPathInfo(out, NULL)) return 1;
+    }
+    return 0;
 }
 void mod_set_on(int i, int on)
 {
@@ -861,7 +895,7 @@ int mods_check_one(const char *folder)
             if (!SDL_strcasecmp(v, kind_names[k])) m->kind = k;
         free(ini);
         if (m->kind < 0) {
-            printf("  problem: not in a mods/<kind> folder and mod.ini names no kind (character, skin, arena, tournament)\n");
+            printf("  problem: not in a mods/<kind> folder and mod.ini names no kind (character, skin, arena, tournament, textures)\n");
             return 0;
         }
     }
@@ -890,7 +924,7 @@ int mods_new(const char *kind, const char *id)
     int k = -1;
     for (int i = 0; i < MOD_KINDS; i++)
         if (!SDL_strcasecmp(kind, kind_names[i]) || !SDL_strcasecmp(kind, mod_kind_folders[i])) k = i;
-    if (k < 0) { printf("--new-mod: the kind is character, skin, arena or tournament\n"); return 0; }
+    if (k < 0) { printf("--new-mod: the kind is character, skin, arena, tournament, or textures\n"); return 0; }
     if (!id[0] || strspn(id, "abcdefghijklmnopqrstuvwxyz0123456789-") != strlen(id)) {
         printf("--new-mod: the id \"%s\": only lowercase letters, digits and '-' (as crimson-fury)\n", id);
         return 0;

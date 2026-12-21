@@ -9,6 +9,7 @@ hold programs or scripts.
       skins/<your-skin>/             a new look for an existing car    (guide: skins/_TEMPLATE/GUIDE.txt)
       arenas/<your-arena>/           a new map                         (guide: arenas/_TEMPLATE/GUIDE.txt)
       tournaments/<your-pack>/       a ready-made tournament           (guide: tournaments/_TEMPLATE/GUIDE.txt)
+      textures/<your-pack>/          new pictures for the arenas       (guide: textures/_TEMPLATE/GUIDE.txt)
 
 Options > Mods lists every mod by kind with an On/Off switch (kept in OpenTM2.ini, the same for every player on
 this PC); a mod with a problem shows why it cannot be turned on.
@@ -28,7 +29,7 @@ Every mod has a mod.ini with a [mod] section:
     id = tm1-mr-grimm            ; lowercase letters, digits and '-': the name other mods use to require this one
     uid = 3f9c2a7e5b1d4c08a6e2f0b9d7c4e1a2   ; 32 lowercase hex digits, made once, never changed (see below)
     name = Mr. Grimm (Twisted Metal 1)       ; shown in the menus
-    kind = skin                  ; character, skin, arena or tournament (must match the folder it is in)
+    kind = skin                  ; character, skin, arena, tournament, or textures (must match the folder it is in)
     version = 1.0
     author = your name
     game_version = 1             ; the mod format; this game reads 1
@@ -67,4 +68,6 @@ download them (up to the limit in Online Settings, 50 MB unless you change it). 
 only the file names a mod of its kind may have, contents that match the name (a model, a texture pack, a picture...),
 exactly the server's files, nothing outside its own folder in mods. Downloaded mods stay in your mods folder.
 
-While you are in a server, its mods are on and your others are off; leaving puts your Options > Mods switches back.
+Texture packs are only for your own screen: servers never send or change them.
+
+While you are in a server, its mods are on and your others are off (texture packs keep your choice); leaving puts your Options > Mods switches back.

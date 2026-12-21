@@ -196,8 +196,9 @@ def cockpit(src, out, kind):
         return ''
     write(out, 'cockpit.bmp', c[0])
     write(out, 'wheel.bmp', c[1])
-    if kind != 80:  # (a motorcycle has no windshield)
-        write(out, 'hole.bmp', cockpits.hole(src.tm1))
+    old = os.path.join(out, 'hole.bmp')  # (TM1's bullet holes are a texture pack now: textures.py)
+    if os.path.exists(old):
+        os.remove(old)
     return 'wheel_at = %d, %d\n' % c[2]
 
 

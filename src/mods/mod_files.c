@@ -47,6 +47,7 @@ int mod_file_allowed(int kind, const char *name)
             if (!strcmp(list[i], name)) return 1;
         return 0;
     }
+    if (kind == MOD_TEXTURES) return !strcmp(name, "mod.ini") || !strcmp(name, "hole.bmp") || mod_texture_name(name, NULL);
     /* a tournament pack: mod.ini, and its endings (ending_<driver>.txt, .bmp, .mpg; ending.bmp every driver's), its credits (credits.txt, credits.bmp) and its song */
     const char *dot = strrchr(name, '.');
     static const char *const songs[] = {"music.wav", "music.mp3", "music.flac", "music.ogg"}; /* (under its endings) */
@@ -182,7 +183,7 @@ int mod_receive_begin(ModReceive *r, const char *game_folder, int kind, const ch
 {
     memset(r, 0, sizeof *r);
     snprintf(r->game_folder, sizeof r->game_folder, "%s", game_folder);
-    if (kind < 0 || kind >= MOD_KINDS) { snprintf(r->why, sizeof r->why, "an unknown kind of mod"); return 0; }
+    if (kind < 0 || kind >= MOD_KINDS || kind == MOD_TEXTURES) { /* (texture packs never travel) */ snprintf(r->why, sizeof r->why, "an unknown kind of mod"); return 0; }
     if (!id_ok(id)) { snprintf(r->why, sizeof r->why, "a bad id"); return 0; }
     if (strlen(uid) != 32 || strspn(uid, "0123456789abcdef") != 32) { snprintf(r->why, sizeof r->why, "a bad uid"); return 0; }
     if (count <= 0 || count > MOD_FILES_MAX) { snprintf(r->why, sizeof r->why, "%d files", count); return 0; }

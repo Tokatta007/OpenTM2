@@ -2,7 +2,7 @@
 #ifndef TM2PC_MODS_H
 #define TM2PC_MODS_H
 
-enum { MOD_CHARACTER, MOD_SKIN, MOD_ARENA, MOD_TOURNAMENT, MOD_KINDS };
+enum { MOD_CHARACTER, MOD_SKIN, MOD_ARENA, MOD_TOURNAMENT, MOD_TEXTURES, MOD_KINDS }; /* (new kinds last: a server names a mod's by number) */
 enum { MODS_MAX = 512, MODS_FORMAT = 1 }; /* (MODS_FORMAT: the newest mod.ini format this game reads) */
 enum { MOD_NAME_MAX = 16 }; /* a mod's name: letters at most (as a profile's, PROFILE_NAME_MAX: the game's fixed letter sprites) */
 
@@ -72,11 +72,12 @@ typedef struct {
     unsigned long long fingerprint; /* its allowed files' (mod_files.c): the same mod on every machine has the same */
     long bytes;           /* those files' size */
     char why[120];        /* else the first problem, for the menus ("missing car.dmd") */
+    int start_off;        /* [mod] start = off: off until the player turns it on (Twisted Metal 1's bullet holes) */
     int alt;              /* another version of a mod here (the same id and uid, other files: a server's, downloaded):
                            * used only online, with a server that has exactly it; offline the player's own is (mod_on) */
 } Mod;
 
-extern const char *const mod_kind_folders[MOD_KINDS]; /* "characters", "skins", "arenas", "tournaments" */
+extern const char *const mod_kind_folders[MOD_KINDS]; /* "characters", "skins", "arenas", "tournaments", "textures" */
 
 int mods_scan(const char *game_folder); /* reads <game folder>/mods: the count found */
 int mods_rescan(void);              /* again (a download added one) */
@@ -109,6 +110,11 @@ typedef struct {
 int mods_tour_pack(int i, TourPack *out); /* mod i's: 1 if it is a tournament pack and could be read */
 void mod_set_on(int i, int on); /* (saves [mods]) */
 int mods_generation(void);
+/* Texture packs (textures/<pack>, docs/MODDING.md 8.3): only this PC's screen, so a server's set never turns them on or off,
+ * and none travels. The first pack that is on and has the file: its path in out (1), else 0 */
+int mods_texture_file(const char *name, char *out, int size);
+int mod_texture_name(const char *name, unsigned *key); /* "0123abcd.bmp": a picture's key (1), else 0 */
+enum { MOD_TEXTURE_SIZE = 256 }; /* (a side, at most: a place in the renderer's atlas) */
 /* Options > Mods: Random computer drivers include the characters that are on (Challenge Match, Custom Tournament and
  * Survival; the game's Tournament never), [mods] random_characters */
 int mods_cpu_characters(void);
