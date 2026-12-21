@@ -35,15 +35,15 @@ static const int32_t spots[13][SPOTS_MAX][3] = {
         {1400, 1530, 752}, /* the roof of the garden southeast of the middle, edge to edge */
         {-3700, 1530, 192}, /* the street gap between the two west gardens */
     },
-    { /* 4 Amazonia */
-        {0, -5200, 200}, /* at the pyramid's foot */
-        {0, 13200, 200},
-        {-5920, 400, 200},
-        {0, 5600, 200},
-        {5200, 0, 200},
-        {-5440, 9040, 120}, /* the sand */
-        {-5600, -3080, 200},
-        {5600, -3080, 200},
+    { /* 4 Amazonia (the user's 2026-12-20: centered, the lava close, nothing mirrored) */
+        {0, 200, 32}, /* the middle of the low bridge across the lava */
+        {14, 14200, 200}, /* inside the north temple, under its roof */
+        {-7011, 0, 200}, /* inside the west shrine, under its roof */
+        {-11, -6900, 600}, /* the top of the south pyramid */
+        {5789, 0, 200}, /* the east hub, over its small lava hole */
+        {-6386, 8825, 120}, /* the sand island's middle */
+        {0, 0, -600}, /* the middle of the underground tunnel (x -200..200, floor -600), under the bridge (the user's) */
+        {0, 5600, 200}, /* the north hub's middle */
     },
     { /* 5 New York */
         {-4400, 3600, 7360},
