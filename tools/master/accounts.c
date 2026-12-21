@@ -32,6 +32,7 @@ static int dirty;
 static uint32_t saved_ms;
 static char path_db[1024];
 static AccountsServerName server_name;
+static AccountsServerUse server_use;
 
 typedef struct {
     int used, done;
@@ -89,10 +90,11 @@ static int unhex(uint8_t *b, const char *s, int n)
     return 1;
 }
 
-void accounts_load(const char *path, AccountsServerName names)
+void accounts_load(const char *path, AccountsServerName names, AccountsServerUse use)
 {
     snprintf(path_db, sizeof path_db, "%s", path);
     server_name = names;
+    server_use = use;
     pl = calloc(PLAYERS_MAX, sizeof *pl);
     slot = malloc(sizeof(int) * PLAYERS_MAX * 2);
     for (int i = 0; i < PLAYERS_MAX * 2; i++) slot[i] = -1;
@@ -330,6 +332,10 @@ void accounts_live(uint32_t now, int *online, int *servers, int *in_servers)
     *online = *servers = *in_servers = 0;
     for (int i = 0; i < pl_n; i++) {
         if (!pl[i].heard || now - pl[i].heard > MASTER_EXPIRE_MS) continue;
+        /* (a dedicated server has a profile of its own: no player, and no server open while nobody is on it; the website
+         * said 6 servers with 3 in use, the user's 2026-12-20) */
+        int use = pl[i].where == 1 && server_use ? server_use(pl[i].srv, pl[i].srv_port) : 0;
+        if (use) { *servers += use == 1; continue; }
         (*online)++;
         *servers += pl[i].where == 1;
         *in_servers += pl[i].where == 1 || pl[i].where == 2;

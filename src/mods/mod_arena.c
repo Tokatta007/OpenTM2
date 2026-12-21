@@ -57,6 +57,9 @@ static struct {
     int spots, spot[32][3];            /* spotN = x, y, z */
     int hills;                         /* hillN = x, y, z: King of the Hill's places */
     int32_t hill[16][3];
+    int randoms;                       /* randomN = x, y, z, what it may be (mod_arena_random) */
+    int32_t random[MOD_ARENA_RANDOMS][3];
+    uint32_t random_mix[MOD_ARENA_RANDOMS];
 } ma;
 static int chosen; /* a mod arena is chosen (ma filled) */
 static char chosen_id[48];
@@ -135,6 +138,16 @@ static int read_ini(const char *path)
             int k = atoi(key + 4) - 1;
             if (k >= 0 && k < 32 && numbers(val, ma.spot[k], 3) == 3 && k + 1 > ma.spots) ma.spots = k + 1;
         }
+        else if (!SDL_strncasecmp(key, "random", 6)) {
+            int k = atoi(key + 6) - 1, v[3 + 16], n = numbers(val, v, 3 + 16);
+            if (k == ma.randoms && k < MOD_ARENA_RANDOMS && n >= 3) { /* (1, 2, 3... in order) */
+                uint32_t mix = 0;
+                for (int i = 0; i < 3; i++) ma.random[k][i] = v[i];
+                for (int i = 3; i < n; i++) if (v[i] >= 401 && v[i] <= 430) mix |= 1u << (v[i] - 400);
+                ma.random_mix[k] = mix ? mix : SDL_strcasestr(val, "any") ? 1u : 0u;
+                ma.randoms++;
+            }
+        }
         else if (!SDL_strncasecmp(key, "warp", 4) && key[4] >= '1' && key[4] <= '3' && !SDL_strcasecmp(key + 5, "_exit")) {
             int k = key[4] - '1';
             if (numbers(val, ma.exits[k], 2) == 2) ma.has_exit[k] = 1;
@@ -206,6 +219,12 @@ int mod_arena_hills(const int32_t (**xyz)[3])
 const char *mod_arena_name(void) { return chosen ? ma.name : ""; }
 const char *mod_arena_id(void) { return chosen ? chosen_id : ""; }
 const char *mod_arena_music(void) { return chosen ? ma.music : ""; }
+const int32_t *mod_arena_random(int i, uint32_t *mix)
+{
+    if (!mod_arena_on() || i < 0 || i >= ma.randoms) return NULL;
+    *mix = ma.random_mix[i];
+    return ma.random[i];
+}
 int mod_arena_on(void) { return chosen && mem_r8(&M.cpu, SETTINGS + 24) == MOD_ARENA_LEVEL; }
 
 /* tests: TM2PC_TEST_MOD_ARENA=<id>: a Challenge Match's arena is that mod's (read once) */

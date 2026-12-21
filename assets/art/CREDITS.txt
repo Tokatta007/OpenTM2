@@ -19,3 +19,7 @@ Kill feed pictures, drawn by hand by Gibbers for OpenTM2:
 
 Health pickup heart (Vanilla Plus "Heart health pickups"), drawn by Gibbers for OpenTM2:
   health_heart.png   the health box with a heart in place of the cross
+
+Dark Tooth's car select portraits and line-up card, by Gibbers for OpenTM2 (the green pixels: filled in with the game's
+own flames and frame, from your disc):
+  dark_tooth_1.png, dark_tooth_2.png, dark_tooth_card.png

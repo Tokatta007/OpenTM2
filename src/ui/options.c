@@ -7871,6 +7871,42 @@ static const struct { uint8_t x, y; uint32_t was, rgb; } axel_jeans[] = {
     {62, 47, 0x944A39, 0x672E22}, {63, 47, 0x7B3929, 0x6B2A1C}, {54, 48, 0x8C4A42, 0x6D3C2F}, {55, 48, 0x733929, 0x63271A}, {56, 48, 0x6B2921, 0x61261B},
     {63, 48, 0x733129, 0x58271D}, {64, 48, 0x843931, 0x682C1E},
 };
+/* Dark Tooth's pictures (Gibbers's: the two portraits and the line-up card; the disc has none): art/dark_tooth_*.png, whose
+ * pixels (0, 255, n) are the game's own, the same place in the sheet's picture n (the flames, the card's frame:
+ * tools/art/dark_tooth_art.py). px NULL: the file or the sheet is missing */
+const char *ui_res_folder(void);
+static Image dark_tooth_art(const char *name, const Image *sheet)
+{
+    char path[1400];
+    snprintf(path, sizeof path, "%sart/%s", ui_res_folder(), name);
+    Image im = image_load_bmp(path);
+    if (!im.px) return im;
+    if (!sheet->px || sheet->h != im.h) { image_free(&im); return im; }
+    for (int y = 0; y < im.h; y++)
+        for (int x = 0; x < im.w; x++) {
+            uint8_t *p = im.px + ((size_t)y * (size_t)im.w + (size_t)x) * 3;
+            if (p[0] == 0 && p[1] == 255 && (p[2] + 1) * im.w <= sheet->w)
+                memcpy(p, sheet->px + ((size_t)y * (size_t)sheet->w + (size_t)(p[2] * im.w + x)) * 3, 3);
+        }
+    return im;
+}
+static void plates_dark_tooth(void) /* his card after the 14, as car 14's */
+{
+    Image card = dark_tooth_art("dark_tooth_card.png", &plates);
+    uint8_t *px = card.px && card.w == 128 && plates.w == 128 * PROFILE_CHARACTERS ? malloc((size_t)(plates.w + 128) * (size_t)plates.h * 3) : NULL;
+    for (int y = 0; px && y < plates.h; y++) {
+        uint8_t *to = px + (size_t)y * (size_t)(plates.w + 128) * 3;
+        memcpy(to, plates.px + (size_t)y * (size_t)plates.w * 3, (size_t)plates.w * 3);
+        memcpy(to + (size_t)plates.w * 3, card.px + (size_t)y * 128 * 3, 128 * 3);
+    }
+    if (px) {
+        free(plates.px);
+        plates.px = px;
+        plates.w += 128;
+    }
+    image_free(&card);
+}
+static int has_plate(int car) { return car >= 0 && plates.px && (car + 1) * 128 <= plates.w; } /* (the 14's, and Dark Tooth's) */
 static Image plates_jeans; /* (plates with Axel's card painted; px NULL: not made) */
 static void plates_jeans_make(void)
 {
@@ -7937,6 +7973,7 @@ static void load_art(void)
     bg_duel = image_load_bmp(path);
     snprintf(path, sizeof path, "%sui/plates.bmp", folder);
     plates = image_load_bmp(path);
+    plates_dark_tooth();
     plates_jeans_make();
     snprintf(path, sizeof path, "%sui/icons.bmp", folder);
     icons = image_load_bmp(path);
@@ -7972,6 +8009,7 @@ static void load_art(void)
         for (int n = 0; n < 2; n++) {
             snprintf(path, sizeof path, "%sui/cars/%d_%d.bmp", folder, PROFILE_CHARACTERS + c, n + 1);
             extra_portraits[c][n] = image_load_bmp(path);
+            if (!c && !extra_portraits[c][n].px) extra_portraits[c][n] = dark_tooth_art(n ? "dark_tooth_2.png" : "dark_tooth_1.png", &portraits);
         }
     if (!bg_options.px || !bg_glass.px || !bar.px)
         fprintf(stderr, "options: menu pictures missing in %sui (tools/art/ui_assets.py makes them)\n", folder);
@@ -9447,7 +9485,7 @@ static void draw_plate_car(const View *v, int car, int x, int y, int w, int h)
     if (car >= 0x20) car = mod_car_base(car);
     if (own) {
         draw_image(v->c, own, 0, 0, (float)own->w, (float)own->h, x, y, w, h, 0);
-    } else if (car >= 0 && car < 14 && plates.px) {
+    } else if (has_plate(car)) {
         draw_image(v->c, plates_pic(), car * 128.0f, 0, 128, 64, x, y, w, h, 0);
     } else {
         draw_fill(v->c, x, y, w, h, dark, 255);
@@ -9625,7 +9663,7 @@ static void draw_lineup_cards(const View *v, int x, int y, int w, int h, int are
             }
             draw_rotated(v->c, NULL, 0, 0, 0, 0, edge, ccx, ccy, (float)(bw + 2 * tt), (float)(bh + 2 * tt), ang);
             if (own) draw_rotated(v->c, own, 0, 0, (float)own->w, (float)own->h, NULL, ccx, ccy, (float)bw, (float)bh, ang);
-            else if (plate >= 0 && plate < PROFILE_CHARACTERS && plates.px) /* (a plate each for the 14; the others: plain) */
+            else if (has_plate(plate)) /* (the others: plain) */
                 draw_rotated(v->c, plates_pic(), plate * 128.0f, 0, 128, 64, NULL, ccx, ccy, (float)bw, (float)bh, ang);
             else
                 draw_rotated(v->c, NULL, 0, 0, 0, 0, dark, ccx, ccy, (float)bw, (float)bh, ang);
@@ -9635,7 +9673,7 @@ static void draw_lineup_cards(const View *v, int x, int y, int w, int h, int are
         if (deal >= 0) {
         } else if (own) {
             draw_image(v->c, own, 0, 0, (float)own->w, (float)own->h, bx, by, bw, bh, 0);
-        } else if (plate >= 0 && plate < PROFILE_CHARACTERS && plates.px) {
+        } else if (has_plate(plate)) {
             draw_image(v->c, plates_pic(), plate * 128.0f, 0, 128, 64, bx, by, bw, bh, 0);
         } else {
             draw_fill(v->c, bx, by, bw, bh, dark, 255);
@@ -10337,7 +10375,7 @@ static void draw_vote_cards(const View *v, int top, int counts[3], int voted, in
                 text_draw(v->c, "SPECTATOR", X(v, px + pw / 2) - text_width("SPECTATOR", ss) / 2,
                           text_top_for_center(Y(v, py + ph / 2), ss), ss, WHITE);
             } else if (own) draw_image(v->c, own, 0, 0, (float)own->w, (float)own->h, X(v, px), Y(v, py), S(v, pw), S(v, ph), 0);
-            else if (plate >= 0 && plate < PROFILE_CHARACTERS && plates.px)
+            else if (has_plate(plate))
                 draw_image(v->c, plates_pic(), plate * 128.0f, 0, 128, 64, X(v, px), Y(v, py), S(v, pw), S(v, ph), 0);
             else {
                 draw_fill(v->c, X(v, px), Y(v, py), S(v, pw), S(v, ph), dark, 255);
@@ -20470,8 +20508,8 @@ static void draw_plate(const View *v, const MatchCar *m, int x, int y, int w, in
     const uint8_t *edge = m->human < 0 ? frame : team >= 0 ? TEAM_COLOR[team % BATTLE_TEAM_COLORS] /* teams: the player's team, not P1/P2 */
                        : slot >= 0 ? SB_PLAYER[slot & 1] : frame;
     draw_fill(v->c, x - t, y - t, w + 2 * t, h + 2 * t, edge, 255);
-    if (m->car >= 0 && m->car < 14 && plates.px) draw_image(v->c, plates_pic(), m->car * 128.0f, 0, 128, 64, x, y, w, h, 0);
-    else { /* no card (Dark Tooth, a mod's car without one): its name on the dark card */
+    if (has_plate(m->car)) draw_image(v->c, plates_pic(), m->car * 128.0f, 0, 128, 64, x, y, w, h, 0);
+    else { /* no card (a mod's car without one): its name on the dark card */
         draw_fill(v->c, x, y, w, h, dark, 255);
         char nm[32];
         snprintf(nm, sizeof nm, "%s", m->car >= 0 ? car_label(m->car) : "");
@@ -22904,7 +22942,7 @@ static void tournament_lineup(void)
     for (int i = 0; i < opps && n < 16; i++, n++) { /* (slots 9..15: request 32's port table, through the accessor) */
         if (i == vp_minion_opponent()) { n--; continue; } /* the Juggernaut's Minion: no card (it waits, hidden) */
         int car = (int16_t)guest_call(GA(0x8013783Cu), set, (uint32_t)i, 0, 0); /* (a mod character: its number) */
-        cards[n].car = (car >= 0 && car < PROFILE_CHARACTERS) || mod_car_base(car) >= 0 ? car : -1;
+        cards[n].car = (car >= 0 && car <= 14) || mod_car_base(car) >= 0 ? car : -1;
         cards[n].player = 0;
         cards[n].color = -1;
         cards[n].team = battle_live && battle_match_teams() ? battle_match()->team[i % BATTLE_OPPONENT_SLOTS] % BATTLE_TEAM_COLORS : -1;

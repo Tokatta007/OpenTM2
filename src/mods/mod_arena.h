@@ -4,10 +4,14 @@
 #include <stdint.h>
 
 #define MOD_ARENA_LEVEL 13   /* the session's level for a mod arena (retail's are 1..12) */
+#define MOD_ARENA_RANDOMS 50 /* randomN lines, at most (the game's pickup slots) */
 #define MOD_ARENA_PLAYS_AS 7 /* gameGetLevel's answer meanwhile: Holland, which no per-level rule singles out */
 
 struct CPU;
 int mod_arena_choose(const char *id);   /* by id or uid: 1 if found and read */
+/* randomN = x, y, z, weapons | any | kinds (401..430): the pickup nearest to it comes back as another each time. The i-th
+ * one's place, NULL: no more; mix: bit 0 any (health and turbo too), bits 1..30 just these kinds (400 + bit), 0 weapons */
+const int32_t *mod_arena_random(int i, uint32_t *mix);
 int mod_arena_on(void);                 /* the session's level is the chosen mod arena */
 const char *mod_arena_name(void);
 const char *mod_arena_id(void);         /* its mod's id, "" none */
