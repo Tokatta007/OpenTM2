@@ -327,6 +327,16 @@ The pickup needs no model of its own: when the arena has none (419), the port dr
 `randomN` line, at any pickup placed in `arena.dmd`. The `weapons` and `any` places can give lightning too, only in an
 arena with a `lightningN` line. Older versions of the game leave these lines alone.
 
+**Super weapons** (since v1.1.32): a game type can turn them on: Homing Napalm (421), Mega Guns (422), and Dark Cone
+(423). In a `randomN` line, `super` is any of the three; the numbers name one:
+
+```
+random5 = 1200, 300, 8, super         ; a super weapon, in a match that has them on
+```
+
+They need no pickup of their own in `arena.dmd`: their pictures are the port's. With super weapons on, the `weapons` and
+`any` places may give one too, as likely as any other weapon. With them off, a `super` place is a Random Weapon.
+
 **Jump pads and speed pads** (since v1.1.30): a place on the ground that throws any car driving onto it, or speeds it along
 the ground, computer cars included. Up to
 16, numbered 1, 2, 3... with no number left out. Each is a square `width` units across; a speed pad (since v1.1.32) is

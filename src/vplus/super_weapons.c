@@ -1,9 +1,9 @@
-/* Super weapons (a game type's, off by default; the user's 2026-12-20 design): three pickups of the port's own, red, that
- * give a player
- *  - a Super Napalm: the game's own "mega" napalm (30 damage; its code's, weaponFireMegaNapalm), 1 a pickup;
- *  - Super Machine Guns: the game's own mega guns (three times as strong), 30 shots a pickup: the guns are these while any
+/* Super weapons (a game type's, off by default; the user's 2026-12-20 design): three pickups of the port's own (Gibbers's
+ * pictures and names) that give a player
+ *  - Homing Napalm: the game's own "mega" napalm (30 damage; its code's, weaponFireMegaNapalm), 1 a pickup;
+ *  - Mega Guns: the game's own mega guns (three times as strong), 30 shots a pickup: the guns are these while any
  *    are left, nothing to choose;
- *  - Dark Tooth's cones (his boss fight's missiles, weaponFireDarkToothMissile: 5 damage each), 4 a pickup, one every 10
+ *  - Dark Cone: Dark Tooth's cones (his boss fight's missiles, weaponFireDarkToothMissile: 5 damage each), 4 a pickup, one every 10
  *    steps while fire is held.
  * The napalm and the cones are chosen as the game's weapons are, after its last one (the game's own list has 8 places, so
  * these are counted here, by human: all of it kept with the kill cam's machine and the network states, super_keep).
@@ -77,7 +77,7 @@ static int game_weapon(uint32_t rec, int from, int dir) /* the next game weapon 
 }
 const char *super_name(int what)
 {
-    return what == SUPER_NAPALM ? "SUPER NAPALM" : what == SUPER_CONES ? "DARK TOOTH CONES" : "SUPER MACHINE GUNS";
+    return what == SUPER_NAPALM ? "HOMING NAPALM" : what == SUPER_CONES ? "DARK CONE" : "MEGA GUNS"; /* (Gibbers's names) */
 }
 void super_give(int h, int what)
 {
@@ -265,9 +265,87 @@ static uint32_t card_look(int k) /* k-th: SUPER_*, SUPER_COUNT the lightning; 0:
     }
     return g;
 }
+/* With Gibbers's pictures (art/super_*.png, hud_styles.c): a weapon pickup's own look, copied from the one the special's
+ * was made from (its group: the card, the blink of its name, the hit box), the card his pickup picture (as tall as the
+ * weapon's card) and the blinking name his name picture (as many world units a texel as the weapon's name).
+ * Drawing only: load state in high RAM no step writes, the same tree shape and hit box as a weapon pickup's. */
+#define NAMED 0x80CA9400u /* to 0x80CA9A00 (0x200 each), free high RAM after set_pieces.c's EVENT_RAM */
+int hudstyle_super_pic(int what, int part, uint32_t *tpage, int uv[4], int wh[2]); /* hud_styles.c */
+enum { PIC_PICKUP = 2, PIC_NAME = 3 }; /* (hud_styles.c's SUP_PICKUP, SUP_NAME) */
+static uint32_t named_at, named_end;
+static int beam_pic(CPU *c, uint32_t q, int what, int part) /* a beam primitive (its words at q) from the picture */
+{
+    uint32_t tpage;
+    int uv[4], wh[2];
+    if (mem_r8(c, q) != 4 || mem_r8(c, q + 1) != 1 || mem_r8(c, q + 2) != 9) return 0; /* (an FT4 beam, as the weapons') */
+    if (!hudstyle_super_pic(what, part, &tpage, uv, wh)) return 0;
+    int u0 = 255, u1 = 0, v0 = 255, v1 = 0;
+    for (uint32_t i = 0; i < 4; i++) {
+        uint32_t t = mem_r32(c, q + 0x14 + 4 * i);
+        int u = (int)(t & 0xFF), v = (int)(t >> 8 & 0xFF);
+        if (u < u0) u0 = u;
+        if (u > u1) u1 = u;
+        if (v < v0) v0 = v;
+        if (v > v1) v1 = v;
+    }
+    uint32_t w1 = mem_r32(c, q + 4), w2 = mem_r32(c, q + 8);
+    int hw = (int)(w1 >> 16), hl = (int)(w2 & 0xFFFF);
+    if (u1 <= u0 || v1 <= v0 || hw <= 0 || hl <= 0) return 0;
+    if (part == PIC_PICKUP) hw = hl * wh[0] / wh[1]; /* the card: as tall as the weapon's own, his picture's shape */
+    else hw = hw * wh[0] / (u1 - u0 + 1), hl = hl * wh[1] / (v1 - v0 + 1); /* the name: the game's letters' size */
+    mem_w32(c, q + 4, (uint32_t)hw << 16 | (w1 & 0xFFFF));
+    mem_w32(c, q + 8, (w2 & 0xFFFF0000u) | (uint32_t)hl);
+    mem_w32(c, q + 0x10, (mem_r32(c, q + 0x10) & 0xFF000000u) | 0x808080u); /* (its own colors) */
+    mem_w32(c, q + 0x14, (uint32_t)(uv[1] << 8 | uv[0]));
+    mem_w32(c, q + 0x18, tpage << 16 | (uint32_t)(uv[1] << 8 | uv[2]));
+    mem_w32(c, q + 0x1C, (uint32_t)(uv[3] << 8 | uv[0]));
+    mem_w32(c, q + 0x20, (uint32_t)(uv[3] << 8 | uv[2]));
+    return 1;
+}
+static uint32_t named_clone(CPU *c, uint32_t n, int what, int part, int depth) /* n's tree, its meshes from the pictures */
+{
+    if (!n || depth > 4) return 0;
+    int t = mem_r8(c, n);
+    if (t == 8) return n; /* the hit box: shared */
+    uint32_t nk = t == 1 ? mem_r8(c, n + 0x14) : t == 3 ? mem_r8(c, n + 0x0B) : 0;
+    uint32_t size = t == 1 ? 0x18 + 4 * nk : t == 3 ? 0x20 + 4 * nk : t == 0 ? 44 : 0, kids = n + (t == 1 ? 0x18 : 0x20);
+    if (!size || nk > 4 || named_at + size + 0x24 > named_end) return 0;
+    if (t == 1 && !nk) return n; /* (the blink's empty frame) */
+    uint32_t o = named_at;
+    named_at += size;
+    for (uint32_t i = 0; i < size; i += 4) mem_w32(c, o + i, mem_r32(c, n + i));
+    for (uint32_t i = 0; i < nk; i++) {
+        uint32_t k = named_clone(c, mem_r32(c, kids + 4 * i), what, t == 3 ? PIC_NAME : part, depth + 1);
+        if (!k) return 0;
+        mem_w32(c, o + (kids - n) + 4 * i, k);
+    }
+    if (t == 0) { /* one beam, copied, from the picture */
+        uint32_t p = mem_r32(c, n + 0x0C);
+        if (mem_r32(c, n + 0x10) != 1 || !p) return 0;
+        uint32_t cp = named_at;
+        named_at += 0x24;
+        for (uint32_t i = 0; i < 0x24; i += 4) mem_w32(c, cp + i, mem_r32(c, p + i));
+        if (!beam_pic(c, cp, what, part)) return 0;
+        mem_w32(c, o + 0x0C, cp);
+    }
+    return o;
+}
+static uint32_t named_look(int k)
+{
+    CPU *c = &M.cpu;
+    static uint32_t at = 1;
+    if (at == 1) at = port_sym("portPickupSpecial");
+    uint32_t donor = at && mem_r32(c, at) ? mem_r32(c, at + 8) : 0;
+    if (!donor || mem_r8(c, donor) != 1) return 0;
+    named_at = NAMED + 0x200u * (uint32_t)k, named_end = named_at + 0x200;
+    return named_clone(c, donor, k, PIC_PICKUP, 0);
+}
 int super_looks(uint32_t out[SUPER_COUNT])
 {
-    for (int k = 0; k < SUPER_COUNT; k++) out[k] = card_look(k);
+    for (int k = 0; k < SUPER_COUNT; k++) {
+        out[k] = named_look(k);
+        if (!out[k]) out[k] = card_look(k);
+    }
     return out[0] != 0;
 }
 uint32_t lightning_look(void) { return card_look(SUPER_COUNT); } /* a mod arena with lightning and no model of its pickup */

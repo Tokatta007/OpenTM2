@@ -2457,7 +2457,7 @@ static void build_battle(PageId page)
         if (SUPER_WEAPONS_READY) {
         add(ROW_HEADER, "Super weapons", NULL);
         int no_super = edit_gt.mode == MODE_GUN_GAME || (edit_gt.roulette && !edit_gt.roulette_add);
-        add_choice("Super weapons", "On: red pickups give a Super Napalm, Super Machine Guns, or Dark Tooth's cones.",
+        add_choice("Super weapons", "On: some weapon pickups give Homing Napalm, Mega Guns, or Dark Cone.",
                    get_gt_flag, set_gt_flag, GT_SUPER, onoff_values, 2)->locked = no_super;
         add_choice("Super weapon rarity", "How often a weapon pickup comes up as a super weapon instead.", get_gt_flag, set_gt_flag,
                    GT_SUPER_RARITY, rarity_values, RARITY_STEPS)->locked = no_super || !edit_gt.super_weapons;

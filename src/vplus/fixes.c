@@ -5546,7 +5546,12 @@ static void pickup_reroll_do(int n)
     if (!any && super_rarity() > 0 && pickup_model[SUPER_PICKUP - 400]) /* a weapon's own spot: now and then a super one in its place */
         for (int w = 0; w < BATTLE_WEAPONS; w++)
             if (pickup_kind0[n] == PICKUP_ID[w]) {
-                if ((int)vp_rand() % 100 < super_rarity()) any = SUPER_PICKUP + (int)vp_rand() % SUPER_COUNT;
+                if ((int)vp_rand() % 100 < super_rarity()) {
+                    any = SUPER_PICKUP + (int)vp_rand() % SUPER_COUNT;
+                    static int test_kind = -2; /* tests: TM2PC_TEST_SUPER_KIND=k, every such spot that one (0 napalm, 1 guns, 2 cone) */
+                    if (test_kind == -2) test_kind = getenv("TM2PC_TEST_SUPER_KIND") ? atoi(getenv("TM2PC_TEST_SUPER_KIND")) % SUPER_COUNT : -1;
+                    if (test_kind >= 0) any = SUPER_PICKUP + test_kind;
+                }
                 break;
             }
     if (any) {

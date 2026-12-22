@@ -392,6 +392,122 @@ void hudstyle_feed_pic(int k, int x, int cy, int h) /* picture k, h tall, its le
     guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
 }
 
+/* The super weapons' own pictures (art/super_*.png, Gibbers's, 2026-12-21), per weapon (napalm, guns, cone): its icon
+ * (32 x 32: the weapons bay), its label (32 x 8: the TM2 list's rows), its pickup's card (32 wide, up to 64 tall) and
+ * its name over the pickup (up to 128 x 32). Three HD slots (12-14) on the kill feed's page, at v 0..103 (nothing
+ * else of ours there): the icons and labels, the cards, the names; each picture in its own cell, the black around it
+ * see-through. Missing: the red stand-ins of before. */
+enum { SUP_ICON, SUP_LABEL, SUP_PICKUP, SUP_NAME, SUP_PARTS, SUP_HD_SLOT = 12 };
+static const char *const sup_weapon[SUPER_COUNT] = {"napalm", "guns", "cone"}; /* (SUPER_NAPALM, SUPER_GUNS, SUPER_CONES) */
+static const char *const sup_part[SUP_PARTS] = {"icon", "label", "pickup", "name"};
+static const int sup_max[SUP_PARTS][2] = {{32, 32}, {32, 8}, {32, 64}, {128, 32}};
+static int sup_wh[SUPER_COUNT][SUP_PARTS][2];
+static void sup_cell(int k, int part, int *u, int *v) /* the picture's top-left in the page */
+{
+    *u = part == SUP_NAME ? 96 : 32 * k;
+    *v = part == SUP_ICON ? 0 : part == SUP_LABEL ? 32 : part == SUP_PICKUP ? 40 : 32 * k;
+}
+static int sup_pics_ready(void)
+{
+    static int ready = -1;
+    if (ready >= 0) return ready;
+    ready = 1;
+    static const int slot_rect[3][4] = {{0, 0, 96, 40}, {0, 40, 96, 104}, {96, 0, 224, 96}}; /* u0, v0, u1, v1 */
+    const char *base = SDL_GetBasePath();
+    int got = 0;
+    for (int s = 0; s < 3; s++) {
+        int RW = slot_rect[s][2] - slot_rect[s][0], RH = slot_rect[s][3] - slot_rect[s][1];
+        int up = 512 / (RW > RH ? RW : RH), W = RW * up, H = RH * up;
+        uint8_t *rgba = calloc((size_t)W * H * 4, 1);
+        if (!rgba) continue;
+        int any = 0;
+        for (int k = 0; k < SUPER_COUNT; k++)
+            for (int part = 0; part < SUP_PARTS; part++) {
+                if ((part == SUP_ICON || part == SUP_LABEL) != (s == 0) || (part == SUP_PICKUP) != (s == 1) || (part == SUP_NAME) != (s == 2))
+                    continue;
+                char path[1024];
+                snprintf(path, sizeof path, "%sart/super_%s_%s.png", base ? base : "", sup_weapon[k], sup_part[part]);
+                Image im = image_load_bmp(path);
+                int w = im.w, h = im.h;
+                if (!im.px || w < 1 || h < 1 || w > sup_max[part][0] || h > sup_max[part][1]) { image_free(&im); continue; }
+                uint8_t *clear = calloc((size_t)w * h, 1);
+                int *todo = malloc(sizeof(int) * (size_t)w * h), n = 0;
+                if (!clear || !todo) { free(clear); free(todo); image_free(&im); continue; }
+#define SUP_DARK(i) (im.px[3 * (i)] + im.px[3 * (i) + 1] + im.px[3 * (i) + 2] <= 24)
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                        if ((x == 0 || y == 0 || x == w - 1 || y == h - 1) && SUP_DARK(y * w + x) && !clear[y * w + x])
+                            clear[y * w + x] = 1, todo[n++] = y * w + x;
+                while (n) {
+                    int i = todo[--n], x = i % w, y = i / w;
+                    const int nb[4] = {x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1};
+                    for (int d = 0; d < 4; d++)
+                        if (nb[d] >= 0 && !clear[nb[d]] && SUP_DARK(nb[d])) clear[nb[d]] = 1, todo[n++] = nb[d];
+                }
+#undef SUP_DARK
+                int u, v;
+                sup_cell(k, part, &u, &v);
+                u -= slot_rect[s][0], v -= slot_rect[s][1];
+                for (int y = 0; y < h * up; y++)
+                    for (int x = 0; x < w * up; x++) {
+                        int i = (y / up) * w + x / up;
+                        uint8_t *o = rgba + 4 * ((size_t)(v * up + y) * W + (size_t)(u * up + x));
+                        o[0] = im.px[3 * i], o[1] = im.px[3 * i + 1], o[2] = im.px[3 * i + 2], o[3] = clear[i] ? 0 : 255;
+                    }
+                sup_wh[k][part][0] = w, sup_wh[k][part][1] = h;
+                any++;
+                free(clear);
+                free(todo);
+                image_free(&im);
+            }
+        if (any && !Psyz_VideoSetTextureHD(SUP_HD_SLOT + s, FEED_PAGE_X, 256, -1, slot_rect[s][0], slot_rect[s][1],
+                                           slot_rect[s][2], slot_rect[s][3], rgba, W, H))
+            for (int k = 0; k < SUPER_COUNT; k++)
+                for (int part = 0; part < SUP_PARTS; part++)
+                    if ((s == 0 && part <= SUP_LABEL) || (s == 1 && part == SUP_PICKUP) || (s == 2 && part == SUP_NAME))
+                        sup_wh[k][part][0] = sup_wh[k][part][1] = 0, any = 0;
+        got += any;
+        free(rgba);
+    }
+    int pics = 0;
+    for (int k = 0; k < SUPER_COUNT; k++)
+        for (int part = 0; part < SUP_PARTS; part++) pics += sup_wh[k][part][0] > 0;
+    fprintf(stderr, "super weapons: %d of %d pictures\n", pics, SUPER_COUNT * SUP_PARTS);
+    return ready;
+}
+/* a super weapon's picture: its texture page, its corners (inclusive) and size; 0 none (vplus/super_weapons.c too) */
+int hudstyle_super_pic(int what, int part, uint32_t *tpage, int uv[4], int wh[2])
+{
+    if (what < 0 || what >= SUPER_COUNT || part < 0 || part >= SUP_PARTS || !sup_pics_ready() || !sup_wh[what][part][0]) return 0;
+    int u, v;
+    sup_cell(what, part, &u, &v);
+    *tpage = FEED_TPAGE;
+    uv[0] = u, uv[1] = v, uv[2] = u + sup_wh[what][part][0] - 1, uv[3] = v + sup_wh[what][part][1] - 1;
+    if (wh) wh[0] = sup_wh[what][part][0], wh[1] = sup_wh[what][part][1];
+    return 1;
+}
+/* drawn: w x h, its middle at (cx, cy), the colors modulated by rgb (0x808080 as they are) */
+static int sup_pic(int what, int part, int cx, int cy, int w, int h, uint32_t rgb, int semi)
+{
+    uint32_t tpage;
+    int uv[4];
+    if (!hudstyle_super_pic(what, part, &tpage, uv, NULL)) return 0;
+    mode(0, tpage);
+    uint32_t p = node(9);
+    if (!p) return 0;
+    int x0 = cx - w / 2, y0 = cy - h / 2;
+    mem_w32(&M.cpu, p, ((0x2Cu | (semi ? 2u : 0)) << 24) | (rgb & 0xFFFFFF));
+    mem_w32(&M.cpu, p + 4, xy(x0, y0));
+    mem_w32(&M.cpu, p + 8, (uint32_t)(uv[1] << 8 | uv[0]));
+    mem_w32(&M.cpu, p + 12, xy(x0 + w, y0));
+    mem_w32(&M.cpu, p + 16, tpage << 16 | (uint32_t)(uv[1] << 8 | (uv[2] + 1)));
+    mem_w32(&M.cpu, p + 20, xy(x0, y0 + h));
+    mem_w32(&M.cpu, p + 24, (uint32_t)((uv[3] + 1) << 8 | uv[0]));
+    mem_w32(&M.cpu, p + 28, xy(x0 + w, y0 + h));
+    mem_w32(&M.cpu, p + 32, (uint32_t)((uv[3] + 1) << 8 | (uv[2] + 1)));
+    return 1;
+}
+
 /* The TM2 style's turbo as a thin orange bar (Turbo shown as: Bar) under the health bar, in the game's
  * HUD coordinates (laid out with the health: hud_layout.c; in split screen the health is moved up to
  * make room). src: the game's layout (0 one view, 1 side by side, 2 one above the other). */
@@ -418,11 +534,17 @@ void hudstyle_tm2_turbo(int player, int src)
 }
 static void draw_style(int player, int vw, int vh);
 static int box_top[4], box_right[4]; /* a style's box, its top and right (draw_style): the super weapons over it */
-/* The super weapons (vplus/super_weapons.c), red: the napalm and the special's globe (the cones) from the HUD's icons, the
- * machine gun the kill feed's picture; h tall, centered (test pictures, until theirs are painted) */
+/* A super weapon's icon (vplus/super_weapons.c), h tall, centered: Gibbers's picture; without it, red stand-ins (the
+ * napalm and the special's globe from the HUD's icons, the machine gun the kill feed's picture) */
 static void super_icon(uint32_t hud, int what, int cx, int cy, int h, int semi)
 {
     const uint32_t red = 0x2828FFu;
+    int wh[2], uvx[4];
+    uint32_t tpx;
+    if (hudstyle_super_pic(what, SUP_ICON, &tpx, uvx, wh)) { /* Gibbers's */
+        sup_pic(what, SUP_ICON, cx, cy, h * wh[0] / wh[1], h, 0x808080u, semi);
+        return;
+    }
     if (what != SUPER_GUNS) {
         int slot = what == SUPER_NAPALM ? 5 : 0, l, r;
         int sh = (int)(mem_r32(&M.cpu, hud + 0x240 + 0x14u * (uint32_t)slot + 16) >> 16);
@@ -486,20 +608,28 @@ void hudstyle_super(int player, int vw, int vh)
             for (int i = 0; i < SUPER_COUNT; i++) {
                 int k = order[i];
                 if (super_held(h, k) <= 0) continue;
-                rect(x0, y, x1 - x0, rh - 1, k == chosen ? 0 : 0, k == chosen ? 140 : 0, k == chosen ? 10 : 0, k != chosen);
-                super_icon(hud, k, x0 + (x1 - x0) * 2 / 3, y + (rh - 1) / 2, rh, 0);
+                int lwh[2], luv[4];
+                uint32_t ltp;
+                if (hudstyle_super_pic(k, SUP_LABEL, &ltp, luv, lwh)) { /* its label, as the list's names: green when chosen */
+                    rect(x0, y, x1 - x0, rh - 1, 0, 0, 0, 1);
+                    int lh = (int)(8 * s + 0.5f) < rh - 2 ? (int)(8 * s + 0.5f) : rh - 2; /* (the game's names: 8 tall) */
+                    sup_pic(k, SUP_LABEL, x0 + (x1 - x0) * 5 / 8, y + (rh - 1) / 2, lh * lwh[0] / lwh[1], lh, k == chosen ? 0x0A8C00u : 0x808080u, 0);
+                } else {
+                    rect(x0, y, x1 - x0, rh - 1, k == chosen ? 0 : 0, k == chosen ? 140 : 0, k == chosen ? 10 : 0, k != chosen);
+                    super_icon(hud, k, x0 + (x1 - x0) * 2 / 3, y + (rh - 1) / 2, rh, 0);
+                }
                 num[nn][0] = super_held(h, k), num[nn][1] = x0 + (x1 - x0) / 4, num[nn][2] = y + rh / 2, nn++;
                 y += rh;
             }
         }
-    } else { /* small, side by side over the block in the corner; the chosen one is in the box itself */
+    } else { /* the machine guns' shots, small, over the block in the corner (the napalm and the cones are in the bay) */
         int right = hudstyle() ? box_right[player] : seen ? (int)(b[3] * wk) : vw - 4;
         int top = hudstyle() ? box_top[player] : seen ? (int)b[0] : vh - 66;
         if (hudstyle()) s = vh <= 120 && vw <= (int)(170 * wk) ? 0.6f : 0.9f; /* (a quarter: smaller) */
         int ih = (int)(13 * s), cell = (int)(30 * s), x = right, cy = top - ih / 2 - 3;
         for (int i = SUPER_COUNT - 1; i >= 0; i--) {
             int k = order[i];
-            if (super_held(h, k) <= 0 || k == chosen) continue;
+            if (super_held(h, k) <= 0 || k == chosen || (k != SUPER_GUNS && (hudstyle() || seen))) continue;
             x -= cell;
             super_icon(hud, k, x + ih / 2 + 1, cy, ih, 0);
             num[nn][0] = super_held(h, k), num[nn][1] = x + ih + (cell - ih) / 2, num[nn][2] = cy, nn++;
@@ -532,6 +662,42 @@ void hudstyle_draw(int player, int vw, int vh)
     draw_style(player, (int)lrintf(vw * wk), vh);
     sq = 1;
     hudstyle_raw = 0;
+}
+/* The weapons bay's entries: a game weapon's slot (0..9), or BAY_SUPER + the napalm or the cones (vplus/super_weapons.c),
+ * after the game's, as the weapon switch goes round them; the machine guns' shots stay over the bay (hudstyle_super) */
+enum { BAY_SUPER = 100 };
+static void bay_icon(uint32_t hud, int e, int cx, int cy, float s, int semi)
+{
+    if (e < BAY_SUPER) icon(hud, e, cx, cy, s, semi);
+    else super_icon(hud, e - BAY_SUPER, cx, cy, (int)(28 * s), semi);
+}
+static void bay_name(uint32_t hud, int e, int cx, int cy, float s)
+{
+    int wh[2], uv[4];
+    uint32_t tp;
+    if (e < BAY_SUPER) weapon_name(hud, e, cx, cy, s);
+    else if (hudstyle_super_pic(e - BAY_SUPER, SUP_LABEL, &tp, uv, wh))
+        sup_pic(e - BAY_SUPER, SUP_LABEL, cx, cy, (int)(wh[0] * s + 0.5f), (int)(wh[1] * s + 0.5f), 0x30E830u, 0);
+}
+static int bay_list(uint32_t rec, const int have[10], int n, int at_sel, int seq[12], int *cur) /* how many; *cur the chosen, -1 */
+{
+    int h = (int16_t)mem_r16(&M.cpu, rec), sup = super_selected(h), sel = (int8_t)mem_r8(&M.cpu, rec + 0x7D5), m = 0;
+    *cur = -1;
+    for (int i = 0; i < n; i++) {
+        if (sup < 0 && have[i] == sel && i == at_sel) *cur = m;
+        seq[m++] = have[i];
+    }
+    static const int sk[2] = {SUPER_NAPALM, SUPER_CONES};
+    for (int i = 0; i < 2; i++)
+        if (super_held(h, sk[i]) > 0) {
+            if (sk[i] == sup) *cur = m;
+            seq[m++] = BAY_SUPER + sk[i];
+        }
+    return m;
+}
+static int bay_count(uint32_t rec, const int ammo[10], int e)
+{
+    return e < BAY_SUPER ? ammo[e] : super_held((int16_t)mem_r16(&M.cpu, rec), e - BAY_SUPER);
 }
 static void draw_style(int player, int vw, int vh)
 {
@@ -583,27 +749,21 @@ static void draw_style(int player, int vw, int vh)
         box_top[player & 3] = y0, box_right[player & 3] = x0 + lw;
         if (energy_on) bar(x0 + gap, ly + gap, (lw - 2 * gap) * en_pct / 100, lh, 20, 60, 160, 60, 140, 255); /* energy: blue */
         if (turbo_on) bar(x0 + gap, ly + gap + energy_on * (gap + lh), (lw - 2 * gap) * tu_pct / 100, lh, 160, 60, 0, 255, 150, 20); /* turbo: orange */
-        int sup = super_selected((int16_t)mem_r16(&M.cpu, rec));
-        if (sup >= 0) { /* a super weapon chosen: its picture in the box, its count over it */
-            super_icon(hud, sup, x0 + bw / 2, y0 + bh / 2 + (int)(5 * s), (int)(26 * s), 0);
-            guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
-            number(super_held((int16_t)mem_r16(&M.cpu, rec), sup), x0 + bw / 2, y0 + (int)lrintf(20.5f * s) - 5, s);
-            return;
-        }
-        if (n && ammo[sel] > 0) {
-            int prev = n > 1 ? have[(at_sel - 1 + n) % n] : -1, next = n > 2 ? have[(at_sel + 1) % n] : -1;
+        int seq[12], cur, sm = bay_list(rec, have, n, at_sel, seq, &cur);
+        if (cur >= 0) {
+            int e = seq[cur], prev = sm > 1 ? seq[(cur - 1 + sm) % sm] : -1, next = sm > 2 ? seq[(cur + 1) % sm] : -1;
             int cy = y0 + bh / 2 + (int)(5 * s), ty = y0 + (int)(13 * s);
             /* left to right as the TM2 list top to bottom: the one before on the left, the next on the right */
-            if (prev >= 0) icon(hud, prev, x0 + (int)(10 * s), ty, s * 0.42f, 1);
-            if (next >= 0) icon(hud, next, x0 + bw - (int)(10 * s), ty, s * 0.42f, 1);
-            icon(hud, sel, x0 + bw / 2, cy, s * 1.1f, 0); /* as big as the box allows */
-            weapon_name(hud, sel, x0 + bw / 2, y0 + bh - (int)(6 * s), s * (small ? 0.8f : 1.0f));
+            if (prev >= 0) bay_icon(hud, prev, x0 + (int)(10 * s), ty, s * 0.42f, 1);
+            if (next >= 0) bay_icon(hud, next, x0 + bw - (int)(10 * s), ty, s * 0.42f, 1);
+            bay_icon(hud, e, x0 + bw / 2, cy, s * 1.1f, 0); /* as big as the box allows */
+            bay_name(hud, e, x0 + bw / 2, y0 + bh - (int)(6 * s), s * (small ? 0.8f : 1.0f));
             guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
             /* between the small ones, clear of the top; with the bay's size. number() scales the count about its middle,
              * 5 pixels under the y it is given, so the middle is put where the bay's proportions have it (20.5 of its 64:
              * as one player's at s 0.9). With y0 + 15 s the middle was 5 pixels lower at every size: a quarter's count
              * sat on the weapon (the user's 2026-11-15 4-player take) */
-            number(ammo[sel], x0 + bw / 2, y0 + (int)lrintf(20.5f * s) - 5, s);
+            number(bay_count(rec, ammo, e), x0 + bw / 2, y0 + (int)lrintf(20.5f * s) - 5, s);
             return;
         }
     } else {
@@ -631,27 +791,21 @@ static void draw_style(int player, int vw, int vh)
             frame(rx, ry + bh + 2, bw, th, 1);
             bar(rx, ry + bh + 2, bw * tu_pct / 100, th, 160, 60, 0, 255, 150, 20);
         }
-        int sup = super_selected((int16_t)mem_r16(&M.cpu, rec));
-        if (sup >= 0) { /* a super weapon chosen: alone in the middle */
-            float is = (s < 0.85f ? 0.85f : s) * QUARTER;
-            super_icon(hud, sup, vw / 2, vh - m - (int)(9 * is), (int)(20 * is), 0);
-            guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
-            number(super_held((int16_t)mem_r16(&M.cpu, rec), sup), vw / 2 + (int)(12 * is), vh - m + 5 < vh - 2 ? vh - m + 5 : vh - 2, is);
-            return;
-        }
-        if (n) {
+        int seq[12], cur, sn = bay_list(rec, have, n, at_sel, seq, &cur);
+        if (cur < 0 && sn) cur = 0; /* (as before: nothing chosen with ammo, the first one carried) */
+        if (sn) {
             /* in line with the bars: the chosen weapon's bottom on their bottom edge, its count on its
              * bottom right corner */
             float is = (s < 0.85f ? 0.85f : s) * QUARTER; /* the icons: never smaller than the count beside them */
             int step = (int)(26 * is), cx = vw / 2, cy = vh - m - (int)(9 * is), most = small ? 1 : 3;
-            for (int d = -(n - 1) / 2; d <= n / 2; d++) { /* round: each weapon once; the next ones on the right (the TM2 list's order) */
+            for (int d = -(sn - 1) / 2; d <= sn / 2; d++) { /* round: each weapon once; the next ones on the right (the TM2 list's order) */
                 if (d == 0 || d < -most || d > most) continue;
-                icon(hud, have[((at_sel + d) % n + n) % n], cx + d * step, cy, is * 0.55f, 1);
+                bay_icon(hud, seq[((cur + d) % sn + sn) % sn], cx + d * step, cy, is * 0.55f, 1);
             }
-            icon(hud, have[at_sel], cx, cy, is * 0.75f, 1);
+            bay_icon(hud, seq[cur], cx, cy, is * 0.75f, 1);
             guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
             int ny = vh - m + 5 < vh - 2 ? vh - m + 5 : vh - 2;
-            number(ammo[have[at_sel]], cx + (int)(12 * is), ny, is); /* on the corner, partly below it */
+            number(bay_count(rec, ammo, seq[cur]), cx + (int)(12 * is), ny, is); /* on the corner, partly below it */
             return;
         }
     }
