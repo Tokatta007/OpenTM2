@@ -25,7 +25,7 @@ void jump_pads_keep(void);
 void jump_pads_round(void);
 void jump_pads_tick(uint32_t rec, int human, int key);
 /* teleN = x, y, z, radius, x, y, z, heading: floating teleporters (teleporters.c): a car touching the ball of `radius` around
- * the first place comes out at the second, facing `heading` (degrees), its speed kept */
+ * the first place comes out at the second, facing `heading` (degrees), stopped, dropping from a little above */
 #define MOD_ARENA_TELES 8
 typedef struct { int at[3], radius, to[3], heading, look; } MaTele;
 int mod_arena_teles(const MaTele **out); /* how many, 0 none */

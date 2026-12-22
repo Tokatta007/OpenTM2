@@ -1236,7 +1236,8 @@ static void wm_teles(const WmView *v)
     pad_pieces = 600;
     for (int k = 0; k < n; k++, p++) {
         if (!p->look) continue;
-        const double r = p->radius;
+        const double r = p->radius * 0.6; /* (drawn smaller than its reach: a car is taken when its body touches the ball,
+                                           * its middle being nearer than `radius`) */
         for (int end = 0; end < 2; end++) {
             const int *at_i = end ? p->to : p->at;
             const double at[3] = {(double)at_i[0], (double)at_i[1], (double)at_i[2]};
@@ -1249,7 +1250,7 @@ static void wm_teles(const WmView *v)
             if (end) { /* the way out: a ring on the ground, breathing */
                 const double g[3] = {at[0], at[1], at[2] + 5.0}, u[3] = {1, 0, 0}, w[3] = {0, 1, 0};
                 pad_color(c, 170, 80, 255, fade * (0.35 + 0.15 * sin(T * 3)));
-                tele_circle(v, g, r * 0.6, u, w, r * 0.04, c, cuts);
+                tele_circle(v, g, r, u, w, r * 0.06, c, cuts);
                 continue;
             }
             for (int i = 0; i < 3; i++) { /* the rings, each on its own tilted way round */

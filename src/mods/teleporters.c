@@ -1,7 +1,7 @@
 /* Floating teleporters of a mod arena (arena.ini's teleN lines, mod_arena.c; the editor's TM3 and TM4 maps): a car whose
- * middle comes within `radius` of the teleporter's place, at any height, comes out at its other place facing its heading,
- * with the speed it had, by the match's own steps: humans and computer cars alike. It then has to leave every teleporter's
- * ball before one takes it again (an exit inside another's ball, or its own, sends nobody back and forth).
+ * middle comes within `radius` of the teleporter's place, at any height, comes out a little above its other place facing its
+ * heading, stopped, and drops to the ground (as in TM3 and TM4), by the match's own steps: humans and computer cars alike.
+ * It then has to leave every teleporter's ball before one takes it again (an exit inside another's ball, or its own, sends nobody back and forth).
  *
  * The car is placed as the game's own teleporters place it (worldWarpsUpdate: the wheels reset on the ground's section
  * there, the body's attitude, a human's camera with it), and a computer car plans its way on from there. Whole numbers
@@ -16,6 +16,8 @@
 #include "vplus/cars.h"
 
 void killcam_keep(void *p, size_t n);
+
+enum { DROP = 250 }; /* units above the exit's ground a car comes out at */
 
 static uint8_t away[CARS_HUMANS_MAX + CARS_MAX]; /* 1: out of every ball since its last teleport (0 at a round's start: in one
                                                   * already, it has to leave it first) */
@@ -63,12 +65,14 @@ void teleporters_tick(uint32_t rec, int human, int key)
         fprintf(stderr, "teleporter %d: car %d from %d, %d, %d to %d, %d, %d facing %d, speed %d\n", in + 1, key, p[0], p[1], p[2], t->to[0],
                 t->to[1], t->to[2], t->heading, (int16_t)mem_r16(c, motion + 0x0A));
     sound(pos);
-    for (int i = 0; i < 3; i++) mem_w32(c, pos + 4u * (uint32_t)i, (uint32_t)t->to[i]);
-    /* facing its heading, the speed kept (forward, along the car), no sideways or turning speed of the way in */
+    const int32_t out[3] = {t->to[0], t->to[1], t->to[2] + DROP};
+    for (int i = 0; i < 3; i++) mem_w32(c, pos + 4u * (uint32_t)i, (uint32_t)out[i]);
+    /* facing its heading, stopped (as TM3's and TM4's: it drops from a little above the exit and drives on) */
     mem_w32(c, motion + 0x34u, (uint32_t)yaw);
     mem_w32(c, motion + 0x40u, (uint32_t)yaw); /* (the body's) */
-    mem_w16(c, motion + 0x08u, 0), mem_w16(c, motion + 0x0Cu, 0);
-    mem_w16(c, motion + 0x14u, 0);
+    mem_w16(c, motion + 0x08u, 0), mem_w16(c, motion + 0x0Au, 0), mem_w16(c, motion + 0x0Cu, 0);
+    mem_w16(c, motion + 0x10u, 0), mem_w16(c, motion + 0x12u, 0), mem_w16(c, motion + 0x14u, 0);
+    for (int i = 0; i < 3; i++) mem_w16(c, motion + 0x18u + 2u * (uint32_t)i, 0);
     mem_w32(c, motion + 0xE8u, 0);
     /* as worldWarpsUpdate: the wheels on the ground's section there, the body's attitude */
     guest_call(GA(0x800F34D4u), wheels, 0, 0, 0); /* wheelBlockReset */
@@ -78,7 +82,7 @@ void teleporters_tick(uint32_t rec, int human, int key)
     guest_call(GA(0x800F0944u), rec, human ? 1u : 0u, 0, 0);         /* carBodyAttitudeUpdate */
     if (human) { /* its camera with it (cam_pos, cam_rot) */
         for (int i = 0; i < 3; i++) {
-            mem_w32(c, rec + 0x14u + 4u * (uint32_t)i, (uint32_t)t->to[i]);
+            mem_w32(c, rec + 0x14u + 4u * (uint32_t)i, (uint32_t)out[i]);
             mem_w16(c, rec + 0x0Cu + 2u * (uint32_t)i, (uint16_t)mem_r32(c, motion + 0x2Cu + 4u * (uint32_t)i));
         }
     } else if (!mem_r8(c, rec + 0x83u)) guest_call(GA(0x800E9578u), rec, 0, 0, 0); /* aiReplanRoute: on from here */

@@ -365,7 +365,7 @@ tele1 = 2552, 1700, 150, 250, -1500, -1500, 60, 90   ; x, y, z, radius, then whe
 - A car is taken when its middle comes within `radius` units (60 to 3000) of the first place, at any height, so a ball
   high up is reached from a jump pad or a ramp.
 - It comes out at the second place facing `heading` (degrees as on a compass: 0 faces north, +y; 90 east, +x; 180 south; 270
-  west), with the speed it had. Give the exit's real
+  west), stopped, a little above the ground, and drops onto it (as in Twisted Metal III and 4). Give the exit's real
   ground height as its z.
 - A car has to leave every ball before one takes it again, so an exit inside a ball does not send it back and forth. Two
   teleporters can send cars to each other's places.

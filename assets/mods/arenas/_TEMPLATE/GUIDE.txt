@@ -145,7 +145,7 @@ Planned (not read yet):
     jump2 = x, y, z, 300, push, 0, 1500, 900 ; a jump pad that adds a speed (east, north, up; units a second)
     jump1_look = none           ; the pad not drawn by the game (else green rings, or a blue tunnel of wind)
     tele1 = x, y, z, 250, x, y, z, 90 ; a floating teleporter (a ball, 250 from its middle): a car touching it comes out
-                                ; at the second place, facing 90 degrees (0 north, +y; 90 east, +x), its speed kept
+                                ; at the second place, facing 90 degrees (0 north, +y; 90 east, +x), stopped
                                 ; (up to 8)
     tele1_look = none           ; the teleporter not drawn by the game (else a purple ball of rings)
     event1 = bomb, x, y, z, 1200 ; a set piece (big destruction): docs/MODDING.md has its lines
