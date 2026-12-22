@@ -66,6 +66,8 @@ static struct {
     MaJump jump[MOD_ARENA_JUMPS];
     int teles;                         /* teleN (MaTele) */
     MaTele tele[MOD_ARENA_TELES];
+    int loops;                         /* loopN (MaLoop): the highest N */
+    MaLoop loop[MOD_ARENA_LOOPS];
     int movers;                        /* moverN (MaMover): the highest N */
     MaMover mover[MOD_ARENA_MOVERS];
     int belts;                         /* beltN (MaBelt) */
@@ -213,6 +215,19 @@ static int read_ini(const char *path)
                 ma.anims++;
             }
         }
+        else if (!SDL_strncasecmp(key, "loop", 4) && key[4] >= '1' && key[4] <= '9') {
+            char *end;
+            int k = (int)strtol(key + 4, &end, 10) - 1, v[5], n;
+            if (k < 0 || k >= MOD_ARENA_LOOPS) continue;
+            MaLoop *lp = &ma.loop[k];
+            if (!SDL_strcasecmp(end, "_file")) {
+                if (!strchr(val, '/') && !strchr(val, '\\') && !strstr(val, "..")) snprintf(lp->file, sizeof lp->file, "%s", val);
+            } else if (!*end && (n = numbers(val, v, 5)) >= 4) {
+                for (int i = 0; i < 3; i++) lp->at[i] = within(v[i], -60000, 60000);
+                lp->range = within(v[3], 1, 60000), lp->volume = n > 4 ? within(v[4], 1, 100) : 100;
+                if (k + 1 > ma.loops) ma.loops = k + 1;
+            }
+        }
         else if (!SDL_strncasecmp(key, "mover", 5) && key[5] >= '1' && key[5] <= '9') {
             char *end;
             int k = (int)strtol(key + 5, &end, 10) - 1, v[3 * MOD_ARENA_MOVER_POINTS], n;
@@ -350,6 +365,11 @@ int mod_arena_anims(const MaAnim **out)
 {
     *out = ma.anim;
     return ma.anims && mod_arena_on() ? ma.anims : 0;
+}
+int mod_arena_loops(const MaLoop **out)
+{
+    *out = ma.loop;
+    return ma.loops && mod_arena_on() ? ma.loops : 0;
 }
 int mod_arena_movers(const MaMover **out)
 {

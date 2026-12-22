@@ -48,6 +48,13 @@ typedef struct { int first, count, fps; } MaAnim;
 int mod_arena_anims(const MaAnim **out); /* how many, 0 none */
 void mod_anims_frame(void);
 void mod_anims_round(void);
+/* loopN = x, y, z, range, volume and loopN_file = name.wav: a sound looping at a place (sound_loops.c), heard within
+ * range of a player's camera, volume 1-100 */
+#define MOD_ARENA_LOOPS 16
+typedef struct { int at[3], range, volume; char file[64]; } MaLoop;
+int mod_arena_loops(const MaLoop **out); /* how many (the highest N with a line), 0 none */
+const char *mod_arena_dir(void);
+void sound_loops_frame(void);
 /* moverN = speed (units a second), damage, loop (1 a loop, 0 back and forth) and moverN_points = x, y, z, ... (more lines
  * add more): a model (arena.dmd's transform node 4120 + N - 1) running along the points (movers.c) */
 #define MOD_ARENA_MOVERS 16

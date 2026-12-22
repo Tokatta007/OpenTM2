@@ -354,6 +354,16 @@ static void check_arena(Mod *m)
         }
         if (n > 15) problem(m, "[arena] starts: %d, at most 15", n);
     }
+    for (int k = 1; k <= MOD_ARENA_LOOPS; k++) { /* sound loops' files (mods/sound_loops.c) */
+        char key[24], why[80];
+        snprintf(key, sizeof key, "loop%d_file", k);
+        if (!(v = ini_get(ini, "arena", key))) continue;
+        if (strchr(v, '/') || strchr(v, '\\') || strstr(v, "..")) { problem(m, "[arena] %s = %s: a file in the arena's folder", key, v); continue; }
+        ModWav w;
+        snprintf(path, sizeof path, "%s%s", m->dir, v);
+        if (!mod_wav_read(path, &w, 30, why, sizeof why)) problem(m, "[arena] %s: %s %s", key, v, why);
+        mod_wav_free(&w);
+    }
     free(ini);
 }
 static void check_kind(Mod *m, const Ini *ini)

@@ -422,6 +422,22 @@ belt1 = 2552, 0, 16, 2000, 300, 270, 600   ; x, y, z (its middle, on the ground)
 
 Older versions of the game leave these lines alone.
 
+**Sound loops** (since v1.1.32): a sound that plays over and over at a place, as ghosts in a haunted house or a
+machine humming. Up to 16, numbered 1, 2, 3....
+
+```
+loop1 = 2552, 0, 100, 3000, 80   ; x, y, z, range, volume (1-100)
+loop1_file = ghosts.wav          ; a WAV in the arena's folder
+```
+
+- It's heard within `range` of a player's camera: full at the place, quieter farther away, silent at `range`, and from
+  the side it's on. In split screen, the nearest player's camera.
+- The WAV: 8 or 16-bit PCM, mono or stereo (mixed to mono), 8,000 to 48,000 Hz, up to 30 seconds. Make it loop
+  cleanly: its end runs straight into its start.
+- Its volume follows the Sound effects setting. It plays only during the match (not while paused).
+
+Older versions of the game leave these lines alone.
+
 **Movers** (since v1.1.32): a model that runs along a path the whole match, as a train or a ride. Up to 16, numbered
 1, 2, 3....
 

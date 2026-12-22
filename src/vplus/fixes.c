@@ -2115,6 +2115,7 @@ static void giveup_frame(void);
 void vp_battle_frame(void)
 {
     mod_anims_frame(); /* (mods/anims.c: a mod arena's moving pictures) */
+    sound_loops_frame(); /* (mods/sound_loops.c) */
     static int steer_trace = -1; /* tests: TM2PC_STEER_TRACE=1, player 1's steering each game frame */
     if (steer_trace < 0) steer_trace = getenv("TM2PC_STEER_TRACE") != NULL;
     if (steer_trace) {

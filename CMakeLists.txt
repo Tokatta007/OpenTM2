@@ -222,6 +222,7 @@ add_executable(tm2pc
     src/mods/mod_video.c
     src/mods/set_pieces.c
     src/mods/movers.c
+    src/mods/sound_loops.c
     src/mods/jump_pads.c
     src/mods/teleporters.c
     src/mods/conveyors.c
