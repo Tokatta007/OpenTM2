@@ -117,6 +117,7 @@ void vp_SessionLoad(CPU *c)
     vp_pickups_loading();
     uint32_t s = c->r[4], opt = port_sym("portCarOptions");
     if (getenv("TM2PC_TEST_P1_CAR")) mem_w8(c, s + 8, (uint8_t)atoi(getenv("TM2PC_TEST_P1_CAR"))); /* tests: player 1's car */
+    if (getenv("TM2PC_TEST_P2_CAR")) mem_w8(c, s + 9, (uint8_t)atoi(getenv("TM2PC_TEST_P2_CAR"))); /* tests: player 2's car */
     uint32_t dtp = port_sym("portDtPlayer"); /* a player's Dark Tooth (decomp request 36, DARK_TOOTH_PLAYER.md 3): Minion's
                                               * engine (0x41; Sweet Tooth's is 0x3C), the rest the decomp's defaults (the
                                               * user's: retail balance, YOU WON only, missiles forward) */
