@@ -13,6 +13,7 @@
 #include <SDL3/SDL.h>
 #include "mods.h"
 #include "mod_files.h"
+#include "mod_arena.h" /* (MOD_ARENA_SURFACES) */
 
 const char *const mod_kind_folders[MOD_KINDS] = {"characters", "skins", "arenas", "tournaments"};
 static const char *const kind_names[MOD_KINDS] = {"character", "skin", "arena", "tournament"};
@@ -326,7 +327,8 @@ static void check_arena(Mod *m)
     if (tms > 737300) problem(m, "arena.tms is %ld bytes: at most 737,300 (it loads to the level memory first)", tms);
     if (pts > 0xD20) problem(m, "arena.pts is %ld bytes: at most 3360 (140 route points)", pts);
     if (grp > 0 && grp != 6036) problem(m, "arena.grp is %ld bytes, not 6036 (the game's GRP)", grp);
-    if (rmp > 0 && rmp != 6300) problem(m, "arena.rmp is %ld bytes, not 6300 (225 surfaces)", rmp);
+    if (rmp > 0 && (rmp % 28 || rmp > 28L * MOD_ARENA_SURFACES))
+        problem(m, "arena.rmp is %ld bytes: 28 a surface, at most %d surfaces", rmp, MOD_ARENA_SURFACES);
     Ini *ini = malloc(sizeof *ini);
     char path[700];
     snprintf(path, sizeof path, "%sarena.ini", m->dir);
@@ -338,7 +340,8 @@ static void check_arena(Mod *m)
     v = ini_get(ini, "arena", "sections");
     if (!v || atoi(v) < 1 || atoi(v) > 35) problem(m, "[arena] sections = %s: 1 to 35 (arena.grp's)", v ? v : "(none)");
     v = ini_get(ini, "arena", "surfaces");
-    if (!v || atoi(v) < 0 || atoi(v) > 225) problem(m, "[arena] surfaces = %s: 0 to 225 (arena.rmp's)", v ? v : "(none)");
+    if (!v || atoi(v) < 0 || atoi(v) > MOD_ARENA_SURFACES || (rmp > 0 && atoi(v) > (rmp > 6300 ? rmp : 6300) / 28))
+        problem(m, "[arena] surfaces = %s: 0 to %d (arena.rmp's)", v ? v : "(none)", MOD_ARENA_SURFACES);
     if (!(v = ini_get(ini, "arena", "starts"))) problem(m, "[arena] has no starts (route points 0..%d)", points > 0 ? points - 1 : 139);
     else {
         int n = 0;

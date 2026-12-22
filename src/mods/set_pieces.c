@@ -215,8 +215,7 @@ static void sound(int id, const int at[3])
 static void end(int n, const MaEvent *e)
 {
     for (int i = 0; i + 2 < e->grounds; i += 3) {
-        mem_w8(&M.cpu, GA(0x801AAF92u) + (uint32_t)e->ground[i], (uint8_t)e->ground[i + 1]); /* worldSectionFirstSurface */
-        mem_w8(&M.cpu, GA(0x801AAFB5u) + (uint32_t)e->ground[i], (uint8_t)e->ground[i + 2]); /* worldSectionLastSurface */
+        mod_arena_section_set(e->ground[i], e->ground[i + 1], e->ground[i + 2]); /* (16 bits: past 255 too) */
     }
     int points = (int32_t)mem_r32(&M.cpu, GA(0x80180AD8u)); /* aiRouteNodeCount */
     for (int i = 0; i + 1 < e->links; i += 2) { /* aiRouteNodes[]: next[4] at +0x0A, count at +0x16 */

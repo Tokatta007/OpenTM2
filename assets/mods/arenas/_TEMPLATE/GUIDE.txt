@@ -41,7 +41,8 @@ What the level files hold
   disc's levels do: keep the places a disc level leaves free for the cars, the shadows and the turbo flame. The
   bosses need room too: Dark Tooth (Survival's last round, a custom tournament's boss) has many textures, and on an
   arena whose textures leave him no room, Minion comes in his place (as on Paris).
-- arena.grp: at most 35 sections, and the tables that join them (below). arena.rmp: at most 225 surfaces.
+- arena.grp: at most 35 sections, and the tables that join them (below). arena.rmp: at most 512 surfaces, 28 bytes
+  each (the game's own arenas have 225).
 - The radar shows only the cars (the game has no map picture): radar.bmp is for the port's own radar, later.
 
 
@@ -122,7 +123,9 @@ The game sets these per level in its code; a mod arena gives them here. The game
     points = 58                 ; the route points in arena.pts (1 to 140)
     starts = 0, 2, 13, 15       ; the start points: route points, up to 15
     sections = 7                ; the sections in arena.grp (1 to 35)
-    surfaces = 8                ; the surfaces in arena.rmp (0 to 225)
+    surfaces = 8                ; the surfaces in arena.rmp (0 to 512)
+    section5 = 300, 340         ; section 5's surfaces, first and last: needed for a section whose surfaces go past
+                                ; 255 (arena.grp holds 0 to 255); else arena.grp's are used
     short_chase = 1             ; 1: computer cars chase from nearer (small arenas), 0: from farther (big ones)
     warp1 = x, y, z, x, y, z, 1 ; a teleporter: its pad, where it sends a car, its pair (0 to 2); up to 3
                                 ; (no warp lines: no teleporters)

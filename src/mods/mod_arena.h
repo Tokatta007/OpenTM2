@@ -62,6 +62,9 @@ int mod_arena_events(const MaEvent **out);
 void set_pieces_keep(void);
 void set_pieces_forget(void);
 void set_pieces_reset(void);
+enum { MOD_ARENA_SURFACES = 512 };      /* ground surfaces a mod arena may have (decomp request 140; the game's 225) */
+int mod_arena_surface_limit(void);      /* 512, or 225 in a build without the decomp's TM2_PORT_SURFACES */
+void mod_arena_section_set(int section, int first, int last); /* a section's surfaces (16-bit ranges, else bytes) */
 void set_pieces_step(void);
 int mod_arena_on(void);                 /* the session's level is the chosen mod arena */
 const char *mod_arena_name(void);

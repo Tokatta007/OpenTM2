@@ -10,7 +10,8 @@
  *   the level events (LA's quakes, Moscow's bridges, Paris's tower...) read their own levels and never start;
  * - worldWarpsSetup (80115310): the teleporters' pairs from arena.ini (warp1 .. warp3).
  * arena.ini ([arena]): name, sky = r, g, b, points (route points, at most 140), starts (route points, up to 15),
- * sections (GRP, at most 35), surfaces (RMP, at most 225), surfaces_extra, short_chase (0 or 1), and
+ * sections (GRP, at most 35), surfaces (RMP, at most 512 since v1.1.32: decomp request 140; was 225), sectionN = first,
+ * last (section N's surfaces, for any past 255: the GRP's bytes hold 0..255), surfaces_extra, short_chase (0 or 1), and
  * warpN = x, y, z, to x, y, z, its pair (0..2), fall_limit and fall_death (the heights a car is lost and destroyed
  * at), lightningN = x, y, z, range (where the lightning weapon strikes), jumpN
  * (jump pads: jump_pads.c). Its music: music.wav / .mp3 / .flac / .ogg in its folder (music/music.c), else another arena's track. */
@@ -33,7 +34,6 @@
 #define START_LIST GA(0x801B2B28u)          /* startNodeList: 15 s16 nodes, 15 used bytes, the count */
 #define GRP_FILE GA(0x801A9848u)            /* worldSectionGrpFile: 6036 bytes */
 #define SECTION_COUNT GA(0x80180AD4u)       /* terrainSectionCount */
-#define SURFACES GA(0x801B0418u)            /* worldSurfaces: 225 x 28 bytes */
 #define SURFACE_COUNT GA(0x80180ACCu)       /* terrainSurfaceCount */
 #define SURFACE_EXTRA GA(0x80180AD0u)       /* (set with the RMP: Hong Kong's 2, the rest 0) */
 #define CHASE_RANGE GA(0x80181030u)         /* arenaShortChaseRange */
@@ -51,6 +51,7 @@ static struct {
     char dir[600];
     char name[64];
     int sky[3], points, starts[15], nstarts, sections, surfaces, extra, chase;
+    int range[35][2], has_range[35];   /* sectionN = first, last (MOD_SURFACES.md: the 16-bit ranges) */
     int warps, warp[3][7];
     int fall_limit, fall_death, has_fall_limit, has_fall_death;
     int heal, heal_x, heal_z;          /* health_spot = x, z (heal 1), none without it (2) */
@@ -180,6 +181,10 @@ static int read_ini(const char *path)
         else if (!SDL_strcasecmp(key, "starts")) ma.nstarts = numbers(val, ma.starts, 15);
         else if (!SDL_strcasecmp(key, "sections") && numbers(val, one, 1)) ma.sections = one[0];
         else if (!SDL_strcasecmp(key, "surfaces") && numbers(val, one, 1)) ma.surfaces = one[0];
+        else if (!SDL_strncasecmp(key, "section", 7) && key[7] >= '0' && key[7] <= '9' && strcmp(key + 7, "s")) {
+            int k = atoi(key + 7), r[2];
+            if (k < 35 && numbers(val, r, 2) == 2) ma.range[k][0] = r[0], ma.range[k][1] = r[1], ma.has_range[k] = 1;
+        }
         else if (!SDL_strcasecmp(key, "surfaces_extra") && numbers(val, one, 1)) ma.extra = one[0];
         else if (!SDL_strcasecmp(key, "short_chase") && numbers(val, one, 1)) ma.chase = one[0] != 0;
         else if (!SDL_strcasecmp(key, "fall_limit") && numbers(val, one, 1)) ma.fall_limit = one[0], ma.has_fall_limit = 1;
@@ -277,7 +282,7 @@ static int read_ini(const char *path)
     fclose(f);
     if (ma.points < 1 || ma.points > 140) ma.points = ma.points < 1 ? 1 : 140;
     if (ma.sections < 1 || ma.sections > 35) ma.sections = ma.sections < 1 ? 1 : 35;
-    if (ma.surfaces < 0 || ma.surfaces > 225) ma.surfaces = ma.surfaces < 0 ? 0 : 225;
+    if (ma.surfaces < 0 || ma.surfaces > mod_arena_surface_limit()) ma.surfaces = ma.surfaces < 0 ? 0 : mod_arena_surface_limit();
     if (ma.nstarts < 1) ma.starts[0] = 0, ma.nstarts = 1;
     return 1;
 }
@@ -428,6 +433,34 @@ void mod_arena_file_name(CPU *c, const char *dir, const char *ext)
     }
 }
 
+/* The ground surfaces (decomp request 140, MOD_SURFACES.md): TM2_PORT_SURFACES moves worldSurfaces to port memory with
+ * room for 512, each section's first and last surface in halfwords (portSectionFirstSurface / LastSurface); a build
+ * without it: retail's 225 and the GRP's bytes */
+static uint32_t surf_table, surf_first, surf_last;
+static int surf_read;
+static void surfaces_find(void)
+{
+    if (surf_read) return;
+    surf_read = 1;
+    surf_first = port_sym("portSectionFirstSurface"), surf_last = port_sym("portSectionLastSurface");
+    if (!surf_first || !surf_last) surf_first = surf_last = 0;
+    surf_table = GA(0x801B0418u); /* (the address map: the moved table, the build's) */
+}
+static uint32_t surface_table(void) { surfaces_find(); return surf_table; }
+int mod_arena_surface_limit(void) { surfaces_find(); return surf_first ? MOD_ARENA_SURFACES : 225; }
+void mod_arena_section_set(int s, int first, int last)
+{
+    surfaces_find();
+    if (s < 0 || s >= 35) return;
+    if (surf_first) {
+        mem_w16(&M.cpu, surf_first + 2u * (uint32_t)s, (uint16_t)first);
+        mem_w16(&M.cpu, surf_last + 2u * (uint32_t)s, (uint16_t)last);
+    } else {
+        mem_w8(&M.cpu, GA(0x801AAF92u) + (uint32_t)s, (uint8_t)first); /* worldSectionFirstSurface */
+        mem_w8(&M.cpu, GA(0x801AAFB5u) + (uint32_t)s, (uint8_t)last);  /* worldSectionLastSurface */
+    }
+}
+
 /* arenaSetup's default (no case 13): the mod's arena as an arenaLoad<Name> */
 void F_80119EFC_orig(CPU *c);
 void ma_ArenaLoadHolland(CPU *c)
@@ -449,12 +482,19 @@ void ma_ArenaLoadHolland(CPU *c)
     load_file("arena.grp", GRP_FILE, GRP_BYTES);
     mem_w32(&M.cpu, SURFACE_COUNT, (uint32_t)ma.surfaces);
     mem_w32(&M.cpu, SURFACE_EXTRA, (uint32_t)ma.extra);
-    for (uint32_t i = 0; i < RMP_BYTES; i++) mem_w8(&M.cpu, SURFACES + i, 0);
-    load_file("arena.rmp", SURFACES, RMP_BYTES);
+    /* (decomp request 140: the table's room for 512 in port memory, each section's range 16 bits; the GRP's byte ranges
+     * copied to them as the game's GRP loaders do, then arena.ini's sectionN lines over them) */
+    uint32_t table = surface_table(), room = 28u * (uint32_t)mod_arena_surface_limit();
+    for (uint32_t i = 0; i < room; i++) mem_w8(&M.cpu, table + i, 0);
+    load_file("arena.rmp", table, (int)room);
+    for (int s = 0; s < 35; s++)
+        mod_arena_section_set(s, mem_r8(&M.cpu, GA(0x801AAF92u) + (uint32_t)s), mem_r8(&M.cpu, GA(0x801AAFB5u) + (uint32_t)s));
+    for (int s = 0; s < 35; s++)
+        if (ma.has_range[s] && ma.range[s][0] >= 0 && ma.range[s][1] < ma.surfaces) mod_arena_section_set(s, ma.range[s][0], ma.range[s][1]);
     lightning_ram();
     set_pieces_reset();
     music_mod_arena_loaded(); /* (its round music: its own file, or another arena's track) */
-    fprintf(stderr, "mod arena: %s loaded\n", ma.name);
+    fprintf(stderr, "mod arena: %s loaded (%d surfaces, room for %d)\n", ma.name, ma.surfaces, mod_arena_surface_limit());
     c->r[2] = 1;
 }
 

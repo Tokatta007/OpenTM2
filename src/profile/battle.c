@@ -504,7 +504,6 @@ void battle_key(const char *section, const char *key, const char *val)
             T->roster = (T->roster & ~(3u << 13)) | 1u << 12 | (!strcmp(val, "on") || !strcmp(val, "1") ? 3u << 13 : 0u);
         else if (!strcmp(key, "player_lives")) T->player_lives = clamp(atoi(val), 0, TOUR_LIVES_MAX);
         else if (!strcmp(key, "cpu_lives")) T->cpu_lives = clamp(atoi(val), 0, TOUR_LIVES_MAX);
-        else if (!strcmp(key, "cpu_logic")) T->cpu_logic = clamp(atoi(val), 0, AI_TARGETS_COUNT - 1);
         else if (!strcmp(key, "versus_ending")) T->versus_no_ending = !atoi(val);
         else if (!strcmp(key, "versus_players_off")) T->versus_off = (unsigned)strtoul(val, NULL, 16) & 0x7FFFu;
         else if (!strcmp(key, "versus_sudden_death")) T->versus_sudden = clamp(atoi(val), 0, 600);
@@ -611,8 +610,6 @@ void battle_write(FILE *f)
                    "Tooth)\nstages = %d\ndifficulty = %d\nroster = %04X\nversus_lives = %d\nplayer_lives = %d\ncpu_lives = %d\n",
                 k ? "versus_tournament" : "custom_tournament", T->stages, T->difficulty, T->roster, T->versus_lives,
                 T->player_lives, T->cpu_lives);
-        if (!k) fprintf(f, "; cpu_logic: 0 classic (the computer cars hunt the players), 1 all equal, 2 humans only\ncpu_logic = %d\n",
-                        T->cpu_logic);
         if (k)
             fprintf(f, "versus_ending = %d\n; the cars the players may not pick (a bit per car, hex), sudden death (seconds, "
                        "0 off; its end, its start)\nversus_players_off = %04X\nversus_sudden_death = %d\n"
