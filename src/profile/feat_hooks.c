@@ -13,6 +13,7 @@
 #include "vplus/cars.h"
 #include "mods/mod_arena.h"
 #include "vplus/vplus.h"
+uint32_t port_sym(const char *name);
 extern int killcam_replaying; /* vplus/killcam.c */
 void killcam_destroyed(int own, int killer);
 
@@ -673,32 +674,75 @@ void feats_frame(void)
             mem_w32(&M.cpu, h + 0x704, (uint32_t)z);
             mem_w32(&M.cpu, h + 0x710, (uint32_t)yaw);
         }
-        static int t2[6] = {-2}; /* tests: TM2PC_TEST_TELEPORT2=k:x,y,z,yaw@frame, player k + 1 placed as well (the boomerang's way back) */
-        if (t2[0] == -2) {
-            t2[0] = -1;
-            if (getenv("TM2PC_TEST_TELEPORT2"))
-                sscanf(getenv("TM2PC_TEST_TELEPORT2"), "%d:%d,%d,%d,%d@%d", &t2[0], &t2[1], &t2[2], &t2[3], &t2[4], &t2[5]);
+        static int t2[16][7], t2n = -1; /* tests: TM2PC_TEST_TELEPORT2=k:x,y,z,yaw@frame[+hold][;...], player k + 1 placed as well
+                                           (the boomerang's way back); +hold keeps it there (and its health) that many more frames */
+        if (t2n < 0) {
+            t2n = 0;
+            for (const char *p = getenv("TM2PC_TEST_TELEPORT2"); p && *p && t2n < 16; ) {
+                int *t = t2[t2n];
+                t[6] = 0;
+                if (sscanf(p, "%d:%d,%d,%d,%d@%d+%d", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5], &t[6]) >= 6 && t[0] >= 0 && t[0] < 4) t2n++;
+                p = strchr(p, ';');
+                if (p) p++;
+            }
         }
-        if (t2[0] >= 0 && n == t2[5]) {
-            uint32_t h2 = human_rec(t2[0]);
-            for (int i = 0; i < 3; i++) mem_w32(&M.cpu, h2 + 0x6FC + 4u * (uint32_t)i, (uint32_t)t2[1 + i]);
-            mem_w32(&M.cpu, h2 + 0x710, (uint32_t)t2[4]);
-            fprintf(stderr, "test: player %d placed at VBlank %llu\n", t2[0] + 1, (unsigned long long)M.vblanks);
+        for (int k = 0; k < t2n; k++) {
+            int *t = t2[k];
+            if (n < t[5] || n > t[5] + t[6]) continue;
+            static int hp2[4];
+            uint32_t h2 = human_rec(t[0]);
+            for (int i = 0; i < 3; i++) mem_w32(&M.cpu, h2 + 0x6FC + 4u * (uint32_t)i, (uint32_t)t[1 + i]);
+            mem_w32(&M.cpu, h2 + 0x710, (uint32_t)t[4]);
+            if (n == t[5]) hp2[t[0]] = (int16_t)mem_r16(&M.cpu, h2 + 0x1F0);
+            else if (hp2[t[0]] > 0) mem_w16(&M.cpu, h2 + 0x1F0, (uint16_t)hp2[t[0]]);
+            if (n == t[5]) fprintf(stderr, "test: player %d placed at VBlank %llu\n", t[0] + 1, (unsigned long long)M.vblanks);
         }
         static int fov_h = -2; /* tests: TM2PC_TEST_FOV_H=N, view mode 1's projection distance (H; 228 the game's) from frame 30 */
         if (fov_h == -2) fov_h = getenv("TM2PC_TEST_FOV_H") ? atoi(getenv("TM2PC_TEST_FOV_H")) : -1;
         if (fov_h > 0 && n >= 30) { mem_w32(&M.cpu, RB_viewModeTable + 0x68u, (uint32_t)fov_h); mem_w32(&M.cpu, RB_viewModeTable + 0x6Cu, (uint32_t)fov_h); }
-        static int ta[6] = {-2}; /* tests: TM2PC_TEST_TELEPORT_AI=k:x,y,z,yaw@frame, computer car k placed (Roof Tops' pit) */
-        if (ta[0] == -2) {
-            ta[0] = -1;
-            if (getenv("TM2PC_TEST_TELEPORT_AI"))
-                sscanf(getenv("TM2PC_TEST_TELEPORT_AI"), "%d:%d,%d,%d,%d@%d", &ta[0], &ta[1], &ta[2], &ta[3], &ta[4], &ta[5]);
+        enum { TM2_AI_HOLD_CARS = 16 };
+        static int ta[48][7], tan = -1; /* tests: TM2PC_TEST_TELEPORT_AI=k:x,y,z,yaw@frame[+hold][;...], computer car k placed
+                                          (Roof Tops' pit), up to 48 entries; +hold keeps it there that many more frames */
+        if (tan < 0) {
+            tan = 0;
+            for (const char *p = getenv("TM2PC_TEST_TELEPORT_AI"); p && *p && tan < 48; ) {
+                int *t = ta[tan];
+                t[6] = 0;
+                if (sscanf(p, "%d:%d,%d,%d,%d@%d+%d", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5], &t[6]) >= 6) tan++;
+                p = strchr(p, ';');
+                if (p) p++;
+            }
         }
-        if (ta[0] >= 0 && n == ta[5]) {
-            uint32_t a = AI_REC(ta[0]);
-            for (int i = 0; i < 3; i++) mem_w32(&M.cpu, a + 0x73C + 4u * (uint32_t)i, (uint32_t)ta[1 + i]);
-            mem_w32(&M.cpu, a + 0x750, (uint32_t)ta[4]);
-            fprintf(stderr, "test: computer car %d placed at VBlank %llu\n", ta[0], (unsigned long long)M.vblanks);
+        for (int k = 0; k < tan; k++) {
+            int *t = ta[k];
+            if (n < t[5] || n > t[5] + t[6]) continue;
+            uint32_t a = AI_REC(t[0]);
+            for (int i = 0; i < 3; i++) mem_w32(&M.cpu, a + 0x73C + 4u * (uint32_t)i, (uint32_t)t[1 + i]);
+            mem_w32(&M.cpu, a + 0x750, (uint32_t)t[4]);
+            if (t[6] > 0) { /* held: it doesn't fire (the weapon cooldown) and keeps its health */
+                static int hp0[TM2_AI_HOLD_CARS];
+                if (n == t[5] && t[0] < TM2_AI_HOLD_CARS) hp0[t[0]] = (int16_t)mem_r16(&M.cpu, a + 0x5A0);
+                mem_w16(&M.cpu, a + 0x82E, 90);
+                if (t[0] < TM2_AI_HOLD_CARS && hp0[t[0]] > 0) mem_w16(&M.cpu, a + 0x5A0, (uint16_t)hp0[t[0]]);
+            }
+            if (n == t[5] + 100 && t[0] == 0) /* (where it and player 1 are, 100 frames on) */
+                fprintf(stderr, "test: computer car 0 at %d %d %d, player 1 at %d %d %d yaw %d\n", (int)mem_r32(&M.cpu, a + 0x73C),
+                        (int)mem_r32(&M.cpu, a + 0x740), (int)mem_r32(&M.cpu, a + 0x744), (int)mem_r32(&M.cpu, human_rec(0) + 0x6FC),
+                        (int)mem_r32(&M.cpu, human_rec(0) + 0x700), (int)mem_r32(&M.cpu, human_rec(0) + 0x704), (int)mem_r32(&M.cpu, human_rec(0) + 0x710));
+            if (n == t[5]) fprintf(stderr, "test: computer car %d placed at VBlank %llu\n", t[0], (unsigned long long)M.vblanks);
+        }
+        static int clut_dump = -2; /* tests: TM2PC_TEST_CLUT_DUMP=frame, the palette animation definitions printed */
+        if (clut_dump == -2) clut_dump = getenv("TM2PC_TEST_CLUT_DUMP") ? atoi(getenv("TM2PC_TEST_CLUT_DUMP")) : -1;
+        if (clut_dump >= 0 && n == clut_dump) {
+            uint32_t defs = port_sym("clutAnimDefs"), last = 0x801855B0u; /* (clutAnimLastIndex in the port build; this build's map) */
+            if (!defs) defs = 0x80619654u;
+            int nl = last ? (int)mem_r32(&M.cpu, last) : -2;
+            fprintf(stderr, "test: clut defs at %08X, last index %d (at %08X)\n", defs, nl, last);
+            for (int i = 0; defs && i <= nl && i < 64; i++) {
+                uint32_t d = defs + 20u * (uint32_t)i;
+                fprintf(stderr, "test: clut def %d id %u sub %u type %d x %d y %d count %d\n", i, mem_r16(&M.cpu, d), mem_r16(&M.cpu, d + 2),
+                        (int)mem_r32(&M.cpu, d + 4), (int)mem_r32(&M.cpu, d + 8), (int)mem_r32(&M.cpu, d + 12), (int)mem_r32(&M.cpu, d + 16));
+            }
         }
         static int scan[6] = {-1}; /* tests: TM2PC_TEST_SCAN=cx,cy,radius,step,z@frame: player 1 swept over a grid, 3 frames a spot */
         if (scan[0] == -1) {
