@@ -232,6 +232,7 @@ static void resim_close(void) /* (a batch the session ran without a live step af
 }
 static void cb_advance(void *ctx, const RbInput *inputs)
 {
+    uint8_t back_in[NG_PLAYERS] = {0};
     (void)ctx;
     for (int p = 0; p < ng.humans && p < NG_PLAYERS; p++) {
         unpack(&inputs[p], ng.cur[p]);
@@ -241,15 +242,18 @@ static void cb_advance(void *ctx, const RbInput *inputs)
             ng.cur[p][2] = 0;
             ng.cur[p][3] = 4096;
         }
+        back_in[p] = !(ng.cur[p][0] & 0x0008);                          /* (Start held: the passed vote's flag, below) */
         ng.cur[p][0] |= 0x0008;                                         /* (no Start online: nobody pauses everyone) */
     }
-    { /* the host's flag: the vote to go back to the lobby passed (the input of every machine's same step), 0x8000 of the
-       * throttle word (0..4096: never set by play). (v1.0.17 had it at 0x0008 of the easy word, which is also the jump's
-       * weapon switch safety at 2 or 3: a match with such a player ended at its start; Tegu's, Enough Boxes's, and
-       * Ryupichu's report) */
+    { /* the host's flag: the vote to go back to the lobby passed (the input of every machine's same step): Start held
+       * (0x0008 of the buttons, active low), which no player sends (frame_body: Start up in every input; set to up above).
+       * (v1.0.17 had it at 0x0008 of the easy word, the jump's weapon switch safety at 2 or 3; then, up to v1.1.30, at 0x8000
+       * of the throttle word, also the weapons-for-health button of Easy Energy Attacks since v1.1.3: a player who pressed
+       * it ended the match for everyone, and the trade never happened online. Tegu's, Enough Boxes's, Ryupichu's,
+       * Joodeh's, and Kusanagi765's reports) */
         int back = 0;
         for (int p = 0; p < ng.humans && p < NG_PLAYERS; p++)
-            if (ng.cur[p][3] & 0x8000) back = 1, ng.cur[p][3] &= ~0x8000u;
+            if (back_in[p]) back = 1;
         void vp_back_input(int on); /* vplus/fixes.c */
         vp_back_input(back);
     }
@@ -1459,16 +1463,26 @@ static void frame_body(void)
         }
     }
     state_apply(); /* (a state that came early: this is its step) */
+    { /* tests: TM2PC_TEST_BACK_VOTE=V, at VBlank V this machine votes yes to go back to the lobby (a call if none runs) */
+        static long long vote_at = -2;
+        if (vote_at == -2) vote_at = getenv("TM2PC_TEST_BACK_VOTE") ? atoll(getenv("TM2PC_TEST_BACK_VOTE")) : -1;
+        if (vote_at >= 0 && lob && M.vblanks >= (uint64_t)vote_at) {
+            vote_at = -1;
+            fprintf(stderr, "test: a yes to go back to the lobby (VBlank %llu)\n", (unsigned long long)M.vblanks);
+            lobby_back_vote(lob, 1);
+        }
+    }
     RbInput local[RB_MAX_SLOTS];
     memset(local, 0, sizeof local);
     for (int j = 0; j < ng.count && ng.first + j < RB_MAX_SLOTS; j++) {
         uint32_t w[NG_KINDS];
         memcpy(w, ng.live[j], sizeof w);
-        /* (the host, the vote to go back to the lobby passed: a flag in its first player's input from now on, 0x8000 of the
-         * throttle word; every machine ends the match at the step it comes in: cb_advance) */
+        /* (the host, the vote to go back to the lobby passed: a flag in its first player's input from now on, Start held;
+         * every machine ends the match at the step it comes in: cb_advance) */
         /* (a dedicated server has no input of its own: every player's machine sets it, once told it passed) */
+        w[0] |= 0x0008; /* (Start: up from every player; held only as the flag) */
         if (j == 0 && lob && (lobby_is_host(lob) || !lobby_view(lob)->m[lobby_host_node(lob)].count) && lobby_back_progress(lob, NULL, NULL, NULL, NULL, NULL) == LOBBY_BACK_PASSED)
-            w[3] |= 0x8000;
+            w[0] &= ~0x0008u;
         local[ng.first + j] = pack(w);
     }
     ng.advanced = 0;
