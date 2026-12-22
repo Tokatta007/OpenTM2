@@ -3050,6 +3050,14 @@ static void spawn_check_frame(void)
  * what happened before (the respawn, the host's last state, re-runs). A log only: nothing changed. */
 int humans_slot(int h); /* vplus/humans.c */
 static uint64_t cam_respawn_gv[CARS_HUMANS_MAX];
+static int warp_of(uint32_t rec) /* the teleporter taking this car (worldWarps: active, the car), its timer; -1 none */
+{
+    for (int k = 0; k < 3; k++) {
+        uint32_t w = GA(0x80187934u) + 40u * (uint32_t)k;
+        if (mem_r8(&M.cpu, w) && mem_r32(&M.cpu, w + 32) == rec) return (int16_t)mem_r16(&M.cpu, w + 4);
+    }
+    return -1;
+}
 static void cam_watchdog(void)
 {
     extern int rbs_resimulating;
@@ -3077,10 +3085,14 @@ static void cam_watchdog(void)
         told[h] = 1;
         uint64_t net_last_state_gv(void); /* net/game_tm2.c: the host's last state put in place (gameplay VBlanks; 0 none) */
         fprintf(stderr, "camera: player %d's view %d far from its car for %d s (gv %llu): car at %d %d %d, eye at %d %d %d "
-                "(%d away); respawned at gv %llu, the host's last state at gv %llu, shield %d, hp %d\n", h + 1, v, far_for[h],
+                "(%d away); respawned at gv %llu, the host's last state at gv %llu, shield %d, hp %d; view %d, the camera at %d %d %d, "
+                "ease %d, falling %d, 1D %d, 20 %d, in the air %d, held for %d, warp %d\n", h + 1, v, far_for[h],
                 (unsigned long long)vp_gv(), car[0], car[1], car[2], eye[0], eye[1], eye[2], d,
                 (unsigned long long)cam_respawn_gv[h], (unsigned long long)net_last_state_gv(), mem_r8(&M.cpu, rec + 0xAA),
-                (int32_t)mem_r32(&M.cpu, rec + 0x1F0));
+                (int32_t)mem_r32(&M.cpu, rec + 0x1F0), (int)mem_r32(&M.cpu, rec + 0x10C), (int32_t)mem_r32(&M.cpu, rec + 0x14),
+                (int32_t)mem_r32(&M.cpu, rec + 0x18), (int32_t)mem_r32(&M.cpu, rec + 0x1C), (int16_t)mem_r16(&M.cpu, rec + 6),
+                mem_r8(&M.cpu, rec + 0x9C + 0x1F), mem_r8(&M.cpu, rec + 0x9C + 0x1D), mem_r8(&M.cpu, rec + 0x9C + 0x20),
+                mem_r8(&M.cpu, rec + 0x9C + 0x0C), far_for[h], warp_of(rec));
     }
 }
 /* A player of this machine driving again with their view still on the watched car (view mode 7, record +0x10C): their
@@ -3287,7 +3299,9 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
     if (warp_tour && vp_round_frames() >= 120 && vp_round_frames() < 120 + 3 * 240) {
         static int ran;
         int f = (vp_round_frames() - 120) % 240, k = (vp_round_frames() - 120) / 240;
-        uint32_t w = GA(0x80187934u) + 40u * (uint32_t)k, h = HUMAN_REC(0); /* (worldWarps) */
+        static int who = -1; /* (TM2PC_TEST_WARP_PLAYER=k: human k + 1 instead, on every machine of a network test) */
+        if (who < 0) who = getenv("TM2PC_TEST_WARP_PLAYER") ? atoi(getenv("TM2PC_TEST_WARP_PLAYER")) : 0;
+        uint32_t w = GA(0x80187934u) + 40u * (uint32_t)k, h = HUMAN_REC(who); /* (worldWarps) */
         int32_t at[3], to[3], pos[3];
         for (int i = 0; i < 3; i++) {
             at[i] = (int32_t)mem_r32(&M.cpu, w + 8 + 4u * (uint32_t)i), to[i] = (int32_t)mem_r32(&M.cpu, w + 20 + 4u * (uint32_t)i);
