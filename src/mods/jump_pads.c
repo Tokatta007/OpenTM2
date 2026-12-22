@@ -29,6 +29,7 @@ enum { GRAVITY = 85 };        /* 1/256 units a tick (1/60 s), each tick: a third
 enum { FALL_MOST = 45 * 256 }; /* the fastest a pushed car falls, a tick */
 enum { HOLD = 120 };          /* ticks past its time a gentle flight waits for the ground, then the game's own fall */
 enum { SPEED_FULL = 45, SPEED_EASE = 105 }; /* ticks */
+enum { SPEED_ACROSS = 60 }; /* a speed pad's size across its way, % of its width (along it) */
 enum { F_NONE, F_AIR, F_SLIDE, F_SPEED };
 static struct {
     uint8_t state, pad; /* F_*, its pad */
@@ -115,7 +116,12 @@ void jump_pads_tick(uint32_t rec, int human, int key)
         for (int k = 0; k < n; k++) {
             const MaJump *p = &pads[k];
             if (p->push == 2 && fly[key].state == F_SPEED && fly[key].pad == k && fly[key].t < 30) continue; /* (still on it) */
-            if (abs(x - p->at[0]) > p->width / 2 || abs(y - p->at[1]) > p->width / 2 || z < p->at[2] - 60 || z > p->at[2] + 100) continue;
+            if (z < p->at[2] - 60 || z > p->at[2] + 100) continue;
+            if (p->push == 2) { /* a speed pad: `width` along its way, SPEED_ACROSS of it across */
+                const int64_t vx = p->to[0], vy = p->to[1], len = root(vx * vx + vy * vy), rx = x - p->at[0], ry = y - p->at[1];
+                if (!len || llabs(rx * vx + ry * vy) > (int64_t)p->width / 2 * len ||
+                    llabs(ry * vx - rx * vy) > (int64_t)p->width * SPEED_ACROSS / 200 * len) continue;
+            } else if (abs(x - p->at[0]) > p->width / 2 || abs(y - p->at[1]) > p->width / 2) continue;
             memset(&fly[key], 0, sizeof fly[key]);
             fly[key].state = F_AIR, fly[key].pad = (uint8_t)k, fly[key].z0 = z;
             if (p->push == 2) {

@@ -329,7 +329,8 @@ arena with a `lightningN` line. Older versions of the game leave these lines alo
 
 **Jump pads and speed pads** (since v1.1.30): a place on the ground that throws any car driving onto it, or speeds it along
 the ground, computer cars included. Up to
-16, numbered 1, 2, 3... with no number left out. Each is a square `width` units across. The game draws it in light: green
+16, numbered 1, 2, 3... with no number left out. Each is a square `width` units across; a speed pad (since v1.1.32) is
+`width` long along its way and 60% of that across. The game draws it in light: green
 rings on the ground for the gentle kind, a blue tunnel of wind blowing the way it throws for the strong kind,
 and for a speed pad an orange plate with arrows floating over it, pointing its way.
 `jump1_look = none` leaves pad 1's look to the arena's own ground or models. There are three kinds:
