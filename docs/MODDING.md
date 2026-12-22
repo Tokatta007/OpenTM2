@@ -168,6 +168,7 @@ character's target panel name: its first 15). Keep the start of a long name mean
 | `bio.txt` | the Car Info text: driver, car, story | |
 | `engine.wav`, `special.wav` | engine loop and the special's sound (car select plays `special.wav` too) | played from a bank of the port's (PSY-Z patch 22), not the game's sound RAM |
 | `scream.wav` (optional) | the death scream, at most 4 seconds (2026-11-30, RoRo's) | in place of the game's scream (`vplus/fixes.c` `vp_SoundPlay`, `vplus/mod_sounds.c`) |
+| `special_2.wav`, `special_3.wav`, `scream_2.wav`, `scream_3.wav` (optional, since v1.1.32) | more specials and screams: one of a car's plays at random each time | skins too (all but `engine.wav`); each file its own bank; the pick is each machine's own (no match state) |
 | `ending.mpg`, `ending.bmp`, `ending.txt` | the ending: its video, picture and story | section 6 |
 | `[ai]` in `mod.ini` (optional) | computer-car behavior: its moods, how often it fires | defaults from the base car |
 

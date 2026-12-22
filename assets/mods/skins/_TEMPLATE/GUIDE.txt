@@ -68,6 +68,20 @@ A skin has its car's death scream unless mod.ini says otherwise, under [skin]:
     scream = male      ; or female
 
 
+Sounds
+------
+A skin may have its own special weapon's sound and death scream, in its folder (each optional: without it, its car's):
+
+    WAV, PCM, 8 or 16 bits, mono or stereo (mixed to mono), 8000 to 48000 Hz
+    special.wav     at most 6 seconds (in car select too). It loops when the car's own special sound loops
+                    (Thumper's flame), else it plays once each time.
+    scream.wav      at most 4 seconds, played once as the car is destroyed, in place of scream = male / female.
+
+Up to three of each: special_2.wav and special_3.wav, scream_2.wav and scream_3.wav. Each time, one of them plays,
+picked at random (each player's game picks on its own, so two players may hear different ones). A skin keeps its
+car's engine sound.
+
+
 A new model
 -----------
 A different body is possible, with limits:

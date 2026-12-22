@@ -372,10 +372,13 @@ static void check_kind(Mod *m, const Ini *ini)
         check_bmp(m, "carinfo.bmp", 640, 480, portraits);     /* (CAR INFO: its stats screen; a skin may keep its car's) */
         check_bmp(m, "plate.bmp", -128, -64, portraits);      /* (the line-up's and lobby's picture of the car) */
         if (m->kind == MOD_CHARACTER) check_stats(m, ini);   /* (a skin: its car's numbers, always) */
-        if (m->kind == MOD_CHARACTER) { /* its sounds (optional: else its base's) */
+        { /* its sounds (optional: else its base's; a skin's no engine): up to three specials and three screams, one played
+           * at random each time */
             static const struct { const char *name; int seconds; } wavs[] = {{"engine.wav", MOD_ENGINE_SECONDS}, {"special.wav", MOD_SPECIAL_SECONDS},
-                                                                     {"scream.wav", MOD_SCREAM_SECONDS}};
-            for (int k = 0; k < 3; k++) {
+                                                                     {"special_2.wav", MOD_SPECIAL_SECONDS}, {"special_3.wav", MOD_SPECIAL_SECONDS},
+                                                                     {"scream.wav", MOD_SCREAM_SECONDS}, {"scream_2.wav", MOD_SCREAM_SECONDS},
+                                                                     {"scream_3.wav", MOD_SCREAM_SECONDS}};
+            for (int k = m->kind == MOD_CHARACTER ? 0 : 1; k < 7; k++) {
                 if (file_size(m, wavs[k].name) < 0) continue;
                 char path[700], why[80];
                 ModWav w;
@@ -383,6 +386,8 @@ static void check_kind(Mod *m, const Ini *ini)
                 if (!mod_wav_read(path, &w, wavs[k].seconds, why, sizeof why)) problem(m, "%s %s", wavs[k].name, why);
                 mod_wav_free(&w);
             }
+        }
+        if (m->kind == MOD_CHARACTER) {
             if (file_size(m, "ending.mpg") >= 0) { /* its ending's video (optional) */
                 char path[700], why[120];
                 snprintf(path, sizeof path, "%sending.mpg", m->dir);

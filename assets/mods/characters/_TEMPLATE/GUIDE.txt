@@ -175,6 +175,10 @@ scream.wav its driver's death scream. Each is optional: without it the car has i
                     plays once each time.
     scream.wav      at most 4 seconds, played once as the car is destroyed.
 
+Up to three of each of the last two: special_2.wav and special_3.wav, scream_2.wav and scream_3.wav, at the same
+lengths. Each time, one of them plays, picked at random (each player's game picks on its own, so two players may hear
+different ones).
+
 Without scream.wav, scream = male or scream = female under [character] picks which of the game's two death
 screams the driver has (the base car's when left out).
 
