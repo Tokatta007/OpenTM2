@@ -148,6 +148,10 @@ Planned (not read yet):
                                 ; at the second place, facing 90 degrees (0 north, +y; 90 east, +x), stopped
                                 ; (up to 8)
     tele1_look = none           ; the teleporter not drawn by the game (else a purple ball of rings)
+    belt1 = x, y, z, 2000, 300, 270, 600 ; a conveyor belt, 2000 long and 300 wide, running west (270 degrees) at 600
+                                ; units a second: it carries any car on it (up to 16; a negative speed runs backward)
+    belt1_look = none           ; the belt not drawn by the game (else a belt with belt.bmp or .png from this folder,
+                                ; its top the belt's way, or the game's gray one)
     event1 = bomb, x, y, z, 1200 ; a set piece (big destruction): docs/MODDING.md has its lines
 
 Where the game's code has per-level rules that no line above sets (the computer cars' strength, for one), a mod

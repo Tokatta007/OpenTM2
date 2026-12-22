@@ -375,6 +375,23 @@ tele1 = 2552, 1700, 150, 250, -1500, -1500, 60, 90   ; x, y, z, radius, then whe
 
 Older versions of the game leave these lines alone.
 
+**Conveyor belts** (since v1.1.32): a strip of ground that carries any car on it along its way, on top of the car's own
+driving, computer cars included. A car can still steer, drive with the belt, across it, or against it. Up to 16, numbered
+1, 2, 3... with no number left out. `belt1_look = none` leaves belt 1's look to the arena's own ground.
+
+```
+belt1 = 2552, 0, 16, 2000, 300, 270, 600   ; x, y, z (its middle, on the ground), length, width, heading, speed
+```
+
+- `length` runs along `heading` (compass degrees: 0 north, +y; 90 east, +x), `width` across it.
+- `speed` is in units a second, up to 3000 (a car flat out does 1,000 to 1,600). A negative speed runs it backward.
+- The game draws it as a belt lying on the ground, its texture moving at its speed. The texture is the arena's
+  `belt.bmp` (or `belt.png`, at most 512 x 512): its top points the belt's way, its width spans the belt, and it repeats
+  along it (one repeat is the belt's width times the picture's height over its width). Without one, the game's own:
+  gray rubber with dark ribs. One texture serves every belt of the arena.
+
+Older versions of the game leave these lines alone.
+
 **Picture templates:** `mods/arenas/_TEMPLATE/` holds `card_template.png` (a card's stone border, 344 x 260, the inside
 transparent) and `wide_template.png` (the 2:1 pictures' brick frame, 512 x 256, its opening x 15..496, y 8..248
 transparent), with `PICTURES.txt`: the scene goes under them, saved as `card.bmp` / `wide.bmp`. They are cut from the

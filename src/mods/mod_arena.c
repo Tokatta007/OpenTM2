@@ -65,6 +65,8 @@ static struct {
     MaJump jump[MOD_ARENA_JUMPS];
     int teles;                         /* teleN (MaTele) */
     MaTele tele[MOD_ARENA_TELES];
+    int belts;                         /* beltN (MaBelt) */
+    MaBelt belt[MOD_ARENA_BELTS];
     int events;                        /* eventN (MaEvent) */
     MaEvent event[MOD_ARENA_EVENTS];
 } ma;
@@ -193,6 +195,23 @@ static int read_ini(const char *path)
             }
         }
         else if (!SDL_strncasecmp(key, "event", 5) && key[5] >= '1' && key[5] < '1' + MOD_ARENA_EVENTS) read_event(key[5] - '1', key + 6, val);
+        else if (!SDL_strncasecmp(key, "belt", 4) && SDL_strcasestr(key, "_look")) {
+            int k = atoi(key + 4) - 1;
+            if (k >= 0 && k < ma.belts) ma.belt[k].look = SDL_strcasestr(val, "none") == NULL;
+        }
+        else if (!SDL_strncasecmp(key, "belt", 4)) {
+            int k = atoi(key + 4) - 1, v[7] = {0}, n = numbers(val, v, 7);
+            if (k == ma.belts && k < MOD_ARENA_BELTS && n >= 7) { /* (1, 2, 3... in order) */
+                MaBelt *t = &ma.belt[k];
+                memcpy(t->at, v, sizeof t->at);
+                t->length = v[3] < 40 ? 40 : v[3] > 16000 ? 16000 : v[3];
+                t->width = v[4] < 40 ? 40 : v[4] > 8000 ? 8000 : v[4];
+                t->heading = ((v[5] % 360) + 360) % 360;
+                t->speed = v[6] < -3000 ? -3000 : v[6] > 3000 ? 3000 : v[6];
+                t->look = 1;
+                ma.belts++;
+            }
+        }
         else if (!SDL_strncasecmp(key, "tele", 4) && SDL_strcasestr(key, "_look")) {
             int k = atoi(key + 4) - 1;
             if (k >= 0 && k < ma.teles) ma.tele[k].look = SDL_strcasestr(val, "none") == NULL;
@@ -294,6 +313,11 @@ const int32_t *mod_arena_random(int i, uint32_t *mix)
     if (!mod_arena_on() || i < 0 || i >= ma.randoms) return NULL;
     *mix = ma.random_mix[i];
     return ma.random[i];
+}
+int mod_arena_belts(const MaBelt **out)
+{
+    *out = ma.belt;
+    return ma.belts && mod_arena_on() ? ma.belts : 0;
 }
 int mod_arena_teles(const MaTele **out)
 {

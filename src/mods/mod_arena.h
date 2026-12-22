@@ -32,6 +32,15 @@ int mod_arena_teles(const MaTele **out); /* how many, 0 none */
 void teleporters_keep(void);
 void teleporters_round(void);
 void teleporters_tick(uint32_t rec, int human, int key);
+/* beltN = x, y, z, length, width, heading, speed: conveyor belts (conveyors.c): a car on the strip (its middle at x, y z,
+ * `length` along the heading, `width` across) is carried along the heading (compass degrees) at `speed` units a second */
+#define MOD_ARENA_BELTS 16
+typedef struct { int at[3], length, width, heading, speed, look; } MaBelt;
+int mod_arena_belts(const MaBelt **out); /* how many, 0 none */
+void conveyor_way(int heading, int32_t *dx, int32_t *dy); /* x 4096 */
+void conveyors_keep(void);
+void conveyors_round(void);
+void conveyors_tick(uint32_t rec, int human, int key);
 /* eventN and its lines: set pieces (set_pieces.c) */
 #define MOD_ARENA_EVENTS 4
 enum { MA_EVENT_NONE, MA_EVENT_BREAK, MA_EVENT_BOMB, MA_EVENT_TIME };

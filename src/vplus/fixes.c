@@ -1697,6 +1697,7 @@ void vp_battle_round(void)
     super_round(); /* (vplus/super_weapons.c) */
     jump_pads_round(); /* (mods/jump_pads.c) */
     teleporters_round(); /* (mods/teleporters.c) */
+    conveyors_round(); /* (mods/conveyors.c) */
     hud_round();
     pickups_round();
     /* the draw distance (Options > Video): the far value D_80180DAC and its working copy
@@ -2187,6 +2188,7 @@ void vp_HumanCarTick(CPU *c)
     int32_t before = (int32_t)mem_r32(c, rec + 0x1F0u);
     jump_pads_tick(rec, 1, (int)((rec - HUMAN_REC(0)) / HUMAN_REC_SIZE)); /* (a mod arena's) */
     teleporters_tick(rec, 1, (int)((rec - HUMAN_REC(0)) / HUMAN_REC_SIZE));
+    conveyors_tick(rec, 1, (int)((rec - HUMAN_REC(0)) / HUMAN_REC_SIZE));
     F_800DC88C_orig(c);
     static uint64_t dbg_next;
     if (getenv("TM2PC_HUMANS_DEBUG") && vp_gv() >= dbg_next) {
@@ -2209,6 +2211,7 @@ void vp_AiCarDrive(CPU *c)
     int32_t before = (int32_t)mem_r32(c, rec + 0x5A0u);
     jump_pads_tick(rec, 0, CARS_HUMANS_MAX + (int)((rec - AI_REC(0)) / AI_REC_SIZE));
     teleporters_tick(rec, 0, CARS_HUMANS_MAX + (int)((rec - AI_REC(0)) / AI_REC_SIZE));
+    conveyors_tick(rec, 0, CARS_HUMANS_MAX + (int)((rec - AI_REC(0)) / AI_REC_SIZE));
     F_800E7EDC_orig(c);
     fall_rescue(c, rec, 0, before);
 }
@@ -9322,6 +9325,7 @@ void vp_keep_register(void)
     super_keep(); /* vplus/super_weapons.c */
     jump_pads_keep(); /* mods/jump_pads.c */
     teleporters_keep(); /* mods/teleporters.c */
+    conveyors_keep(); /* mods/conveyors.c */
     set_pieces_keep(); /* mods/set_pieces.c */
     void ui_keep_register(void); /* ui/options.c: a Versus Tournament's totals (the honorable mentions), its computer cars */
     ui_keep_register();

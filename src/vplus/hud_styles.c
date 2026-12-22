@@ -1282,6 +1282,132 @@ static void wm_teles(const WmView *v)
     }
 }
 
+/* A mod arena's conveyor belts (mods/conveyors.c): a strip of belt lying on the ground, its texture running the belt's way at
+ * its speed. The texture is the arena's belt.bmp (or .png; its top the belt's way, its width across the belt, repeated
+ * along it), else the port's own: gray rubber with dark ribs. Drawn as quads of a 15-bit texture page in a corner of VRAM
+ * no battle draws from (x 832 + 192.., v 200..231, beside the kill feed's pictures), whose texels the renderer takes from
+ * the picture (PSY-Z patch 10, slot 11); a renderer without it: flat gray stripes. */
+enum { BELT_HD_SLOT = 11, BELT_U = 192, BELT_V = 200, BELT_UW = 64, BELT_VH = 32 };
+static int belt_tex = -1;           /* 1 the texture is in place, 0 none (stripes) */
+static double belt_aspect = 2;      /* the picture's height / width: one repeat is the belt's width times it */
+static char belt_dir[600];
+static void belt_texture(void)
+{
+    const char *dir = mod_arena_dir();
+    if (belt_tex >= 0 && !strcmp(dir, belt_dir)) return;
+    snprintf(belt_dir, sizeof belt_dir, "%s", dir);
+    Image im = {0};
+    for (int i = 0; i < 2 && !im.px; i++) {
+        char path[700];
+        snprintf(path, sizeof path, "%sbelt.%s", dir, i ? "png" : "bmp");
+        im = image_load_bmp(path);
+        if (im.px && (im.w < 4 || im.h < 4 || im.w > 512 || im.h > 512)) image_free(&im);
+    }
+    int W = im.px ? im.w : 64, H = im.px ? im.h : 128;
+    uint8_t *rgba = malloc((size_t)W * H * 4);
+    belt_tex = 0;
+    if (!rgba) { image_free(&im); return; }
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            uint8_t *o = rgba + 4 * ((size_t)y * W + x);
+            if (im.px) {
+                const uint8_t *i = im.px + 3 * ((size_t)y * W + x);
+                o[0] = i[0], o[1] = i[1], o[2] = i[2];
+            } else { /* the port's own: rubber, a rib every 16 rows, the edges' rollers darker */
+                uint32_t h = (uint32_t)(x * 73856093u ^ y * 19349663u);
+                h ^= h >> 13, h *= 0x5bd1e995u, h ^= h >> 15;
+                int g = 70 + (int)(h % 12), r = y % 16;
+                if (r < 3) g = 38 + (int)(h % 6);
+                else if (r == 3) g = 105;
+                if (x < 3 || x >= W - 3) g = 30 + (int)(h % 6);
+                o[0] = (uint8_t)g, o[1] = (uint8_t)g, o[2] = (uint8_t)(g + 4);
+            }
+            o[3] = 255;
+        }
+    belt_aspect = (double)H / W;
+    belt_tex = Psyz_VideoSetTextureHD(BELT_HD_SLOT, FEED_PAGE_X, 256, -1, BELT_U, BELT_V, BELT_U + BELT_UW, BELT_V + BELT_VH,
+                                      rgba, W, H) ? 1 : 0;
+    fprintf(stderr, "belts: %s texture%s\n", im.px ? "the arena's" : "the port's", belt_tex ? "" : " (none here: stripes)");
+    free(rgba);
+    image_free(&im);
+}
+static void belt_quad(const WmView *v, const double p[4][3], const int uv[4][2], int gray)
+{
+    double sx[4], sy[4], d[4], deep = 0;
+    for (int i = 0; i < 4; i++) {
+        if (!wm_project(v, p[i][0], p[i][1], p[i][2], &sx[i], &sy[i], &d[i])) return;
+        if (wm_far((float)sx[i], (float)sy[i])) return;
+        if (d[i] > deep) deep = d[i]; /* (sorted at its farthest corner: the ground, behind whatever stands on it) */
+    }
+    if (pad_pieces <= 0) return;
+    pad_pieces--;
+    const int words = belt_tex ? 9 : 5;
+    uint32_t cur = mem_r32(&M.cpu, wm_rec + 8), end = mem_r32(&M.cpu, wm_rec + 0xC);
+    if (cur + 4 + 4u * words + 64 > end) return;
+    mem_w32(&M.cpu, wm_rec + 8, cur + 4 + 4u * words);
+    int z = wm_otz_of(deep);
+    uint32_t slot = mem_r32(&M.cpu, wm_rec) + 4u * (uint32_t)z, link = mem_r32(&M.cpu, slot);
+    mem_w32(&M.cpu, cur, ((uint32_t)words << 24) | (link & 0xFFFFFF)); /* addPrim */
+    mem_w32(&M.cpu, slot, (link & 0xFF000000u) | (cur & 0xFFFFFF));
+    const uint32_t q = cur + 4;
+    if (belt_tex) {
+        mem_w32(&M.cpu, q, (0x2Cu << 24) | 0x808080u); /* (a textured quad, opaque, its colors as they are) */
+        for (int i = 0; i < 4; i++) wm_vertex(q + 4 + 8u * (uint32_t)i, (float)sx[i], (float)sy[i], (float)d[i]);
+        const uint32_t hi[4] = {0, (uint32_t)FEED_TPAGE << 16, 0, 0};
+        for (int i = 0; i < 4; i++) mem_w32(&M.cpu, q + 8 + 8u * (uint32_t)i, hi[i] | ((uint32_t)uv[i][1] << 8) | (uint32_t)uv[i][0]);
+    } else {
+        mem_w32(&M.cpu, q, (0x28u << 24) | (uint32_t)gray * 0x010101u);
+        for (int i = 0; i < 4; i++) wm_vertex(q + 4 + 4u * (uint32_t)i, (float)sx[i], (float)sy[i], (float)d[i]);
+    }
+}
+static void wm_belts(const WmView *v)
+{
+    double interp_redraw_t(void);
+    const MaBelt *p;
+    int n = mod_arena_belts(&p);
+    if (!n) return;
+    belt_texture();
+    const double T = ((double)vp_gv() + (interp_redraw_t() - 1) * 2) / 60; /* seconds */
+    pad_pieces = 2400;
+    for (int k = 0; k < n; k++, p++) {
+        if (!p->look) continue;
+        int32_t ix, iy;
+        conveyor_way(p->heading, &ix, &iy);
+        const double ux = ix / 4096.0, uy = iy / 4096.0, L = p->length / 2.0, W = p->width / 2.0;
+        const double dx = p->at[0] + v->eye[0], dy = p->at[1] + v->eye[1], dz = p->at[2] + v->eye[2];
+        const double dist = sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist > 12000 + L) continue;
+        const double z = p->at[2] + 3.0, rep = p->width * belt_aspect, run = fmod(T * p->speed, rep);
+        /* small pieces near the camera (a texture bends across a big one: the game's texturing is flat), bigger far off */
+        const double size = dist < 2500 + L ? 50 : dist < 6000 + L ? 120 : 300;
+        int across = (int)(p->width / size) + 1;
+        if (across > 8) across = 8;
+        /* along, from the back end: pieces split where the texture repeats */
+        for (double s0 = -L; s0 < L - 0.5;) {
+            /* (nearer the camera, smaller still) */
+            const double mx = p->at[0] + ux * s0 + v->eye[0], my = p->at[1] + uy * s0 + v->eye[1];
+            const double here = sqrt(mx * mx + my * my + dz * dz), step = here < 1200 ? 40 : here < 3000 ? 90 : size * 1.5;
+            const double q0 = (s0 - run) / rep, tile = floor(q0);
+            double s1 = (tile + 1) * rep + run;
+            if (s1 > s0 + step) s1 = s0 + step;
+            if (s1 > L) s1 = L;
+            const double f0 = q0 - tile, f1 = (s1 - run) / rep - tile;
+            const int v0 = BELT_V + BELT_VH - 1 - (int)lround(f0 * (BELT_VH - 1)), v1 = BELT_V + BELT_VH - 1 - (int)lround(f1 * (BELT_VH - 1));
+            for (int a = 0; a < across; a++) {
+                const double c0 = -W + 2 * W * a / across, c1 = -W + 2 * W * (a + 1) / across; /* (left to right) */
+                const int u0 = BELT_U + (int)lround((double)a / across * (BELT_UW - 1)), u1 = BELT_U + (int)lround((double)(a + 1) / across * (BELT_UW - 1));
+                const double pt[4][3] = {{p->at[0] + ux * s1 + uy * c0, p->at[1] + uy * s1 - ux * c0, z},
+                                         {p->at[0] + ux * s1 + uy * c1, p->at[1] + uy * s1 - ux * c1, z},
+                                         {p->at[0] + ux * s0 + uy * c0, p->at[1] + uy * s0 - ux * c0, z},
+                                         {p->at[0] + ux * s0 + uy * c1, p->at[1] + uy * s0 - ux * c1, z}};
+                const int uv[4][2] = {{u0, v1}, {u1, v1}, {u0, v0}, {u1, v0}};
+                belt_quad(v, pt, uv, ((int)tile & 1) ? 60 : 85);
+            }
+            s0 = s1;
+        }
+    }
+}
+
 /* four.c, after a view's world is built (renderScene; not a mirror's): the hill's box into its order table */
 float hudlay_wk(void);
 void hudstyle_world_marks(int view, uint32_t rec)
@@ -1294,6 +1420,7 @@ void hudstyle_world_marks(int view, uint32_t rec)
     wm_hill(&v, k);
     wm_pads(&v);
     wm_teles(&v);
+    wm_belts(&v);
     hudstyle_podium(&v);
     wm_rec = 0;
     sq = 1;
