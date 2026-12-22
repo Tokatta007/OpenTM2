@@ -66,6 +66,8 @@ static struct {
     MaJump jump[MOD_ARENA_JUMPS];
     int teles;                         /* teleN (MaTele) */
     MaTele tele[MOD_ARENA_TELES];
+    int lights;                        /* lightN (MaLight): the highest N */
+    MaLight light[MOD_ARENA_LIGHTS];
     int loops;                         /* loopN (MaLoop): the highest N */
     MaLoop loop[MOD_ARENA_LOOPS];
     int movers;                        /* moverN (MaMover): the highest N */
@@ -214,6 +216,15 @@ static int read_ini(const char *path)
                 t->fps = v[2] < 1 ? 1 : v[2] > 60 ? 60 : v[2];
                 ma.anims++;
             }
+        }
+        else if (!SDL_strncasecmp(key, "light", 5) && key[5] >= '1' && key[5] <= '9') { /* (not lightningN) */
+            char *end;
+            int k = (int)strtol(key + 5, &end, 10) - 1, v[8], n;
+            if (k < 0 || k >= MOD_ARENA_LIGHTS || *end || (n = numbers(val, v, 8)) < 7) continue;
+            MaLight *li = &ma.light[k];
+            for (int i = 0; i < 3; i++) li->at[i] = within(v[i], -60000, 60000), li->rgb[i] = within(v[3 + i], 0, 255);
+            li->size = within(v[6], 1, 20000), li->pool = n > 7 && v[7] == 1;
+            if (k + 1 > ma.lights) ma.lights = k + 1;
         }
         else if (!SDL_strncasecmp(key, "loop", 4) && key[4] >= '1' && key[4] <= '9') {
             char *end;
@@ -365,6 +376,11 @@ int mod_arena_anims(const MaAnim **out)
 {
     *out = ma.anim;
     return ma.anims && mod_arena_on() ? ma.anims : 0;
+}
+int mod_arena_lights(const MaLight **out)
+{
+    *out = ma.light;
+    return ma.lights && mod_arena_on() ? ma.lights : 0;
 }
 int mod_arena_loops(const MaLoop **out)
 {

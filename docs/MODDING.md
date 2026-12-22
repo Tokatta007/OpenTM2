@@ -422,6 +422,21 @@ belt1 = 2552, 0, 16, 2000, 300, 270, 600   ; x, y, z (its middle, on the ground)
 
 Older versions of the game leave these lines alone.
 
+**Colored lights** (since v1.1.32): glows and pools of colored light, as lamps, signs, or spotlights on the ground. Up
+to 64, numbered 1, 2, 3....
+
+```
+light1 = -700, -2600, 250, 255, 40, 40, 300   ; x, y, z, red, green, blue (0-255), size: a glow
+light2 = 0, -2300, 8, 60, 255, 60, 600, 1     ; the same and 1 at the end: a pool lying flat at z (on the ground)
+```
+
+- A glow is a soft disc of light facing the camera, `size` from its middle to its edge. A pool lies flat at its height,
+  `size` across from its middle: put its z just above the ground.
+- Both are brightest in the middle and fade to nothing at the edge, added onto what's behind them (black adds nothing).
+  They don't light up cars or walls, and they fade out far away.
+
+Older versions of the game leave these lines alone.
+
 **Sound loops** (since v1.1.32): a sound that plays over and over at a place, as ghosts in a haunted house or a
 machine humming. Up to 16, numbered 1, 2, 3....
 

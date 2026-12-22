@@ -1664,6 +1664,84 @@ static void wm_belts(const WmView *v)
     }
 }
 
+/* A mod arena's colored lights (arena.ini lightN): light added onto what's behind it, brightest in the middle, fading
+ * to nothing at its edge (shaded triangles, blended by adding). A glow: a disc facing the camera, sorted just in front
+ * of its place. A pool: a disc lying flat at its height (on the ground), its rim's points each where they are, sorted
+ * at its middle's depth. Far ones faded out, farther still not drawn. */
+static void light_tri(const float x[3], const float y[3], const float w[3], const int c[3][3])
+{
+    for (int i = 0; i < 3; i++) if (wm_far(x[i], y[i])) return;
+    if (pad_pieces <= 0) return;
+    uint32_t cur = mem_r32(&M.cpu, wm_rec + 8), end = mem_r32(&M.cpu, wm_rec + 0xC);
+    if (cur + 28 + 8 + 4096 > end) return;
+    pad_pieces--;
+    mem_w32(&M.cpu, wm_rec + 8, cur + 28);
+    uint32_t slot = mem_r32(&M.cpu, wm_rec) + 4u * (uint32_t)wm_otz, link = mem_r32(&M.cpu, slot);
+    mem_w32(&M.cpu, cur, (6u << 24) | (link & 0xFFFFFF)); /* addPrim */
+    mem_w32(&M.cpu, slot, (link & 0xFF000000u) | (cur & 0xFFFFFF));
+    for (uint32_t i = 0; i < 3; i++) {
+        mem_w32(&M.cpu, cur + 4 + 8 * i, (i ? 0 : 0x32u << 24) | wm_rgb(c[i])); /* (a shaded triangle, blended) */
+        wm_vertex(cur + 8 + 8 * i, x[i], y[i], w[i]);
+    }
+    cur = mem_r32(&M.cpu, wm_rec + 8); /* its blending (added), drawn before it */
+    mem_w32(&M.cpu, wm_rec + 8, cur + 8);
+    link = mem_r32(&M.cpu, slot);
+    mem_w32(&M.cpu, cur, (1u << 24) | (link & 0xFFFFFF));
+    mem_w32(&M.cpu, cur + 4, 0xE1000000u | 0x200u | (1u << 5));
+    mem_w32(&M.cpu, slot, (link & 0xFF000000u) | (cur & 0xFFFFFF));
+}
+static void wm_lights(const WmView *v)
+{
+    const MaLight *p;
+    int n = mod_arena_lights(&p);
+    if (!n) return;
+    pad_pieces = 900;
+    for (int k = 0; k < n; k++, p++) {
+        if (!p->size) continue;
+        const double at[3] = {(double)p->at[0], (double)p->at[1], (double)p->at[2]};
+        const double dx = at[0] + v->eye[0], dy = at[1] + v->eye[1], dz = at[2] + v->eye[2];
+        const double dist = sqrt(dx * dx + dy * dy + dz * dz), reach = 14000 + p->size;
+        if (dist > reach) continue;
+        const double fade = dist < reach - 4000 ? 1 : (reach - dist) / 4000;
+        int mid[3], rim[3] = {0, 0, 0};
+        pad_color(mid, p->rgb[0], p->rgb[1], p->rgb[2], fade);
+        const int cuts = dist < 3000 + p->size ? 20 : 12;
+        double cx, cy, cd;
+        if (!p->pool) {
+            if (!wm_project(v, at[0], at[1], at[2], &cx, &cy, &cd) || cd < 32) continue;
+            const double r = p->size * v->hy / cd;
+            if (r < 0.5) continue;
+            int z = wm_otz_of(cd - p->size * 0.5 > 16 ? cd - p->size * 0.5 : 16);
+            wm_otz = z < 1 ? 1 : z;
+            for (int i = 0; i < cuts; i++) {
+                const double a0 = 6.283185307179586 * i / cuts, a1 = 6.283185307179586 * (i + 1) / cuts;
+                const float x[3] = {(float)cx, (float)(cx + r * cos(a0) * sq), (float)(cx + r * cos(a1) * sq)};
+                const float y[3] = {(float)cy, (float)(cy + r * sin(a0)), (float)(cy + r * sin(a1))};
+                const float w[3] = {(float)cd, (float)cd, (float)cd};
+                const int c[3][3] = {{mid[0], mid[1], mid[2]}, {0, 0, 0}, {0, 0, 0}};
+                light_tri(x, y, w, c);
+            }
+            continue;
+        }
+        if (!wm_project(v, at[0], at[1], at[2] + 4, &cx, &cy, &cd)) continue;
+        int z = wm_otz_of(cd);
+        wm_otz = z - z / 16 < 1 ? 1 : z - z / 16;
+        double px[21], py[21], pd[21];
+        int in[21];
+        for (int i = 0; i <= cuts; i++) {
+            const double a = 6.283185307179586 * i / cuts;
+            in[i] = wm_project(v, at[0] + p->size * cos(a), at[1] + p->size * sin(a), at[2] + 4, &px[i], &py[i], &pd[i]);
+        }
+        for (int i = 0; i < cuts; i++) {
+            if (!in[i] || !in[i + 1]) continue;
+            const float x[3] = {(float)cx, (float)px[i], (float)px[i + 1]}, y[3] = {(float)cy, (float)py[i], (float)py[i + 1]};
+            const float w[3] = {(float)cd, (float)pd[i], (float)pd[i + 1]};
+            const int c[3][3] = {{mid[0], mid[1], mid[2]}, {rim[0], rim[1], rim[2]}, {rim[0], rim[1], rim[2]}};
+            light_tri(x, y, w, c);
+        }
+    }
+}
+
 /* four.c, after a view's world is built (renderScene; not a mirror's): the hill's box into its order table */
 float hudlay_wk(void);
 void hudstyle_world_marks(int view, uint32_t rec)
@@ -1677,6 +1755,7 @@ void hudstyle_world_marks(int view, uint32_t rec)
     wm_pads(&v);
     wm_teles(&v);
     wm_belts(&v);
+    wm_lights(&v);
     hudstyle_podium(&v);
     wm_rec = 0;
     sq = 1;

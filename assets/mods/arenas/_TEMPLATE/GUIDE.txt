@@ -159,6 +159,9 @@ Planned (not read yet):
                                 ; arena.tms picture it replaces), 8 a second (up to 32; docs/MODDING.md has the details)
     belt1_look = none           ; the belt not drawn by the game (else a belt with belt.bmp or .png from this folder,
                                 ; its top the belt's way, or the game's gray one)
+    light1 = x, y, z, 255, 40, 40, 300 ; a red glow (red, green, blue 0-255), 300 across from its middle
+    light2 = x, y, z, 60, 255, 60, 600, 1 ; a green pool of light lying flat at z (on the ground), 600 from its middle
+                                ; (up to 64 lights; they add light onto what's behind them, they don't light cars)
     loop1 = x, y, z, 3000, 80   ; a sound looping at a place, heard within 3000 of a player's camera (louder nearer),
     loop1_file = ghosts.wav     ; at 80 of 100: a WAV in this folder, up to 30 seconds (up to 16 loops)
     mover1 = 900, 0, 1          ; a mover (a train, a ride): arena.dmd's model node 4120 runs at 900 units a second

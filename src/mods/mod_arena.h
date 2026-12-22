@@ -48,6 +48,11 @@ typedef struct { int first, count, fps; } MaAnim;
 int mod_arena_anims(const MaAnim **out); /* how many, 0 none */
 void mod_anims_frame(void);
 void mod_anims_round(void);
+/* lightN = x, y, z, r, g, b, size, kind: a colored light (hud_styles.c wm_lights), drawn as light added onto what's
+ * behind it: kind 0 a glow around the place, size its radius; 1 a pool of light lying flat at z (on the ground) */
+#define MOD_ARENA_LIGHTS 64
+typedef struct { int at[3], rgb[3], size, pool; } MaLight;
+int mod_arena_lights(const MaLight **out); /* how many (the highest N with a line), 0 none */
 /* loopN = x, y, z, range, volume and loopN_file = name.wav: a sound looping at a place (sound_loops.c), heard within
  * range of a player's camera, volume 1-100 */
 #define MOD_ARENA_LOOPS 16
