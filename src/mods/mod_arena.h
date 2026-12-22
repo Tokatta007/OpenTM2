@@ -64,8 +64,12 @@ void sound_loops_frame(void);
  * add more): a model (arena.dmd's transform node 4120 + N - 1) running along the points (movers.c) */
 #define MOD_ARENA_MOVERS 16
 #define MOD_ARENA_MOVER_POINTS 64
-typedef struct { int speed, damage, loop, n; int32_t pt[MOD_ARENA_MOVER_POINTS][3]; } MaMover;
+/* moverN_roof = width, length, height: a roof cars ride (centered on the path, its top that high over the points;
+ * none = no riding); moverN_regen = 1: a player riding it regains health and weapons, as on Hong Kong's trains */
+typedef struct { int speed, damage, loop, n, roof[3], regen; int32_t pt[MOD_ARENA_MOVER_POINTS][3]; } MaMover;
 int mod_arena_movers(const MaMover **out); /* how many (the highest N with a line), 0 none */
+int mod_arena_mover_roofs(void); /* the movers' surfaces at the table's end (decomp request 141), 0: none */
+void movers_publish(void);
 void movers_keep(void);
 void movers_forget(void);
 void movers_reset(void);

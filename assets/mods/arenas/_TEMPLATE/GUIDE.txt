@@ -164,9 +164,12 @@ Planned (not read yet):
                                 ; (up to 64 lights; they add light onto what's behind them, they don't light cars)
     loop1 = x, y, z, 3000, 80   ; a sound looping at a place, heard within 3000 of a player's camera (louder nearer),
     loop1_file = ghosts.wav     ; at 80 of 100: a WAV in this folder, up to 30 seconds (up to 16 loops)
-    mover1 = 900, 0, 1          ; a mover (a train, a ride): arena.dmd's model node 4120 runs at 900 units a second
+    mover1 = 900, 0, 1          ; a mover (a train, a ride): arena.dmd's model node 4120 runs at 900 units a second,
+                                ; hitting cars for 0 damage (a push; up to 255),
                                 ; along its points, 1 a loop, 0 back and forth (up to 16; docs/MODDING.md)
     mover1_points = x, y, z, x, y, z, x, y, z ; its path: where the model's origin goes, its front (+y) leading
+    mover1_roof = 400, 1200, 300 ; a roof to ride: width, length, and its top's height over the points
+    mover1_regen = 1            ; riding it gives a player health and weapons back (as Hong Kong's trains)
     event1 = bomb, x, y, z, 1200 ; a set piece (big destruction): docs/MODDING.md has its lines
 
 Where the game's code has per-level rules that no line above sets (the computer cars' strength, for one), a mod

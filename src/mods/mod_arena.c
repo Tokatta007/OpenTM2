@@ -71,6 +71,7 @@ static struct {
     int loops;                         /* loopN (MaLoop): the highest N */
     MaLoop loop[MOD_ARENA_LOOPS];
     int movers;                        /* moverN (MaMover): the highest N */
+    int mover_roofs;                   /* the movers' roof surfaces after the file's (0: no room) */
     MaMover mover[MOD_ARENA_MOVERS];
     int belts;                         /* beltN (MaBelt) */
     MaBelt belt[MOD_ARENA_BELTS];
@@ -248,6 +249,10 @@ static int read_ini(const char *path)
                 n = numbers(val, v, 3 * MOD_ARENA_MOVER_POINTS);
                 for (int i = 0; i + 2 < n && mo->n < MOD_ARENA_MOVER_POINTS; i += 3, mo->n++)
                     for (int j = 0; j < 3; j++) mo->pt[mo->n][j] = within(v[i + j], -60000, 60000);
+            } else if (!SDL_strcasecmp(end, "_roof") && numbers(val, v, 3) == 3) {
+                mo->roof[0] = within(v[0], 0, 8000), mo->roof[1] = within(v[1], 0, 8000), mo->roof[2] = within(v[2], -8000, 8000);
+            } else if (!SDL_strcasecmp(end, "_regen") && numbers(val, v, 1) == 1) {
+                mo->regen = v[0] != 0;
             } else if (!*end && (n = numbers(val, v, 3)) >= 1) {
                 mo->speed = within(v[0], 0, 20000), mo->damage = n > 1 ? within(v[1], 0, 255) : 0, mo->loop = n > 2 ? v[2] != 0 : 1;
                 if (k + 1 > ma.movers) ma.movers = k + 1;
@@ -387,6 +392,7 @@ int mod_arena_loops(const MaLoop **out)
     *out = ma.loop;
     return ma.loops && mod_arena_on() ? ma.loops : 0;
 }
+int mod_arena_mover_roofs(void) { return mod_arena_on() ? ma.mover_roofs : 0; }
 int mod_arena_movers(const MaMover **out)
 {
     *out = ma.mover;
@@ -537,7 +543,13 @@ void ma_ArenaLoadHolland(CPU *c)
     mem_w32(&M.cpu, SECTION_COUNT, (uint32_t)ma.sections);
     for (uint32_t i = 0; i < GRP_BYTES; i++) mem_w8(&M.cpu, GRP_FILE + i, 0);
     load_file("arena.grp", GRP_FILE, GRP_BYTES);
-    mem_w32(&M.cpu, SURFACE_COUNT, (uint32_t)ma.surfaces);
+    /* (decomp request 141: the movers' roofs are the last surfaces, mover k's at the count - (k + 1)) */
+    ma.mover_roofs = ma.movers;
+    if (ma.surfaces + ma.mover_roofs > mod_arena_surface_limit()) {
+        fprintf(stderr, "mod arena: no room for the movers' roofs (%d surfaces and %d movers, room for %d): no riding\n", ma.surfaces, ma.movers, mod_arena_surface_limit());
+        ma.mover_roofs = 0;
+    }
+    mem_w32(&M.cpu, SURFACE_COUNT, (uint32_t)(ma.surfaces + ma.mover_roofs));
     mem_w32(&M.cpu, SURFACE_EXTRA, (uint32_t)ma.extra);
     /* (decomp request 140: the table's room for 512 in port memory, each section's range 16 bits; the GRP's byte ranges
      * copied to them as the game's GRP loaders do, then arena.ini's sectionN lines over them) */

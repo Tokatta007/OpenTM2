@@ -459,13 +459,22 @@ Older versions of the game leave these lines alone.
 ```
 mover1 = 900, 0, 1                                        ; speed (units a second), damage, 1 a loop (0 back and forth)
 mover1_points = -2000, -4500, 0, 2000, -4500, 0, 2000, 0, 0 ; x, y, z of each point (more mover1_points lines add more)
+mover1_roof = 400, 1200, 300                              ; its roof: width, length, and height over the points
+mover1_regen = 1                                          ; a player riding it regains health and weapons
 ```
 
 - The model is a transform node (type 5) of `arena.dmd` with the id 4120 for mover 1, 4121 for mover 2, and so on; its
   hit boxes move with it. Give it its origin at its bottom middle: a point is where that origin goes.
 - Its front is its +y. It turns toward where it's going, smoothly through corners, and tilts with the slope. A
   back-and-forth mover turns around at each end; a loop runs from the last point back to the first.
-- Up to 64 points a mover. `damage` is for hits (0 to 255), which come with riding on top in a later version.
+- Up to 64 points a mover.
+- **Hits**, as by Hong Kong's trains: a car its hit boxes run into takes `damage` (0 to 255) head on, a third of it from
+  the side, less when glancing, and is pushed away. 0 only pushes. Computer cars take it too.
+- **Riding**: `moverN_roof` is a flat roof cars can drive onto and ride, as on Hong Kong's trains: `width` across,
+  `length` along the path, centered on the path, its top `height` over the points. It turns and tilts with the mover.
+  None: nothing rides it. `moverN_regen = 1` gives a player on the roof health and weapons back, as Hong Kong's trains
+  do; without it, riding gives nothing.
+- Each mover takes one of the arena's 512 surfaces, after its own (`surfaces`).
 
 Older versions of the game leave these lines alone.
 
