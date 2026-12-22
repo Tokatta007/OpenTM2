@@ -63,6 +63,8 @@ static struct {
     int lightning[MOD_ARENA_LIGHTNINGS][4];
     int jumps;                         /* jumpN (MaJump) */
     MaJump jump[MOD_ARENA_JUMPS];
+    int teles;                         /* teleN (MaTele) */
+    MaTele tele[MOD_ARENA_TELES];
     int events;                        /* eventN (MaEvent) */
     MaEvent event[MOD_ARENA_EVENTS];
 } ma;
@@ -191,6 +193,21 @@ static int read_ini(const char *path)
             }
         }
         else if (!SDL_strncasecmp(key, "event", 5) && key[5] >= '1' && key[5] < '1' + MOD_ARENA_EVENTS) read_event(key[5] - '1', key + 6, val);
+        else if (!SDL_strncasecmp(key, "tele", 4) && SDL_strcasestr(key, "_look")) {
+            int k = atoi(key + 4) - 1;
+            if (k >= 0 && k < ma.teles) ma.tele[k].look = SDL_strcasestr(val, "none") == NULL;
+        }
+        else if (!SDL_strncasecmp(key, "tele", 4)) {
+            int k = atoi(key + 4) - 1, v[8] = {0}, n = numbers(val, v, 8);
+            if (k == ma.teles && k < MOD_ARENA_TELES && n >= 7) { /* (1, 2, 3... in order) */
+                MaTele *t = &ma.tele[k];
+                memcpy(t->at, v, sizeof t->at), memcpy(t->to, v + 4, sizeof t->to);
+                t->radius = v[3] < 60 ? 60 : v[3] > 3000 ? 3000 : v[3];
+                t->heading = ((v[7] % 360) + 360) % 360;
+                t->look = 1;
+                ma.teles++;
+            }
+        }
         else if (!SDL_strncasecmp(key, "jump", 4) && SDL_strcasestr(key, "_look")) {
             int k = atoi(key + 4) - 1;
             if (k >= 0 && k < ma.jumps) ma.jump[k].look = SDL_strcasestr(val, "none") == NULL;
@@ -277,6 +294,11 @@ const int32_t *mod_arena_random(int i, uint32_t *mix)
     if (!mod_arena_on() || i < 0 || i >= ma.randoms) return NULL;
     *mix = ma.random_mix[i];
     return ma.random[i];
+}
+int mod_arena_teles(const MaTele **out)
+{
+    *out = ma.tele;
+    return ma.teles && mod_arena_on() ? ma.teles : 0;
 }
 int mod_arena_jumps(const MaJump **out)
 {

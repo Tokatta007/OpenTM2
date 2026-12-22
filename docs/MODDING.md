@@ -353,6 +353,27 @@ jump3 = 0, 1500, 16, 300, speed, 0, 3000                ; x, y, z, width, speed,
 After landing, a computer car drives on from the route point nearest to it, so put route points near the landing place.
 Computer cars drive onto a pad when their route leads over it. Older versions of the game leave these lines alone.
 
+**Floating teleporters** (since v1.1.32): a ball in the air, or on the ground, that sends any car touching it to another
+place, computer cars included. Up to 8, numbered 1, 2, 3... with no number left out. The game draws each in purple light: a
+ball with rings turning around it, and a faint ring on the ground where it lets out. `tele1_look = none` leaves teleporter
+1's look to the arena's own models.
+
+```
+tele1 = 2552, 1700, 150, 250, -1500, -1500, 60, 90   ; x, y, z, radius, then where it lets out: x, y, z, heading
+```
+
+- A car is taken when its middle comes within `radius` units (60 to 3000) of the first place, at any height, so a ball
+  high up is reached from a jump pad or a ramp.
+- It comes out at the second place facing `heading` (degrees as on a compass: 0 faces north, +y; 90 east, +x; 180 south; 270
+  west), with the speed it had. Give the exit's real
+  ground height as its z.
+- A car has to leave every ball before one takes it again, so an exit inside a ball does not send it back and forth. Two
+  teleporters can send cars to each other's places.
+- After a teleport, a computer car drives on from the route point nearest to it, so put route points near the exit.
+  Computer cars use a teleporter when their route leads through its ball.
+
+Older versions of the game leave these lines alone.
+
 **Picture templates:** `mods/arenas/_TEMPLATE/` holds `card_template.png` (a card's stone border, 344 x 260, the inside
 transparent) and `wide_template.png` (the 2:1 pictures' brick frame, 512 x 256, its opening x 15..496, y 8..248
 transparent), with `PICTURES.txt`: the scene goes under them, saved as `card.bmp` / `wide.bmp`. They are cut from the

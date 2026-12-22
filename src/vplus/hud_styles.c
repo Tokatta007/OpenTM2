@@ -1212,6 +1212,75 @@ static void wm_pads(const WmView *v)
     }
 }
 
+/* A mod arena's floating teleporters (mods/teleporters.c), light as the pads: a ball of purple (the game's own teleporters'
+ * color) with three rings turning around it and sparks drawn in to its middle; at the far end a faint ring on the ground,
+ * so a driver sees where it lets out. */
+static void tele_circle(const WmView *v, const double at[3], double r, const double u[3], const double w[3], double wide,
+                        const int c[3], int cuts)
+{
+    for (int i = 0; i < cuts; i++) {
+        const double a0 = i * 6.2831853 / cuts, a1 = (i + 1) * 6.2831853 / cuts;
+        double a[3], b[3];
+        for (int e = 0; e < 3; e++)
+            a[e] = at[e] + r * (cos(a0) * u[e] + sin(a0) * w[e]), b[e] = at[e] + r * (cos(a1) * u[e] + sin(a1) * w[e]);
+        pad_streak(v, a, b, wide, c);
+    }
+}
+static void wm_teles(const WmView *v)
+{
+    double interp_redraw_t(void);
+    const MaTele *p;
+    int n = mod_arena_teles(&p);
+    if (!n) return;
+    const double T = ((double)vp_gv() + (interp_redraw_t() - 1) * 2) / 60; /* seconds */
+    pad_pieces = 600;
+    for (int k = 0; k < n; k++, p++) {
+        if (!p->look) continue;
+        const double r = p->radius;
+        for (int end = 0; end < 2; end++) {
+            const int *at_i = end ? p->to : p->at;
+            const double at[3] = {(double)at_i[0], (double)at_i[1], (double)at_i[2]};
+            const double dx = at[0] + v->eye[0], dy = at[1] + v->eye[1], dz = at[2] + v->eye[2];
+            const double dist = sqrt(dx * dx + dy * dy + dz * dz);
+            if (dist > 9000 + r) continue;
+            const double fade = dist < 5000 ? 1 : 1 - (dist - 5000) / (4000 + r);
+            const int near_by = dist < 3500 + r, cuts = near_by ? 24 : 10;
+            int c[3];
+            if (end) { /* the way out: a ring on the ground, breathing */
+                const double g[3] = {at[0], at[1], at[2] + 5.0}, u[3] = {1, 0, 0}, w[3] = {0, 1, 0};
+                pad_color(c, 170, 80, 255, fade * (0.35 + 0.15 * sin(T * 3)));
+                tele_circle(v, g, r * 0.6, u, w, r * 0.04, c, cuts);
+                continue;
+            }
+            for (int i = 0; i < 3; i++) { /* the rings, each on its own tilted way round */
+                const double tilt = 1.0 + i * 0.55, spin = T * (0.7 + 0.3 * i) + i * 2.1;
+                const double u[3] = {cos(spin), sin(spin), 0};
+                const double w[3] = {-sin(spin) * cos(tilt), cos(spin) * cos(tilt), sin(tilt)};
+                pad_color(c, 180 - 30 * i, 70 + 30 * i, 255, fade * 0.9);
+                tele_circle(v, at, r * (0.95 - 0.07 * i), u, w, r * 0.05, c, cuts);
+            }
+            { /* its middle, a glow */
+                const double u[3] = {1, 0, 0}, w[3] = {0, 0, 1}, u2[3] = {0, 1, 0};
+                pad_color(c, 200, 120, 255, fade * (0.5 + 0.2 * sin(T * 5)));
+                tele_circle(v, at, r * 0.18, u, w, r * 0.12, c, near_by ? 10 : 5);
+                tele_circle(v, at, r * 0.18, u2, w, r * 0.12, c, near_by ? 10 : 5);
+            }
+            for (int i = 0; near_by && i < 24; i++) { /* sparks, drawn in */
+                double f = T * 0.8 + i * 0.7548776662;
+                f -= floor(f);
+                const double th = i * 2.39996, ph = acos(1 - 2 * fmod(i * 0.61803398875, 1.0));
+                const double d[3] = {sin(ph) * cos(th), sin(ph) * sin(th), cos(ph)};
+                const double far = r * 1.3 * (1 - f), near = far - r * 0.25;
+                if (near < r * 0.1) continue;
+                const double a[3] = {at[0] + d[0] * far, at[1] + d[1] * far, at[2] + d[2] * far};
+                const double b[3] = {at[0] + d[0] * near, at[1] + d[1] * near, at[2] + d[2] * near};
+                pad_color(c, 230, 160, 255, fade * (f < 0.2 ? f / 0.2 : 1 - f));
+                pad_streak(v, a, b, r * 0.025, c);
+            }
+        }
+    }
+}
+
 /* four.c, after a view's world is built (renderScene; not a mirror's): the hill's box into its order table */
 float hudlay_wk(void);
 void hudstyle_world_marks(int view, uint32_t rec)
@@ -1223,6 +1292,7 @@ void hudstyle_world_marks(int view, uint32_t rec)
     wm_rec = rec;
     wm_hill(&v, k);
     wm_pads(&v);
+    wm_teles(&v);
     hudstyle_podium(&v);
     wm_rec = 0;
     sq = 1;

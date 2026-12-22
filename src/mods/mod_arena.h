@@ -24,6 +24,14 @@ int mod_arena_jumps(const MaJump **out); /* how many, 0 none */
 void jump_pads_keep(void);
 void jump_pads_round(void);
 void jump_pads_tick(uint32_t rec, int human, int key);
+/* teleN = x, y, z, radius, x, y, z, heading: floating teleporters (teleporters.c): a car touching the ball of `radius` around
+ * the first place comes out at the second, facing `heading` (degrees), its speed kept */
+#define MOD_ARENA_TELES 8
+typedef struct { int at[3], radius, to[3], heading, look; } MaTele;
+int mod_arena_teles(const MaTele **out); /* how many, 0 none */
+void teleporters_keep(void);
+void teleporters_round(void);
+void teleporters_tick(uint32_t rec, int human, int key);
 /* eventN and its lines: set pieces (set_pieces.c) */
 #define MOD_ARENA_EVENTS 4
 enum { MA_EVENT_NONE, MA_EVENT_BREAK, MA_EVENT_BOMB, MA_EVENT_TIME };
