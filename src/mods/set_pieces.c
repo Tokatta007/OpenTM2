@@ -31,7 +31,7 @@ static struct {
     struct { uint8_t state; int32_t t; } ev[MOD_ARENA_EVENTS]; /* 0 waiting, 1 under way, 2 over */
     int32_t clock;                       /* ticks of battle since the arena's loading */
 } sp;
-void set_pieces_keep(void) { killcam_keep(&sp, sizeof sp); }
+void set_pieces_keep(void) { killcam_keep(&sp, sizeof sp); movers_keep(); }
 
 static int debug(void)
 {
@@ -83,13 +83,14 @@ static void part_put(int k, const int16_t r[9], const int32_t at[3])
     for (uint32_t i = 0; i < 9; i++) mem_w16(&M.cpu, sp.part[k] + 4 + 2 * i, (uint16_t)r[i]);
     for (uint32_t i = 0; i < 3; i++) mem_w32(&M.cpu, sp.part[k] + 0x18 + 4 * i, (uint32_t)at[i]);
 }
-void set_pieces_forget(void) { memset(&sp, 0, sizeof sp); } /* arena.dmd is read anew: its nodes come after */
+void set_pieces_forget(void) { memset(&sp, 0, sizeof sp); movers_forget(); } /* arena.dmd is read anew: its nodes come after */
 void set_pieces_reset(void)                                  /* the arena's ground and routes are read anew */
 {
     for (int k = 0; k < PARTS; k++) part_put(k, sp.r[k], sp.at[k]);
     for (int k = 0; k < MODELS; k++) if (sp.model[k]) guest_call(GA(0x80151F14u), sp.model[k], 0, 0, 0); /* animSetStep */
     memset(sp.ev, 0, sizeof sp.ev);
     sp.clock = 0;
+    movers_reset(); /* (movers.c) */
 }
 /* worldLoadObject(id, node, place, parent): the arena's nodes with ids */
 void F_800D1DB0_orig(CPU *c);
@@ -97,6 +98,13 @@ void ma_WorldLoadObject(CPU *c)
 {
     int id = (int)c->r[4];
     uint32_t node = c->r[5];
+    if (id >= 4120 && id < 4120 + MOD_ARENA_MOVERS && mod_arena_on()) { /* a mover's model (movers.c) */
+        if (mem_r8(&M.cpu, node) != 5) { fprintf(stderr, "mod arena: mover %d is a node of type %d, not 5\n", id - 4119, mem_r8(&M.cpu, node)); return; }
+        int32_t place[3];
+        for (uint32_t i = 0; i < 3; i++) place[i] = (int32_t)mem_r32(&M.cpu, c->r[6] + 4 * i);
+        movers_node(id - 4120, node, place, part_fine(node));
+        return;
+    }
     if (id < 4100 || id >= 4120 || !mod_arena_on()) { F_800D1DB0_orig(c); return; }
     int type = mem_r8(&M.cpu, node), k = id - (id < 4110 ? 4100 : 4110);
     if (type != (id < 4110 ? 5 : 9)) { fprintf(stderr, "mod arena: object %d is a node of type %d, not %d\n", id, type, id < 4110 ? 5 : 9); return; }
@@ -254,6 +262,7 @@ static void end(int n, const MaEvent *e)
 }
 void set_pieces_step(void) /* each step of a battle */
 {
+    movers_step(); /* (movers.c) */
     const MaEvent *e;
     int n = mod_arena_events(&e);
     if (!n) return;

@@ -66,6 +66,8 @@ static struct {
     MaJump jump[MOD_ARENA_JUMPS];
     int teles;                         /* teleN (MaTele) */
     MaTele tele[MOD_ARENA_TELES];
+    int movers;                        /* moverN (MaMover): the highest N */
+    MaMover mover[MOD_ARENA_MOVERS];
     int belts;                         /* beltN (MaBelt) */
     MaBelt belt[MOD_ARENA_BELTS];
     int anims;                         /* animN (MaAnim) */
@@ -211,6 +213,20 @@ static int read_ini(const char *path)
                 ma.anims++;
             }
         }
+        else if (!SDL_strncasecmp(key, "mover", 5) && key[5] >= '1' && key[5] <= '9') {
+            char *end;
+            int k = (int)strtol(key + 5, &end, 10) - 1, v[3 * MOD_ARENA_MOVER_POINTS], n;
+            if (k < 0 || k >= MOD_ARENA_MOVERS) continue;
+            MaMover *mo = &ma.mover[k];
+            if (!SDL_strcasecmp(end, "_points")) {
+                n = numbers(val, v, 3 * MOD_ARENA_MOVER_POINTS);
+                for (int i = 0; i + 2 < n && mo->n < MOD_ARENA_MOVER_POINTS; i += 3, mo->n++)
+                    for (int j = 0; j < 3; j++) mo->pt[mo->n][j] = within(v[i + j], -60000, 60000);
+            } else if (!*end && (n = numbers(val, v, 3)) >= 1) {
+                mo->speed = within(v[0], 0, 20000), mo->damage = n > 1 ? within(v[1], 0, 255) : 0, mo->loop = n > 2 ? v[2] != 0 : 1;
+                if (k + 1 > ma.movers) ma.movers = k + 1;
+            }
+        }
         else if (!SDL_strncasecmp(key, "belt", 4) && SDL_strcasestr(key, "_look")) {
             int k = atoi(key + 4) - 1;
             if (k >= 0 && k < ma.belts) ma.belt[k].look = SDL_strcasestr(val, "none") == NULL;
@@ -334,6 +350,11 @@ int mod_arena_anims(const MaAnim **out)
 {
     *out = ma.anim;
     return ma.anims && mod_arena_on() ? ma.anims : 0;
+}
+int mod_arena_movers(const MaMover **out)
+{
+    *out = ma.mover;
+    return ma.movers && mod_arena_on() ? ma.movers : 0;
 }
 int mod_arena_belts(const MaBelt **out)
 {

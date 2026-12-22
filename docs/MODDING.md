@@ -422,6 +422,22 @@ belt1 = 2552, 0, 16, 2000, 300, 270, 600   ; x, y, z (its middle, on the ground)
 
 Older versions of the game leave these lines alone.
 
+**Movers** (since v1.1.32): a model that runs along a path the whole match, as a train or a ride. Up to 16, numbered
+1, 2, 3....
+
+```
+mover1 = 900, 0, 1                                        ; speed (units a second), damage, 1 a loop (0 back and forth)
+mover1_points = -2000, -4500, 0, 2000, -4500, 0, 2000, 0, 0 ; x, y, z of each point (more mover1_points lines add more)
+```
+
+- The model is a transform node (type 5) of `arena.dmd` with the id 4120 for mover 1, 4121 for mover 2, and so on; its
+  hit boxes move with it. Give it its origin at its bottom middle: a point is where that origin goes.
+- Its front is its +y. It turns toward where it's going, smoothly through corners, and tilts with the slope. A
+  back-and-forth mover turns around at each end; a loop runs from the last point back to the first.
+- Up to 64 points a mover. `damage` is for hits (0 to 255), which come with riding on top in a later version.
+
+Older versions of the game leave these lines alone.
+
 **Moving pictures** (since v1.1.32): screens, signs, water, or lights whose picture changes as the match runs, as in
 Twisted Metal III and 4. The frames are in the arena's `anim.tms`, a texture file in the game's format (as `arena.tms`),
 at most 8 MB and 1024 frames. Each frame is a TIM at the VRAM place of the `arena.tms` picture it stands in for: the

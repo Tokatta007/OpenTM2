@@ -48,6 +48,17 @@ typedef struct { int first, count, fps; } MaAnim;
 int mod_arena_anims(const MaAnim **out); /* how many, 0 none */
 void mod_anims_frame(void);
 void mod_anims_round(void);
+/* moverN = speed (units a second), damage, loop (1 a loop, 0 back and forth) and moverN_points = x, y, z, ... (more lines
+ * add more): a model (arena.dmd's transform node 4120 + N - 1) running along the points (movers.c) */
+#define MOD_ARENA_MOVERS 16
+#define MOD_ARENA_MOVER_POINTS 64
+typedef struct { int speed, damage, loop, n; int32_t pt[MOD_ARENA_MOVER_POINTS][3]; } MaMover;
+int mod_arena_movers(const MaMover **out); /* how many (the highest N with a line), 0 none */
+void movers_keep(void);
+void movers_forget(void);
+void movers_reset(void);
+void movers_step(void);
+void movers_node(int k, uint32_t node, const int32_t place[3], int fine);
 /* eventN and its lines: set pieces (set_pieces.c) */
 #define MOD_ARENA_EVENTS 4
 enum { MA_EVENT_NONE, MA_EVENT_BREAK, MA_EVENT_BOMB, MA_EVENT_TIME };
