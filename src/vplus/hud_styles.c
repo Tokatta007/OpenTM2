@@ -436,7 +436,8 @@ static int sup_pics_ready(void)
 #define SUP_DARK(i) (im.px[3 * (i)] + im.px[3 * (i) + 1] + im.px[3 * (i) + 2] <= 24)
                 for (int y = 0; y < h; y++)
                     for (int x = 0; x < w; x++)
-                        if ((x == 0 || y == 0 || x == w - 1 || y == h - 1) && SUP_DARK(y * w + x) && !clear[y * w + x])
+                        if ((part == SUP_LABEL || x == 0 || y == 0 || x == w - 1 || y == h - 1) && SUP_DARK(y * w + x) && !clear[y * w + x])
+                            /* (a label: all its black, the holes of its letters too, as the game's names in the list) */
                             clear[y * w + x] = 1, todo[n++] = y * w + x;
                 while (n) {
                     int i = todo[--n], x = i % w, y = i / w;
@@ -735,7 +736,7 @@ enum { BAY_SUPER = 100 };
 static void bay_icon(uint32_t hud, int e, int cx, int cy, float s, int semi)
 {
     if (e < BAY_SUPER) icon(hud, e, cx, cy, s, semi);
-    else super_icon(hud, e - BAY_SUPER, cx, cy, (int)(28 * s), semi);
+    else super_icon(hud, e - BAY_SUPER, cx, cy, (int)(34 * s), semi); /* (his pictures have more room round them than the game's) */
 }
 static void bay_name(uint32_t hud, int e, int cx, int cy, float s)
 {

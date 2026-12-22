@@ -1892,9 +1892,9 @@ static void log_game_type(const char *who, const GameType *gt)
     fputs("\n", stderr);
 }
 /* the super weapons' rarity: the chance that a weapon's spot comes up as one */
-enum { RARITY_STEPS = 9 };
-static const int rarity_steps[RARITY_STEPS] = {0, 5, 10, 15, 20, 25, 35, 50, 100};
-static const char *const rarity_values[RARITY_STEPS] = {"RANDOM SPOTS ONLY", "5%", "10%", "15%", "20%", "25%", "35%", "50%", "100%"};
+enum { RARITY_STEPS = 11 }; /* the super weapon chance: 0..100% in tens (the user's 2026-12-21) */
+static const int rarity_steps[RARITY_STEPS] = {0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
+static const char *const rarity_values[RARITY_STEPS] = {"0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"};
 /* seconds for the timed rows (index 0: off) */
 static const int secs_steps[8] = {0, 5, 10, 15, 20, 30, 45, 60};
 static const char *const secs_values[9] = {"OFF", "5 SECONDS", "10 SECONDS", "15 SECONDS", "20 SECONDS", "30 SECONDS",
@@ -1943,7 +1943,7 @@ static int get_gt_flag(int a)
            : a == GT_TEAM_LIVES ? edit_gt.team_lives
            : a == GT_MINES ? edit_gt.mines
            : a == GT_SUPER ? edit_gt.super_weapons
-           : a == GT_SUPER_RARITY ? step_of(rarity_steps, RARITY_STEPS, edit_gt.super_rarity)
+           : a == GT_SUPER_RARITY ? (edit_gt.super_rarity < 0 ? 0 : edit_gt.super_rarity > 100 ? 10 : (edit_gt.super_rarity + 5) / 10)
            : a == GT_JUGG_HEALTH ? step_of(pct_steps, PCT_STEPS, edit_gt.jugg_health)
            : a == GT_JUGG_HEAL ? edit_gt.jugg_full_heal
            : a == GT_JUGG_WEAPON ? step_of(pct_steps, PCT_STEPS, edit_gt.jugg_weapon)
@@ -2459,7 +2459,7 @@ static void build_battle(PageId page)
         int no_super = edit_gt.mode == MODE_GUN_GAME || (edit_gt.roulette && !edit_gt.roulette_add);
         add_choice("Super weapons", "On: some weapon pickups give Homing Napalm, Mega Guns, or Dark Cone.",
                    get_gt_flag, set_gt_flag, GT_SUPER, onoff_values, 2)->locked = no_super;
-        add_choice("Super weapon rarity", "How often a weapon pickup comes up as a super weapon instead.", get_gt_flag, set_gt_flag,
+        add_choice("Super weapon chance", "The chance a weapon pickup comes up as a super weapon instead, each time it appears.", get_gt_flag, set_gt_flag,
                    GT_SUPER_RARITY, rarity_values, RARITY_STEPS)->locked = no_super || !edit_gt.super_weapons;
         }
         int same_ammo = !memcmp(edit_gt.ammo, d.ammo, sizeof d.ammo);
