@@ -170,5 +170,6 @@
   "800FC5C4": "wrap:vp_HudRadarInit",
   "800FD00C": "wrap:vp_HudRadarArrowsLoad",
   "80109D58": "wrap:vp_WeaponDropsUpdate",
+  "800D8230": "wrap:vp_StreaksDraw",
   "8010A7A0": "wrap:vp_WeaponFlameUpdate"
 }

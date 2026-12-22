@@ -581,10 +581,94 @@ static int super_list(int player) /* this view has the TM2 List: rows under it *
 {
     return !hudstyle() && mem_r8(&M.cpu, GA(0x80180A70u) + (uint32_t)(player & 3)) != 0;
 }
-int hudstyle_super_rows(int player) /* hud_layout.c: the list raised by this many rows */
+int hudstyle_super_rows(int player) /* hud_layout.c: the list raised by this many rows (none: it scrolls instead) */
 {
-    if (!vp_super_on() || player < 0 || player > 3 || !super_list(player)) return 0;
-    return super_kinds((int16_t)mem_r16(&M.cpu, VIEW_REC(player)));
+    (void)player;
+    return 0;
+}
+/* The TM2 List with super weapons (the user's 2026-12-21): Homing Napalm and Dark Cone are rows after the game's (its
+ * places, empty ones kept), in the box as tall as ever: it scrolls to show the chosen one (hud_layout.c moves the
+ * game's names and counts up; small arrows say more is above or below). Drawing only: each view's own scroll. */
+static int list_scroll[4];
+static int list_count(uint32_t hud)
+{
+    int n = (int16_t)mem_r16(&M.cpu, hud + 0xFC);
+    return n >= 1 && n <= 10 ? n : 8;
+}
+static int list_total(int player, int *chosen) /* rows: the game's, then the super weapons held; *chosen the chosen row */
+{
+    uint32_t rec = VIEW_REC(player);
+    int h = (int16_t)mem_r16(&M.cpu, rec), sup = super_selected(h), total = list_count(RB_hudPlayerRecords + HUD_RECORD * (uint32_t)player);
+    *chosen = (int8_t)mem_r8(&M.cpu, rec + 0x7D5);
+    static const int sk[2] = {SUPER_NAPALM, SUPER_CONES};
+    for (int i = 0; i < 2; i++)
+        if (super_held(h, sk[i]) > 0) {
+            if (sk[i] == sup) *chosen = total;
+            total++;
+        }
+    return total;
+}
+int hudstyle_list_scroll(int player) /* hud_layout.c: the rows scrolled off the top */
+{
+    if (player < 0 || player > 3 || hudstyle() || !vp_super_on() || !super_list(player) || vp_watch_hud(player)) return 0;
+    int chosen, total = list_total(player, &chosen), count = list_count(RB_hudPlayerRecords + HUD_RECORD * (uint32_t)player);
+    int up = list_scroll[player];
+    if (chosen >= 0 && chosen < up) up = chosen;
+    if (chosen >= up + count) up = chosen - count + 1;
+    if (up > total - count) up = total - count;
+    if (up < 0) up = 0;
+    return list_scroll[player] = up;
+}
+static void arrow(int x, int y, int dir) /* a small green triangle, its tip at (x, y), pointing up (-1) or down (1) */
+{
+    uint32_t p = node(4);
+    if (!p) return;
+    mem_w32(&M.cpu, p, (0x20u << 24) | 0x0A8C00u);
+    mem_w32(&M.cpu, p + 4, xy(x, y));
+    mem_w32(&M.cpu, p + 8, xy(x - 3, y - 3 * dir));
+    mem_w32(&M.cpu, p + 12, xy(x + 3, y - 3 * dir));
+}
+static void list_super_rows(int player) /* in the game's HUD coordinates, as its rows (hud_main: names at 288, 163 + 8 a
+                                         * row, counts at 276 and 272 for tens, the box at 273, 160; his labels,
+                                         * 32 wide, 3 further left to stay in the box) */
+{
+    uint32_t rec = VIEW_REC(player), hud = RB_hudPlayerRecords + HUD_RECORD * (uint32_t)player;
+    int h = (int16_t)mem_r16(&M.cpu, rec), sup = super_selected(h), chosen, total = list_total(player, &chosen);
+    int count = list_count(hud), up = hudstyle_list_scroll(player);
+    int mx = (int16_t)mem_r16(&M.cpu, hud + 0x588 + 8), my = (int16_t)mem_r16(&M.cpu, hud + 0x588 + 10);
+    hudlay_force(-1);
+    hudstyle_raw = 0;
+    begin();
+    static const int sk[2] = {SUPER_NAPALM, SUPER_CONES};
+    for (int i = 0, row = count - up; i < 2; i++) {
+        if (super_held(h, sk[i]) <= 0) continue;
+        if (row >= 0 && row < count) {
+            uint32_t rgb = sk[i] == sup ? 0x0A8C00u : 0; /* (the game's: green chosen, else black) */
+            int wh[2], uv[4], y = my + 3 + 8 * row;
+            uint32_t tp;
+            if (hudstyle_super_pic(sk[i], SUP_LABEL, &tp, uv, wh)) sup_pic(sk[i], SUP_LABEL, mx + 12 + wh[0] / 2, y + wh[1] / 2, wh[0], wh[1], rgb, 0);
+            int n = super_held(h, sk[i]);
+            n = n > 99 ? 99 : n;
+            for (int d = n >= 10 ? 0 : 1; d < 2; d++) { /* the game's digits (the record's font) */
+                int dig = d ? n % 10 : n / 10, x = d ? mx + 3 : mx - 1;
+                uint32_t g = hud + 0x620 + 8u * (uint32_t)dig;
+                int gu = mem_r8(&M.cpu, g), gv = mem_r8(&M.cpu, g + 1), gw = mem_r8(&M.cpu, g + 2), gh = mem_r8(&M.cpu, g + 3);
+                mode(0, mem_r16(&M.cpu, g + 4));
+                uint32_t p = node(4);
+                if (!p) break;
+                mem_w32(&M.cpu, p, (0x64u << 24) | rgb);
+                mem_w32(&M.cpu, p + 4, xy(x, y - 1));
+                mem_w32(&M.cpu, p + 8, (uint32_t)mem_r16(&M.cpu, g + 6) << 16 | (uint32_t)(gv << 8 | gu));
+                mem_w32(&M.cpu, p + 12, (uint32_t)gh << 16 | (uint32_t)gw);
+            }
+        }
+        row++;
+    }
+    mode(0, 0);
+    if (up > 0) arrow(mx + 11, my + 1, -1); /* (between the counts and the names) */
+    if (total - up > count) arrow(mx + 11, my + 8 * count + 1, 1);
+    guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0); /* (through the layout) */
+    (void)chosen;
 }
 int hudlay_br_block(int p, float b[4], float *scale); /* hud_layout.c */
 void hudstyle_super(int player, int vw, int vh)
@@ -593,6 +677,7 @@ void hudstyle_super(int player, int vw, int vh)
     uint32_t rec = VIEW_REC(player), hud = RB_hudPlayerRecords + HUD_RECORD * (uint32_t)player;
     int h = (int16_t)mem_r16(&M.cpu, rec), chosen = super_selected(h);
     if (!super_kinds(h)) return;
+    if (super_list(player)) list_super_rows(player);
     hudstyle_raw = 1;
     float wk = hudlay_wk(), b[4], s = 1;
     sq = 1 / wk;
@@ -602,46 +687,27 @@ void hudstyle_super(int player, int vw, int vh)
     mode(0, 0);
     static const int order[SUPER_COUNT] = {SUPER_NAPALM, SUPER_CONES, SUPER_GUNS};
     int num[SUPER_COUNT][3], nn = 0; /* the counts, after the pictures: value, x, y */
-    if (super_list(player)) {
-        if (seen) {
-            int x0 = (int)(b[2] * wk + 0.5f), x1 = (int)(b[3] * wk + 0.5f), rh = (int)(SUPER_ROW * s + 0.5f), y = (int)(b[1] + 0.5f) + 1;
-            for (int i = 0; i < SUPER_COUNT; i++) {
-                int k = order[i];
-                if (super_held(h, k) <= 0) continue;
-                int lwh[2], luv[4];
-                uint32_t ltp;
-                if (hudstyle_super_pic(k, SUP_LABEL, &ltp, luv, lwh)) { /* its label, as the list's names: green when chosen */
-                    rect(x0, y, x1 - x0, rh - 1, 0, 0, 0, 1);
-                    int lh = (int)(8 * s + 0.5f) < rh - 2 ? (int)(8 * s + 0.5f) : rh - 2; /* (the game's names: 8 tall) */
-                    sup_pic(k, SUP_LABEL, x0 + (x1 - x0) * 5 / 8, y + (rh - 1) / 2, lh * lwh[0] / lwh[1], lh, k == chosen ? 0x0A8C00u : 0x808080u, 0);
-                } else {
-                    rect(x0, y, x1 - x0, rh - 1, k == chosen ? 0 : 0, k == chosen ? 140 : 0, k == chosen ? 10 : 0, k != chosen);
-                    super_icon(hud, k, x0 + (x1 - x0) * 2 / 3, y + (rh - 1) / 2, rh, 0);
-                }
-                num[nn][0] = super_held(h, k), num[nn][1] = x0 + (x1 - x0) / 4, num[nn][2] = y + rh / 2, nn++;
-                y += rh;
-            }
-        }
-    } else { /* the machine guns' shots, small, over the block in the corner (the napalm and the cones are in the bay) */
+    { /* the machine guns' shots, small, over the block in the corner (the napalm and the cones are in the bay, or the
+       * TM2 List's rows: list_super_rows) */
         int right = hudstyle() ? box_right[player] : seen ? (int)(b[3] * wk) : vw - 4;
         int top = hudstyle() ? box_top[player] : seen ? (int)b[0] : vh - 66;
         if (hudstyle()) s = vh <= 120 && vw <= (int)(170 * wk) ? 0.6f : 0.9f; /* (a quarter: smaller) */
         int ih = (int)(13 * s), cell = (int)(30 * s), x = right, cy = top - ih / 2 - 3;
         for (int i = SUPER_COUNT - 1; i >= 0; i--) {
             int k = order[i];
-            if (super_held(h, k) <= 0 || k == chosen || (k != SUPER_GUNS && (hudstyle() || seen))) continue;
+            if (super_held(h, k) <= 0 || k == chosen || (k != SUPER_GUNS && (hudstyle() || seen || super_list(player)))) continue;
             x -= cell;
             super_icon(hud, k, x + ih / 2 + 1, cy, ih, 0);
             num[nn][0] = super_held(h, k), num[nn][1] = x + ih + (cell - ih) / 2, num[nn][2] = cy, nn++;
         }
-        if (!hudstyle() && chosen >= 0 && seen) { /* TM2 Icon: the chosen one where the game has its weapon's icon, under the energy */
+        if (!hudstyle() && chosen >= 0 && seen && !super_list(player)) { /* TM2 Icon: the chosen one where the game has its weapon's icon, under the energy */
             int mid = (int)((b[2] + b[3]) / 2 * wk), y = (int)(b[1] + 16 * s);
             super_icon(hud, chosen, mid + (int)(8 * s), y, (int)(24 * s), 0);
             num[nn][0] = super_held(h, chosen), num[nn][1] = (int)(b[2] * wk + 6 * s), num[nn][2] = y, nn++;
         }
     }
     guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
-    float k = s * (super_list(player) ? 0.65f : 0.8f); /* (number(): its letters' middle is 10 k over the y given plus 5) */
+    float k = s * 0.8f; /* (number(): its letters' middle is 10 k over the y given plus 5) */
     for (int i = 0; i < nn; i++) number(num[i][0], num[i][1], num[i][2] - 5 + (int)lrintf(10 * k), k);
     hudlay_force(-1);
     sq = 1;

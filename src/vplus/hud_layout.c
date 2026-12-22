@@ -593,6 +593,16 @@ static void prim_placed(uint32_t p, int words, uint32_t *e1)
     if (!hudstyle() && settings_video.hud_turbo_bar && hud_rec && off < 1900u && off >= 0x6B8 && off < 0x70C) return; /* the bar instead */
     if (hud_rec && off < 1900u && settings_video.hud_no_energy && off >= 0xB4 && off < 0xFC) return; /* the energy bar and its back */
     if (words > 16) return; /* a long poly-line: not in a HUD */
+    if (hud_rec && off < 1900u && cmd >= 0x64 && cmd < 0x68 && ((off >= 0x100 && off < 0x100 + 0x14 * 10) || (off >= 0x380 && off < 0x380 + 0x28 * 10))) {
+        /* the TM2 List's names and counts, scrolled when super weapons make it longer than its box (hud_styles.c) */
+        int hudstyle_list_scroll(int player), up = hudstyle_list_scroll(cur_player());
+        if (up) {
+            int slot = off < 0x380 ? (int)(off - 0x100) / 0x14 : (int)(off - 0x380) / 0x28;
+            if (slot < up) return; /* (scrolled off its top) */
+            int y = (int16_t)(out_words[1] >> 16) - 8 * up;
+            out_words[1] = (out_words[1] & 0xFFFFu) | (uint32_t)(uint16_t)y << 16;
+        }
+    }
     if (cmd == 0xE1) *e1 = out_words[0];
     int vert[4], nv = 0;
     if (cmd >= 0x20 && cmd < 0x40) {
