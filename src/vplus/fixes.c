@@ -3389,6 +3389,24 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
         mem_w32(&M.cpu, rec + 0x1F0, (uint32_t)(max_hp * hurt_pct / 100));
         fprintf(stderr, "test: human %d's health %d%% (round frame %d)\n", hurt_h + 1, hurt_pct, vp_round_frames());
     }
+    static int blast[3] = {-2}; /* tests: TM2PC_TEST_BLAST=frame,k[;frame,k...]: computer car k (-n: player n) killed by a heavy hit then
+                                 * (carApplyDamage, weapon type 1, 1000), so it breaks up as a missile's kill does */
+    static char blast_list[256];
+    if (blast[0] == -2) {
+        blast[0] = -1;
+        if (getenv("TM2PC_TEST_BLAST")) snprintf(blast_list, sizeof blast_list, "%s", getenv("TM2PC_TEST_BLAST"));
+    }
+    for (const char *p = blast_list; *p; ) {
+        int at = -1, k = -1;
+        if (sscanf(p, "%d,%d", &at, &k) == 2 && at == vp_round_frames() && k >= -CARS_HUMANS_MAX && k < cars_ai_max()) {
+            guest_call5(GA(0x800E5628u), (uint32_t)(k >= 0 ? 50 + k : -k), 1000, 0, 1, (uint32_t)-1); /* carApplyDamage: id 50 + k, a player's its number */
+            fprintf(stderr, "test: %s %d blasted (round frame %d, VBlank %llu)\n", k >= 0 ? "computer car" : "player", k >= 0 ? k : -k, at,
+                    (unsigned long long)vp_gv());
+        }
+        p = strchr(p, ';');
+        if (!p) break;
+        p++;
+    }
     static int flashed;
     if (!flashed && getenv("TM2PC_TEST_FLASH") && vp_gv() >= (getenv("TM2PC_TEST_FLASH_AT") ? strtoull(getenv("TM2PC_TEST_FLASH_AT"), 0, 10) : 2000)) { /* tests: a port message at VBlank 2000 */
         flashed = 1;
