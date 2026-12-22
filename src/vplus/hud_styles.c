@@ -1135,24 +1135,48 @@ static void wm_pads(const WmView *v)
         const double fade = dist < 5000 ? 1 : 1 - (dist - 5000) / (4000 + half);
         const int near_by = dist < 3500 + half;
         int c[3];
-        if (p->push == 2) { /* a speed pad: arrows running along the ground its way, orange (the jump pads are green and blue) */
+        if (p->push == 2) { /* a speed pad: an orange plate on the ground, arrows floating over it pointing its way (the jump
+                             * pads are green and blue) */
             const double len = sqrt((double)p->to[0] * p->to[0] + (double)p->to[1] * p->to[1]) + 1, ux = p->to[0] / len, uy = p->to[1] / len;
-            const int arrows = near_by ? 3 : 2;
-            for (int i = 0; i < arrows; i++) {
-                double f = T * 1.1 + (double)i / arrows;
-                f -= floor(f);
-                const double at = half * (2.1 * f - 0.9), back = half * 0.5, side = half * 0.6;
-                pad_color(c, 255, 140, 30, fade * 1.3 * (f < 0.2 ? f / 0.2 : f > 0.75 ? (1 - f) / 0.25 : 1));
-                const double tip[3] = {p->at[0] + ux * at, p->at[1] + uy * at, p->at[2] + 6.0};
-                for (int s = -1; s <= 1; s += 2) {
-                    const double end[3] = {tip[0] - ux * back - uy * side * s, tip[1] - uy * back + ux * side * s, tip[2]};
-                    const double mid[3] = {(tip[0] + end[0]) / 2, (tip[1] + end[1]) / 2, tip[2]};
-                    pad_streak(v, tip, mid, half * 0.07, c), pad_streak(v, mid, end, half * 0.07, c);
-                }
+            { /* the plate, flat on the ground (in quarters: none too big for its depth) */
+                pad_color(c, 255, 110, 20, fade * 0.35);
+                for (int qx = 0; qx < 2; qx++)
+                    for (int qy = 0; qy < 2; qy++) {
+                        const double x0 = p->at[0] - half + half * qx, y0 = p->at[1] - half + half * qy;
+                        const double cx4[4] = {x0, x0 + half, x0, x0 + half}, cy4[4] = {y0 + half, y0 + half, y0, y0};
+                        float sx[4], sy[4], sw[4];
+                        double deep = 0;
+                        int ok = 1;
+                        for (int i = 0; i < 4 && ok; i++) {
+                            double X, Y, D;
+                            ok = wm_project(v, cx4[i], cy4[i], p->at[2] + 4.0, &X, &Y, &D);
+                            sx[i] = (float)X, sy[i] = (float)Y, sw[i] = (float)D;
+                            if (D > deep) deep = D;
+                        }
+                        if (!ok) continue;
+                        wm_otz = wm_otz_of(deep);
+                        pad_glow(sx, sy, sw, c);
+                    }
             }
             const double edge[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 5.0};
-            pad_color(c, 255, 120, 20, fade * 0.6);
-            pad_ring(v, edge, half, half * 0.05, c, near_by ? 4 : 1);
+            pad_color(c, 255, 130, 30, fade * 0.8);
+            pad_ring(v, edge, half, half * 0.06, c, near_by ? 4 : 1);
+            /* the arrows' wings: across the pad's way as the camera sees it (the way crossed with the look at the pad), so each
+             * reads as an arrow from any side; looking along the way, up and down */
+            double wx = uy * dz, wy = -ux * dz, wz = ux * dy - uy * dx; /* (the way x the look: dx, dy, dz, the pad less the eye) */
+            double wl = sqrt(wx * wx + wy * wy + wz * wz);
+            if (wl < 1e-6 * (dist + 1)) wx = 0, wy = 0, wz = 1, wl = 1;
+            wx /= wl, wy /= wl, wz /= wl;
+            for (int i = 0; i < 2; i++) { /* the arrows, one behind the other, bobbing */
+                const double bob = 10 * sin(T * 4 + i * 1.6), up = p->at[2] + (half < 160 ? half * 0.6 : 95) + bob;
+                const double at = half * (0.4 - 0.6 * i) + half * 0.12 * sin(T * 3), back = half * 0.4, side = half * 0.45;
+                pad_color(c, 255, 160, 40, fade * (1.2 - 0.3 * i));
+                const double tip[3] = {p->at[0] + ux * at, p->at[1] + uy * at, up};
+                for (int s2 = -1; s2 <= 1; s2 += 2) {
+                    const double end[3] = {tip[0] - ux * back + wx * side * s2, tip[1] - uy * back + wy * side * s2, up + wz * side * s2};
+                    pad_streak(v, tip, end, half * 0.14 < 8 ? 8 : half * 0.14, c);
+                }
+            }
             continue;
         }
         if (!p->push) {

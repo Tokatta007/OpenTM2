@@ -331,7 +331,7 @@ arena with a `lightningN` line. Older versions of the game leave these lines alo
 the ground, computer cars included. Up to
 16, numbered 1, 2, 3... with no number left out. Each is a square `width` units across. The game draws it in light: green
 rings on the ground for the gentle kind, a blue tunnel of wind blowing the way it throws for the strong kind,
-and orange arrows running along the ground for a speed pad.
+and for a speed pad an orange plate with arrows floating over it, pointing its way.
 `jump1_look = none` leaves pad 1's look to the arena's own ground or models. There are three kinds:
 
 ```
