@@ -478,6 +478,35 @@ mover1_regen = 1                                          ; a player riding it r
 
 Older versions of the game leave these lines alone.
 
+**Cranes** (since v1.1.32): a magnet crane, as in Twisted Metal 4's Construction Yard. A player who parks in its cab
+spot works it from up by its jib, and can pick up other cars, carry them, and drop them. Up to 4, numbered 1, 2, 3, 4.
+
+```
+crane1 = 0, -1800, 0, 900, 200, 1400, 90 ; its pivot (x, y, z: the tower's foot), the jib's height over it, how near and
+                                          ; far the magnet runs out along the jib, where the jib points at the start
+                                          ; (compass degrees: 0 = +y, 90 = +x)
+crane1_spot = -600, -1800, 0, 200         ; the cab: x, y, z and how far from it a car may park (40 to 2,000)
+crane1_magnet = 160, 20, 8                ; how near the magnet's middle a car must be, the damage a dropped car takes
+                                          ; when it lands, and the most seconds the magnet holds a car (1 to 60)
+```
+
+- **Taking it**: a player's car stopped in the spot for half a second has the crane. It stays parked there (and can be
+  shot); a wreck, or a car pushed off the spot, leaves it. Turbo leaves the crane; the car has to drive out of the
+  spot before it can take it again. One driver at a time. Computer cars don't work cranes.
+- **Working it**: steering turns the crane, accelerate (or Up) runs the magnet out along the jib, brake (or Down) brings
+  it in. Fire (either fire button) lowers the magnet: it takes the first car it comes down on and lifts it. Fire again
+  drops the car; the magnet also lets go after its most seconds. A dropped car that falls 300 or more takes the damage
+  when it lands, as the driver's hit (a kill is theirs). The driver's camera looks down from behind the jib.
+- Without `crane1_magnet`: 160, 20, and 8. The magnet goes no lower than 40 over the pivot's height: put the pivot on
+  the ground.
+- **The model**: two transform nodes (type 5) of `arena.dmd`, both optional: the id 4140 is crane 1's jib (it turns
+  about the pivot's up axis), 4141 its magnet (put where the magnet is, turned with the jib; it doesn't block cars).
+  Crane 2's are 4142 and 4143, and so on. Model the jib as it points at the start heading. The game draws the cable from
+  the jib's tip to the magnet, a round magnet when the model has none, and the cab spot as a yellow ring while the
+  crane is free.
+
+Older versions of the game leave these lines alone.
+
 **Moving pictures** (since v1.1.32): screens, signs, water, or lights whose picture changes as the match runs, as in
 Twisted Metal III and 4. The frames are in the arena's `anim.tms`, a texture file in the game's format (as `arena.tms`),
 at most 8 MB and 1024 frames. Each frame is a TIM at the VRAM place of the `arena.tms` picture it stands in for: the

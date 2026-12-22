@@ -1704,6 +1704,7 @@ void vp_battle_round(void)
     super_round(); /* (vplus/super_weapons.c) */
     jump_pads_round(); /* (mods/jump_pads.c) */
     teleporters_round(); /* (mods/teleporters.c) */
+    crane_round(); /* (mods/crane.c) */
     conveyors_round(); /* (mods/conveyors.c) */
     mod_anims_round(); /* (mods/anims.c) */
     hud_round();
@@ -2196,7 +2197,8 @@ void vp_HumanCarTick(CPU *c)
 {
     uint32_t rec = c->r[4];
     int32_t before = (int32_t)mem_r32(c, rec + 0x1F0u);
-    jump_pads_tick(rec, 1, (int)((rec - HUMAN_REC(0)) / HUMAN_REC_SIZE)); /* (a mod arena's) */
+    crane_tick(rec, 1, (int)((rec - HUMAN_REC(0)) / HUMAN_REC_SIZE)); /* (a mod arena's) */
+    jump_pads_tick(rec, 1, (int)((rec - HUMAN_REC(0)) / HUMAN_REC_SIZE));
     teleporters_tick(rec, 1, (int)((rec - HUMAN_REC(0)) / HUMAN_REC_SIZE));
     conveyors_tick(rec, 1, (int)((rec - HUMAN_REC(0)) / HUMAN_REC_SIZE));
     F_800DC88C_orig(c);
@@ -2219,6 +2221,7 @@ void vp_AiCarDrive(CPU *c)
 {
     uint32_t rec = c->r[4];
     int32_t before = (int32_t)mem_r32(c, rec + 0x5A0u);
+    crane_tick(rec, 0, CARS_HUMANS_MAX + (int)((rec - AI_REC(0)) / AI_REC_SIZE));
     jump_pads_tick(rec, 0, CARS_HUMANS_MAX + (int)((rec - AI_REC(0)) / AI_REC_SIZE));
     teleporters_tick(rec, 0, CARS_HUMANS_MAX + (int)((rec - AI_REC(0)) / AI_REC_SIZE));
     conveyors_tick(rec, 0, CARS_HUMANS_MAX + (int)((rec - AI_REC(0)) / AI_REC_SIZE));
@@ -5798,6 +5801,7 @@ uint16_t input_player_bits(int p); /* runtime/input.c: players 3-4's buttons (se
 void vp_MoveCodes(CPU *c)
 {
     uint32_t rec = c->r[4];
+    if (crane_driver(rec) >= 0) return; /* (a crane's driver: the D-pad works the crane, mods/crane.c) */
     int who = (int16_t)mem_r16(c, rec);
     extern int vp_msg_player;
     int humans_on(void), humans_slot(int h); uint16_t humans_easy(int h), humans_held(int h); /* vplus/humans.c */

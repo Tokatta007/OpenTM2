@@ -75,6 +75,25 @@ void movers_forget(void);
 void movers_reset(void);
 void movers_step(void);
 void movers_node(int k, uint32_t node, const int32_t place[3], int fine);
+/* craneN = x, y, z, height, reach_min, reach_max[, heading]: a magnet crane (crane.c): its pivot (the tower's foot, on the
+ * ground), the jib's height over it, how near and far the magnet runs out along it, where it points at the start
+ * (compass degrees, 0 = +y); craneN_spot = x, y, z, radius: its cab, a player parks there to work it;
+ * craneN_magnet = pull, damage, hold: how near a car's middle must be (default 160), what a dropped car takes when it
+ * lands (default 20), the most seconds it holds one (default 8). Models: arena.dmd's nodes 4140 + 2 (N - 1) (the jib)
+ * and 4141 + 2 (N - 1) (the magnet) */
+#define MOD_ARENA_CRANES 4
+typedef struct { int at[3], height, reach[2], heading, spot[4], pull, damage, hold, magnet; } MaCrane;
+int mod_arena_cranes(const MaCrane **out); /* how many (the highest N with a line), 0 none */
+void crane_node(int k, int j, uint32_t node, const int32_t place[3], int fine);
+void crane_step(void);
+void crane_round(void);
+void crane_forget(void);
+void crane_keep(void);
+void crane_input(uint32_t rec);
+void crane_tick(uint32_t rec, int human, int key);
+int crane_driver(uint32_t rec);
+int crane_eye(uint32_t rec, int32_t eye[3], int16_t rot[3]);
+int crane_draw(int k, int32_t mag[3], int32_t tip[3], int *yaw, int *driver, int *has_magnet); /* (has_magnet: 1 the model's, +2 holding a car) */
 /* eventN and its lines: set pieces (set_pieces.c) */
 #define MOD_ARENA_EVENTS 4
 enum { MA_EVENT_NONE, MA_EVENT_BREAK, MA_EVENT_BOMB, MA_EVENT_TIME };

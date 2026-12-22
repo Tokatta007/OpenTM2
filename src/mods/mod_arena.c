@@ -73,6 +73,8 @@ static struct {
     int movers;                        /* moverN (MaMover): the highest N */
     int mover_roofs;                   /* the movers' roof surfaces after the file's (0: no room) */
     MaMover mover[MOD_ARENA_MOVERS];
+    int cranes;                        /* craneN (MaCrane): the highest N */
+    MaCrane crane[MOD_ARENA_CRANES];
     int belts;                         /* beltN (MaBelt) */
     MaBelt belt[MOD_ARENA_BELTS];
     int anims;                         /* animN (MaAnim) */
@@ -258,6 +260,26 @@ static int read_ini(const char *path)
                 if (k + 1 > ma.movers) ma.movers = k + 1;
             }
         }
+        else if (!SDL_strncasecmp(key, "crane", 5) && key[5] >= '1' && key[5] <= '9') {
+            char *end;
+            int k = (int)strtol(key + 5, &end, 10) - 1, v[7], n;
+            if (k < 0 || k >= MOD_ARENA_CRANES) continue;
+            MaCrane *cn = &ma.crane[k];
+            if (!SDL_strcasecmp(end, "_spot") && numbers(val, v, 4) == 4) {
+                for (int i = 0; i < 3; i++) cn->spot[i] = within(v[i], -60000, 60000);
+                cn->spot[3] = within(v[3], 40, 2000);
+            } else if (!SDL_strcasecmp(end, "_magnet") && (n = numbers(val, v, 3)) >= 1) {
+                cn->pull = within(v[0], 20, 2000), cn->magnet = 1;
+                cn->damage = n > 1 ? within(v[1], 0, 200) : 20;
+                cn->hold = n > 2 ? within(v[2], 1, 60) : 8;
+            } else if (!*end && (n = numbers(val, v, 7)) >= 6) {
+                for (int i = 0; i < 3; i++) cn->at[i] = within(v[i], -60000, 60000);
+                cn->height = within(v[3], 100, 8000);
+                cn->reach[0] = within(v[4], 0, 8000), cn->reach[1] = within(v[5], cn->reach[0], 8000);
+                cn->heading = n > 6 ? ((v[6] % 360) + 360) % 360 : 0;
+                if (k + 1 > ma.cranes) ma.cranes = k + 1;
+            }
+        }
         else if (!SDL_strncasecmp(key, "belt", 4) && SDL_strcasestr(key, "_look")) {
             int k = atoi(key + 4) - 1;
             if (k >= 0 && k < ma.belts) ma.belt[k].look = SDL_strcasestr(val, "none") == NULL;
@@ -354,6 +376,8 @@ int mod_arena_choose(const char *id)
         char path[700];
         snprintf(path, sizeof path, "%sarena.ini", m->dir);
         if (!read_ini(path)) { fprintf(stderr, "mod arena: %s has no arena.ini\n", id); return 0; }
+        for (int k = 0; k < ma.cranes; k++) /* (a crane without its _magnet line: the defaults) */
+            if (!ma.crane[k].magnet) ma.crane[k].pull = 160, ma.crane[k].damage = 20, ma.crane[k].hold = 8;
         static const char *const exts[] = {"wav", "mp3", "flac", "ogg"};
         for (int k = 0; k < 4 && !ma.music[0]; k++) { /* its own music: music.<ext> in its folder */
             snprintf(path, sizeof path, "%smusic.%s", m->dir, exts[k]);
@@ -397,6 +421,11 @@ int mod_arena_movers(const MaMover **out)
 {
     *out = ma.mover;
     return ma.movers && mod_arena_on() ? ma.movers : 0;
+}
+int mod_arena_cranes(const MaCrane **out)
+{
+    *out = ma.crane;
+    return ma.cranes && mod_arena_on() ? ma.cranes : 0;
 }
 int mod_arena_belts(const MaBelt **out)
 {

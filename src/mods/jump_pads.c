@@ -41,6 +41,10 @@ static struct {
 
 void jump_pads_keep(void) { killcam_keep(fly, sizeof fly); } /* (rollback, replays, the kill cam) */
 void jump_pads_round(void) { memset(fly, 0, sizeof fly); }
+void jump_pads_cancel(int key) /* (a crane took the car: crane.c) */
+{
+    if (key >= 0 && key < CARS_HUMANS_MAX + CARS_MAX) memset(&fly[key], 0, sizeof fly[key]);
+}
 
 static int debug(void)
 {

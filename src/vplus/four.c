@@ -297,11 +297,13 @@ void vp_HumanCarReadInput(CPU *c) /* humanCarReadInput(car) */
     uint32_t rec = c->r[4];
     int p = (int16_t)mem_r16(c, rec);
     void vp_slam_hold_input(uint32_t rec); /* vplus/fixes.c: the rear fire button holds Mr. Slam's arm up */
-    if (!four_n || p < 2 || p > 3) { F_800DE5F8_orig(c); vp_slam_hold_input(rec); return; }
+    void crane_input(uint32_t rec); /* mods/crane.c: a crane's driver */
+    if (!four_n || p < 2 || p > 3) { F_800DE5F8_orig(c); vp_slam_hold_input(rec); crane_input(rec); return; }
     pad_as = p;
     F_800DE5F8_orig(c);
     pad_as = -1;
     vp_slam_hold_input(rec);
+    crane_input(rec);
 }
 
 /* Players 3-4's buttons per action: the game's table for port 0
@@ -786,6 +788,19 @@ static void first_person_eye(CPU *c, uint32_t car, int i)
     fp_car[i] = car;
     if (!was) fprintf(stderr, "camera: player %d first person at VBlank %llu\n", i + 1, (unsigned long long)M.vblanks);
 }
+/* a crane's driver: the view from up by its jib (mods/crane.c), as the first person eye: this machine's view object only */
+static void crane_view(CPU *c, uint32_t car, int i)
+{
+    extern int killcam_replaying;
+    int crane_eye(uint32_t rec, int32_t eye[3], int16_t rot[3]);
+    if (i < 0 || i >= 4 || killcam_replaying) return;
+    uint32_t cam = mem_r32(c, RB_viewCameraObjects + 4u * (uint32_t)i);
+    int32_t eye[3];
+    int16_t rot[3];
+    if (!cam || !crane_eye(car, eye, rot)) return;
+    fp_car[i] = 0;
+    for (uint32_t k = 0; k < 3; k++) mem_w32(c, cam + 0xA8 + 4 * k, (uint32_t)eye[k]), mem_w16(c, cam + 0xA0 + 2 * k, (uint16_t)rot[k]);
+}
 void vp_CarCameraUpdate(CPU *c) /* viewCarCameraUpdate(car, i): the chase offsets of its view's shape */
 {
     int i = (int)c->r[5];
@@ -794,6 +809,7 @@ void vp_CarCameraUpdate(CPU *c) /* viewCarCameraUpdate(car, i): the chase offset
     camera_update(c);
     vp_watch_view(i, 0);
     first_person_eye(c, car, i);
+    crane_view(c, car, i);
 }
 static void camera_update(CPU *c)
 {

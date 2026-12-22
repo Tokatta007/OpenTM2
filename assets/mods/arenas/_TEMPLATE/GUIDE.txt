@@ -170,6 +170,12 @@ Planned (not read yet):
     mover1_points = x, y, z, x, y, z, x, y, z ; its path: where the model's origin goes, its front (+y) leading
     mover1_roof = 400, 1200, 300 ; a roof to ride: width, length, and its top's height over the points
     mover1_regen = 1            ; riding it gives a player health and weapons back (as Hong Kong's trains)
+    crane1 = x, y, z, 900, 200, 1400, 90 ; a magnet crane (up to 4; docs/MODDING.md): its pivot on the ground, the jib
+                                ; 900 over it, the magnet 200 to 1400 out along it, pointing 90 degrees (+x) at first;
+                                ; arena.dmd's nodes 4140 (the jib) and 4141 (the magnet) move with it, if it has them
+    crane1_spot = x, y, z, 200  ; the cab: a player who parks within 200 of it works the crane (turbo leaves)
+    crane1_magnet = 160, 20, 8  ; how near a car must be to be picked up, the damage a dropped car takes, the most
+                                ; seconds it is held
     event1 = bomb, x, y, z, 1200 ; a set piece (big destruction): docs/MODDING.md has its lines
 
 Where the game's code has per-level rules that no line above sets (the computer cars' strength, for one), a mod
