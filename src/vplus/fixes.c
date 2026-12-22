@@ -1578,10 +1578,11 @@ static const GameType *battle_rules(void)
     if (no_health < 0) no_health = getenv("TM2PC_TEST_NO_HEALTH") != NULL;
     if (no_health && t) { static GameType c; c = *t; c.health = 0; t = &c; }
     int ui_custom_tour_on(void); /* ui/options.c */
-    if (t && ui_custom_tour_on() && t->ai_targets != battle_tour()->cpu_logic % AI_TARGETS_COUNT) {
-        /* a Custom Tournament: its own CPU logic (classic by default, the game's Tournament's: Icarus's request) */
+    if (t && ui_custom_tour_on() && t->ai_targets != AI_TARGETS_GAME) {
+        /* a Custom Tournament: the game's Tournament's computer cars, hunting the players, a quarter damage to each
+         * other (the user's 2026-12-22, Icarus's request: with All equal they fought each other, stages ended too soon) */
         static GameType ct;
-        ct = *t, ct.ai_targets = battle_tour()->cpu_logic % AI_TARGETS_COUNT, t = &ct;
+        ct = *t, ct.ai_targets = AI_TARGETS_GAME, t = &ct;
     }
     return t;
 }
