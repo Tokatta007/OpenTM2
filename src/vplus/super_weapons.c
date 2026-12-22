@@ -25,9 +25,6 @@
 #define DT_GUN_X (-36)   /* Dark Tooth's for his super shots: his own (87 out, at his middle, 116 off the ground) shoots over */
 #define DT_GUN_Z (-85)   /* and past every ordinary car; the others' guns are 25 to 60 up */
 #define REC_WEAP 0x7C8u  /* the weapons block: rear fire +5, the guns' side +7, mega guns +8, mega napalm +9, selected +0xD, */
-#define BULLETS 40u      /* bulletRecords: 60 bytes each, life +0x28, kind +0x34 (4: mega guns' and Minion's) */
-#define BULLET(i) (GA(0x80181498u) + 60u * (uint32_t)(i))
-extern uint8_t red_bullet[];
 #define REC_AMMO 0x7D6u  /* the counts, held 0x7EA, the fire's cooldown 0x7EE */
 enum { CONE_GAP = 10, SHOTS_MOST = 99, NAPALMS_MOST = 9, CONES_MOST = 40 };
 
@@ -225,49 +222,9 @@ void super_tick_after(CPU *c, uint32_t rec)
     if (was.hold) mem_w8(c, rec + REC_READY, 0); /* (the last cone gone: nothing else until fire is let go) */
     if (was.guns) {
         mem_w8(c, w + 8, (uint8_t)was.mega_guns);
-        if (mem_r8(c, w + 7) != was.side) { /* (fired) */
-            for (uint32_t i = 0; i < BULLETS; i++) { /* its bullets, just made (where they started): red when drawn */
-                uint32_t b = BULLET(i);
-                if ((int32_t)mem_r32(c, b + 0x28) > 0 && mem_r8(c, b + 0x34) == 4 && mem_r32(c, b) == mem_r32(c, b + 0x0C) &&
-                    mem_r32(c, b + 4) == mem_r32(c, b + 0x10) && mem_r32(c, b + 8) == mem_r32(c, b + 0x14))
-                    red_bullet[i] = 1;
-            }
-            if (!--shots[h] && debug()) fprintf(stderr, "super: player %d's shots are used up\n", h + 1);
-        }
+        if (mem_r8(c, w + 7) != was.side && !--shots[h] && debug()) fprintf(stderr, "super: player %d's shots are used up\n", h + 1);
     }
     was.used = 0;
-}
-
-/* Mega Guns' bullets drawn red (the user's 2026-12-21): the game draws a mega bullet (kind 4) as a white quad whose
- * colors streaksDraw works out from its life. Around it, each marked bullet's life is 31 for the draw only (no bullet
- * lives that long: its quad's colors come out as no other's), and those quads are colored red after. Drawing only:
- * the marks are made in the step and forgotten as a slot empties (a mark goes with its bullet, by its slot) */
-uint8_t red_bullet[BULLETS];
-void F_800D8230_orig(CPU *c);
-void vp_StreaksDraw(CPU *c)
-{
-    uint32_t ctx = c->r[4];
-    int32_t life[BULLETS];
-    int any = 0;
-    for (uint32_t i = 0; i < BULLETS; i++) {
-        uint32_t b = BULLET(i);
-        life[i] = (int32_t)mem_r32(c, b + 0x28);
-        if (life[i] <= 0 || mem_r8(c, b + 0x34) != 4) red_bullet[i] = 0;
-        if (red_bullet[i]) mem_w32(c, b + 0x28, 31), any = 1;
-    }
-    uint32_t from = mem_r32(c, ctx + 8);
-    F_800D8230_orig(c);
-    if (!any) return;
-    uint32_t to = mem_r32(c, ctx + 8);
-    for (uint32_t i = 0; i < BULLETS; i++) if (red_bullet[i]) mem_w32(c, BULLET(i) + 0x28, (uint32_t)life[i]);
-    if (to <= from || to - from > 0x10000) return;
-    for (uint32_t p = from; p + 24 <= to; p += 4) /* its quads: colors 254 254 254 at +4 and +12, 127 127 254 at +20 */
-        if ((mem_r32(&M.cpu, p + 4) & 0xFFFFFF) == 0xFEFEFE && (mem_r32(&M.cpu, p + 12) & 0xFFFFFF) == 0xFEFEFE &&
-            (mem_r32(&M.cpu, p + 20) & 0xFFFFFF) == 0xFE7F7F) {
-            mem_w32(&M.cpu, p + 4, (mem_r32(&M.cpu, p + 4) & 0xFF000000u) | 0x2020FFu);   /* (r 255, g 32, b 32) */
-            mem_w32(&M.cpu, p + 12, (mem_r32(&M.cpu, p + 12) & 0xFF000000u) | 0x2020FFu);
-            mem_w32(&M.cpu, p + 20, (mem_r32(&M.cpu, p + 20) & 0xFF000000u) | 0x000090u); /* (its tail a darker red) */
-        }
 }
 
 /* The pickups' looks: the special pickup's (decomp request 79: a card that faces the camera and a weapon pickup's hit box),
