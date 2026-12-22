@@ -33,6 +33,8 @@ typedef struct {
     char dir[600];       /* its folder, with a slash at the end */
     int kind;             /* MOD_* (its kind's folder) */
     char id[48], uid[40], name[64], version[16], author[48], requires[200];
+    char pack[64], pack_id[48]; /* [mod] pack / pack_id: the pack it came in (the editor's skin packs, its request 18):
+                                 * Options > Mods lists a pack's mods together with one switch; "" none. Menus only */
     int format;           /* game_version */
     int base;             /* a character's or a skin's car (car-select number 0..14), else -1 */
     ModStats stats;       /* a character's own numbers (a skin: none, its car's; both: team_paint) */

@@ -1408,6 +1408,27 @@ static int get_skin_portraits(int a) { (void)a; return mods_skin_portraits(); }
 static void set_skin_portraits(int a, int v) { (void)a; mods_set_skin_portraits(v); }
 static int get_mod_on(int i) { const Mod *m = mods_get(i); return m && mod_on(m); } /* Options > Mods */
 static void set_mod_on(int i, int v) { mod_set_on(i, v); }
+/* a pack's row (Options > Mods, the editor's request 18): its mods that can be on, all on, or turned on or off together */
+enum { MOD_PACKS = 64 };
+static int mod_list_kind; /* (set below, with Options > Mods' pages) */
+static char mod_pack_ids[MOD_PACKS][48];
+static int mod_pack_usable(const Mod *m, int p) { return m->ok && !m->alt && m->kind == mod_list_kind && !strcmp(m->pack_id, mod_pack_ids[p]); }
+static int get_pack_on(int p)
+{
+    int any = 0;
+    for (int i = 0; i < mods_count(); i++) {
+        const Mod *m = mods_get(i);
+        if (!mod_pack_usable(m, p)) continue;
+        if (!mod_on(m)) return 0;
+        any = 1;
+    }
+    return any;
+}
+static void set_pack_on(int p, int v)
+{
+    for (int i = 0; i < mods_count(); i++)
+        if (mod_pack_usable(mods_get(i), p) && mod_on(mods_get(i)) != !!v) mod_set_on(i, v);
+}
 
 static int signin_controls; /* Controls opened from the sign-in (the Player row shown) */
 static int lobby_controls;  /* Controls opened from a lobby's player page: that player's, Back to the lobby */
@@ -6375,13 +6396,51 @@ static void build(PageId page)
         }
         break;
     }
-    case PAGE_MOD_LIST: { /* one kind's mods (mod_list_kind): on or off (kept in tm2pc.ini), or why it cannot be used */
+    case PAGE_MOD_LIST: { /* one kind's mods (mod_list_kind): on or off (kept in tm2pc.ini), or why it cannot be used.
+                           * A pack's (mod.ini's pack_id) listed together under a row of its own with one switch for them
+                           * all, each keeping its own (the editor's request 18, 2026-12-21); the pack sorted by its name */
         static const char *const unavailable[1] = {"UNAVAILABLE"}, *const server_copy[1] = {"SERVER'S"};
-        static char descs[MODS_MAX][240];
-        int kind = mod_list_kind, any = 0;
-        for (int i = 0; i < mods_count() && i < MODS_MAX; i++) {
+        static char descs[MODS_MAX][240], pack_descs[MOD_PACKS][200], pack_labels[MOD_PACKS][48], labels[MODS_MAX][48];
+        int kind = mod_list_kind, any = 0, packs = 0, first[MOD_PACKS];
+        int order[MODS_MAX], n_order = 0; /* the rows in order: a mod's index, or -1 - a pack */
+        for (int i = 0; i < mods_count() && i < MODS_MAX; i++) { /* (the mods come sorted by name) */
             const Mod *m = mods_get(i);
             if (m->kind != kind) continue;
+            int p = 0;
+            if (m->pack_id[0]) for (; p < packs && strcmp(mod_pack_ids[p], m->pack_id); p++) {}
+            if (!m->pack_id[0] || p == MOD_PACKS) order[n_order++] = i;
+            else if (p == packs) snprintf(mod_pack_ids[packs], sizeof mod_pack_ids[0], "%s", m->pack_id), first[packs++] = i,
+                                 order[n_order++] = -1 - p;
+        }
+        for (int a = 1; a < n_order; a++) /* (each pack among the others by its name) */
+            for (int b = a; b > 0; b--) {
+                const Mod *x = mods_get(order[b - 1] < 0 ? first[-1 - order[b - 1]] : order[b - 1]);
+                const Mod *y = mods_get(order[b] < 0 ? first[-1 - order[b]] : order[b]);
+                const char *xn = order[b - 1] < 0 ? x->pack : x->name[0] ? x->name : x->id;
+                const char *yn = order[b] < 0 ? y->pack : y->name[0] ? y->name : y->id;
+                if (SDL_strcasecmp(xn, yn) <= 0) break;
+                int t = order[b - 1]; order[b - 1] = order[b], order[b] = t;
+            }
+        for (int o = 0; o < n_order; o++) {
+            int p = order[o] < 0 ? -1 - order[o] : -1;
+            if (p >= 0) { /* the pack's own row */
+                int n = 0, usable = 0;
+                const Mod *f = mods_get(first[p]);
+                for (int j = 0; j < mods_count(); j++)
+                    if (mods_get(j)->kind == kind && !strcmp(mods_get(j)->pack_id, mod_pack_ids[p]))
+                        n++, usable += mods_get(j)->ok && !mods_get(j)->alt;
+                const char *what = kind == MOD_SKIN ? "skin" : kind == MOD_ARENA ? "arena" : "car";
+                snprintf(pack_descs[p], sizeof pack_descs[p], "A pack of %d %s%s%s%s: turns them all on or off. Each has its own "
+                         "switch below.", n, what, n == 1 ? "" : "s", f->author[0] ? ", by " : "", f->author);
+                snprintf(pack_labels[p], sizeof pack_labels[p], "%.38s (%d)", f->pack, n);
+                Row *pr = usable ? add_choice(pack_labels[p], pack_descs[p], get_pack_on, set_pack_on, p, onoff_values, 2)
+                                 : add_choice(pack_labels[p], pack_descs[p], get_zero, set_none, p, unavailable, 1);
+                pr->small = 1;
+                pr->locked = !usable;
+            }
+          for (int i = p < 0 ? order[o] : 0; i < mods_count() && i < MODS_MAX; i++) {
+            const Mod *m = mods_get(i);
+            if (p < 0 ? i != order[o] : m->kind != kind || strcmp(m->pack_id, mod_pack_ids[p])) continue;
             any = 1;
             if (!m->ok) snprintf(descs[i], sizeof descs[i], "Can't be turned on: %s.", m->why);
             else if (m->alt) /* (a server's other version, beside the player's own: Oaf's 2026-11-29) */
@@ -6402,10 +6461,13 @@ static void build(PageId page)
                 snprintf(descs[i], sizeof descs[i], "%s%s%s%s. Not playable yet: this game version only checks it.",
                          m->author[0] ? "By " : "", m->author, m->author[0] && m->version[0] ? ", version " : m->version[0] ? "Version " : "",
                          m->version);
-            Row *r = m->ok && !m->alt ? add_choice(m->name[0] ? m->name : m->id, descs[i], get_mod_on, set_mod_on, i, onoff_values, 2)
-                           : add_choice(m->name[0] ? m->name : m->id, descs[i], get_zero, set_none, i, m->ok ? server_copy : unavailable, 1);
+            snprintf(labels[i], sizeof labels[i], "%s%.44s", p >= 0 ? "   " : "", m->name[0] ? m->name : m->id); /* (a pack's: indented) */
+            Row *r = m->ok && !m->alt ? add_choice(labels[i], descs[i], get_mod_on, set_mod_on, i, onoff_values, 2)
+                           : add_choice(labels[i], descs[i], get_zero, set_none, i, m->ok ? server_copy : unavailable, 1);
             r->small = 1;
             r->locked = !m->ok || m->alt;
+            if (p < 0) break;
+          }
         }
         if (!any) add_locked("None installed", "Put mods in the game's mods folder (mods/README.txt says how).", "")->small = 1;
         break;
@@ -11200,9 +11262,12 @@ static int run(PageId start)
     }
     PageId page = start;
     if (run_open_on >= 0) { page = (PageId)run_open_on; run_open_on = -1; }
-    static int test_page; /* tests: TM2PC_OPEN_PAGE=<a page's title>, the first menu opened there (its pictures) */
-    for (int pg = 0; !test_page && getenv("TM2PC_OPEN_PAGE") && pg < PAGE_COUNT; pg++)
-        if (!SDL_strcasecmp(getenv("TM2PC_OPEN_PAGE"), page_titles[pg])) {
+    static int test_page; /* tests: TM2PC_OPEN_PAGE=<a page's title>, the first menu opened there (its pictures); a
+                           * title and #n: its n-th page of that title (MODS#2: a kind's mod list) */
+    for (int pg = 0, nth = 0; !test_page && getenv("TM2PC_OPEN_PAGE") && pg < PAGE_COUNT; pg++)
+        if (!SDL_strncasecmp(getenv("TM2PC_OPEN_PAGE"), page_titles[pg], strlen(page_titles[pg])) &&
+            (!getenv("TM2PC_OPEN_PAGE")[strlen(page_titles[pg])] ||
+             (getenv("TM2PC_OPEN_PAGE")[strlen(page_titles[pg])] == '#' && ++nth == atoi(getenv("TM2PC_OPEN_PAGE") + strlen(page_titles[pg]) + 1)))) {
             page = (PageId)pg;
             test_page = 1;
             if (getenv("TM2PC_TEST_HOST_VERSUS")) { /* (and as a Versus Tournament's host: its setup pages) */

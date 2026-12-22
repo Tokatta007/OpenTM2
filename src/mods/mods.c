@@ -294,6 +294,12 @@ static void check_manifest(Mod *m, const Ini *ini)
     snprintf(m->version, sizeof m->version, "%s", (v = ini_get(ini, "mod", "version")) ? v : "");
     snprintf(m->author, sizeof m->author, "%s", (v = ini_get(ini, "mod", "author")) ? v : "");
     snprintf(m->requires, sizeof m->requires, "%s", (v = ini_get(ini, "mod", "requires")) ? v : "");
+    snprintf(m->pack_id, sizeof m->pack_id, "%s", (v = ini_get(ini, "mod", "pack_id")) ? v : "");
+    snprintf(m->pack, sizeof m->pack, "%s", (v = ini_get(ini, "mod", "pack")) ? v : "");
+    for (const char *p = m->pack_id; *p; p++) /* (a pack_id not as ids are: no pack, the mod still fine) */
+        if (!(islower((unsigned char)*p) || isdigit((unsigned char)*p) || *p == '-')) { m->pack_id[0] = 0; break; }
+    if (!m->pack_id[0]) m->pack[0] = 0;
+    else if (!m->pack[0]) snprintf(m->pack, sizeof m->pack, "%s", m->pack_id);
     m->format = (v = ini_get(ini, "mod", "game_version")) ? atoi(v) : 0;
     if (!m->id[0]) problem(m, "mod.ini has no id");
     for (const char *p = m->id; *p; p++)
