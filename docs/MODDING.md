@@ -118,11 +118,22 @@ pack = PlayStation Mascots   ; optional: the pack it came in, as shown (since v1
 pack_id = playstation-mascots ; optional: what groups a pack's mods (lowercase letters, digits, '-')
 ```
 
-**Packs (since v1.1.32):** mods with the same `pack_id` are listed together in Options > Mods, under a row with the
-pack's name, how many mods it has, and one On/Off switch for them all. Each mod under it keeps its own switch, to leave
+**Packs (since v1.1.32):** a pack is one folder in a kind's folder, holding a `pack.ini` (and no `mod.ini`) and its
+mods' folders, each a whole mod as usual:
+
+```
+mods/skins/Test Pack 1/
+    pack.ini                 ; [pack]  name = Grim Colors   (shown; else the folder's name)
+                             ;         id = grim-colors     (optional; else made from the folder's name)
+    grim-blue/mod.ini ...
+    grim-green/mod.ini ...
+```
+
+Remove the pack's folder to remove the whole pack. Mods outside a pack folder can also name a pack with the
+`pack` / `pack_id` lines above (a pack folder's `pack.ini` comes first). Mods of one pack are listed together in
+Options > Mods, under a row with the pack's name, how many mods it has, and one On/Off switch for them all. Each mod under it keeps its own switch, to leave
 one out. The pack row reads On when every mod in it that can be used is on. Nothing else changes: each mod still loads,
 is checked, and goes online on its own. A `pack_id` with other characters is ignored (the mod is listed by itself).
-The OpenTM2 Editor writes both lines when it exports a skin pack.
 
 `name` is shown whole in the port's own screens (car select, Options > Mods). The game's own screens print it with
 the game's font into a fixed number of letters, so they get its first 16 letters, as a profile name's limit (a

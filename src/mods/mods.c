@@ -510,6 +510,67 @@ static int by_kind_and_name(const void *a, const void *b)
     return SDL_strcasecmp(x->name[0] ? x->name : x->dir, y->name[0] ? y->name : y->dir);
 }
 
+/* one mod's folder (mods/<kind>/<mod>, or mods/<kind>/<pack>/<mod>): read and checked; a pack's name and id given */
+static void scan_one(int k, const char *folder, const char *pack, const char *pack_id)
+{
+    if (count >= MODS_MAX) return;
+    Mod *m = &mods[count];
+    memset(m, 0, sizeof *m);
+    m->kind = k;
+    snprintf(m->dir, sizeof m->dir, "%s/", folder);
+    check_folder(m);
+    if (pack_id) { /* (the pack folder's pack.ini over the mod's own pack lines) */
+        snprintf(m->pack_id, sizeof m->pack_id, "%s", pack_id);
+        snprintf(m->pack, sizeof m->pack, "%s", pack);
+    }
+    ModFile files[MOD_FILES_MAX];
+    m->fingerprint = 0;
+    m->bytes = 0;
+    int nf = mod_package(m->dir, k, files, MOD_FILES_MAX, &m->fingerprint);
+    for (int f = 0; f < nf; f++) m->bytes += files[f].size;
+    count++;
+}
+/* a pack: one folder (mods/<kind>/<pack>/) with a pack.ini and no mod.ini, each of its folders a mod of that kind
+ * (the user's 2026-12-22: a pack is one folder, as one skin is). pack.ini: [pack] name = shown, id = groups them
+ * (lowercase letters, digits, '-'; else the folder's name made so). 1 if it was a pack */
+static int scan_pack(int k, const char *folder, const char *folder_name)
+{
+    char path[700];
+    snprintf(path, sizeof path, "%s/mod.ini", folder);
+    SDL_PathInfo info;
+    if (SDL_GetPathInfo(path, &info)) return 0; /* (a mod) */
+    snprintf(path, sizeof path, "%s/pack.ini", folder);
+    if (!SDL_GetPathInfo(path, &info)) return 0;
+    Ini *ini = malloc(sizeof *ini);
+    char name[64] = "", id[48] = "";
+    const char *v;
+    if (ini && ini_read(path, ini)) {
+        if ((v = ini_get(ini, "pack", "name"))) snprintf(name, sizeof name, "%s", v);
+        if ((v = ini_get(ini, "pack", "id"))) snprintf(id, sizeof id, "%s", v);
+    }
+    free(ini);
+    for (const char *p = id; *p; p++)
+        if (!(islower((unsigned char)*p) || isdigit((unsigned char)*p) || *p == '-')) { id[0] = 0; break; }
+    if (!id[0]) { /* (the folder's name: "Test Pack 1" -> test-pack-1) */
+        size_t j = 0;
+        for (const char *p = folder_name; *p && j + 1 < sizeof id; p++)
+            id[j++] = isalnum((unsigned char)*p) ? (char)tolower((unsigned char)*p) : '-';
+        id[j] = 0;
+    }
+    if (!name[0]) snprintf(name, sizeof name, "%s", folder_name);
+    int n = 0;
+    char **list = SDL_GlobDirectory(folder, "*", 0, &n);
+    for (int i = 0; list && i < n && count < MODS_MAX; i++) {
+        if (list[i][0] == '_' || list[i][0] == '.') continue;
+        char sub[640];
+        snprintf(sub, sizeof sub, "%s/%s", folder, list[i]);
+        if (!SDL_GetPathInfo(sub, &info) || info.type != SDL_PATHTYPE_DIRECTORY) continue;
+        scan_one(k, sub, name, id);
+    }
+    SDL_free(list);
+    return 1;
+}
+
 static char scanned_folder[600];
 static int generation;
 int mods_scan(const char *game_folder)
@@ -524,19 +585,12 @@ int mods_scan(const char *game_folder)
         char **list = SDL_GlobDirectory(dir, "*", 0, &n);
         for (int i = 0; list && i < n && count < MODS_MAX; i++) {
             if (list[i][0] == '_' || list[i][0] == '.') continue; /* (_TEMPLATE: an example) */
-            Mod *m = &mods[count];
-            memset(m, 0, sizeof *m);
-            m->kind = k;
-            snprintf(m->dir, sizeof m->dir, "%s/%s/", dir, list[i]);
+            char sub[640];
+            snprintf(sub, sizeof sub, "%s/%s", dir, list[i]);
             SDL_PathInfo info;
-            if (!SDL_GetPathInfo(m->dir, &info) || info.type != SDL_PATHTYPE_DIRECTORY) continue;
-            check_folder(m);
-            ModFile files[MOD_FILES_MAX];
-            m->fingerprint = 0;
-            m->bytes = 0;
-            int nf = mod_package(m->dir, k, files, MOD_FILES_MAX, &m->fingerprint);
-            for (int f = 0; f < nf; f++) m->bytes += files[f].size;
-            count++;
+            if (!SDL_GetPathInfo(sub, &info) || info.type != SDL_PATHTYPE_DIRECTORY) continue;
+            if (scan_pack(k, sub, list[i])) continue;
+            scan_one(k, sub, NULL, NULL);
         }
         SDL_free(list);
     }
