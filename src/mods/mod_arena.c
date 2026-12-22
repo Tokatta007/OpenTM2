@@ -67,6 +67,8 @@ static struct {
     MaTele tele[MOD_ARENA_TELES];
     int belts;                         /* beltN (MaBelt) */
     MaBelt belt[MOD_ARENA_BELTS];
+    int anims;                         /* animN (MaAnim) */
+    MaAnim anim[MOD_ARENA_ANIMS];
     int events;                        /* eventN (MaEvent) */
     MaEvent event[MOD_ARENA_EVENTS];
 } ma;
@@ -195,6 +197,15 @@ static int read_ini(const char *path)
             }
         }
         else if (!SDL_strncasecmp(key, "event", 5) && key[5] >= '1' && key[5] < '1' + MOD_ARENA_EVENTS) read_event(key[5] - '1', key + 6, val);
+        else if (!SDL_strncasecmp(key, "anim", 4)) {
+            int k = atoi(key + 4) - 1, v[3] = {0}, n = numbers(val, v, 3);
+            if (k == ma.anims && k < MOD_ARENA_ANIMS && n >= 3 && v[0] >= 1 && v[1] >= 1) { /* (1, 2, 3... in order) */
+                MaAnim *t = &ma.anim[k];
+                t->first = v[0], t->count = v[1] > 256 ? 256 : v[1];
+                t->fps = v[2] < 1 ? 1 : v[2] > 60 ? 60 : v[2];
+                ma.anims++;
+            }
+        }
         else if (!SDL_strncasecmp(key, "belt", 4) && SDL_strcasestr(key, "_look")) {
             int k = atoi(key + 4) - 1;
             if (k >= 0 && k < ma.belts) ma.belt[k].look = SDL_strcasestr(val, "none") == NULL;
@@ -313,6 +324,11 @@ const int32_t *mod_arena_random(int i, uint32_t *mix)
     if (!mod_arena_on() || i < 0 || i >= ma.randoms) return NULL;
     *mix = ma.random_mix[i];
     return ma.random[i];
+}
+int mod_arena_anims(const MaAnim **out)
+{
+    *out = ma.anim;
+    return ma.anims && mod_arena_on() ? ma.anims : 0;
 }
 int mod_arena_belts(const MaBelt **out)
 {

@@ -150,6 +150,8 @@ Planned (not read yet):
     tele1_look = none           ; the teleporter not drawn by the game (else a purple ball of rings)
     belt1 = x, y, z, 2000, 300, 270, 600 ; a conveyor belt, 2000 long and 300 wide, running west (270 degrees) at 600
                                 ; units a second: it carries any car on it (up to 16; a negative speed runs backward)
+    anim1 = 1, 4, 8             ; a moving picture: frames 1 to 4 of anim.tms (each a TIM at the VRAM place of the
+                                ; arena.tms picture it replaces), 8 a second (up to 32; docs/MODDING.md has the details)
     belt1_look = none           ; the belt not drawn by the game (else a belt with belt.bmp or .png from this folder,
                                 ; its top the belt's way, or the game's gray one)
     event1 = bomb, x, y, z, 1200 ; a set piece (big destruction): docs/MODDING.md has its lines

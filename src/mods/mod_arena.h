@@ -41,6 +41,13 @@ void conveyor_way(int heading, int32_t *dx, int32_t *dy); /* x 4096 */
 void conveyors_keep(void);
 void conveyors_round(void);
 void conveyors_tick(uint32_t rec, int human, int key);
+/* animN = first, count, fps: a moving picture (anims.c): frames first..first + count - 1 of the arena's anim.tms (from 1),
+ * each over the picture at its own VRAM place, fps a second */
+#define MOD_ARENA_ANIMS 32
+typedef struct { int first, count, fps; } MaAnim;
+int mod_arena_anims(const MaAnim **out); /* how many, 0 none */
+void mod_anims_frame(void);
+void mod_anims_round(void);
 /* eventN and its lines: set pieces (set_pieces.c) */
 #define MOD_ARENA_EVENTS 4
 enum { MA_EVENT_NONE, MA_EVENT_BREAK, MA_EVENT_BOMB, MA_EVENT_TIME };

@@ -1698,6 +1698,7 @@ void vp_battle_round(void)
     jump_pads_round(); /* (mods/jump_pads.c) */
     teleporters_round(); /* (mods/teleporters.c) */
     conveyors_round(); /* (mods/conveyors.c) */
+    mod_anims_round(); /* (mods/anims.c) */
     hud_round();
     pickups_round();
     /* the draw distance (Options > Video): the far value D_80180DAC and its working copy
@@ -2106,6 +2107,7 @@ int vp_spectating_any(void);
 static void giveup_frame(void);
 void vp_battle_frame(void)
 {
+    mod_anims_frame(); /* (mods/anims.c: a mod arena's moving pictures) */
     static int steer_trace = -1; /* tests: TM2PC_STEER_TRACE=1, player 1's steering each game frame */
     if (steer_trace < 0) steer_trace = getenv("TM2PC_STEER_TRACE") != NULL;
     if (steer_trace) {

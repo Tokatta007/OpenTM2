@@ -393,6 +393,20 @@ belt1 = 2552, 0, 16, 2000, 300, 270, 600   ; x, y, z (its middle, on the ground)
 
 Older versions of the game leave these lines alone.
 
+**Moving pictures** (since v1.1.32): screens, signs, water, or lights whose picture changes as the match runs, as in
+Twisted Metal III and 4. The frames are in the arena's `anim.tms`, a texture file in the game's format (as `arena.tms`),
+at most 8 MB and 1024 frames. Each frame is a TIM at the VRAM place of the `arena.tms` picture it stands in for: the
+same pixel x, y, w, h and format, and its own palette at that picture's palette place. Up to 32 moving pictures:
+
+```
+anim1 = 1, 4, 8      ; frames 1 to 4 of anim.tms (counted from 1), 8 a second (1 to 60)
+anim2 = 5, 16, 15    ; frames 5 to 20, 15 a second (up to 256 frames each)
+```
+
+The game copies the frame due over the picture as the match's clock runs, so every surface using that picture moves, and
+it takes no room of its own in VRAM. The first frame is usually the picture as `arena.tms` has it. Older versions of the
+game show the still picture.
+
 **Picture templates:** `mods/arenas/_TEMPLATE/` holds `card_template.png` (a card's stone border, 344 x 260, the inside
 transparent) and `wide_template.png` (the 2:1 pictures' brick frame, 512 x 256, its opening x 15..496, y 8..248
 transparent), with `PICTURES.txt`: the scene goes under them, saved as `card.bmp` / `wide.bmp`. They are cut from the

@@ -27,7 +27,7 @@ static const char *const car_files[] = {"mod.ini", "car.dmd", "car.tms", "carsel
                                         "special_2.wav", "special_3.wav", "scream.wav", "scream_2.wav", "scream_3.wav", NULL};
 static const char *const arena_files[] = {"mod.ini", "arena.dmd", "arena.tms", "arena.grp", "arena.rmp", "arena.pts", "arena.ini",
                                           "card.bmp", "wide.bmp", "lineup.bmp", "radar.bmp", "music.wav", "music.ogg",
-                                          "music.flac", "music.mp3", "belt.bmp", "belt.png", NULL};
+                                          "music.flac", "music.mp3", "belt.bmp", "belt.png", "anim.tms", NULL};
 static int name_chars_ok(const char *n) /* lowercase letters, digits, '_', '-', one '.' inside; no path */
 {
     int dots = 0;
