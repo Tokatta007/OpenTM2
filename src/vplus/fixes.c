@@ -1577,6 +1577,12 @@ static const GameType *battle_rules(void)
     static int no_health = -1; /* tests: TM2PC_TEST_NO_HEALTH=1, the match's type with health pickups off */
     if (no_health < 0) no_health = getenv("TM2PC_TEST_NO_HEALTH") != NULL;
     if (no_health && t) { static GameType c; c = *t; c.health = 0; t = &c; }
+    int ui_custom_tour_on(void); /* ui/options.c */
+    if (t && ui_custom_tour_on() && t->ai_targets != battle_tour()->cpu_logic % AI_TARGETS_COUNT) {
+        /* a Custom Tournament: its own CPU logic (classic by default, the game's Tournament's: Icarus's request) */
+        static GameType ct;
+        ct = *t, ct.ai_targets = battle_tour()->cpu_logic % AI_TARGETS_COUNT, t = &ct;
+    }
     return t;
 }
 static int vp_dm(void); /* a Deathmatch: respawns for all, kills win */

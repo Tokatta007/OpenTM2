@@ -2625,7 +2625,8 @@ static int get_tour(int a)
                    : s == 6 ? !t->versus_no_ending
                    : s == 7 ? step_of(sudden_steps, SUDDEN_STEPS, t->versus_sudden)
                    : s == 8 ? t->versus_sudden_start % SD_START_COUNT : s == 9 ? t->versus_sudden_end % SUDDEN_END_COUNT
-                   : s == 4 ? t->player_lives : s == 5 ? (t->cpu_lives > 0 ? t->cpu_lives - 1 : 0) : t->bosses_regular;
+                   : s == 4 ? t->player_lives : s == 5 ? (t->cpu_lives > 0 ? t->cpu_lives - 1 : 0)
+                   : s == 10 ? t->cpu_logic % AI_TARGETS_COUNT : t->bosses_regular;
     case 1: return arena_list_index(t->stage[s].arena);
     case 2: return t->stage[s].enemies > 9 ? 9 : t->stage[s].enemies;
     default: return t->stage[s].bosses;
@@ -2646,6 +2647,7 @@ static void set_tour(int a, int v)
         else if (s == 7) { t->versus_sudden = sudden_steps[v % SUDDEN_STEPS]; rebuild_page = 1; }
         else if (s == 8) t->versus_sudden_start = v % SD_START_COUNT;
         else if (s == 9) t->versus_sudden_end = v % SUDDEN_END_COUNT;
+        else if (s == 10) t->cpu_logic = v % AI_TARGETS_COUNT;
         else t->bosses_regular = v;
         break;
     case 1: t->stage[s].arena = arena_list_value(v); break;
@@ -2714,6 +2716,8 @@ static void add_tour_rows(void)
                    "(3 players: 2, 4 players: 1).", get_tour, set_tour, 4 << 2, player_lives_values, TOUR_LIVES_MAX + 1)->small = 1;
         add_choice("Computer car lives", "Each computer car's lives in a stage (the tournament's: 1).", get_tour, set_tour,
                    5 << 2, cpu_lives_values, TOUR_LIVES_MAX)->small = 1;
+        add_choice("CPU logic", "Classic, as the tournament's: they hunt the players. All equal: any car is fair game. "
+                   "Humans only: never each other.", get_tour, set_tour, 10 << 2, ai_targets_values, AI_TARGETS_COUNT)->small = 1;
         int from = row_count;
         add_tour_rule_rows(NULL, net_hosting); /* (its Tournament Rules: lives per stage or carried, modern lives, no restarts) */
         for (int i = from; i < row_count; i++) rows[i].small = 1;
