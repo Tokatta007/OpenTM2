@@ -202,6 +202,10 @@ static int voice_owner(int v, int *mod, int *who)
     if (force_mod >= 0) { *mod = force_mod; return force_kind; }
     /* a character's scream: keyed on at the game's sound flush later in the frame, so its voice by the scream's sample
      * (UACORE.VAB's, loaded once at boot: 508C the male one, the pedestrians' too; 5574 the female one) */
+    static int trace = -1;
+    if (trace < 0) trace = getenv("TM2PC_SOUND_TRACE") != NULL;
+    if (trace && scream_mod >= 0) fprintf(stderr, "mod sound: voice %d keyed on with sample %04X, VBlank %llu (a scream waits from %llu)\n", v,
+                                          voice_reg(v, 6), (unsigned long long)M.vblanks, (unsigned long long)scream_at);
     if (scream_mod >= 0 && M.vblanks - scream_at <= 1 && voice_reg(v, 6) == (scream_female ? 0x5574u : 0x508Cu)) {
         *mod = scream_mod;
         scream_mod = -1;
