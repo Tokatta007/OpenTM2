@@ -56,6 +56,9 @@ static struct {
     int range[35][2], has_range[35];   /* sectionN = first, last (MOD_SURFACES.md: the 16-bit ranges) */
     int warps, warp[3][7];
     int fall_limit, fall_death, has_fall_limit, has_fall_death;
+    int deaths, death[MA_DEATHS][6];   /* deathN = x, y, z, half x, half y, half z: a car whose middle comes in is destroyed */
+    int death_break[MA_DEATHS][3], has_death_break[MA_DEATHS]; /* deathN_break = x, y, z: armed once a breakable within 400
+                                       * of there is destroyed (none: from the start) */
     int heal, heal_x, heal_z;          /* health_spot = x, z (heal 1), none without it (2) */
     int exits[3][2], has_exit[3];      /* warpN_exit = spawn node, target node: a computer car leaving teleporter N */
     char music[700]; /* its own music file ("": none) */
@@ -214,6 +217,16 @@ static int read_ini(const char *path)
         else if (!SDL_strcasecmp(key, "short_chase") && numbers(val, one, 1)) ma.chase = one[0] != 0;
         else if (!SDL_strcasecmp(key, "fall_limit") && numbers(val, one, 1)) ma.fall_limit = one[0], ma.has_fall_limit = 1;
         else if (!SDL_strcasecmp(key, "fall_death") && numbers(val, one, 1)) ma.fall_death = one[0], ma.has_fall_death = 1;
+        else if (!SDL_strncasecmp(key, "death", 5) && key[5] >= '1' && key[5] <= '9') {
+            int k = atoi(key + 5) - 1, v[6];
+            const char *rest = key + 5 + strspn(key + 5, "0123456789");
+            if (k < 0 || k >= MA_DEATHS) continue;
+            if (!*rest && numbers(val, v, 6) == 6 && v[3] > 0 && v[4] > 0 && v[5] > 0) {
+                memcpy(ma.death[k], v, sizeof ma.death[k]);
+                if (k + 1 > ma.deaths) ma.deaths = k + 1;
+            } else if (!SDL_strcasecmp(rest, "_break") && numbers(val, v, 3) == 3)
+                memcpy(ma.death_break[k], v, sizeof ma.death_break[k]), ma.has_death_break[k] = 1;
+        }
         else if (!SDL_strcasecmp(key, "health_spot")) { int xz[2]; if (numbers(val, xz, 2) == 2) ma.heal = 1, ma.heal_x = xz[0], ma.heal_z = xz[1]; }
         else if (!SDL_strncasecmp(key, "person", 6)) {
             int k = atoi(key + 6) - 1;
@@ -795,11 +808,61 @@ void ma_RoundStartMusic(CPU *c)
     F_80128DB4_orig(c);
 }
 
+/* Death spots (arena.ini deathN, the level editor's request for TM3's Tokyo pit): a box; a car whose middle comes into
+ * one that is armed is destroyed at once, as a fall past fall_death destroys it (its health -1 where the game checks the
+ * fall, worldFallLimitZ: the kill credited as a fall's is). Armed from the start, or once the breakable over it is
+ * destroyed (deathN_break, set_pieces.c ma_TargetDamage). Match state: kept with the rollback (set_pieces_keep). */
+void killcam_keep(void *p, size_t n);
+static uint32_t death_armed; /* a bit per spot */
+void death_spots_keep(void) { killcam_keep(&death_armed, sizeof death_armed); }
+void death_spots_reset(void) /* each loading of the arena */
+{
+    death_armed = 0;
+    for (int k = 0; k < ma.deaths; k++)
+        if (ma.death[k][3] > 0 && !ma.has_death_break[k]) death_armed |= 1u << k;
+}
+void death_spots_break(const int32_t at[3]) /* a breakable destroyed there */
+{
+    for (int k = 0; k < ma.deaths; k++)
+        if (ma.has_death_break[k] && !(death_armed >> k & 1) && abs(at[0] - ma.death_break[k][0]) <= 400 &&
+            abs(at[1] - ma.death_break[k][1]) <= 400 && abs(at[2] - ma.death_break[k][2]) <= 400) {
+            death_armed |= 1u << k;
+            if (getenv("TM2PC_MODS_DEBUG")) fprintf(stderr, "death spot %d armed, VBlank %llu\n", k + 1, (unsigned long long)M.vblanks);
+        }
+}
+int mod_arena_deaths(void) { return mod_arena_on() ? ma.deaths : 0; }
+static void death_spots_check(uint32_t car, int human)
+{
+    const uint32_t pos = car + (human ? 0x6FCu : 0x73Cu), hp = car + (human ? 0x1F0u : 0x5A0u);
+    int32_t p[3];
+    for (uint32_t i = 0; i < 3; i++) p[i] = (int32_t)mem_r32(&M.cpu, pos + 4 * i);
+    for (int k = 0; k < ma.deaths; k++) {
+        const int *d = ma.death[k];
+        if (!(death_armed >> k & 1) || abs(p[0] - d[0]) > d[3] || abs(p[1] - d[1]) > d[4] || abs(p[2] - d[2]) > d[5]) continue;
+        if ((int32_t)mem_r32(&M.cpu, hp) <= 0) return;
+        mem_w32(&M.cpu, hp, 0xFFFFFFFFu); /* (stats.hp, s32: -1 as a fall's) */
+        if (getenv("TM2PC_MODS_DEBUG"))
+            fprintf(stderr, "death spot %d: %s car at %d, %d, %d destroyed, VBlank %llu\n", k + 1, human ? "a player's" : "a computer",
+                    p[0], p[1], p[2], (unsigned long long)M.vblanks);
+        return;
+    }
+}
+
 /* worldFallLimitZ(car, human) and worldFallDeathZ: arena.ini's fall_limit and fall_death when it has them (else
  * Holland's, as the level it plays as) */
 void F_8011EC0C_orig(CPU *c);
 void ma_WorldFallLimitZ(CPU *c)
 {
+    static long long test_arm = -2; /* tests: TM2PC_TEST_DEATH_ARM=vblank, each spot's breakable as if destroyed then */
+    if (test_arm == -2) test_arm = getenv("TM2PC_TEST_DEATH_ARM") ? atoll(getenv("TM2PC_TEST_DEATH_ARM")) : -1;
+    if (test_arm >= 0 && (long long)M.vblanks >= test_arm && mod_arena_on()) {
+        for (int k = 0; k < ma.deaths; k++) {
+            int32_t at[3] = {ma.death_break[k][0], ma.death_break[k][1], ma.death_break[k][2]};
+            if (ma.has_death_break[k]) death_spots_break(at);
+        }
+        test_arm = -1;
+    }
+    if (death_armed && mod_arena_on()) death_spots_check(c->r[4], c->r[5] != 0);
     if (ma.has_fall_limit && mod_arena_on()) { c->r[2] = (uint32_t)ma.fall_limit; return; }
     F_8011EC0C_orig(c);
 }

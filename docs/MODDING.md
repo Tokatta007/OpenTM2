@@ -649,6 +649,21 @@ event1_show = 4110
 What has fallen stays down until the arena is loaded again, as in Paris. Older versions of the game leave these lines
 alone.
 
+**Death spots** (since v1.1.32; TM3's Tokyo pit, the level editor's request): a box where a car is destroyed at once.
+
+```
+death1 = -15840, -515, 500, 360, 360, 210     ; x, y, z of its middle, then how far it reaches each way (x, y, z)
+death1_break = -15840, -515, 710              ; optional: armed only once a breakable within 400 of here is destroyed
+```
+
+- A car whose middle comes into an armed box is destroyed, as a fall past `fall_death` is: the kill is credited as a
+  fall's is (to the car that last hit it).
+- Without `_break`, it is armed from the start. With it, the breakable over it stays solid until it's destroyed, so cars
+  drive over it and pickups can sit on it; once it breaks the spot is armed until the arena is loaded again.
+- Up to 16 (`death1` to `death16`). Every machine online arms and checks them the same.
+- Computer cars don't know about them: keep the route points out of the box, or close the section over it with an
+  `eventN = break, x, y, z` line and `eventN_close` (or `_links`) so they stop driving there once it's armed.
+
 **Hazards:** the original arenas' own events (LA's quakes, Moscow's collapse) are code; a mod arena gets the set pieces above and the
 generic ones (breakables, pedestrians, teleporters if the game's warps can be set as data: to be checked).
 

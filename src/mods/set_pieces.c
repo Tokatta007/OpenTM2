@@ -31,7 +31,7 @@ static struct {
     struct { uint8_t state; int32_t t; } ev[MOD_ARENA_EVENTS]; /* 0 waiting, 1 under way, 2 over */
     int32_t clock;                       /* ticks of battle since the arena's loading */
 } sp;
-void set_pieces_keep(void) { killcam_keep(&sp, sizeof sp); movers_keep(); crane_keep(); }
+void set_pieces_keep(void) { killcam_keep(&sp, sizeof sp); movers_keep(); crane_keep(); death_spots_keep(); }
 
 static int debug(void)
 {
@@ -91,6 +91,7 @@ void set_pieces_reset(void)                                  /* the arena's grou
     memset(sp.ev, 0, sizeof sp.ev);
     sp.clock = 0;
     movers_reset(); /* (movers.c) */
+    death_spots_reset(); /* (mod_arena.c) */
     crane_round(); /* (crane.c) */
 }
 /* worldLoadObject(id, node, place, parent): the arena's nodes with ids */
@@ -151,7 +152,7 @@ void F_80125118_orig(CPU *c);
 void ma_TargetDamage(CPU *c)
 {
     const MaEvent *e;
-    if (!mod_arena_events(&e)) { F_80125118_orig(c); return; }
+    if (!mod_arena_events(&e) && !mod_arena_deaths()) { F_80125118_orig(c); return; }
     static uint32_t pool = 1;
     if (pool == 1 && !(pool = port_sym("targetPool"))) pool = GA(0x801909D0u);
     int type = (int)c->r[4], instance = (int)c->r[5], found = 0;
@@ -163,7 +164,7 @@ void ma_TargetDamage(CPU *c)
         }
     F_80125118_orig(c);
     uint32_t r2 = c->r[2];
-    if (found && r2) started_at(MA_EVENT_BREAK, at);
+    if (found && r2) started_at(MA_EVENT_BREAK, at), death_spots_break(at); /* (and a death spot under it armed) */
     c->r[2] = r2;
 }
 /* eiffelTowerBombCheck(place): a remote bomb's explosion. The game asks it on Paris only: gameGetLevel answers Paris for

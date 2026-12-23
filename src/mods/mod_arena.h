@@ -106,6 +106,11 @@ typedef struct {
 } MaEvent;
 int mod_arena_events(const MaEvent **out);
 void set_pieces_keep(void);
+enum { MA_DEATHS = 16 }; /* death spots (arena.ini deathN, mod_arena.c) */
+void death_spots_keep(void);
+void death_spots_reset(void);
+void death_spots_break(const int32_t at[3]);
+int mod_arena_deaths(void);
 void set_pieces_forget(void);
 void set_pieces_reset(void);
 enum { MOD_ARENA_SURFACES = 512 };      /* ground surfaces a mod arena may have (decomp request 140; the game's 225) */
