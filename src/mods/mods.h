@@ -2,7 +2,7 @@
 #ifndef TM2PC_MODS_H
 #define TM2PC_MODS_H
 
-enum { MOD_CHARACTER, MOD_SKIN, MOD_ARENA, MOD_TOURNAMENT, MOD_KINDS };
+enum { MOD_CHARACTER, MOD_SKIN, MOD_ARENA, MOD_TOURNAMENT, MOD_VOICE, MOD_KINDS }; /* (MOD_VOICE: a voice pack, mods/voice.c) */
 enum { MODS_MAX = 512, MODS_FORMAT = 1 }; /* (MODS_FORMAT: the newest mod.ini format this game reads) */
 enum { MOD_NAME_MAX = 16 }; /* a mod's name: letters at most (as a profile's, PROFILE_NAME_MAX: the game's fixed letter sprites) */
 
@@ -48,7 +48,7 @@ typedef struct {
                            * used only online, with a server that has exactly it; offline the player's own is (mod_on) */
 } Mod;
 
-extern const char *const mod_kind_folders[MOD_KINDS]; /* "characters", "skins", "arenas", "tournaments" */
+extern const char *const mod_kind_folders[MOD_KINDS]; /* "characters", "skins", "arenas", "tournaments", "voices" */
 
 int mods_scan(const char *game_folder); /* reads <game folder>/mods: the count found */
 int mods_rescan(void);              /* again (a download added one) */
@@ -64,6 +64,7 @@ int mods_new(const char *kind, const char *id);
 /* Options > Mods: each mod's switch, kept in tm2pc.ini's [mods] by its uid (a new mod is on). A mod is used when it
  * has no problem and is on. mods_generation changes with every switch (the users rebuild their lists). */
 int mod_on(const Mod *m);
+int mod_on_here(const Mod *m); /* the player's own switch, a server's set or not (a voice pack: sound on this PC only) */
 void mod_set_on(int i, int on); /* (saves [mods]) */
 int mods_generation(void);
 /* Options > Mods: Random computer drivers include the characters that are on (Challenge Match, Custom Tournament and

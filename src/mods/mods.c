@@ -14,9 +14,10 @@
 #include "mods.h"
 #include "mod_files.h"
 #include "mod_arena.h" /* (MOD_ARENA_SURFACES) */
+#include "voice.h"
 
-const char *const mod_kind_folders[MOD_KINDS] = {"characters", "skins", "arenas", "tournaments"};
-static const char *const kind_names[MOD_KINDS] = {"character", "skin", "arena", "tournament"};
+const char *const mod_kind_folders[MOD_KINDS] = {"characters", "skins", "arenas", "tournaments", "voices"};
+static const char *const kind_names[MOD_KINDS] = {"character", "skin", "arena", "tournament", "voice"};
 static const char *const car_names[15] = { /* car-select numbers 0..14 (profile.c's characters, then Dark Tooth) */
     "Hammerhead", "Outlaw 2", "Warthog", "Mr. Grimm", "Grasshopper", "Thumper", "Spectre",
     "Roadkill", "Twister", "Axel", "Mr. Slam", "Shadow", "Sweet Tooth", "Minion", "Dark Tooth",
@@ -36,6 +37,11 @@ static void problem(Mod *m, const char *fmt, ...)
     if (!m->why[0]) snprintf(m->why, sizeof m->why, "%s", text);
     m->ok = 0;
     if (verbose) printf("  problem: %s\n", text);
+}
+static void voice_problem(void *m, int is_problem, const char *text) /* a voice pack's (mods/voice.c): a note only printed */
+{
+    if (is_problem) problem(m, "%s", text);
+    else if (verbose) printf("  note: %s\n", text);
 }
 
 /* ---- mod.ini ---- */
@@ -450,6 +456,11 @@ static void check_kind(Mod *m, const Ini *ini)
         if (!ini_get(ini, "tournament", "drivers")) problem(m, "[tournament] has no drivers");
         break;
     }
+    case MOD_VOICE: { /* a voice pack: its voice.ini's lines (mods/voice.c) */
+        VoiceLine lines[64];
+        voice_read(m->dir, lines, 64, voice_problem, m);
+        break;
+    }
     }
 }
 static void check_folder(Mod *m)
@@ -761,6 +772,12 @@ int mod_on(const Mod *m)
     const Switch *w = switch_of(m->uid, 0);
     return !w || w->on;
 }
+int mod_on_here(const Mod *m)
+{
+    if (!m->ok || m->alt || !use_mods) return 0;
+    const Switch *w = switch_of(m->uid, 0);
+    return !w || w->on;
+}
 void mod_set_on(int i, int on)
 {
     if (i < 0 || i >= count || !mods[i].uid[0]) return;
@@ -804,7 +821,7 @@ int mods_check_one(const char *folder)
             if (!SDL_strcasecmp(v, kind_names[k])) m->kind = k;
         free(ini);
         if (m->kind < 0) {
-            printf("  problem: not in a mods/<kind> folder and mod.ini names no kind (character, skin, arena, tournament)\n");
+            printf("  problem: not in a mods/<kind> folder and mod.ini names no kind (character, skin, arena, tournament, voice)\n");
             return 0;
         }
     }
@@ -833,7 +850,7 @@ int mods_new(const char *kind, const char *id)
     int k = -1;
     for (int i = 0; i < MOD_KINDS; i++)
         if (!SDL_strcasecmp(kind, kind_names[i]) || !SDL_strcasecmp(kind, mod_kind_folders[i])) k = i;
-    if (k < 0) { printf("--new-mod: the kind is character, skin, arena or tournament\n"); return 0; }
+    if (k < 0) { printf("--new-mod: the kind is character, skin, arena, tournament, or voice\n"); return 0; }
     if (!id[0] || strspn(id, "abcdefghijklmnopqrstuvwxyz0123456789-") != strlen(id)) {
         printf("--new-mod: the id \"%s\": only lowercase letters, digits and '-' (as crimson-fury)\n", id);
         return 0;

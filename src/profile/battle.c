@@ -333,6 +333,18 @@ CustomTour *battle_versus_tour(void)
     battle_match();
     return &vtour;
 }
+static char boss_intro[2][TOUR_STAGES_MAX][48]; /* (the Custom Tournament's, the Versus Tournament's) */
+const char *battle_tour_boss_intro(int stage)
+{
+    battle_match();
+    return tour_override || stage < 0 || stage >= TOUR_STAGES_MAX ? "" : boss_intro[!!tour_versus][stage];
+}
+void battle_tour_set_boss_intro(int stage, const char *v)
+{
+    battle_match();
+    if (!tour_override && stage >= 0 && stage < TOUR_STAGES_MAX)
+        snprintf(boss_intro[!!tour_versus][stage], sizeof boss_intro[0][0], "%s", v ? v : "");
+}
 CustomTour *battle_tour(void)
 {
     battle_match();
@@ -396,6 +408,7 @@ void battle_clear(void)
     match_defaults(&match);
     tour_defaults(&tour);
     tour_defaults(&vtour);
+    memset(boss_intro, 0, sizeof boss_intro);
     memset(user, 0, sizeof user);
     user_count = 0;
     types_gen++;
@@ -513,6 +526,8 @@ void battle_key(const char *section, const char *key, const char *val)
             int n = atoi(val);
             T->versus_lives = n < 0 ? 0 : n > TOUR_VERSUS_LIVES_MAX ? TOUR_VERSUS_LIVES_MAX : n;
         }
+        else if (!strncmp(key, "stage", 5) && atoi(key + 5) >= 1 && atoi(key + 5) <= TOUR_STAGES_MAX && strstr(key, "_boss_intro"))
+            snprintf(boss_intro[section[0] == 'v'][atoi(key + 5) - 1], sizeof boss_intro[0][0], "%s", val);
         else if (!strncmp(key, "stage", 5) && atoi(key + 5) >= 1 && atoi(key + 5) <= TOUR_STAGES_MAX) {
             int v[5];
             ints(v, 5, val, 0, 14, 0);
@@ -618,6 +633,8 @@ void battle_write(FILE *f)
         for (int i = 0; i < TOUR_STAGES_MAX; i++)
             fprintf(f, "stage%d = %d, %d, %d, %d, %d\n", i + 1, T->stage[i].arena, T->stage[i].enemies, T->stage[i].bosses,
                     T->stage[i].boss[0], T->stage[i].boss[1]);
+        for (int i = 0; i < TOUR_STAGES_MAX; i++) /* (its Boss intro: a voice pack's line's key, or off; Auto not written) */
+            if (boss_intro[k][i][0]) fprintf(f, "stage%d_boss_intro = %s\n", i + 1, boss_intro[k][i]);
     }
     for (int i = 0; i < user_count; i++) {
         fprintf(f, "\n[game_type%d]\n", i + 1);

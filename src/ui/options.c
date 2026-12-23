@@ -30,6 +30,7 @@
 #include "settings.h"
 #include "mods/mods.h"
 #include "mods/mod_arena.h"
+#include "mods/voice.h"
 #include "net/lobby_mods.h"
 #include "net/ranked.h"
 #include "vplus/vplus.h"
@@ -2602,6 +2603,22 @@ static const char *const tour_boss_values[TOUR_BOSS_CHOICES] = {
     "MR. SLAM", "SHADOW", "SWEET TOOTH", "MINION", "DARK TOOTH"};
 static int get_tour_boss(int a) { return battle_tour()->stage[(a >> 1) % TOUR_STAGES_MAX].boss[a & 1]; }
 static void set_tour_boss(int a, int v) { battle_tour()->stage[(a >> 1) % TOUR_STAGES_MAX].boss[a & 1] = v; changed |= SAVE_BATTLE; }
+/* a stage's Boss intro (a voice pack's line, mods/voice.c; the level editor's request, 2026-12-23): Auto (a line about its
+ * boss, one at random), Off, or any boss intro installed, whoever it's about */
+enum { BOSS_INTRO_CHOICES = 2 + 64 };
+static const char *boss_intro_values[BOSS_INTRO_CHOICES];
+static int boss_intro_n;
+static int get_boss_intro(int s)
+{
+    const char *k = battle_tour_boss_intro(s);
+    int i = voice_find(VOICE_KIND_BOSS_INTRO, k);
+    return !strcmp(k, "off") ? 1 : i >= 0 && 2 + i < boss_intro_n ? 2 + i : 0;
+}
+static void set_boss_intro(int s, int v)
+{
+    battle_tour_set_boss_intro(s, v == 0 ? "" : v == 1 ? "off" : voice_key(VOICE_KIND_BOSS_INTRO, v - 2));
+    changed |= SAVE_BATTLE;
+}
 static int get_tour_driver(int car) { return (battle_tour()->roster >> car) & 1; }
 static void set_tour_driver(int car, int v)
 {
@@ -2681,6 +2698,13 @@ static void add_tour_rows(void)
         for (int bi = 0; bi < t->stage[s].bosses && bi < TOUR_BOSSES_MAX; bi++)
             add_choice(bi ? "Boss 2" : "Boss 1", "Any driver: a boss or a regular one.", get_tour_boss, set_tour_boss, s * 2 + bi,
                        tour_boss_values, TOUR_BOSS_CHOICES)->small = 1;
+        if (t->stage[s].bosses > 0 && voice_count(VOICE_KIND_BOSS_INTRO) > 0) { /* (with a voice pack's boss intro only) */
+            boss_intro_values[0] = "AUTO", boss_intro_values[1] = "OFF", boss_intro_n = 2;
+            for (int i = 0; i < voice_count(VOICE_KIND_BOSS_INTRO) && boss_intro_n < BOSS_INTRO_CHOICES; i++)
+                boss_intro_values[boss_intro_n++] = voice_label(VOICE_KIND_BOSS_INTRO, i);
+            add_choice("Boss intro", "Spoken as the boss's match starts, in place of the arena's intro. Auto: a line about "
+                       "this boss.", get_boss_intro, set_boss_intro, s, boss_intro_values, boss_intro_n)->small = 1;
+        }
     }
     add(ROW_HEADER, "Rules", NULL);
     if (versus_host) { /* (the players' cars, the user's 2026-12-05: picked in the lobby, kept for the whole tournament) */
@@ -6372,12 +6396,13 @@ static void build(PageId page)
         break;
     }
     case PAGE_MODS: { /* the kinds of mods, a page each (the user's 2026-11-29: a page of ~120 rows held them all) */
-        static char counts[3][8];
-        static const int kinds[3] = {MOD_SKIN, MOD_CHARACTER, MOD_ARENA};
-        static const char *const names[3] = {"Skins", "Vehicles", "Arenas"};
-        static const char *const descs3[3] = {"New looks for the game's cars: turn each on or off.",
+        static char counts[4][8];
+        static const int kinds[4] = {MOD_SKIN, MOD_CHARACTER, MOD_ARENA, MOD_VOICE};
+        static const char *const names[4] = {"Skins", "Vehicles", "Arenas", "Voice Packs"};
+        static const char *const descs3[4] = {"New looks for the game's cars: turn each on or off.",
                                               "Cars of their own, after the game's in car select: turn each on or off.",
-                                              "New arenas, in every arena list: turn each on or off."};
+                                              "New arenas, in every arena list: turn each on or off.",
+                                              "Lines of speech, such as boss intros: turn each on or off."};
         add_choice("Use mods", "Off: no mods, and your choices are kept for when it's on again. Servers you join still use theirs.",
                    get_use_mods, set_use_mods, 0, onoff_values, 2);
         Row *rc = add_choice("Mod Cars in Random", "On: Random computer drivers can be mod cars, in Challenge Match, Custom "
@@ -6391,7 +6416,7 @@ static void build(PageId page)
         rc->locked = !mods_used();
         add_choice("Show Others' Skins", "Off: other drivers' skins look like the normal car, on your screen only. Your own skin "
                    "stays.", get_others_skins, set_others_skins, 0, onoff_values, 2);
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < 4; k++) {
             int n = 0;
             for (int i = 0; i < mods_count(); i++) n += mods_get(i)->kind == kinds[k];
             snprintf(counts[k], sizeof counts[k], "%d", n);
@@ -6434,7 +6459,7 @@ static void build(PageId page)
                 for (int j = 0; j < mods_count(); j++)
                     if (mods_get(j)->kind == kind && !strcmp(mods_get(j)->pack_id, mod_pack_ids[p]))
                         n++, usable += mods_get(j)->ok && !mods_get(j)->alt;
-                const char *what = kind == MOD_SKIN ? "skin" : kind == MOD_ARENA ? "arena" : "car";
+                const char *what = kind == MOD_SKIN ? "skin" : kind == MOD_ARENA ? "arena" : kind == MOD_VOICE ? "voice pack" : "car";
                 snprintf(pack_descs[p], sizeof pack_descs[p], "A pack of %d %s%s%s%s: turns them all on or off. Each has its own "
                          "switch below.", n, what, n == 1 ? "" : "s", f->author[0] ? ", by " : "", f->author);
                 snprintf(pack_labels[p], sizeof pack_labels[p], "%.38s (%d)", f->pack, n);
@@ -6461,6 +6486,10 @@ static void build(PageId page)
             else if (m->kind == MOD_ARENA) /* (playable since v1.0.x: its stale "not playable yet" line, seen 2026-11-29) */
                 snprintf(descs[i], sizeof descs[i], "An arena%s%s%s%s. It is in every arena list: Challenge Match, Survival, "
                          "Custom Tournament, and Random.", m->author[0] ? ", by " : "", m->author, m->version[0] ? ", version " : "",
+                         m->version);
+            else if (m->kind == MOD_VOICE)
+                snprintf(descs[i], sizeof descs[i], "A voice pack%s%s%s%s: its boss intros are in a tournament's Boss intro "
+                         "rows. Heard on this PC only.", m->author[0] ? ", by " : "", m->author, m->version[0] ? ", version " : "",
                          m->version);
             else
                 snprintf(descs[i], sizeof descs[i], "%s%s%s%s. Not playable yet: this game version only checks it.",
@@ -10555,7 +10584,8 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                                         : page == PAGE_TWO_PLAYER && play_players == 4 ? "4 PLAYERS"
                                         : page == PAGE_NET_MODE && net_lan ? "LAN"
                                         : page == PAGE_CUSTOM_TOUR && net_hosting_versus() ? "VERSUS TOURNAMENT"
-                                        : page == PAGE_MOD_LIST ? (mod_list_kind == MOD_SKIN ? "SKINS" : mod_list_kind == MOD_CHARACTER ? "VEHICLES" : "ARENAS")
+                                        : page == PAGE_MOD_LIST ? (mod_list_kind == MOD_SKIN ? "SKINS" : mod_list_kind == MOD_CHARACTER ? "VEHICLES"
+                                                                 : mod_list_kind == MOD_VOICE ? "VOICE PACKS" : "ARENAS")
                                         : page_titles[page]);
     for (char *q = title; *q; q++) *q = (char)toupper((unsigned char)*q);
     if ((page == PAGE_NET_SERVER && (!naming.active || naming.game_type == 4)) || page == PAGE_LOBBY)
@@ -13790,6 +13820,22 @@ static int versus_cpu[BATTLE_OPPONENT_SLOTS], versus_cpu_n; /* (versus) the firs
                                        * every stage after it (from the host's state: every machine the same) */
 static MatchSetup tour_match;          /* the stage being played (battle_match() while trun.on) */
 static int tour_returning;             /* the tournament is over: back to its page */
+int ui_boss_intro(char *path, int size) /* mods/mod_arena.c: this match's boss intro, 1 and its path (a boss stage of a
+                                         * Custom Tournament, a Versus Tournament's boss round) */
+{
+    int vp_versus_boss_round_on(void);
+    if (!battle_live || !trun.on || trun.duel || (trun.versus && !vp_versus_boss_round_on())) return 0;
+    int s = trun.stage % TOUR_STAGES_MAX;
+    const TourStage *ts = &battle_tour()->stage[s];
+    if (ts->bosses <= 0) return 0;
+    const char *key = battle_tour_boss_intro(s);
+    if (!strcmp(key, "off")) return 0;
+    int i = voice_find(VOICE_KIND_BOSS_INTRO, key);
+    if (i >= 0) return voice_path(VOICE_KIND_BOSS_INTRO, i, path, size);
+    for (int b = 0; b < ts->bosses && b < TOUR_BOSSES_MAX; b++) /* (Auto, or the line chosen gone: one about its boss) */
+        if (voice_pick(VOICE_KIND_BOSS_INTRO, voice_car_id(ts->boss[b]), path, size)) return 1;
+    return 0;
+}
 int ui_custom_tour_on(void) { return battle_live && trun.on && !trun.versus; } /* (its duel too: a tournament's rules, not a match's) */
 int ui_any_tour_on(void) { return battle_live && trun.on; } /* (any tournament of the port's: custom, its duel, versus) */
 int ui_tour_on(void) { return battle_live && trun.on && !trun.duel && !trun.versus; } /* the players one side (the duel, versus: each their own) */

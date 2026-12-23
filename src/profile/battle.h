@@ -198,6 +198,11 @@ void battle_tour_versus(int on);                   /* battle_tour() the profile'
                                                     * Custom Tournament (the user's 2026-11-20: each its own, Versus from the
                                                     * original 8 levels) */
 CustomTour *battle_versus_tour(void);              /* the profile's Versus Tournament setup */
+/* a stage's Boss intro (a voice pack's line, mods/voice.c; the level editor's request, 2026-12-23): "" Auto (a line about
+ * its boss), "off", or a line's key. Kept beside the setup, not in it (CustomTour goes online as it is): battle_tour()'s,
+ * "" for a server's (each player's own sound) */
+const char *battle_tour_boss_intro(int stage);
+void battle_tour_set_boss_intro(int stage, const char *v);
 const GameType *battle_match_type(void);           /* its game type (Twisted Metal when gone), the match's own rules over it */
 void battle_match_rules_take(const GameType *t, int all); /* the match's rules from t (all 0: only those t has changed) */
 

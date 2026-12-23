@@ -71,6 +71,7 @@ they travel online. Written to be reviewed with the user before anything is buil
 | **Skin** | another look for an existing car: same stats, special, sounds and hit box | yes |
 | **Arena** | a new map: geometry, textures, routes for computer cars, pickups, start points | yes |
 | **Tournament pack** | a ready-made tournament: arenas in order, roster, bosses, text between levels, endings | yes |
+| **Voice pack** | lines of speech, each about a car (later: an arena, a skin): boss intros for now (section 13) | yes |
 | Game type, textures of existing arenas, music packs | | later |
 
 **Mods are data only.** A mod holds pictures, models, sounds, movies and text files the game reads; never programs or
@@ -638,3 +639,30 @@ A failed mod is listed with the reason and stays off. The same checks as a comma
   **Any number of mods can be on:** only what a match uses is loaded (its arena, its cars and their sounds); menus
   list mods by name and load a mod's pictures and car-select model only when shown.
 - **TM1's files:** checking TM1's car and level formats against TM2's for a converter.
+
+## 13. Voice packs
+
+A voice pack (`mods/voices/<id>/`, `kind = voice`; the level editor's request, 2026-12-23) holds lines of speech, and a
+`voice.ini` that names each one: the file, what it's for, and what it's about.
+
+```
+[voice]
+line1 = minion_boss-intro.wav, boss intro, minion
+line2 = darkside_boss-intro.ogg, boss intro, darkside
+```
+
+- **The file:** a WAV, OGG, MP3, or FLAC in the pack's folder, any name of lowercase letters, digits, `_`, and `-`.
+- **What it's for:** `boss intro` for now. A kind this game version doesn't play is skipped (`--check-mod` notes it), so
+  a newer pack's lines never stop an older game: the format stays open for later kinds (arena intro, bio, the
+  announcer).
+- **What it's about:** an id. The game's cars: `hammerhead`, `outlaw-2`, `warthog`, `mr-grimm`, `grasshopper`,
+  `thumper`, `spectre`, `roadkill`, `twister`, `axel`, `mr-slam`, `shadow`, `sweet-tooth`, `minion`, `dark-tooth`
+  (`mods/voice.c` `voice_car_id`); a mod character's: its id.
+- **Sound on this PC only:** a pack is never sent online and nobody waits for it. Its Options > Mods switch is the
+  player's own, online too.
+
+**Boss intros.** Where a Custom Tournament or a Versus Tournament sets a stage's bosses, a Boss intro row (shown once a
+boss intro is installed): Auto (a line about that stage's boss, one at random when there are several), Off, or any boss
+intro installed, whoever it's about (kept in the profile beside the tournament's setup, `stageN_boss_intro`). It plays in
+place of the arena's intro as the boss's match starts (a Custom Tournament: the boss stage; a Versus Tournament: its boss
+round), with Options > Audio's Arena intros (not Off) and Arena intro volume. Online, a player who joins hears Auto.

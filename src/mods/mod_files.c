@@ -103,8 +103,11 @@ int mod_file_allowed(int kind, const char *name)
             if (!strcmp(list[i], name)) return 1;
         return 0;
     }
-    /* a tournament pack: mod.ini, and its texts and pictures between levels (level1.txt, level1.bmp, ending.bmp ...) */
     const char *dot = strrchr(name, '.');
+    if (kind == MOD_VOICE) /* a voice pack: mod.ini, voice.ini, and its sounds, any names (mods/voice.c) */
+        return !strcmp(name, "mod.ini") || !strcmp(name, "voice.ini") ||
+               (dot && (!strcmp(dot, ".wav") || !strcmp(dot, ".ogg") || !strcmp(dot, ".mp3") || !strcmp(dot, ".flac")));
+    /* a tournament pack: mod.ini, and its texts and pictures between levels (level1.txt, level1.bmp, ending.bmp ...) */
     return !strcmp(name, "mod.ini") || (dot && (!strcmp(dot, ".txt") || !strcmp(dot, ".bmp")));
 }
 static long file_limit(const char *name) /* bytes */
@@ -384,7 +387,8 @@ int mod_files_selftest(const char *mod_dir, const char *game)
     char dir[700], id[48] = "", uid[40] = "", line[300];
     size_t dl = strlen(mod_dir);
     snprintf(dir, sizeof dir, "%s%s", mod_dir, dl && (mod_dir[dl - 1] == '/' || mod_dir[dl - 1] == '\\') ? "" : "/");
-    int kind = strstr(dir, "characters") ? MOD_CHARACTER : strstr(dir, "arenas") ? MOD_ARENA : strstr(dir, "tournaments") ? MOD_TOURNAMENT : MOD_SKIN;
+    int kind = strstr(dir, "characters") ? MOD_CHARACTER : strstr(dir, "arenas") ? MOD_ARENA : strstr(dir, "tournaments") ? MOD_TOURNAMENT
+             : strstr(dir, "voices") ? MOD_VOICE : MOD_SKIN;
     snprintf(line, sizeof line, "%smod.ini", dir);
     FILE *f = fopen(line, "r");
     while (f && fgets(line, sizeof line, f)) {

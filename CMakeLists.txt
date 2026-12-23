@@ -217,6 +217,7 @@ add_executable(tm2pc
     src/assets/discfs.c
     src/assets/tim.c
     src/mods/mods.c
+    src/mods/voice.c
     src/mods/mod_files.c
     src/mods/mod_wav.c
     src/mods/mod_video.c

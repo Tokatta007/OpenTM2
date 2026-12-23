@@ -740,6 +740,15 @@ void ma_RoundStartMusic(CPU *c)
     int mode = vp_game_mode(), tour = mode == 1 || mode == 2 || ui_any_tour_on();
     int intro = mod && intro_armed && (intros_setting() == 2 || (intros_setting() == 1 && tour));
     intro_armed = 0;
+    /* a boss's match (a Custom Tournament's boss stage, a Versus Tournament's boss round): its boss intro, a voice pack's
+     * line (ui/options.c's Boss intro row), in place of the arena's, with Arena intros (always a tournament's) */
+    int ui_boss_intro(char *path, int size);
+    static char boss[700];
+    if (intros_setting() && ui_boss_intro(boss, sizeof boss)) {
+        fprintf(stderr, "boss intro: %s\n", boss);
+        cd_audio_intro_load(boss); /* (decoded now: a few ms for a WAV; cd_audio_intro_start waits for it) */
+        intro = 1;
+    }
     if (intro) cd_audio_intro_start();
     F_80128DB4_orig(c);
 }
