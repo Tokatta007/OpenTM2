@@ -534,8 +534,13 @@ static void level_song(short *pcm, size_t frames, const char *path)
     fprintf(stderr, "music: %s leveled (gain %.2f)\n", path, gain);
 }
 
-static short *decode(int slot, const char *path, size_t *frames)
+static short *decode_as(int slot, const char *path, size_t *frames, int level);
+static short *decode(int slot, const char *path, size_t *frames) { return decode_as(slot, path, frames, 1); }
+/* a file by itself (a mod arena's intro), not leveled: 44.1 kHz stereo */
+short *music_load_file(const char *path, size_t *frames) { return decode_as(-1, path, frames, 0); }
+static short *decode_as(int slot, const char *path, size_t *frames, int level)
 {
+    const char *da = slot >= 0 ? slots[slot].da : "intro";
 
     SDL_AudioSpec spec;
     Uint8 *data = NULL, *out = NULL;
@@ -545,7 +550,7 @@ static short *decode(int slot, const char *path, size_t *frames)
     const char *why = NULL;
     short *decoded = music_decode(path, &ch, &rate, &n, &why);
     if (!decoded && why) {
-        fprintf(stderr, "music %s: cannot load %s: %s\n", slots[slot].da, path, why);
+        fprintf(stderr, "music %s: cannot load %s: %s\n", da, path, why);
         return NULL;
     }
     if (decoded) { /* MP3, FLAC, Ogg Vorbis */
@@ -553,7 +558,7 @@ static short *decode(int slot, const char *path, size_t *frames)
         data = (Uint8 *)decoded;
         len = (Uint32)(n * (size_t)ch * sizeof(short));
     } else if (!SDL_LoadWAV(path, &spec, &data, &len)) {
-        fprintf(stderr, "music %s: cannot load %s: %s\n", slots[slot].da, path, SDL_GetError());
+        fprintf(stderr, "music %s: cannot load %s: %s\n", da, path, SDL_GetError());
         return NULL;
     }
     const SDL_AudioSpec want = {SDL_AUDIO_S16, 2, 44100};
@@ -561,7 +566,7 @@ static short *decode(int slot, const char *path, size_t *frames)
     if (decoded) free(decoded);
     else SDL_free(data);
     if (!ok || out_len < 4) {
-        fprintf(stderr, "music %s: cannot convert %s: %s\n", slots[slot].da, path, SDL_GetError());
+        fprintf(stderr, "music %s: cannot convert %s: %s\n", da, path, SDL_GetError());
         SDL_free(out);
         return NULL;
     }
@@ -569,7 +574,7 @@ static short *decode(int slot, const char *path, size_t *frames)
     if (pcm) memcpy(pcm, out, (size_t)out_len);
     SDL_free(out);
     *frames = (size_t)out_len / 4;
-    if (M.trace) fprintf(stderr, "music %s: %s (%.1f s)\n", slots[slot].da, path, *frames / 44100.0);
-    if (pcm && settings_game.level_songs) level_song(pcm, *frames, path);
+    if (M.trace) fprintf(stderr, "music %s: %s (%.1f s)\n", da, path, *frames / 44100.0);
+    if (pcm && level && settings_game.level_songs) level_song(pcm, *frames, path);
     return pcm;
 }

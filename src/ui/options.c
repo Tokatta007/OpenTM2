@@ -1249,7 +1249,7 @@ static void binding_set_button(Row *r, int col, int button) /* (button: 1.., as 
     }
     r->set(r->arg, r->extra || r->energy ? button : button - 1);
 }
-static int *volume_of(int a) { return a == 2 ? &settings_game.videos : a ? &settings_game.effects : &settings_game.music; }
+static int *volume_of(int a) { return a == 3 ? &settings_game.intro_volume : a == 2 ? &settings_game.videos : a ? &settings_game.effects : &settings_game.music; }
 static int get_volume(int a) { return *volume_of(a) / 10; }
 static void set_volume(int a, int v)
 {
@@ -1258,6 +1258,9 @@ static void set_volume(int a, int v)
     apply_game_settings();
 }
 static int get_level_songs(int a) { (void)a; return settings_game.level_songs; }
+static const char *const intro_values[3] = {"OFF", "TOURNAMENT", "EVERY MATCH"};
+static int get_intros(int a) { (void)a; return settings_game.intros; }
+static void set_intros(int a, int v) { (void)a; settings_game.intros = v; changed |= SAVE_AUDIO; rebuild_page = 1; }
 static void set_level_songs(int a, int v) { (void)a; settings_game.level_songs = v; changed |= SAVE_AUDIO; }
 /* voice chat (Audio): push to talk or open mic, the microphone, the open mic's microphone gate, the voices' volume; the mic
  * test's level (net/voice_io.c) */
@@ -7104,6 +7107,10 @@ static void build(PageId page)
         add_choice("Sound effects", "Everything except the music.",
                    get_volume, set_volume, 1, NULL, 11);
         add_choice("Videos", "The sound of the intro, the endings, and the other videos.", get_volume, set_volume, 2, NULL, 11);
+        add_choice("Intros", "A mod arena's intro, played once as its match starts, before its music: in a tournament, "
+                   "or in every match.", get_intros, set_intros, 0, intro_values, 3);
+        add_choice("Intro volume", "The arena intros' volume, apart from the music's and the sound effects'.", get_volume,
+                   set_volume, 3, NULL, 11)->locked = !settings_game.intros;
         add_choice("Menu sounds", "Menu cursor and select sounds.",
                    get_menu_sounds, set_menu_sounds, 0, onoff_values, 2);
         add_choice("Even out volumes", "Your music files play at about the loudness of the game's own music.",
@@ -13743,6 +13750,7 @@ static int versus_cpu[BATTLE_OPPONENT_SLOTS], versus_cpu_n; /* (versus) the firs
 static MatchSetup tour_match;          /* the stage being played (battle_match() while trun.on) */
 static int tour_returning;             /* the tournament is over: back to its page */
 int ui_custom_tour_on(void) { return battle_live && trun.on && !trun.versus; } /* (its duel too: a tournament's rules, not a match's) */
+int ui_any_tour_on(void) { return battle_live && trun.on; } /* (any tournament of the port's: custom, its duel, versus) */
 int ui_tour_on(void) { return battle_live && trun.on && !trun.duel && !trun.versus; } /* the players one side (the duel, versus: each their own) */
 static int tour_start_lives(void) /* as the tournament's: 3 (3 players: 2, 4 players: 1, as Vanilla Plus's lives per level) */
 {

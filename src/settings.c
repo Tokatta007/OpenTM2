@@ -356,7 +356,7 @@ static void hud_lines(FILE *f)
 
 /* ---- [gameplay], [controls], [audio]: the game's own options ---- */
 
-GameSettings settings_game = {1, 1, {0, 0}, 100, 100, 1, 1, 0, 100, 6, "", 1, 100};
+GameSettings settings_game = {1, 1, {0, 0}, 100, 100, 1, 1, 0, 100, 6, "", 1, 100, 1, 100};
 
 static const char *const difficulty_names[] = {"easy", "medium", "hard"};
 static const char *const keypad_names[] = {"standard", "run_n_gun", "control_freak", "deadly_force"};
@@ -453,6 +453,8 @@ static void audio_key(const char *key, const char *val)
     if (!strcmp(key, "music")) settings_game.music = percent(val, settings_game.music);
     if (!strcmp(key, "effects")) settings_game.effects = percent(val, settings_game.effects);
     if (!strcmp(key, "videos")) settings_game.videos = percent(val, settings_game.videos);
+    if (!strcmp(key, "arena_intros")) settings_game.intros = !strcmp(val, "off") ? 0 : !strcmp(val, "every_match") ? 2 : 1;
+    if (!strcmp(key, "arena_intro_volume")) settings_game.intro_volume = percent(val, settings_game.intro_volume);
     if (!strcmp(key, "menu_sounds")) settings_game.menu_sounds = strcmp(val, "off") != 0;
     if (!strcmp(key, "level_songs")) settings_game.level_songs = strcmp(val, "off") != 0;
     if (!strcmp(key, "voice_mode")) settings_game.voice_mode = !strcmp(val, "open_mic");
@@ -478,6 +480,9 @@ static void audio_write(FILE *f)
     fprintf(f, "menu_sounds = %s\n", settings_game.menu_sounds ? "on" : "off");
     fprintf(f, "; level_songs: your music files brought to about the loudness of the game's own music, on or off\n");
     fprintf(f, "level_songs = %s\n", settings_game.level_songs ? "on" : "off");
+    fprintf(f, "; arena_intros: a mod arena's intro as its match starts: off, tournament, or every_match; arena_intro_volume 0 to 100\n");
+    fprintf(f, "arena_intros = %s\narena_intro_volume = %d\n", settings_game.intros == 0 ? "off" : settings_game.intros == 2 ? "every_match" : "tournament",
+            settings_game.intro_volume);
     fprintf(f, "; online voice chat: voice_mode push_to_talk (its key and button in [controls]) or open_mic; voice_volume\n"
                "; 0 to 200 (the others' voices; 100 as they come); mic_gate 1 to 10 (open mic: how loud a voice must be to send;\n"
                "; 1 the quietest); microphone: default or its name; mic_auto_level: on (your voice sent at an even loudness) or off\n");

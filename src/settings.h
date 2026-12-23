@@ -103,6 +103,8 @@ typedef struct {
     char mic[128];      /* the microphone's name ("": the system's default) */
     int mic_auto_level; /* your voice sent at an even loudness (a quiet microphone raised, a loud one lowered) */
     int videos;         /* the movies' and ending videos' sound, 0-100 (cd_audio.c's XA) */
+    int intros;         /* a mod arena's intro (intro.<ext>): 0 off, 1 in a tournament, 2 every match */
+    int intro_volume;   /* its volume, 0-100 */
 } GameSettings;
 extern GameSettings settings_game;
 /* [network] masters: the master servers, "host:port, host:port"; the ini's empty: the game's own list, this (the main

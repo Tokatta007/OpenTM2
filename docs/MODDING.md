@@ -188,6 +188,7 @@ character's target panel name: its first 15). Keep the start of a long name mean
 | `engine.wav`, `special.wav` | engine loop and the special's sound (car select plays `special.wav` too) | played from a bank of the port's (PSY-Z patch 22), not the game's sound RAM |
 | `scream.wav` (optional) | the death scream, at most 4 seconds (2026-11-30, RoRo's) | in place of the game's scream (`vplus/fixes.c` `vp_SoundPlay`, `vplus/mod_sounds.c`) |
 | `special_2.wav`, `special_3.wav`, `scream_2.wav`, `scream_3.wav` (optional, since v1.1.32) | more specials and screams: one of a car's plays at random each time | skins too (all but `engine.wav`); each file its own bank; the pick is each machine's own (no match state) |
+| a label before a sound's name (optional, since v1.1.32) | `crash-laugh_special.wav`, `wilhelm_scream_3.wav`: the label (lowercase letters, digits and `-`) and `_`, then the name the game reads; `special_1.wav` and `scream_1.wav` are the first sound | every mod sound, arenas' `music.*` and `intro.*` too (`mods/mod_files.c` `mod_sound_of`); two files for one sound (`special.wav` and `special_1.wav`, `intro.wav` and `blimp_intro.wav`) fail the check, naming both |
 | `ending.mpg`, `ending.bmp`, `ending.txt` | the ending: its video, picture and story | section 6 |
 | `[ai]` in `mod.ini` (optional) | computer-car behavior: its moods, how often it fires | defaults from the base car |
 
@@ -313,6 +314,7 @@ tm1-crimson-fury = endings/crimson_fury/            ; a movie or pictures (secti
 | `arena.ini` | name, start points (up to 15 route points), sky color and lighting, fall height, music track, cars it holds, King of the Hill hills (5-8), boss room | the game sets these per arena in code today: the mod's file replaces that |
 | `card.bmp` (required), `wide.bmp`, `lineup.bmp`, `radar.bmp` | its level-select card (344 x 260, 4:3, its name on it, as the game's `SC-*` cards: the browser, the lobbies), a 2:1 picture in the brick frame (Survival; made from the card if missing), the line-up's background, its radar map | a mod arena without a card is listed with the reason and cannot be turned on |
 | `music.*` (optional) | its music (MP3, FLAC, OGG or WAV, as Custom Music) | each mod arena gets a row in Options > Custom Music (default: its own music, or a game track it names); the page scrolls |
+| `intro.*` (optional, since v1.1.32) | its intro (MP3, FLAC, OGG or WAV): words about the arena, played once as a match there starts; its music starts when it ends | each player's own Options > Audio: Intros (Off, Tournament, Every match; Tournament by default) and Intro volume; nothing sent online, nobody waits (`runtime/cd_audio.c`) |
 
 **Random pickups** (since v1.1.29): a pickup placed as usual in `arena.dmd` (any kind, 401-430) comes back as another kind
 each time it is taken, and starts each round as a random one, when `arena.ini` names its place:

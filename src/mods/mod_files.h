@@ -14,6 +14,11 @@ typedef struct {
 } ModFile;
 
 int mod_file_allowed(int kind, const char *name);                     /* the name may travel with that kind of mod */
+#include <stddef.h>
+/* the sound a file of that kind of mod is (its stem: "special_2", "music", "intro"), its label left off: 1 and the stem */
+int mod_sound_of(int kind, const char *name, char *stem, size_t n);
+/* the file in dir (ending in '/') for that sound: 1 and its path; 0 none; -1 two files for it (dup: their names) */
+int mod_sound_file(const char *dir, int kind, const char *stem, char *path, size_t n, char *dup, size_t dn);
 int mod_file_sniff(const char *name, const uint8_t *data, long size); /* the contents look like what the name says */
 /* a mod folder's allowed files (name order) and its fingerprint: the count, -1 if a file cannot be read */
 int mod_package(const char *dir, int kind, ModFile *files, int max, uint64_t *fingerprint);

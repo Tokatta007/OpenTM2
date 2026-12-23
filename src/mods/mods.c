@@ -393,16 +393,17 @@ static void check_kind(Mod *m, const Ini *ini)
         if (m->kind == MOD_CHARACTER) check_stats(m, ini);   /* (a skin: its car's numbers, always) */
         { /* its sounds (optional: else its base's; a skin's no engine): up to three specials and three screams, one played
            * at random each time */
-            static const struct { const char *name; int seconds; } wavs[] = {{"engine.wav", MOD_ENGINE_SECONDS}, {"special.wav", MOD_SPECIAL_SECONDS},
-                                                                     {"special_2.wav", MOD_SPECIAL_SECONDS}, {"special_3.wav", MOD_SPECIAL_SECONDS},
-                                                                     {"scream.wav", MOD_SCREAM_SECONDS}, {"scream_2.wav", MOD_SCREAM_SECONDS},
-                                                                     {"scream_3.wav", MOD_SCREAM_SECONDS}};
+            static const struct { const char *name; int seconds; } wavs[] = {{"engine", MOD_ENGINE_SECONDS}, {"special", MOD_SPECIAL_SECONDS},
+                                                                     {"special_2", MOD_SPECIAL_SECONDS}, {"special_3", MOD_SPECIAL_SECONDS},
+                                                                     {"scream", MOD_SCREAM_SECONDS}, {"scream_2", MOD_SCREAM_SECONDS},
+                                                                     {"scream_3", MOD_SCREAM_SECONDS}};
             for (int k = m->kind == MOD_CHARACTER ? 0 : 1; k < 7; k++) {
-                if (file_size(m, wavs[k].name) < 0) continue;
-                char path[700], why[80];
+                char path[700], why[80], dup[100];
+                int got = mod_sound_file(m->dir, m->kind, wavs[k].name, path, sizeof path, dup, sizeof dup); /* (a label too) */
+                if (got < 0) { problem(m, "two files for one sound: %s", dup); continue; }
+                if (!got) continue;
                 ModWav w;
-                snprintf(path, sizeof path, "%s%s", m->dir, wavs[k].name);
-                if (!mod_wav_read(path, &w, wavs[k].seconds, why, sizeof why)) problem(m, "%s %s", wavs[k].name, why);
+                if (!mod_wav_read(path, &w, wavs[k].seconds, why, sizeof why)) problem(m, "%s %s", strrchr(path, '/') ? strrchr(path, '/') + 1 : path, why);
                 mod_wav_free(&w);
             }
         }
@@ -426,6 +427,11 @@ static void check_kind(Mod *m, const Ini *ini)
         check_bmp(m, "card.bmp", 344, 260, 1);
         check_bmp(m, "wide.bmp", 512, 256, 0);
         check_bmp(m, "lineup.bmp", -320, -240, 1); /* (the line-up's picture: 320 x 240 or larger, 4:3) */
+        for (int k = 0; k < 2; k++) { /* its music and intro (optional; a label before the name too) */
+            char path[700], dup[100];
+            if (mod_sound_file(m->dir, MOD_ARENA, k ? "intro" : "music", path, sizeof path, dup, sizeof dup) < 0)
+                problem(m, "two files for one sound: %s", dup);
+        }
         check_arena(m);
         break;
     case MOD_TOURNAMENT: {

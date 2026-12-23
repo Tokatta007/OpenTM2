@@ -27,7 +27,7 @@ static const char *const car_files[] = {"mod.ini", "car.dmd", "car.tms", "carsel
                                         "special_2.wav", "special_3.wav", "scream.wav", "scream_2.wav", "scream_3.wav", NULL};
 static const char *const arena_files[] = {"mod.ini", "arena.dmd", "arena.tms", "arena.grp", "arena.rmp", "arena.pts", "arena.ini",
                                           "card.bmp", "wide.bmp", "lineup.bmp", "radar.bmp", "music.wav", "music.ogg",
-                                          "music.flac", "music.mp3", "belt.bmp", "belt.png", "anim.tms", NULL};
+                                          "music.flac", "music.mp3", "intro.wav", "intro.ogg", "intro.flac", "intro.mp3", "belt.bmp", "belt.png", "anim.tms", NULL};
 static int name_chars_ok(const char *n) /* lowercase letters, digits, '_', '-', one '.' inside; no path */
 {
     int dots = 0;
@@ -38,9 +38,64 @@ static int name_chars_ok(const char *n) /* lowercase letters, digits, '_', '-', 
     }
     return dots == 1 && n[strlen(n) - 1] != '.';
 }
+/* ---- a mod's sounds by name (the level editor's request, 2026-12-22) ----
+ * A sound's file may have a label before the name the game reads, joined by '_': blimp_intro.wav,
+ * crash-laugh_special_2.wav, wilhelm_scream_3.wav. The label is lowercase letters, digits, and '-' (an empty one,
+ * _special.wav, is the plain name). special_1 and scream_1 are the first sound, as special and scream. A car's sounds are
+ * WAVs; an arena's music and intro may be WAV, MP3, FLAC, or Ogg Vorbis. */
+static const char *const car_sounds[] = {"engine", "special", "special_2", "special_3", "scream", "scream_2", "scream_3", NULL};
+static const char *const arena_sounds[] = {"music", "intro", NULL};
+int mod_sound_of(int kind, const char *name, char *stem, size_t n)
+{
+    if ((kind != MOD_SKIN && kind != MOD_CHARACTER && kind != MOD_ARENA) || !name_chars_ok(name)) return 0;
+    const char *dot = strrchr(name, '.'), *ext = dot + 1;
+    int arena = kind == MOD_ARENA;
+    if (arena ? strcmp(ext, "wav") && strcmp(ext, "mp3") && strcmp(ext, "flac") && strcmp(ext, "ogg") : strcmp(ext, "wav")) return 0;
+    char base[MOD_FILE_NAME];
+    snprintf(base, sizeof base, "%.*s", (int)(dot - name), name);
+    const char *const *list = arena ? arena_sounds : car_sounds;
+    for (int pass = 0; pass < 2; pass++) {
+        const char *s = base;
+        if (pass == 1) { /* (a label: up to the first '_', no '_' in it) */
+            const char *u = strchr(base, '_');
+            if (!u) break;
+            s = u + 1;
+        }
+        char t[MOD_FILE_NAME];
+        snprintf(t, sizeof t, "%s", s);
+        size_t tl = strlen(t);
+        if (!arena && tl > 2 && !strcmp(t + tl - 2, "_1") && ((tl == 9 && !strncmp(t, "special", 7)) || (tl == 8 && !strncmp(t, "scream", 6))))
+            t[tl - 2] = 0; /* (special_1: the first, as special) */
+        for (int i = kind == MOD_SKIN ? 1 : 0; list[i]; i++) /* (a skin has no engine) */
+            if (!strcmp(list[i], t)) {
+                if (stem) snprintf(stem, n, "%s", t);
+                return 1;
+            }
+    }
+    return 0;
+}
+int mod_sound_file(const char *dir, int kind, const char *stem, char *path, size_t n, char *dup, size_t dn)
+{
+    int count = 0, found = 0;
+    char **list = SDL_GlobDirectory(dir, "*", 0, &count);
+    for (int i = 0; list && i < count; i++) {
+        char t[MOD_FILE_NAME];
+        if (!mod_sound_of(kind, list[i], t, sizeof t) || strcmp(t, stem)) continue;
+        if (found) {
+            if (dup) snprintf(dup, dn, "%s and %s", strrchr(path, '/') ? strrchr(path, '/') + 1 : path, list[i]);
+            found = -1;
+            break;
+        }
+        snprintf(path, n, "%s%s", dir, list[i]);
+        found = 1;
+    }
+    SDL_free(list);
+    return found;
+}
 int mod_file_allowed(int kind, const char *name)
 {
     if (!name_chars_ok(name)) return 0;
+    if (mod_sound_of(kind, name, NULL, 0)) return 1; /* (a sound, its label too) */
     const char *const *list = kind == MOD_SKIN ? skin_files : kind == MOD_CHARACTER ? car_files : kind == MOD_ARENA ? arena_files : NULL;
     if (list) {
         for (int i = 0; list[i]; i++)

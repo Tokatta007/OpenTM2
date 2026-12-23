@@ -19,6 +19,7 @@
 #include <string.h>
 #include "runtime/runtime.h"
 #include <SDL3/SDL.h>
+#include "mods/mod_files.h"
 #include "mods/mods.h"
 
 #define BANK_BYTES (512u * 1024u) /* (PSYZ_SPU_RAM_SIZE: the decoder's addresses wrap within it) */
@@ -28,6 +29,13 @@ enum { BANKS = 40, KIND_ENGINE = 1, KIND_SPECIAL = 2, KIND_SCREAM = 3 };
  * and looped, takes some 330 KB) */
 enum { PARTS = 6 };
 static const char *const part_file[PARTS] = {"special.wav", "scream.wav", "special_2.wav", "special_3.wav", "scream_2.wav", "scream_3.wav"};
+/* part's file (-1 the engine's), a label before its name too (mods/mod_files.c): 1 and its path */
+static int sound_path(const Mod *m, int part, char *path, size_t n)
+{
+    char stem[24];
+    snprintf(stem, sizeof stem, "%.*s", (int)(strlen(part < 0 ? "engine.wav" : part_file[part]) - 4), part < 0 ? "engine.wav" : part_file[part]);
+    return mod_sound_file(m->dir, m->kind, stem, path, n, NULL, 0) == 1;
+}
 static int part_of(int kind, int n) /* n: its file, 1 to 3 */
 {
     return n <= 1 ? (kind == KIND_SCREAM) : kind == KIND_SPECIAL ? n : n + 2;
@@ -71,10 +79,7 @@ static int bank_load(int b, int mod)
         char path[700], why[80];
         const char *file = k == KIND_ENGINE ? "engine.wav" : part_file[part];
         ModWav w;
-        snprintf(path, sizeof path, "%s%s", m->dir, file);
-        FILE *f = fopen(path, "rb");
-        if (!f) continue;
-        fclose(f);
+        if (!sound_path(m, k == KIND_ENGINE ? -1 : part, path, sizeof path)) continue;
         if (!mod_wav_read(path, &w, seconds[k], why, sizeof why)) {
             fprintf(stderr, "mods: %s: %s %s (its base's sound instead)\n", m->name, file, why);
             continue;
@@ -137,9 +142,7 @@ static int present(int mod)
         int bits = 0x8000;
         for (int i = m->kind == MOD_CHARACTER ? -1 : 0; i < PARTS; i++) {
             char path[700];
-            snprintf(path, sizeof path, "%s%s", m->dir, i < 0 ? "engine.wav" : part_file[i]);
-            FILE *f = fopen(path, "rb");
-            if (f) fclose(f), bits |= 1 << (i + 1);
+            if (sound_path(m, i, path, sizeof path)) bits |= 1 << (i + 1);
         }
         have[mod] = (short)bits;
     }

@@ -23,7 +23,9 @@
 #include "runtime/runtime.h"
 #include "runtime/rebase_table.h"
 #include "mods.h"
+#include "mod_files.h"
 #include "mod_arena.h"
+#include "settings.h"
 #include "music/music.h"
 #include "ui/draw.h"
 #include "vplus/cars.h"
@@ -57,6 +59,7 @@ static struct {
     int heal, heal_x, heal_z;          /* health_spot = x, z (heal 1), none without it (2) */
     int exits[3][2], has_exit[3];      /* warpN_exit = spawn node, target node: a computer car leaving teleporter N */
     char music[700]; /* its own music file ("": none) */
+    char intro[700]; /* its intro (intro.<ext>: played once as a match starts, the music after it), "" none */
     int randoms;                       /* randomN = x, y, z, what it may be (mod_arena_random) */
     int32_t random[MOD_ARENA_RANDOMS][3];
     uint32_t random_mix[MOD_ARENA_RANDOMS];
@@ -83,6 +86,13 @@ static struct {
     MaEvent event[MOD_ARENA_EVENTS];
 } ma;
 static int chosen; /* a mod arena is chosen (ma filled) */
+static int intro_armed; /* its intro decoded at its load, not played yet this match */
+static int intros_setting(void) /* Options > Sound's Arena intros (tests: TM2PC_TEST_INTROS=0/1/2 in its place) */
+{
+    static int test = -2;
+    if (test == -2) test = getenv("TM2PC_TEST_INTROS") ? atoi(getenv("TM2PC_TEST_INTROS")) : -1;
+    return test >= 0 ? test : settings_game.intros;
+}
 static char chosen_uid[40]; /* its mod's uid (a replay's battle names it) */
 
 static void trim(char *s)
@@ -378,12 +388,10 @@ int mod_arena_choose(const char *id)
         if (!read_ini(path)) { fprintf(stderr, "mod arena: %s has no arena.ini\n", id); return 0; }
         for (int k = 0; k < ma.cranes; k++) /* (a crane without its _magnet line: the defaults) */
             if (!ma.crane[k].magnet) ma.crane[k].pull = 160, ma.crane[k].damage = 20, ma.crane[k].hold = 8;
-        static const char *const exts[] = {"wav", "mp3", "flac", "ogg"};
-        for (int k = 0; k < 4 && !ma.music[0]; k++) { /* its own music: music.<ext> in its folder */
-            snprintf(path, sizeof path, "%smusic.%s", m->dir, exts[k]);
-            FILE *f = fopen(path, "rb");
-            if (f) fclose(f), snprintf(ma.music, sizeof ma.music, "%s", path);
-        }
+        /* its own music and intro: music.<ext> and intro.<ext> in its folder (wav, mp3, flac, ogg; a label before the name
+         * too: mods/mod_files.c) */
+        if (mod_sound_file(m->dir, MOD_ARENA, "music", path, sizeof path, NULL, 0) == 1) snprintf(ma.music, sizeof ma.music, "%s", path);
+        if (mod_sound_file(m->dir, MOD_ARENA, "intro", path, sizeof path, NULL, 0) == 1) snprintf(ma.intro, sizeof ma.intro, "%s", path);
         chosen = 1;
         snprintf(chosen_uid, sizeof chosen_uid, "%s", m->uid);
         fprintf(stderr, "mod arena: %s (%s): %d route points, %d starts, %d sections, %d surfaces, %d teleporters\n", ma.name, m->id,
@@ -395,6 +403,7 @@ int mod_arena_choose(const char *id)
 }
 const char *mod_arena_name(void) { return chosen ? ma.name : ""; }
 const char *mod_arena_music(void) { return chosen ? ma.music : ""; }
+const char *mod_arena_intro(void) { return chosen ? ma.intro : ""; }
 const int32_t *mod_arena_random(int i, uint32_t *mix)
 {
     if (!mod_arena_on() || i < 0 || i >= ma.randoms) return NULL;
@@ -592,6 +601,8 @@ void ma_ArenaLoadHolland(CPU *c)
     lightning_ram();
     set_pieces_reset();
     music_mod_arena_loaded(); /* (its round music: its own file, or another arena's track) */
+    intro_armed = ma.intro[0] && intros_setting(); /* (its intro: decoded now, played as the match's music starts) */
+    cd_audio_intro_load(intro_armed ? ma.intro : "");
     fprintf(stderr, "mod arena: %s loaded (%d surfaces, room for %d)\n", ma.name, ma.surfaces, mod_arena_surface_limit());
     c->r[2] = 1;
 }
@@ -721,7 +732,15 @@ void ma_DropCheckHit(CPU *c) { bombs = bomb_events(); F_80109A9C_orig(c); bombs 
 void F_80128DB4_orig(CPU *c);
 void ma_RoundStartMusic(CPU *c)
 {
-    if (c->r[4] == MOD_ARENA_LEVEL && chosen) c->r[4] = MOD_ARENA_PLAYS_AS;
+    int mod = c->r[4] == MOD_ARENA_LEVEL && chosen;
+    if (mod) c->r[4] = MOD_ARENA_PLAYS_AS;
+    /* its intro, once a match (the level editor's request, 2026-12-22): Options > Sound's Arena intros, Tournament (as
+     * Twisted Metal 3's) or Every match. This player's own: nothing sent, nobody waits. */
+    int vp_game_mode(void), ui_any_tour_on(void);
+    int mode = vp_game_mode(), tour = mode == 1 || mode == 2 || ui_any_tour_on();
+    int intro = mod && intro_armed && (intros_setting() == 2 || (intros_setting() == 1 && tour));
+    intro_armed = 0;
+    if (intro) cd_audio_intro_start();
     F_80128DB4_orig(c);
 }
 
