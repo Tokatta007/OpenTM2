@@ -8,6 +8,9 @@
  * from the nearest of the local players' cameras (as the game's sounds: sndListenerTransform's views), full at the
  * place, falling to nothing at `range`; the pan from where it is in that camera's view.
  *
+ * Sounds once (sound_loops_once: a map weapon's weaponN_sound) are mixed in the same way, each from its start to its end,
+ * from where it was set off; not again for a step run again (rollback).
+ *
  * Sounds are no match state: nothing here is kept, hashed, or the same on every machine.
  * Tests: TM2PC_LOOP_DUMP=<file.wav> writes the mix as it's played (also without a sound device). */
 #include <stdint.h>
@@ -31,6 +34,13 @@ static struct {
     int64_t at[MOD_ARENA_LOOPS]; /* its place in the file, 1/65536 samples */
     int gain_l[MOD_ARENA_LOOPS], gain_r[MOD_ARENA_LOOPS]; /* now, 0-32768 */
 } lp;
+enum { ONCE_FILES = 8, ONCE_VOICES = 8, ONCE_SECONDS = 10 };
+static struct {
+    char dir[600];                      /* the arena they were read for */
+    char name[ONCE_FILES][64];
+    ModWav wav[ONCE_FILES];
+    struct { int file, at[3], range; int64_t pos; } voice[ONCE_VOICES]; /* (file -1: free; pos: 1/65536 samples) */
+} once = {.voice = {{-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}}};
 static SDL_AudioStream *stream;
 static FILE *dump;
 static uint32_t dump_frames;
@@ -94,12 +104,47 @@ static void locate(const int at[3], int range, int *gain, int *pan)
     *pan = best_pan < -4096 ? -4096 : best_pan > 4096 ? 4096 : best_pan;
 }
 
+void sound_loops_once(const char *file, const int32_t at[3], int range)
+{
+    extern int rbs_resimulating;
+    if (rbs_resimulating || !file[0] || range < 1) return; /* (a step run again: played the first time) */
+    if (strcmp(once.dir, mod_arena_dir())) { /* another arena: its own files */
+        for (int f = 0; f < ONCE_FILES; f++) mod_wav_free(&once.wav[f]), once.name[f][0] = 0;
+        for (int v = 0; v < ONCE_VOICES; v++) once.voice[v].file = -1;
+        snprintf(once.dir, sizeof once.dir, "%s", mod_arena_dir());
+    }
+    int f = 0;
+    while (f < ONCE_FILES && once.name[f][0] && strcmp(once.name[f], file)) f++;
+    if (f == ONCE_FILES) return;
+    if (!once.name[f][0]) {
+        char path[700], why[80];
+        snprintf(once.name[f], sizeof once.name[f], "%s", file);
+        snprintf(path, sizeof path, "%s%s", once.dir, file);
+        if (!mod_wav_read(path, &once.wav[f], ONCE_SECONDS, why, sizeof why)) {
+            fprintf(stderr, "mod arena: sound %s %s\n", file, why);
+            memset(&once.wav[f], 0, sizeof once.wav[f]);
+        }
+    }
+    if (!once.wav[f].pcm) return;
+    int v = 0;
+    while (v < ONCE_VOICES && once.voice[v].file >= 0) v++;
+    if (v == ONCE_VOICES) return;
+    once.voice[v].file = f, once.voice[v].range = range, once.voice[v].pos = 0;
+    for (int i = 0; i < 3; i++) once.voice[v].at[i] = at[i];
+}
+static int once_playing(void)
+{
+    for (int v = 0; v < ONCE_VOICES; v++) if (once.voice[v].file >= 0) return 1;
+    return 0;
+}
+
 void sound_loops_frame(void)
 {
     const MaLoop *l;
     int n = mod_arena_loops(&l);
-    if (!n) { if (lp.count) unload(); return; }
-    if (!lp.count || strcmp(lp.dir, mod_arena_dir())) load(l, n);
+    if (!n && lp.count) unload();
+    if (!n && !once_playing()) return;
+    if (n && (!lp.count || strcmp(lp.dir, mod_arena_dir()))) load(l, n);
     static int dump_tried;
     if (!dump_tried) {
         dump_tried = 1;
@@ -152,6 +197,22 @@ void sound_loops_frame(void)
             if ((at += step) >= end) at -= end;
         }
         lp.at[k] = at;
+    }
+    for (int v = 0; v < ONCE_VOICES; v++) { /* the sounds once */
+        if (once.voice[v].file < 0) continue;
+        const ModWav *w = &once.wav[once.voice[v].file];
+        int g, pan;
+        locate(once.voice[v].at, once.voice[v].range, &g, &pan);
+        int64_t gain = (int64_t)g * master / 32768;
+        int gl = (int)(gain * (pan > 0 ? 4096 - pan / 2 : 4096) / 4096), gr = (int)(gain * (pan < 0 ? 4096 + pan / 2 : 4096) / 4096);
+        int64_t step = (int64_t)w->rate * 65536 / RATE, end = (int64_t)w->frames * 65536, at = once.voice[v].pos;
+        for (int i = 0; i < want && at < end; i++, at += step) {
+            int s = w->pcm[at >> 16];
+            mix[2 * i] += (int)((int64_t)s * gl / 32768);
+            mix[2 * i + 1] += (int)((int64_t)s * gr / 32768);
+        }
+        once.voice[v].pos = at;
+        if (at >= end) once.voice[v].file = -1;
     }
     for (int i = 0; i < 2 * want; i++) out[i] = (short)(mix[i] < -32768 ? -32768 : mix[i] > 32767 ? 32767 : mix[i]);
     if (stream) SDL_PutAudioStreamData(stream, out, want * 4);

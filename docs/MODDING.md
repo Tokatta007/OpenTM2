@@ -433,6 +433,13 @@ nearest, the car that fired included, as on the game's own arenas. Put a place h
 start there. Los Angeles's is -4608, -2192, 800 with a range of 2000, and Hong Kong's is 0, 0, 2560 with 2800. Without a
 range it is 2000. Number the lines 1 to 4 in order.
 
+Two optional lines a place (since v1.1.32; TM3's Hangar 18 UFO):
+
+```
+lightning1_power = 3                  ; 3 times the damage (1 to 10)
+lightning1_below = 600                ; only cars lower than this strike from here (a car on a higher level is safe)
+```
+
 The pickup needs no model of its own: when the arena has none (419), the port draws the weapon's icon. Name 419 in a
 `randomN` line, at any pickup placed in `arena.dmd`. The `weapons` and `any` places can give lightning too, only in an
 arena with a `lightningN` line. Older versions of the game leave these lines alone.
@@ -703,6 +710,7 @@ players, each arena its own kind.
 weapon1 = radar, -15840, -515, 120, 6000, 30  ; kind, x, y, z of the point it turns about, its range, the most it tips (degrees, optional)
 weapon1_wait = 4                              ; optional: seconds before it can fire again (default 4)
 weapon1_beam = 0, 120, 380                    ; optional: where its beam starts, from x, y, z, the model at rest
+weapon1_sound = laser.wav                     ; optional: a WAV in the arena's folder played when it fires
 ```
 
 - The model is a transform node (type 5) of `arena.dmd` with the id 4170 for weapon 1, 4171 for weapon 2, and so on
@@ -716,6 +724,12 @@ weapon1_beam = 0, 120, 380                    ; optional: where its beam starts,
   farther than the range). Set off, it fires a pink laser at that car: 30 damage, the car catches fire, and it's thrown
   about 950 up and 4,000 away from the dish. The car that shot the dish gets the damage, the kill, and the burning's; a
   teammate is spared when friendly fire is off. With no car in range it doesn't fire.
+- **sphinx** (TM3's Egypt): a remote bomb (the pyramid: name 406, the remote bomb's pickup, in a `randomN` line) that goes
+  off within the range of x, y, z, set off by its owner or driven into, is struck by a pink laser from there (plus
+  `_beam`), and the blast is bigger: the bomb's own damage, credited to its owner, with a ring of explosions and a pink
+  flash. It doesn't turn; its model can be part of the ground. The pickup and the bomb look like the remote bomb's.
+- `_sound` plays once from the weapon's place, as loud as the arena's loops (up to 10 seconds; mono or stereo, 8 or 16
+  bits); without it, the game's explosion sound.
 - Every machine online turns and fires them the same.
 
 **Hazards:** the original arenas' own events (LA's quakes, Moscow's collapse) are code; a mod arena gets the set pieces above and the

@@ -74,6 +74,8 @@ static struct {
     uint32_t random_mix[MOD_ARENA_RANDOMS];
     int lightnings;                    /* lightningN = x, y, z, range */
     int lightning[MOD_ARENA_LIGHTNINGS][4];
+    int lightning_power[MOD_ARENA_LIGHTNINGS];  /* lightningN_power: its damage times this (0, 1: the game's) */
+    int lightning_below[MOD_ARENA_LIGHTNINGS], has_lightning_below[MOD_ARENA_LIGHTNINGS]; /* lightningN_below = z: only cars lower */
     int jumps;                         /* jumpN (MaJump) */
     MaJump jump[MOD_ARENA_JUMPS];
     int teles;                         /* teleN (MaTele) */
@@ -318,13 +320,17 @@ static int read_ini(const char *path)
             MaWeapon *w = &ma.weapon[k];
             if (!SDL_strcasecmp(end, "_wait")) w->wait = within(ticks_of(val, 0, 4 * 60), 6, 600 * 60);
             else if (!SDL_strcasecmp(end, "_beam") && numbers(val, v, 3) == 3) for (int i = 0; i < 3; i++) w->beam[i] = within(v[i], -5000, 5000);
+            else if (!SDL_strcasecmp(end, "_sound")) {
+                if (!strchr(val, '/') && !strchr(val, '\\') && !strstr(val, "..")) snprintf(w->sound, sizeof w->sound, "%s", val);
+            }
             else if (!*end) {
                 const char *s = val + strspn(val, " \t");
-                if (SDL_strncasecmp(s, "radar", 5) || (n = numbers(s + 5, v, 5)) < 4) {
-                    fprintf(stderr, "mod arena: weapon%d: \"%s\" is not kind, x, y, z, range (kinds: radar)\n", k + 1, val);
+                const int radar = !SDL_strncasecmp(s, "radar", 5), sphinx = !SDL_strncasecmp(s, "sphinx", 6);
+                if ((!radar && !sphinx) || (n = numbers(s + (radar ? 5 : 6), v, 5)) < 4) {
+                    fprintf(stderr, "mod arena: weapon%d: \"%s\" is not kind, x, y, z, range (kinds: radar, sphinx)\n", k + 1, val);
                     continue;
                 }
-                w->kind = MA_WEAPON_RADAR;
+                w->kind = radar ? MA_WEAPON_RADAR : MA_WEAPON_SPHINX;
                 for (int i = 0; i < 3; i++) w->at[i] = within(v[i], -60000, 60000);
                 w->range = within(v[3], 1, 60000), w->tilt = n > 4 ? within(v[4], 0, 80) : 0;
                 if (!w->wait) w->wait = 4 * 60;
@@ -418,6 +424,13 @@ static int read_ini(const char *path)
                 for (int i = 0; push && i < 3; i++) j->to[i] = j->to[i] < -6000 ? -6000 : j->to[i] > 6000 ? 6000 : j->to[i];
                 ma.jumps++;
             }
+        }
+        else if (!SDL_strncasecmp(key, "lightning", 9) && SDL_strcasestr(key, "_")) { /* lightningN_power, lightningN_below */
+            char *end;
+            int k = (int)strtol(key + 9, &end, 10) - 1, v[1];
+            if (k < 0 || k >= MOD_ARENA_LIGHTNINGS || numbers(val, v, 1) != 1) continue;
+            if (!SDL_strcasecmp(end, "_power")) ma.lightning_power[k] = within(v[0], 1, 10);
+            else if (!SDL_strcasecmp(end, "_below")) ma.lightning_below[k] = v[0], ma.has_lightning_below[k] = 1;
         }
         else if (!SDL_strncasecmp(key, "lightning", 9)) {
             int k = atoi(key + 9) - 1, v[4] = {0, 0, 0, 2000}, n = numbers(val, v, 4);
@@ -762,12 +775,14 @@ static void lightning_ram(void)
     for (int k = 0; k < MOD_ARENA_LIGHTNINGS; k++)
         for (int i = 0; i < 3; i++) mem_w32(&M.cpu, LIGHTNING_RAM + 12u * (uint32_t)k + 4u * (uint32_t)i, (uint32_t)ma.lightning[k][i]);
 }
+void feat_damage_as(int attack); /* profile/feat_hooks.c: the next hits counted as this attack (-1: by their caller) */
 int ma_lightning(CPU *c)
 {
     int points = mod_arena_lightning();
     if (!points) return 0;
     lightning_ram();
     int struck = 0;
+    const int caster = (c->r[5] & 0xFF) ? (int16_t)mem_r16(&M.cpu, c->r[4] + 4) : (int16_t)mem_r16(&M.cpu, c->r[4] + 6); /* (its slot) */
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)) /* humanCarTotal */, ais = cars_ai_count();
     for (int i = 0; i < humans + ais; i++) {
         int human = i < humans, k = human ? i : i - humans;
@@ -780,6 +795,7 @@ int ma_lightning(CPU *c)
                 int e = abs((int32_t)mem_r32(&M.cpu, pos + 4u * (uint32_t)a) - ma.lightning[p][a]);
                 if (e > d) d = e;
             }
+            if (ma.has_lightning_below[p] && (int32_t)mem_r32(&M.cpu, pos + 8) >= ma.lightning_below[p]) continue; /* (higher: safe) */
             if (d < ma.lightning[p][3] && (best < 0 || d < best_d)) best = p, best_d = d;
         }
         if (best < 0) continue;
@@ -791,6 +807,11 @@ int ma_lightning(CPU *c)
         guest_call(F_SPARK, obj + 0xA8, 1, 0, 0);
         guest_call(F_SPIN, rec, (uint32_t)human, 6, 0);
         guest_call(F_EXPLOSION48, pos, 0, 0, 0);
+        if (ma.lightning_power[best] > 1 && id >= 0) { /* stronger: the arc's 2 x 10 again for each more, as the lightning's */
+            feat_damage_as(10); /* (A_LIGHTNING) */
+            guest_call5(GA(0x800E5628u), (uint32_t)id, (uint32_t)(20 * (ma.lightning_power[best] - 1)), 0, 2, (uint32_t)caster); /* carApplyDamage */
+            feat_damage_as(-1);
+        }
         struck++;
     }
     for (int p = 0; p < points; p++) {
@@ -826,7 +847,7 @@ static int bomb_events(void)
 {
     const MaEvent *e;
     for (int n = mod_arena_events(&e), k = 0; k < n; k++) if (e[k].how == MA_EVENT_BOMB) return 1;
-    return 0;
+    return map_weapons_sphinx();
 }
 void F_801096F4_orig(CPU *c);
 void ma_DropWrite(CPU *c) { bombs = bomb_events(); F_801096F4_orig(c); bombs = 0; }

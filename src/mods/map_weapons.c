@@ -6,6 +6,10 @@
  *   car it follows, which takes RADAR_DAMAGE, catches fire, and is thrown high and far away from the dish (as a push
  *   pad throws, jump_pads.c). The car that shot the dish gets the damage, the kill, and the burning's. Then it waits
  *   weaponN_wait seconds before it can fire again. It cannot be destroyed.
+ * - sphinx (TM3's Egypt): a remote bomb (the pyramid; arena.ini's randomN can give 406, the remote bomb's pickup) that
+ *   goes off within its range of x, y, z, set off or driven into, is struck by a laser from there, and the blast is
+ *   bigger: the bomb's own damage (areaDamage, its owner's), with a ring of explosions and a flash. It doesn't turn.
+ * weaponN_sound: the arena's own WAV when it fires (sound_loops.c), else the game's explosion.
  *
  * The model is a transform node (type 5) of arena.dmd with an object id 4170 + N - 1, modeled facing +y. Its hit boxes
  * are below it: the hit test gives every box under a node with an id that id (hdpTraverse, unless a box has its own), so
@@ -221,7 +225,8 @@ static void radar_fire(int k, const MaWeapon *p, int shooter_id)
     }
     mw.beam[k] = RADAR_BEAM;
     mw.wait[k] = p->wait;
-    sound(62, p->at);
+    if (p->sound[0]) sound_loops_once(p->sound, p->at, p->range * 2);
+    else sound(62, p->at);
     sound(62, at), sound(2, at);
     fx(0x80111888u, at); /* fxExplosion192 */
     fx(0x801121D4u, at); /* fxSmokeA48 */
@@ -278,6 +283,7 @@ void map_weapons_step(void) /* each step of a battle */
         if (!p[k].kind) continue;
         if (mw.wait[k] > 0) mw.wait[k] -= ticks;
         if (mw.beam[k] > 0) mw.beam[k] -= ticks;
+        if (p[k].kind != MA_WEAPON_RADAR) { mw.shooter[k] = 0; continue; }
         /* the car it follows: the same while it is in reach, else the nearest */
         int human;
         int32_t at[3];
@@ -317,6 +323,40 @@ void map_weapons_step(void) /* each step of a battle */
             if (mw.wait[k] <= 0) radar_fire(k, &p[k], shooter);
         }
     }
+}
+
+int map_weapons_sphinx(void)
+{
+    const MaWeapon *p;
+    int n = mod_arena_weapons(&p);
+    for (int k = 0; k < n; k++) if (p[k].kind == MA_WEAPON_SPHINX) return 1;
+    return 0;
+}
+void map_weapons_bomb(const int32_t at[3])
+{
+    const MaWeapon *p;
+    int n = mod_arena_weapons(&p), best = -1;
+    int64_t best_d = 0;
+    for (int k = 0; k < n; k++) {
+        if (p[k].kind != MA_WEAPON_SPHINX) continue;
+        int64_t d = far_(&p[k], at);
+        if (d <= (int64_t)p[k].range * p[k].range && (best < 0 || d < best_d)) best = k, best_d = d;
+    }
+    if (best < 0) return;
+    const int k = best;
+    for (int i = 0; i < 3; i++) mw.beam_from[k][i] = p[k].at[i] + p[k].beam[i], mw.beam_to[k][i] = at[i] + (i == 2 ? 40 : 0);
+    mw.beam[k] = RADAR_BEAM;
+    if (p[k].sound[0]) sound_loops_once(p[k].sound, p[k].at, p[k].range * 2);
+    else sound(62, p[k].at);
+    sound(2, at);
+    for (int i = 0; i < 7; i++) { /* the bigger blast: round it, and up */
+        static const int8_t ring[7][3] = {{0, 0, 2}, {3, 0, 0}, {-3, 0, 0}, {0, 3, 0}, {0, -3, 0}, {0, 0, 5}, {0, 0, 8}};
+        const int32_t q[3] = {at[0] + ring[i][0] * 100, at[1] + ring[i][1] * 100, at[2] + ring[i][2] * 100};
+        fx(i < 5 ? 0x80111888u : 0x801116E0u, q); /* fxExplosion192, fxExplosion48 */
+    }
+    fx(0x801121D4u, at); /* fxSmokeA48 */
+    guest_call(GA(0x800DC45Cu), 4, 255, 120, 220); /* fxSheetStart: a pink flash */
+    if (debug()) fprintf(stderr, "map weapon %d: a remote bomb at %d, %d, %d: the sphinx's laser, VBlank %llu\n", k + 1, at[0], at[1], at[2], (unsigned long long)M.vblanks);
 }
 
 int map_weapons_beam(int k, int32_t from[3], int32_t to[3], int *left, int *total)

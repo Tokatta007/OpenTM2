@@ -226,6 +226,7 @@ void ma_BombCheck(CPU *c)
     int32_t at[3];
     for (uint32_t i = 0; i < 3; i++) at[i] = (int32_t)mem_r32(&M.cpu, c->r[4] + 4 * i);
     started_at(MA_EVENT_BOMB, at);
+    map_weapons_bomb(at); /* (a sphinx's laser: map_weapons.c) */
 }
 
 static int32_t rsin(int a) { return (int32_t)guest_call(GA(0x8013F260u), (uint32_t)a, 0, 0, 0); }

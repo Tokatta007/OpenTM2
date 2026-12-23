@@ -314,6 +314,8 @@ static int victim_of(int id, uint32_t *rec, int *human)
     return -1;
 }
 
+static int forced_attack = -1;
+void feat_damage_as(int attack) { forced_attack = attack; } /* mods/mod_arena.c: a stronger lightning's own hit */
 void F_800E5628_orig(CPU *c);
 void feat_Damage(CPU *c) /* sub_800E5628(victim id, amount, dir, type, attacker slot) */
 {
@@ -373,6 +375,7 @@ void feat_Damage(CPU *c) /* sub_800E5628(victim id, amount, dir, type, attacker 
         }
         break;
     }
+    if (forced_attack > A_NONE && forced_attack <= A_OTHER) attack = forced_attack;
     int mod_specials_ram(int s, int v, int amount), rammed = attack == A_RAM && attacker >= 0;
     { /* the port's own specials (vplus/mod_specials.c): the venom's poison, the overdrive's rams */
         int mod_specials_poisoning(void), mod_specials_boosting(int slot);

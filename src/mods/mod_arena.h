@@ -93,11 +93,13 @@ void spinners_keep(void);
 void spinners_forget(void);
 /* weaponN = kind, x, y, z, range[, tilt]: a map weapon (map_weapons.c), its model arena.dmd's transform node 4170 + N - 1
  * turning about (x, y, z); a shot that hits its hit boxes sets it off. weaponN_wait = seconds before it fires again;
- * weaponN_beam = x, y, z: where its beam starts, from (x, y, z), the model at rest (it turns with it).
- * Kinds: radar (TM3's Tokyo dish) */
+ * weaponN_beam = x, y, z: where its beam starts, from (x, y, z), the model at rest (it turns with it); weaponN_sound =
+ * file.wav: the arena's own sound when it fires (sound_loops.c).
+ * Kinds: radar (TM3's Tokyo dish), sphinx (TM3's Egypt: a remote bomb going off in range is struck by its laser from
+ * x, y, z, a bigger blast) */
 #define MOD_ARENA_WEAPONS 8
-enum { MA_WEAPON_NONE, MA_WEAPON_RADAR };
-typedef struct { int kind, at[3], range, tilt, wait, beam[3]; } MaWeapon; /* (tilt: the most degrees it tips up or down; wait:
+enum { MA_WEAPON_NONE, MA_WEAPON_RADAR, MA_WEAPON_SPHINX };
+typedef struct { int kind, at[3], range, tilt, wait, beam[3]; char sound[64]; } MaWeapon; /* (tilt: the most degrees it tips up or down; wait:
                                                                          * ticks; beam: where its beam starts, from (x, y, z), at rest) */
 int mod_arena_weapons(const MaWeapon **out); /* how many (the highest N with a line), 0 none */
 void map_weapons_node(int k, uint32_t node, const int32_t place[3], int fine);
@@ -107,6 +109,9 @@ void map_weapons_reset(void);
 void map_weapons_keep(void);
 void map_weapons_forget(void);
 int map_weapons_beam(int k, int32_t from[3], int32_t to[3], int *left, int *total); /* (the drawing: a beam shown) */
+int map_weapons_sphinx(void); /* 1 if the arena has one (its remote bombs' explosions are asked about: map_weapons_bomb) */
+void map_weapons_bomb(const int32_t at[3]); /* a remote bomb going off there (ma_BombCheck) */
+void sound_loops_once(const char *file, const int32_t at[3], int range); /* sound_loops.c: the arena's WAV, once, there */
 void jump_pads_throw(int key, int px, int py, int vz); /* jump_pads.c: a car thrown (units a second), as by a push pad */
 #define MOD_ARENA_CRANES 4
 typedef struct { int at[3], height, reach[2], heading, spot[4], pull, damage, hold, magnet; } MaCrane;
