@@ -276,6 +276,13 @@ A mod picks a **special template** and sets its numbers; it cannot add new behav
     missile's is 280), a teammate only with friendly fire on, the thrower never. The blast does
     `special_blast_damage` to each (default 15); a car the shot hit directly takes `special_damage` instead, not both.
     `special_burn_time` is how long a car it hits burns; its turbo puts the fire out, as any fire.
+  - `special = primeval` (TM3's Primeval): Minion's three missiles, without the freeze missile, as a skull and two
+    spikes. All three home on the target while sweeping left and right, each at its own pace, so one misses now and
+    then. The skull is slower, homes best, and turns round after a miss; a spike that misses flies on straight. A hit
+    pushes the car hard (`special_push`, 0..1000, default 700, less the car's mass percent). `special_damage` is each
+    shot's damage (Minion's missiles': 10). The skull leaves a smoke trail (`special_trail`'s color, else grey), the
+    spikes none. Their models: the car file's turbo switch, its third step the skull, its fourth a spike (none:
+    Minion's missiles).
 
 ### 4.4 Twisted Metal 1 characters
 

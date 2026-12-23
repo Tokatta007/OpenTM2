@@ -22,6 +22,14 @@
  *   of it at the edge, less its mass percent, as a missile's push (carKnockBack), and hurt by special_blast_damage (the
  *   user's 2026-12-13: 15; a car hit directly takes special_damage alone, not both).
  *
+ * - primeval (TM3's Primeval, the user's description 2026-12-21): Minion's three missiles, the freeze missile left out;
+ *   the first a skull, the other two spikes. The port steers them (their target taken, so the game flies them straight
+ *   along their heading): each homes on the target at its own turn rate while sweeping left and right, each at another
+ *   pace, so the sweep makes one miss now and then. The skull is slower, homes best, and turns round after a miss; a
+ *   spike that misses goes on straight (into a wall). A hit pushes the car hard (special_push, default 700). Their
+ *   numbers: PV below, in one place. The skull is the turbo switch's third step if the car file has one, a spike its
+ *   fourth; the skull leaves a smoke trail (special_trail's color, else grey), the spikes none.
+ *
  * - a character's own shot model: a car.dmd whose turbo-flame switch (+6) has a third step (the game shows steps 0
  *   and 1 only) has its special's shot drawn as that step (tools/tm1: TM1's Sizzle splat and molotov bottle), the
  *   shot's hits unchanged; a napalm shot so drawn has no trail (TM1's bottle had none).
@@ -442,6 +450,114 @@ static void molotovs_frame(void)
         }
     }
 }
+/* Primeval's shots (above): k 0 the skull, 1 and 2 the spikes. turn: its homing (4096 a turn, a frame; Spectre's ghost
+ * 100); speed: its most a frame (the game's 150); sweep: how far it swings off its way (4096 a turn); period: frames a
+ * swing takes; again: after a miss (its target more than a quarter turn off its way) it homes again (1) or flies on (0) */
+static const struct { int16_t turn, speed, sweep, period, again; } PV[3] = {
+    {50, 80, 150, 24, 1},  /* the skull: slower, homes best, turns round after a miss */
+    {28, 130, 210, 16, 0}, /* the spikes: faster, home less, each sweeping at its own pace */
+    {28, 125, 210, 21, 0},
+};
+static struct {
+    int32_t on, k, slot, t, yaw, pitch, lost; /* (yaw, pitch: its way before the sweep; lost: it missed, a spike flies on) */
+    uint32_t obj, target;                       /* its object, and the target's place (0 none) */
+} pv[SHOTS_MAX];
+static struct { int32_t frame, n; } pv_fire[SLOTS];       /* (this frame's shots of a fire, counted) */
+static struct { int32_t on, push, dir[2]; } pv_push[SLOTS]; /* a car a shot hit: pushed at the frame's end (after the
+                                                             * shot's own, smaller push) */
+static int32_t isin(int a) { return (int32_t)guest_call(GA(0x8013F260u), (uint32_t)a, 0, 0, 0); } /* rsin */
+static int32_t icos(int a) { return (int32_t)guest_call(GA(0x8013F33Cu), (uint32_t)a, 0, 0, 0); } /* rcos */
+static int32_t iatan2(int32_t y, int32_t x) { return (int32_t)guest_call(GA(0x80140E04u), (uint32_t)y, (uint32_t)x, 0, 0); } /* ratan2 */
+static int turn_to(int cur, int want, int rate) /* cur toward want by at most rate (4096 a turn) */
+{
+    int d = ((want - cur + 2048) & 4095) - 2048;
+    return (cur + (d > rate ? rate : d < -rate ? -rate : d)) & 4095;
+}
+static void primeval_start(int idx, int s, uint32_t rec, uint32_t obj)
+{
+    int now = vp_round_frames();
+    if (pv_fire[s].frame != now) pv_fire[s].frame = now, pv_fire[s].n = 0;
+    int k = pv_fire[s].n++;
+    if (r16(rec + 2) == 14 || k > 2) { /* (Minion's freeze missile: left out) */
+        w16(rec + 4, 0), mem_w32(&M.cpu, rec + 0x38, 0);
+        if (in_ram(obj)) mem_w32(&M.cpu, obj + 8, 0); /* (not drawn) */
+        return;
+    }
+    pv[idx].on = 1, pv[idx].k = k, pv[idx].slot = s, pv[idx].t = 0, pv[idx].lost = 0, pv[idx].obj = obj;
+    pv[idx].target = mem_r32(&M.cpu, rec + 0x38);
+    if (!in_ram(pv[idx].target)) pv[idx].target = 0;
+    mem_w32(&M.cpu, rec + 0x38, 0); /* (the game's own steering off: ours) */
+    pv[idx].yaw = r16(obj + 0xA4) & 4095, pv[idx].pitch = r16(obj + 0xA0) & 4095;
+    uint32_t model = turbo_child(s, 2 + (k > 0));
+    if (k > 0 && !turbo_child(s, 3)) model = 0; /* (no spike of its own: Minion's missile) */
+    if (model && mem_r32(&M.cpu, obj + 0x11C)) mem_w32(&M.cpu, obj + 0x11C, model);
+    const ModStats *st = stats_of(s);
+    if (k) guest_call(GA(0x800D8A7Cu), (uint32_t)idx, 0, 0, 0); /* missileSetTrailColor: the spikes none */
+    else if (st && st->has_trail) guest_call(GA(0x800D8A7Cu), (uint32_t)idx, st->trail[0], st->trail[1], st->trail[2]);
+    else guest_call(GA(0x800D8A7Cu), (uint32_t)idx, 150, 150, 150); /* (the skull's smoke) */
+    if (log_on) fprintf(stderr, "specials: frame %d slot %d primeval shot %d (%s), target %08X\n", now, s, idx, k ? "a spike" : "the skull", pv[idx].target);
+}
+static void primeval_frame(void)
+{
+    for (int i = 0; i < SHOTS_MAX; i++) {
+        if (!pv[i].on) continue;
+        uint32_t rec = GA(0x801A5B08u) + 980u * (uint32_t)i, obj = mem_r32(&M.cpu, rec + 0x34);
+        if (r16(rec + 2) != 0x29 || r16(rec + 4) <= 0 || obj != pv[i].obj || !in_ram(obj)) { pv[i].on = 0; continue; }
+        const int k = pv[i].k;
+        if (pv[i].target && !pv[i].lost) {
+            int32_t d[3];
+            for (uint32_t a = 0; a < 3; a++) d[a] = (int32_t)mem_r32(&M.cpu, pv[i].target + 4 * a) - (int32_t)mem_r32(&M.cpu, obj + 0xA8 + 4 * a);
+            int want = iatan2(d[0], d[1]) & 4095;
+            int flat = abs(d[0]) > abs(d[1]) ? abs(d[0]) + abs(d[1]) / 2 : abs(d[1]) + abs(d[0]) / 2;
+            int up = (4096 - iatan2(d[2], flat)) & 4095;
+            if (up > 1024 && up < 3072) up = (5120 - up) & 4095; /* (weaponProjectileSteer's pitch) */
+            int off = abs(((want - pv[i].yaw + 2048) & 4095) - 2048);
+            if (off > 1024 && !PV[k].again) pv[i].lost = 1; /* (a spike past its target: on straight) */
+            else pv[i].yaw = turn_to(pv[i].yaw, want, PV[k].turn), pv[i].pitch = turn_to(pv[i].pitch, up, PV[k].turn);
+        }
+        pv[i].t++;
+        int sweep = PV[k].sweep * isin(pv[i].t * 4096 / PV[k].period) / 4096;
+        w16(obj + 0xA4, (pv[i].yaw + sweep) & 4095), w16(obj + 0xA0, pv[i].pitch), w16(obj + 0xA2, 0);
+        guest_call(GA(0x801409D4u), obj + 0xA0, obj + 0x80, 0, 0); /* RotMatrixYXZ */
+        if (r16(rec + 6) > PV[k].speed) w16(rec + 6, PV[k].speed);
+        if (log_on && pv[i].t % 5 == 0)
+            fprintf(stderr, "specials: frame %d primeval shot %d (%d) at %d %d %d way %d sweep %d%s\n", vp_round_frames(), i, k, (int)mem_r32(&M.cpu, obj + 0xA8),
+                    (int)mem_r32(&M.cpu, obj + 0xAC), (int)mem_r32(&M.cpu, obj + 0xB0), pv[i].yaw, sweep, pv[i].lost ? ", lost" : "");
+    }
+    for (int v = 0; v < SLOTS; v++) { /* (the cars a shot hit, pushed) */
+        if (!pv_push[v].on) continue;
+        pv_push[v].on = 0;
+        int human = 0;
+        uint32_t rec = rec_of_slot(v, &human);
+        if (!rec || mem_r8(&M.cpu, rec + O_DEAD(human))) continue;
+        const uint32_t dir = 0x80DF6C40u; /* (the port's scratch) */
+        mem_w32(&M.cpu, dir, (uint32_t)pv_push[v].dir[0]), mem_w32(&M.cpu, dir + 4, (uint32_t)pv_push[v].dir[1]), mem_w32(&M.cpu, dir + 8, 0);
+        int push = pv_push[v].push - pv_push[v].push * r16(rec + O_MASS(human)) / 100;
+        if (push > 0) guest_call(GA(0x800E5F24u), rec, (uint32_t)human, dir, (uint32_t)push); /* carKnockBack */
+        if (log_on) fprintf(stderr, "specials: frame %d a primeval shot pushes slot %d by %d\n", vp_round_frames(), v, push);
+    }
+}
+static void primeval_hit(int shooter, int victim)
+{
+    const ModStats *st = stats_of(shooter);
+    int human = 0;
+    uint32_t vrec = victim >= 0 && victim < SLOTS ? rec_of_slot(victim, &human) : 0;
+    if (!st || !vrec || victim == shooter) return;
+    int best = -1;
+    int32_t near_ = 0x7FFFFFFF;
+    for (int i = 0; i < SHOTS_MAX; i++) { /* (the shot: this shooter's nearest the car) */
+        if (!pv[i].on || pv[i].slot != shooter) continue;
+        int32_t far_ = 0;
+        for (uint32_t a = 0; a < 2; a++) {
+            int32_t d = abs((int32_t)mem_r32(&M.cpu, pv[i].obj + 0xA8 + 4 * a) - (int32_t)mem_r32(&M.cpu, vrec + (human ? 0x6FCu : 0x73Cu) + 4 * a));
+            if (d > far_) far_ = d;
+        }
+        if (far_ < near_) near_ = far_, best = i;
+    }
+    int way = best >= 0 ? r16(pv[best].obj + 0xA4) : 0;
+    pv_push[victim].on = 1, pv_push[victim].push = st->push;
+    pv_push[victim].dir[0] = isin(way), pv_push[victim].dir[1] = icos(way);
+}
 int mod_specials_poisoning(void) { return poisoning; }
 /* a ram's damage to the car in slot v by slot s (profile/feat_hooks.c, carApplyDamage; 0 for a straight one, by the
  * game's own rule: it scales with the angle between a car's way and the hit): an overdrive's is more, and its
@@ -543,6 +659,7 @@ void mod_specials_reset(void) /* a battle starts or ends */
     memset(beam, 0, sizeof beam);
     memset(molotov, 0, sizeof molotov), memset(blast, 0, sizeof blast), memset(fire_hold, 0, sizeof fire_hold);
     memset(fast, 0, sizeof fast), memset(ai_last, 0, sizeof ai_last);
+    memset(pv, 0, sizeof pv), memset(pv_fire, 0, sizeof pv_fire), memset(pv_push, 0, sizeof pv_push);
     round_seen = vp_round_serial();
 }
 static struct { int32_t left, turns, at[3], home[6]; } ram; /* (TM2PC_TEST_RAM's, below: kept too, so a step run again online
@@ -554,6 +671,7 @@ void mod_specials_keep_register(void)
     killcam_keep(beam, sizeof beam), killcam_keep(ai_last, sizeof ai_last);
     killcam_keep(molotov, sizeof molotov), killcam_keep(blast, sizeof blast), killcam_keep(fire_hold, sizeof fire_hold);
     killcam_keep(fast, sizeof fast), killcam_keep(fast_type, sizeof fast_type);
+    killcam_keep(pv, sizeof pv), killcam_keep(pv_fire, sizeof pv_fire), killcam_keep(pv_push, sizeof pv_push);
     killcam_keep(fast_obj, sizeof fast_obj), killcam_keep(fast_life, sizeof fast_life); /* (left out: a shot sped up flew on at the game's speed
                                                                                        * in a rewind, which differed from the battle) */
 }
@@ -665,6 +783,10 @@ void mod_specials_shot(uint32_t car, int human, int idx)
     uint32_t rec = GA(0x801A5B08u) + 980u * (uint32_t)idx, obj = mem_r32(&M.cpu, rec + 0x34), model = shot_model(s);
     int type = r16(rec + 2);
     if (log_on) fprintf(stderr, "specials: slot %d shot %d type %d model %08X\n", s, idx, type, model);
+    if (st->port_special == MOD_PS_PRIMEVAL) {
+        if (idx >= 0 && idx < SHOTS_MAX && (type == 0x29 || type == 14)) primeval_start(idx, s, rec, obj);
+        return;
+    }
     /* the character's own shot model (its car file's: TM1's Sizzle and molotov), in place of the TM2 shot's */
     static int keep = -1; /* (tests: TM2PC_SHOT_MODEL_OFF, the TM2 shot's own) */
     if (keep < 0) keep = getenv("TM2PC_SHOT_MODEL_OFF") != NULL;
@@ -726,6 +848,9 @@ int mod_specials_venom_test(int owner, uint32_t pos)
 void mod_specials_hit(int shooter_slot, int victim_id, int victim_slot, int type, int special)
 {
     if (log_on && type == 14) fprintf(stderr, "specials: hit type 14 by slot %d on id %d slot %d special %d\n", shooter_slot, victim_id, victim_slot, special);
+    if (type == 0x29 && special && shooter_slot >= 0 && shooter_slot < SLOTS && stats_of(shooter_slot) &&
+        stats_of(shooter_slot)->port_special == MOD_PS_PRIMEVAL)
+        primeval_hit(shooter_slot, victim_slot);
     if (type != 14 || !special || shooter_slot < 0 || shooter_slot >= SLOTS) return;
     const ModStats *st = stats_of(shooter_slot);
     if (!st || st->port_special != MOD_PS_VENOM) return;
@@ -1178,6 +1303,7 @@ void mod_specials_frame(void)
         if (beam[i].on) beam_frame(i);
     venom_puffs();
     molotovs_frame();
+    primeval_frame();
     int test_frame = vp_round_frames();
     if (log_on)
         for (uint32_t i = 0; i < 16; i++) { /* (the shots: type, life, model, drawn) */

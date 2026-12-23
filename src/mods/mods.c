@@ -250,8 +250,9 @@ static void check_stats(Mod *m, const Ini *ini)
     if (sp && !SDL_strcasecmp(sp, "overdrive")) s->port_special = MOD_PS_OVERDRIVE, sp = NULL;
     else if (sp && !SDL_strcasecmp(sp, "venom")) s->port_special = MOD_PS_VENOM, sp = "freeze_missile";
     else if (sp && !SDL_strcasecmp(sp, "molotov")) s->port_special = MOD_PS_MOLOTOV, sp = "napalm";
+    else if (sp && !SDL_strcasecmp(sp, "primeval")) s->port_special = MOD_PS_PRIMEVAL, sp = "minion"; /* (its 3 missiles, steered) */
     s->boost_time = 50, s->boost_mass = 200, s->boost_speed = 125, s->boost_accel = 100, s->slow = 60, s->slow_time = 100, s->poison = 3;
-    s->fire_radius = 200, s->fire_time = 200, s->push = s->port_special == MOD_PS_OVERDRIVE ? 0 : 600, s->blast_damage = 15;
+    s->fire_radius = 200, s->fire_time = 200, s->push = s->port_special == MOD_PS_OVERDRIVE ? 0 : s->port_special == MOD_PS_PRIMEVAL ? 700 : 600, s->blast_damage = 15;
     if (stat_value(m, ini, "special_boost_ramp", 0, 100, &v)) s->boost_ramp = (short)v;
     if (stat_value(m, ini, "special_boost_fade", 0, 60, &v)) s->boost_fade = (short)v;
     if (stat_value(m, ini, "flame_left_damaged", 0, 200, &v)) s->flame_left_damaged = (short)v;
@@ -277,7 +278,7 @@ static void check_stats(Mod *m, const Ini *ini)
         if (k == sizeof templates / sizeof templates[0])
             problem(m, "[character] special = %s: own, a car's (sweet_tooth, outlaw, warthog, mr_grimm, thumper, spectre, "
                        "roadkill, axel, shadow, minion) or a weapon's (fire_missile, homing_missile, remote_bomb, "
-                       "power_missile, napalm, ricochet, mega_napalm, freeze_missile) or the port's (overdrive, venom, molotov)", sp);
+                       "power_missile, napalm, ricochet, mega_napalm, freeze_missile) or the port's (overdrive, venom, molotov, primeval)", sp);
         else s->special = templates[k].type;
     }
     static const struct { const char *key; unsigned char field; short lo, hi; } sp_keys[] = {
