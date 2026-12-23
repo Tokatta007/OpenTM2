@@ -541,7 +541,12 @@ static int send_polygon(const uint32_t *w, int n, const int *vtx, int nv, const 
         if ((w[0] >> 26 & 3) == 3) fprintf(stderr, " uv %08X %08X %08X", w[2], w[w[0] >> 28 & 1 ? 5 : 4], w[w[0] >> 28 & 1 ? 8 : 6]);
         fputc('\n', stderr);
     }
-    if (depth == 1 && gpu_order_ties) {
+    static int world_ties = -1; /* (every view: SG's Los Angeles plaza, 2026-12-23: a slab and the grass strip beside it in one
+                                 * slot, the grass's edge half a PS1 pixel over the slab; the PS1 drew the grass last, a clean edge,
+                                 * and the depth test picked either, pixel by pixel: notches and flickering lines along it.
+                                 * Tests: TM2PC_NO_ORDER_TIES=1, as before) */
+    if (world_ties < 0) world_ties = getenv("TM2PC_NO_ORDER_TIES") == NULL;
+    if (depth == 1 && (gpu_order_ties || world_ties)) {
         /* (the podium's scene, vplus/podium.c) inside one slot near-ties go to the later polygon, as the PS1's order drew
          * them: each next opaque polygon of the slot a half depth unit nearer, at most 8 (a world unit). Outlaw 2's side
          * guns and the door under them shared a slot and swapped every frame as the camera moved (the user's 2026-11-11) */
