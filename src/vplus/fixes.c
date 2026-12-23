@@ -2292,7 +2292,7 @@ static int spectating; /* the only player out, watching: the rules' flag (the co
  * car (ai) or another player (human), with the chase camera (view 7, the D-pad's turn: orbit), cinematic (the kill
  * cam's shots on the car and its target, killcam_camera) or the free camera (photo mode's: one view only), Triangle the
  * HUD and the banner (hide). One spectate for every player count (the user's 2026-11-07: "why make it different?"). */
-static struct { int on, ai, human, cinema, free, orbit, hide; uint16_t prev; uint64_t switch_at; } wv[4] = {{0, 0, -1}, {0, 0, -1}, {0, 0, -1}, {0, 0, -1}};
+static struct { int on, ai, human, cinema, free, orbit, hide, held; uint16_t prev; uint64_t switch_at; } wv[4] = {{0, 0, -1}, {0, 0, -1}, {0, 0, -1}, {0, 0, -1}};
 static int one_view(void) { return !mem_r32(&M.cpu, GA(0x801809E4u)); } /* (this PC's screen one view: the free camera, the flights) */
 int vp_spectating_any(void) { return wv[0].on || wv[1].on || wv[2].on || wv[3].on; }
 static int watched_pos(int p, int32_t *x, int32_t *y, int32_t *z, int *heading) /* view p's watched car: where, its heading */
@@ -2646,6 +2646,7 @@ static int spectate_begin(void)
 /* killcam.c: view `view` watching with cinematic: the car watched and the one it is after (a computer car's target, else
  * the nearest other driver still in) */
 int vp_player_out(int p);
+int vp_cinema_held(int view) { return view >= 0 && view < 4 && wv[view].on && wv[view].cinema && wv[view].held; } /* (its shot kept) */
 int vp_cinema_watch(int view, uint32_t *watched, uint32_t *other)
 {
     if (view < 0 || view > 3 || !wv[view].on || !wv[view].cinema || wv[view].free || killcam_replaying) return 0;
@@ -4447,6 +4448,10 @@ static void watch_frame_one(int p)
     /* cinematic: the kill cam's shots on the car and the one it is after, a new shot every 4 seconds and a new car every
      * 8; the D-pad turns the chase camera around the car; Triangle the HUD, then the banner too, then both back */
     if (pressed & 0x1000) wv[p].hide = (wv[p].hide + 1) % 3;
+    /* cinematic: D-pad up or down holds the view (no new shot, no new car, until pressed again; X still the next car with
+     * a new shot), the level editor's request 2026-12-23 */
+    if (wv[p].cinema && !wv[p].free && (pressed & (0x0010 | 0x0040))) wv[p].held = !wv[p].held;
+    if (!wv[p].cinema || wv[p].free) wv[p].held = 0;
     if (!wv[p].cinema && !wv[p].free) {
         if (pad & 0x0080) wv[p].orbit += 48;
         if (pad & 0x0020) wv[p].orbit -= 48;
@@ -4477,7 +4482,7 @@ static void watch_frame_one(int p)
         pressed = 0;
     }
     if (wv[p].free) return; /* (the free camera: the car watched stays as it was) */
-    if (lost || (pressed & 0x4000) || (wv[p].cinema && vp_gv() >= wv[p].switch_at)) {
+    if (lost || (pressed & 0x4000) || (wv[p].cinema && !wv[p].held && vp_gv() >= wv[p].switch_at)) {
         watch_step(p, 1);
         wv[p].switch_at = vp_gv() + 480;
     } else if (pressed & 0x2000) {

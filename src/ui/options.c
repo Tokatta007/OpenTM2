@@ -20925,7 +20925,11 @@ static void scoreboard_frame(void)
         PsyzSize size = Psyz_VideoGetDisplaySize();
         int netplay_watching(void); /* net/game_tm2.c: in to watch the match on, playing from the next one */
         int watching = netplay_watching() && vp_spectating();
-        int key = 1000 + (wm[0] + 1) * 10 + (wm[1] + 1) + 100 * vp_spectating() + 1000 * (wm[2] + 3 * wm[3]) + 100000 * watching;
+        int vp_cinema_held(int view); /* vplus/fixes.c: a cinematic view held */
+        int held_bits = 0;
+        for (int i = 0; i < 4; i++) held_bits |= vp_cinema_held(i) << i;
+        int key = 1000 + (wm[0] + 1) * 10 + (wm[1] + 1) + 100 * vp_spectating() + 1000 * (wm[2] + 3 * wm[3]) + 100000 * watching +
+                  1000000 * held_bits;
         if (shown == key || size.w <= 0 || size.h <= 0 || !image_resize(&sb, size.w, size.h)) return;
         static const uint8_t panel[3] = {8, 8, 10}, line[3] = {188, 188, 196};
         memset(sb.px, 0, (size_t)sb.w * sb.h * 3);
@@ -20961,18 +20965,19 @@ static void scoreboard_frame(void)
             draw_fill(&sb, X(&v, bx), Y(&v, by), S(&v, bw), S(&v, 1.5f) > 1 ? S(&v, 1.5f) : 1, line, 255);
             lettering();
             int replay_playing(void); /* vplus/replay.c: a replay, its own word */
-            const char *legend[5] = {mode == 4 ? "FREECAM" : mode == 3 ? "CINEMATIC" : replay_playing() ? "REPLAY" : "SPECTATING",
+            int held = vp_cinema_held(wp < 0 ? 0 : wp);
+            const char *legend[6] = {mode == 4 ? "FREECAM" : mode == 3 ? (held ? "HELD" : "CINEMATIC") : replay_playing() ? "REPLAY" : "SPECTATING",
                                      CROSS " = NEXT", CIRCLE " = BACK", /* (every camera: the free camera back to the chase) */
                                      mode == 4 ? SQUARE " = CHASE CAM" : mode == 3 ? (wp < 0 ? SQUARE " = FREECAM" : SQUARE " = CHASE CAM") : SQUARE " = CINEMATIC",
-                                     TRIANGLE " = HIDE"};
+                                     TRIANGLE " = HIDE", mode == 3 ? (held ? UPDOWN " = GO ON" : UPDOWN " = HOLD") : ""};
             int ls = S(&v, 13 * s), ty = text_top_for_center(Y(&v, by + bh / 2), ls);
             /* the title at the left, then the buttons spread evenly over the rest (each measured: equal gaps) */
             int x0 = X(&v, bx + 14 * s), x1 = X(&v, bx + bw - 14 * s);
             text_draw(&sb, legend[0], x0, ty, ls, COPPER);
-            int wt = text_width(legend[0], ls), wk[5] = {0}, sum = 0, n = 0;
-            for (int k = 1; k < 5; k++) if (legend[k][0]) { wk[k] = legend_text(&v, legend[k], 0, ty, ls, 0); sum += wk[k]; n++; }
+            int wt = text_width(mode == 3 ? "CINEMATIC" : legend[0], ls), wk[6] = {0}, sum = 0, n = 0; /* (HELD: the buttons where they were) */
+            for (int k = 1; k < 6; k++) if (legend[k][0]) { wk[k] = legend_text(&v, legend[k], 0, ty, ls, 0); sum += wk[k]; n++; }
             int gap = n ? (x1 - x0 - wt - sum) / n : 0, x = x0 + wt + gap;
-            for (int k = 1; k < 5; k++) if (legend[k][0]) { legend_text(&v, legend[k], x, ty, ls, 1); x += wk[k] + gap; }
+            for (int k = 1; k < 6; k++) if (legend[k][0]) { legend_text(&v, legend[k], x, ty, ls, 1); x += wk[k] + gap; }
             plain_text();
             rect[nr * 4] = X(&v, bx), rect[nr * 4 + 1] = Y(&v, by), rect[nr * 4 + 2] = S(&v, bw), rect[nr * 4 + 3] = S(&v, bh);
             nr++;

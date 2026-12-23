@@ -216,7 +216,7 @@ static uint64_t rw_frame;            /* rewinding: the frame about to run */
 static Snap rw_snaps[RW_SNAPS], rw_now;
 static uint64_t rw_last_gv, rw_target, rw_frame_gv[REC]; /* per frame: the gameplay clock at its start */
 /* the shots: three of them picked for each kill cam */
-enum { SHOT_ORBIT, SHOT_AERIAL, SHOT_CHASE, SHOT_FLIGHT, SHOT_LOW, SHOT_COUNT };
+enum { SHOT_ORBIT, SHOT_AERIAL, SHOT_CHASE, SHOT_FLIGHT, SHOT_LOW, SHOT_COUNT, SHOT_CIRCLE = SHOT_COUNT /* (spectating only) */ };
 static const char *const shot_names[SHOT_COUNT] = {"around the wreck", "aerial", "chasing the killer",
                                                   "the shot's path (killer, its fire, the victim)", "low beside the victim"};
 static int shots[3];
@@ -895,9 +895,12 @@ int killcam_camera(int view)
         static uint32_t was_v[4];
         int *shotp = &shots_v[view];
         uint64_t *atp = &shot_at_v[view], now = M.vblanks;
-        if (*shotp < 0 || now >= *atp + 240 || wo != was_v[view]) {
+        int vp_cinema_held(int view); /* vplus/fixes.c: the view held (its shot kept) */
+        if (*shotp < 0 || (now >= *atp + 240 && !vp_cinema_held(view)) || wo != was_v[view]) {
             int s;
-            do s = (int)SDL_rand(SHOT_COUNT); while (s == *shotp);
+            static int force = -2; /* tests: TM2PC_SPECT_SHOT=n, always that shot (5 the circling one) */
+            if (force == -2) force = getenv("TM2PC_SPECT_SHOT") ? atoi(getenv("TM2PC_SPECT_SHOT")) : -1;
+            do s = force >= 0 ? force : (int)SDL_rand(SHOT_COUNT + 1); while (force < 0 && s == *shotp);
             *shotp = s;
             *atp = now;
             was_v[view] = wo;
@@ -1090,6 +1093,12 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
     case SHOT_CHASE: /* behind the killer (on the far side from the victim), following it, at the victim */
         e[0] = k[0] + dx * 380; e[1] = k[1] + dy * 380; e[2] = k[2] + 120;
         break;
+    case SHOT_CIRCLE: { /* spectating: high and angled down at the car, slowly going round it (as Twisted Metal 3's car
+                         * select), a turn in about 14 s; u: 0.8 a 4 s shot */
+        double a = sign * u / 0.8 * 4 * 0.45; /* (from the north: the line to its target turns as they drive, a jolt) */
+        e[0] = v[0] + 620 * sin(a); e[1] = v[1] + 620 * cos(a); e[2] = v[2] + 430;
+        break;
+    }
     case SHOT_FLIGHT: { /* the shot's path: from behind the killer along the line to the victim, there at the kill; then by it */
         double w = u < 0.15 ? 0 : u > 1 ? 1 : (u - 0.15) / 0.85;
         w = w * w * (3 - 2 * w);
@@ -1108,7 +1117,7 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
         for (int i = 0; i < 3; i++) look[i] = T[i] + (i == 2 ? 30 : 0);
     /* the close shots 12% farther from what they look at (the user's 2026-11-03: "a bit too close", 10-15%); the aerial
      * one is far already */
-    if (shot != SHOT_AERIAL)
+    if (shot != SHOT_AERIAL && shot != SHOT_CIRCLE)
         for (int i = 0; i < 3; i++) e[i] = look[i] + (e[i] - look[i]) * 1.12;
     /* in the arena: over a floor near the victim's (not over a drop or outside the map: nearer then), above it; the pull
      * and the lift eased over a few frames, not jumped: over lava's and paths' edges the floor test flipped from frame
