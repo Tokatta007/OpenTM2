@@ -122,6 +122,9 @@ int bind_analog_throttle(int player); /* a trigger on accelerate or reverse driv
 void bind_set_analog_throttle(int player, int on);
 int bind_steer_keep(int player);      /* in reverse, Left still turns the nose left (decomp request 66, ANALOG_STEERING.md; off: retail) */
 void bind_set_steer_keep(int player, int on);
+int bind_energy_codes(int player);         /* the energy attacks' button codes count (always, unless Easy Energy Attacks is on and its codes off) */
+int bind_energy_codes_setting(int player); /* (the setting itself, Controls) */
+void bind_set_energy_codes(int player, int on);
 void bind_set_easy_energy(int player, int on);
 
 /* [controls] keys for the bindings and the players' controllers (settings.c):

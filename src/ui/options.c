@@ -1043,7 +1043,9 @@ static const char *const light_bar_values[] = {"PLAYER / TEAM COLOR", "HEALTH", 
 static int get_light_bar(int p) { return bind_light_bar(p); }
 static void set_light_bar(int p, int v) { bind_set_light_bar(p, v); changed |= SAVE_CONTROLS; }
 static int get_easy_energy(int p) { return bind_easy_energy(p); }
-static void set_easy_energy(int p, int v) { bind_set_easy_energy(p, v); changed |= SAVE_CONTROLS; }
+static void set_easy_energy(int p, int v) { bind_set_easy_energy(p, v); changed |= SAVE_CONTROLS; rebuild_page = 1; } /* (its codes row) */
+static int get_energy_codes(int p) { return bind_energy_codes_setting(p); }
+static void set_energy_codes(int p, int v) { bind_set_energy_codes(p, v); changed |= SAVE_CONTROLS; }
 static const char *const draw_distance_values[] = {"ORIGINAL", "FAR", "FARTHEST"};
 static const char *const frame_rate_values[] = {"ORIGINAL", "60 FPS", "UNCAPPED"};
 static int get_frame_rate(int a) { (void)a; return settings_video.frame_rate; }
@@ -7192,6 +7194,12 @@ static void build(PageId page)
         add_choice("Easy Energy Attacks", "Up freeze, Down rear fire, Left mines, Right shield. Steer with the stick, or move the attacks to other "
                    "buttons below to steer with the D-pad.",
                    get_easy_energy, set_easy_energy, p, onoff_values, 2)->small = 1;
+        { /* (right under it, grayed while it is off: the codes always count then) */
+            Row *ec = add_choice("Button Code Attacks", "Off: with Easy Energy Attacks on, the D-pad button codes don't fire energy "
+                                 "attacks, so they can't go off by accident.", get_energy_codes, set_energy_codes, p, onoff_values, 2);
+            ec->small = 1;
+            ec->locked = !bind_easy_energy(p);
+        }
         add_choice("Vibration", "How strongly the controller shakes when you're hit, grabbed, or destroyed, and when you fire.",
                    get_rumble, set_rumble, p, rumble_values, 5)->small = 1;
         add_choice("Light bar", "A PlayStation controller's light: your player or team color, your car's "
