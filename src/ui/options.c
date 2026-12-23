@@ -7102,14 +7102,15 @@ static void build(PageId page)
         add_choice("Team scores", "With teams: each team's score in its color under the message bar (kills, points, or "
                    "lives left, by the mode).", get_hud, set_hud, 18, onoff_values, 2)->small = 1;
         break;
-    case PAGE_AUDIO:
+    case PAGE_AUDIO: {
+        int first = row_count; /* (every row at the headers' size: room for more rows and longer names) */
         add_choice("Music", "The game's own music, as well as your custom music files.", get_volume, set_volume, 0, NULL, 11);
         add_choice("Sound effects", "Everything except the music.",
                    get_volume, set_volume, 1, NULL, 11);
         add_choice("Videos", "The sound of the intro, the endings, and the other videos.", get_volume, set_volume, 2, NULL, 11);
-        add_choice("Intros", "A mod arena's intro, played once as its match starts, before its music: in a tournament, "
+        add_choice("Arena intros", "A mod arena's intro, played once as its match starts, before its music: in a tournament, "
                    "or in every match.", get_intros, set_intros, 0, intro_values, 3);
-        add_choice("Intro volume", "The arena intros' volume, apart from the music's and the sound effects'.", get_volume,
+        add_choice("Arena intro volume", "The arena intros' volume, apart from the music's and the sound effects'.", get_volume,
                    set_volume, 3, NULL, 11)->locked = !settings_game.intros;
         add_choice("Menu sounds", "Menu cursor and select sounds.",
                    get_menu_sounds, set_menu_sounds, 0, onoff_values, 2);
@@ -7131,7 +7132,10 @@ static void build(PageId page)
                    "lowered, so others hear you clearly.", get_mic_auto, set_mic_auto, 0, onoff_values, 2);
         add_choice("Mic test", "Highlighted, it listens: speak, the bar shows what the microphone hears (the white mark: where open mic sends).",
                    get_mic_level, set_none, 0, NULL, MIC_TEST_STEPS + 1)->meter = 1;
+        for (int i = first; i < row_count; i++)
+            if (rows[i].kind != ROW_HEADER) rows[i].small = 1;
         break;
+    }
     case PAGE_MUSIC: {
         load_music_values();
         static const char *const at_end_values[2] = {"REPEAT", "NEXT SONG"};
