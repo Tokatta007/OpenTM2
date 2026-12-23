@@ -217,16 +217,18 @@ static Snap rw_snaps[RW_SNAPS], rw_now;
 static uint64_t rw_last_gv, rw_target, rw_frame_gv[REC]; /* per frame: the gameplay clock at its start */
 /* the shots: three of them picked for each kill cam */
 enum { SHOT_ORBIT, SHOT_AERIAL, SHOT_CHASE, SHOT_FLIGHT, SHOT_LOW, SHOT_COUNT, SHOT_CIRCLE = SHOT_COUNT /* (spectating only) */ };
-/* Spectating's circling shot, as Twisted Metal 3's car select (the level editor's request, 2026-12-23): the car close,
- * from a little above, starting three quarters from its front and going slowly round it. Its numbers, to tune until it
+/* Spectating's circling shot, as Twisted Metal 3's car select (the level editor's request, 2026-12-23): the car from high
+ * and steep, starting three quarters from its front and going round it (a turn in 8 s). Its numbers, to tune until it
  * matches (tests: TM2PC_CIRCLE=distance,pitch,seconds,start[,look_up] in their place, no rebuild):
  *   distance  out from the car, level (world units; the chase camera sits about 400 behind)
- *   pitch     degrees down at the car (the height is distance x tan(pitch): 300 and 20 are 109 up)
+ *   pitch     degrees down at the car (the height is distance x tan(pitch): 260 and 50 are 310 up, 405 from the car)
  *   seconds   one turn round it
  *   start     degrees from straight ahead of the car where it starts (35: three quarters from the front), then round
  *             at a steady speed, not turning with the car
  *   look_up   where it looks: this far above the car's middle */
-static double circle_dist = 300, circle_pitch = 20, circle_seconds = 18, circle_start = 35, circle_look_up = 30;
+/* (2026-12-23, the user's screenshots of TM3's car select, a turn timed at 8 s: steep, about 50 down, the roof and one
+ * side seen, only ground behind the car, the car a fifth of the screen wide, aimed at its middle) */
+static double circle_dist = 260, circle_pitch = 50, circle_seconds = 8, circle_start = 35, circle_look_up = 0;
 static double circle_base; /* (radians: the car's heading + start, as the shot began) */
 static const char *const shot_names[SHOT_COUNT] = {"around the wreck", "aerial", "chasing the killer",
                                                   "the shot's path (killer, its fire, the victim)", "low beside the victim"};
