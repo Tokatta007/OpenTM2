@@ -106,6 +106,8 @@ void bind_set_energy_key(int player, int i, int scancode);
  * 0 auto (from the connected controller), 1 PlayStation, 2 Xbox. */
 int bind_pad_type(int player);
 void bind_set_pad_type(int player, int type);
+int bind_menu_mouse(void);       /* the mouse in the menus: 1 on, 0 off */
+void bind_set_menu_mouse(int v);
 int bind_menu_hints(void);              /* the menus' button hints: 0 controller, 1 keyboard */
 void bind_set_menu_hints(int v);
 

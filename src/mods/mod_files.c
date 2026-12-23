@@ -20,10 +20,11 @@
 
 /* ---- what may travel ---- */
 static const char *const skin_files[] = {"mod.ini", "car.dmd", "car.tms", "carselect.dmd", "carselect.tms", "portrait_1.bmp",
-                                         "portrait_2.bmp", "carinfo.bmp", "plate.bmp", "special.wav", "special_2.wav",
-                                         "special_3.wav", "scream.wav", "scream_2.wav", "scream_3.wav", NULL};
+                                         "portrait_2.bmp", "carinfo.bmp", "plate.bmp", "cockpit.bmp", "wheel.bmp", "hole.bmp",
+                                         "special.wav", "special_2.wav", "special_3.wav", "scream.wav", "scream_2.wav", "scream_3.wav",
+                                         "ending.txt", "ending.bmp", "ending.mpg", NULL};
 static const char *const car_files[] = {"mod.ini", "car.dmd", "car.tms", "carselect.dmd", "carselect.tms", "portrait_1.bmp",
-                                        "portrait_2.bmp", "carinfo.bmp", "plate.bmp", "bio.txt", "ending.txt", "ending.bmp", "ending.mpg", "engine.wav", "special.wav",
+                                        "portrait_2.bmp", "carinfo.bmp", "plate.bmp", "cockpit.bmp", "wheel.bmp", "hole.bmp", "bio.txt", "ending.txt", "ending.bmp", "ending.mpg", "engine.wav", "special.wav",
                                         "special_2.wav", "special_3.wav", "scream.wav", "scream_2.wav", "scream_3.wav", NULL};
 static const char *const arena_files[] = {"mod.ini", "arena.dmd", "arena.tms", "arena.grp", "arena.rmp", "arena.pts", "arena.ini",
                                           "card.bmp", "wide.bmp", "lineup.bmp", "radar.bmp", "music.wav", "music.ogg",
@@ -107,8 +108,11 @@ int mod_file_allowed(int kind, const char *name)
     if (kind == MOD_VOICE) /* a voice pack: mod.ini, voice.ini, and its sounds, any names (mods/voice.c) */
         return !strcmp(name, "mod.ini") || !strcmp(name, "voice.ini") ||
                (dot && (!strcmp(dot, ".wav") || !strcmp(dot, ".ogg") || !strcmp(dot, ".mp3") || !strcmp(dot, ".flac")));
-    /* a tournament pack: mod.ini, and its texts and pictures between levels (level1.txt, level1.bmp, ending.bmp ...) */
-    return !strcmp(name, "mod.ini") || (dot && (!strcmp(dot, ".txt") || !strcmp(dot, ".bmp")));
+    if (kind == MOD_TEXTURES) return !strcmp(name, "mod.ini") || !strcmp(name, "hole.bmp") || mod_texture_name(name, NULL);
+    /* a tournament pack: mod.ini, and its endings (ending_<driver>.txt, .bmp, .mpg; ending.bmp every driver's), its credits (credits.txt, credits.bmp) and its song */
+    static const char *const songs[] = {"music.wav", "music.mp3", "music.flac", "music.ogg"}; /* (under its endings) */
+    for (int i = 0; i < 4; i++) if (!strcmp(name, songs[i])) return 1;
+    return !strcmp(name, "mod.ini") || (dot && (!strcmp(dot, ".txt") || !strcmp(dot, ".bmp") || !strcmp(dot, ".mpg")));
 }
 static long file_limit(const char *name) /* bytes */
 {
@@ -239,7 +243,7 @@ int mod_receive_begin(ModReceive *r, const char *game_folder, int kind, const ch
 {
     memset(r, 0, sizeof *r);
     snprintf(r->game_folder, sizeof r->game_folder, "%s", game_folder);
-    if (kind < 0 || kind >= MOD_KINDS) { snprintf(r->why, sizeof r->why, "an unknown kind of mod"); return 0; }
+    if (kind < 0 || kind >= MOD_KINDS || kind == MOD_TEXTURES || kind == MOD_VOICE) { /* (texture and voice packs never travel) */ snprintf(r->why, sizeof r->why, "an unknown kind of mod"); return 0; }
     if (!id_ok(id)) { snprintf(r->why, sizeof r->why, "a bad id"); return 0; }
     if (strlen(uid) != 32 || strspn(uid, "0123456789abcdef") != 32) { snprintf(r->why, sizeof r->why, "a bad uid"); return 0; }
     if (count <= 0 || count > MOD_FILES_MAX) { snprintf(r->why, sizeof r->why, "%d files", count); return 0; }

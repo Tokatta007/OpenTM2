@@ -70,7 +70,7 @@ they travel online. Written to be reviewed with the user before anything is buil
 | **Character** | a new driver and car: stats, a special, art, sounds, an ending | yes |
 | **Skin** | another look for an existing car: same stats, special, sounds and hit box | yes |
 | **Arena** | a new map: geometry, textures, routes for computer cars, pickups, start points | yes |
-| **Tournament pack** | a ready-made tournament: arenas in order, roster, bosses, text between levels, endings | yes |
+| **Tournament pack** | a ready-made tournament: arenas in order, opponents, bosses, text between levels, endings | yes |
 | **Voice pack** | lines of speech, each about a car (later: an arena, a skin): boss intros for now (section 13) | yes |
 | Game type, textures of existing arenas, music packs | | later |
 
@@ -168,7 +168,7 @@ character's target panel name: its first 15). Keep the start of a long name mean
   - characters: every car select, the opponent pickers (Challenge Match, Survival, Custom Tournament), Random;
   - skins: a choice on the car's page in car select (the original look or the skins that are on);
   - arenas: every arena list (Challenge Match, Survival, Custom Tournament), Random;
-  - tournament packs: Local Play's Tournament menu (section 7).
+  - tournament packs: Local Play's Tournament menu, Mod Tournament (section 7).
 - Two skins for the same car are fine (both choosable). Two folders of the same mod (the same `uid`): the first is
   used and the other is grayed with the reason (section 2).
 - The choice is kept in `tm2pc.ini` (`[mods]`), for every profile on the PC.
@@ -185,9 +185,10 @@ character's target panel name: its first 15). Keep the start of a long name mean
 | `portrait_1.bmp`, `portrait_2.bmp` | the two car-select portraits, 64 x 128 | as `ui/cars/<car>_<n>.bmp` (Dark Tooth's are the first) |
 | `carinfo.bmp` | the CAR INFO screen, 640 x 480: a picture the modder draws (ratings and story) | required for a character (the user, 2026-10-27); a skin may keep its car's |
 | `plate.bmp` | the car's picture in the line-up, the lobby and the opponents page, 128 x 64 or larger in that shape | required for a character; a skin may keep its car's |
+| `cockpit.bmp`, `wheel.bmp` (optional, skins too) | the first person camera's cockpit (Select + Up): the whole view, 320 x 240, see-through where it is pure magenta (255, 0, 255), and the steering wheel with the driver's hands, at most 320 x 260 (even sizes), the same see-through color | the wheel turns about its picture's middle with the car's steering, up to 28 degrees; `wheel_at = x, y` in `[character]` or `[skin]` puts that middle in the cockpit (160, 230 by default). Solid at 209..314, 18..52: the rear-view mirror goes there. `hole.bmp` (optional, at most 32 x 32, even sizes, the same see-through color): the bullet holes in the windshield, 2 below 50% health, 3 below 30%, 6 below 10% (without one: the game's own hole). At 16:9 the picture fills the view; on wider screens it keeps that size and the game shows past its sides. Solid at 209..314, 18..52 also means the HUD goes in the cockpit's screens (Customize HUD > Cockpit HUD): the messages and the target at 97..193, 19..52, the speed at 97..139, 196..219 (the wheel and hands pass over it), and lives, health, energy, turbo, and weapons at 217..306, 188..230, so keep dark screens there. Without the mirror: the speed at the same place, the rest in a box (`vplus/cockpit.c`, 2026-12-20) |
 | `bio.txt` | the Car Info text: driver, car, story | |
 | `bio.*` (optional, since v1.1.32) | the bio read aloud (WAV, MP3, FLAC or OGG; a label before the name too: `crash_bio.wav`), as Twisted Metal 3 and 4 | on CAR INFO the menus' song stops and it plays once, at the Music volume; then quiet until CAR INFO is put away, when the song starts again (`ui/options.c` `bio_begin`); each PC's own. Skins too: a skin's own bio, or none (the song plays on; never its character's) |
-| `engine.wav`, `special.wav` | engine loop and the special's sound (car select plays `special.wav` too) | played from a bank of the port's (PSY-Z patch 22), not the game's sound RAM |
+| `engine.wav`, `special.wav` | engine loop and the special's sound (car select plays `special.wav` too); a skin may have its own `special.wav` (2026-12-14) | played from a bank of the port's (PSY-Z patch 22), not the game's sound RAM; the special plays once, to its end, even when its shot hits sooner |
 | `scream.wav` (optional) | the death scream, at most 4 seconds (2026-11-30, RoRo's) | in place of the game's scream (`vplus/fixes.c` `vp_SoundPlay`, `vplus/mod_sounds.c`) |
 | `special_2.wav`, `special_3.wav`, `scream_2.wav`, `scream_3.wav` (optional, since v1.1.32) | more specials and screams: one of a car's plays at random each time | skins too (all but `engine.wav`); each file its own bank; the pick is each machine's own (no match state) |
 | a label before a sound's name (optional, since v1.1.32) | `crash-laugh_special.wav`, `wilhelm_scream_3.wav`: the label (lowercase letters, digits and `-`) and `_`, then the name the game reads; `special_1.wav` and `scream_1.wav` are the first sound | every mod sound, arenas' `music.*` and `intro.*` too (`mods/mod_files.c` `mod_sound_of`); two files for one sound (`special.wav` and `special_1.wav`, `intro.wav` and `blimp_intro.wav`) fail the check, naming both |
@@ -205,13 +206,18 @@ Every character names a **base car**, one of the game's 15. The base car gives e
 the special's behavior. `[character]` sets:
 
 - **Stats** (the game's car stats, `CAR_STATS.md`): top speed, armor (HP), acceleration, braking, turning, mass,
-  special charges and recharge time. Each within limits so a mod cannot make an unbeatable car by accident; the menu
+  ram damage (`ram_damage`, 50..200 percent), special charges and recharge time. Each within limits so a mod cannot make an unbeatable car by accident; the menu
   shows the ratings as Car Info does.
 - **Size:** track width, wheelbase, ride and roof height. **This is the hit box** (the game builds it from these
   numbers, `carBuildCollisionBox`): it should match the model.
 - Name, team/radar colors, whether it starts unlocked (default yes). Team colors (built 2026-10-27, skins too): `team_paint =`
   the body texture's palette entries that take the team's color, as the game's cars (`vplus/team_paint.h`); without
-  it the car keeps its own colors in team games.
+  it the car keeps its own colors in team games. `team_strength`, `team_brightness`, and `team_lift` (percent; built
+  2026-12-13) set how the paint takes the color: gray and black cars need more than the default 35, 100, and 0.
+  `team_paint_2 =` to `team_paint_8 =` (built 2026-12-20): the same entries for car.tms's second to eighth pictures.
+- Car select's turntable (skins too): `carsel_far =` its distance there, in percent of the usual (50..400), for a model
+  much bigger than its base car's (TM1's Darkside 112), and `carsel_up =` how much higher it stands (model units, -200..200). `carsel_middle =` how far the model's middle is from its base car's
+  model's, along its length (model units, + toward the model's +y), so it spins about its own middle. 0 by default.
 - Death scream (2026-11-30, RoRo's; skins too): `scream = male` or `scream = female` picks the game's scream for the
   car (else its base car's: the female one for Grasshopper's, Outlaw 2's and Twister's, the male one for the rest; the
   male one is the sample the pedestrians use too). A character's `scream.wav` plays in its place.
@@ -230,8 +236,42 @@ A mod picks a **special template** and sets its numbers; it cannot add new behav
   (`portCarSpecialLoad`).
 - Its numbers (`special_damage`, `_life`, `_speed`, `_turn`, `_range`, `_height`, `_duration`, `_freeze_damage`,
   `_freeze_time`, `_burn_time`, `_blast_damage`, `_blast_radius`, `_turn_back`) within the decomp's limits, and the
-  computer drivers' chance to fire it (`ai_special_ahead`, `ai_special_behind`). The full list: the template's GUIDE.txt.
+  computer drivers' chance to fire it (`ai_special_ahead`, `ai_special_behind`), and its missile's trail color
+  (`special_trail = r, g, b`), and `special_steps` (1..16, default 1): its shots move that many times a frame, each
+  move with its hit tests (the game caps every shot's speed at 150 a frame; its `special_life` counts each move).
+  Crimson Fury's laser ignores it: it reaches what it hits in one frame, drawn as one beam out of the car's front. The full list: the template's GUIDE.txt.
 - No machine-gun burst (the game has none). More templates later, as mods ask for them.
+- The port's own specials (`vplus/mod_specials.c`, 2026-12-11, for the TM1 characters), new behavior run around the
+  game's code, every number kept with the machine (rollback, replays):
+  - `special = overdrive`: no shot. For `special_boost_time` frames (10..200, default 50 = 2.5 s) the car drives on
+    the game's turbo (4x acceleration; its flame and sound) without using turbo fuel, up to `special_boost_speed`
+    percent of its turbo's top speed (100..250, default 125; the turbo's is 4/3 of its top speed, 140 to 180 mph), past
+    the turbo's top speed at `special_boost_accel` percent of the turbo's acceleration (100..400, default 100), and
+    weighs `special_boost_mass` percent of its mass (100..250, default 200, at most 90: 100 would double its specials'
+    damage), so its rams throw cars and hit harder. `special_boost_ramp` (percent of that time, 0..100, default 0): it
+    reaches that top speed in so much of its time, in place of `special_boost_accel`. `special_boost_one_ram = 1`: its
+    first ram on another car uses it up; `special_boost_ram` (100..300 percent, off unless set): that ram
+    counts as the game's from the side whatever the angle, times so much at twice its turbo's top speed on a light car and two
+    thirds of it with no speed past the rammed car's top speed, less on a heavy car (a scrape does the game's and uses
+    nothing up), and it can't ram that car again for 1.25 s; `special_boost_damage` (0..50, default 0) is added to that ram, and
+    `special_push` (0..1000, default 0) knocks the car away, less its mass percent. `special_boost_fade` (0..60 frames,
+    default 0): the time what is past the car's own top speed takes to go after it. The base's own special is never fired.
+    Its computer driver fires it at most once in 5 s, and only with a car in front of it (20 degrees) in reach, and ends
+    it once past that car (venom and molotov: once in 2 s; a laser beam: once in 3 s, with a car straight ahead).
+    `flame_left_damaged` (0..200): the left turbo flame so much lower once the car looks damaged (a broken stack).
+  - `special = venom`: the freeze missile without its freeze (1 tick unless `special_freeze_time` is set); its hit
+    holds the car under `100 - special_slow` percent of its top speed (0..90, default 60) for `special_slow_time`
+    frames (1..400, default 100 = 5 s), its turbo still working under the same share of the turbo's speed, and takes
+    `special_poison` health a second meanwhile (0..20, default 3; `carApplyDamage` type 2, so an energy shield blocks
+    it and the kill is the shooter's). The usual
+    numbers set the shot (`special_damage` its hit, `_speed`, `_turn` its homing).
+  - `special = molotov`: the napalm, with a bigger fire and a blast. Where it bursts, the game's ground fire is
+    `special_fire_radius` percent as wide (100..200, default 200) and lasts `special_fire_time` frames (100..600,
+    default 200 = 10 s; napalm's is 100), and every other car within about 65 distance units is pushed away
+    (`special_push`, 0..1000, default 600 at the middle, half at the edge, less the car's mass percent; a 25-damage
+    missile's is 280), a teammate only with friendly fire on, the thrower never. The blast does
+    `special_blast_damage` to each (default 15); a car the shot hit directly takes `special_damage` instead, not both.
+    `special_burn_time` is how long a car it hits burns; its turbo puts the fire out, as any fire.
 
 ### 4.4 Twisted Metal 1 characters
 
@@ -256,15 +296,26 @@ games (Mr. Grimm without his sidecar, TM1's Sweet Tooth...) is a skin (section 5
 
 ## 6. Endings
 
-A character (or a tournament pack, per character) may have an ending:
+A character, a skin, or a tournament pack (per driver) may have an ending. Which one plays depends on the tournament
+(the user, 2026-12-16):
+
+| Tournament | Ending |
+|---|---|
+| The game's (co-op too) | the car's, whatever its skin; a character's: its own |
+| Versus | the champion's skin's if it has one, else its car's; a character's: its own |
+| A tournament pack | the pack's for that driver (section 7), never the car's or the skin's |
+
 
 - **A movie:** `ending.mpg`, MPEG-1 video with MP2 sound in an MPEG program stream (the user's choice, 2026-10-30):
   made from any video with one ffmpeg command (the character guide's "The video"), decoded by pl_mpeg
-  (`third_party/pl_mpeg`, MIT, one header; MPEG-1's patents have expired). At most 854 x 480, 2 minutes, 40 MB;
+  (`third_party/pl_mpeg`, MIT, one header; MPEG-1's patents have expired). At most 854 x 480, 3 minutes, 40 MB;
   checked before it is played (`src/mods/mod_video.c`: MPEG-2 video, other sound, too large or too long refused, the
   page shown instead). Its sound goes through the movies' XA stream at its own rate. Built 2026-10-30.
 - **And a page:** `ending.bmp` (640 x 480 or 16:9; else the driver's portrait) with "<name> wins" and the text of
   `ending.txt`; after a movie only when there is an `ending.txt`. Without either file, the portrait and "<name> wins".
+  A text too long for the page rolls up over the picture instead, as a tournament pack's does.
+- **A skin's** is the same files, all optional. It is seen after a Versus Tournament only, so nothing unlocks it and
+  Options > Movies does not list it.
 
 **Endings unlock only inside their mod:** winning a mod tournament never unlocks the original game's endings or its
 characters.
@@ -282,27 +333,52 @@ Local Play > Tournament gains two entries:
   of enemies per arena (or random), which arenas end with a boss and who it is (mod characters included), the
   difficulty and lives. Kept per profile, several saved. No endings unlocked (it shows the winner's portrait).
   Online's versus tournament will use the same settings.
-- **Tournament packs** (mods, `mods/tournaments/`): everything set by the pack: arena order, the roster (who can be
-  picked, mod characters included), enemies and bosses per level, text and pictures between levels, endings per
-  character (section 6). A pack shows up as its own entry once it is on. Progress (levels reached, endings earned) is
-  kept per profile and per pack.
+- **Mod Tournament** (tournament packs, `mods/tournaments/`): shown once a pack is on, with each pack under its name.
+  Everything is set by the pack: the arenas in order, the enemies and bosses of each stage, the drivers the computer cars
+  are drawn from, and an ending per driver. It runs as a Custom Tournament does (1 to 4 players, lives carried, the
+  final battle between the players at the end); the player sets the difficulty. Endings earned are kept in each
+  signed-in player's profile and can be watched again on the pack's page. It can be saved between stages (five slots of
+  its own). Online, a Co-op Tournament's host chooses it under Tournament: MOD; everyone needs the pack and its mods.
 
 `tournaments/<pack>/mod.ini`:
 
 ```
+[mod]
+...                                                 ; as every mod; requires = the arenas and bosses it needs
 [tournament]
-name = Twisted Metal 1
-drivers = tm1-crimson-fury, tm1-mr-grimm, ...       ; the roster (original cars by name, mods by id)
-levels = 6
+levels = 6                                          ; 1 to 8
+drivers = any                                       ; who the players may pick: every driver
+opponents = tm1-sweet-tooth, Twister, ...           ; the computer cars are drawn from these, each once a stage, never a
+                                                    ; player's own car (none, or too few for a stage: the regular drivers)
 [level1]
-arena = tm1-suburbs
-enemies = 3
-boss =                                              ; or a driver
-text = level1.txt                                   ; shown before the level (optional picture: level1.bmp)
+arena = tm1-arena                                   ; an arena mod's id, or an arena's name (Los Angeles)
+enemies = 1                                         ; 1 to 15 (the arena's room caps it)
+boss = tm1-minion                                   ; optional, one or two: a battle of their own once the enemies are out
+boss_text = You have made it | to the final round.  ; optional: the screen before it, up to 4 lines (none: "Prepare to
+                                                    ; battle" and the name)
 ...
 [endings]
-tm1-crimson-fury = endings/crimson_fury/            ; a movie or pictures (section 6)
+Sweet Tooth = sweet-tooth                           ; <driver> = <name>: ending_<name>.txt, .mpg, .bmp
+tm1-darkside = darkside
+default = everyone                                  ; optional: every driver without one (none: the game's "you won")
 ```
+
+**Drivers** are written as a car mod's id, or a game car's name. A skin without an ending of its own gets its car's, so
+`Sweet Tooth = ...` is for Sweet Tooth and every skin of his.
+
+**An ending** is a video (`ending_<name>.mpg`, as section 6's), a text (`ending_<name>.txt`: its lines roll up over the
+picture as written), or both, the video first. The picture is `ending_<name>.bmp`, else the pack's `ending.bmp`
+(640 x 480). File names: lowercase letters, digits, `-`, and `_`, 31 letters at most. A driver without one gets the
+game's "you won" video.
+
+**The cars.** With `opponents` in the pack, its page has two rows: Player cars and Enemy cars, each Tournament Cars (the
+pack's own, as it starts) or All Cars (the game's too).
+
+**After it**, optional: `credits.txt` rolls up, each line centered, over `credits.bmp`, and `music.wav` (or `.mp3`,
+`.ogg`, `.flac`; 16 MB at most) plays under the texts. The credits are on the pack's page too.
+
+`tools/tm1/tournament.py` makes one from a player's own Twisted Metal 1 disc, after `arenas.py` and `characters.py`.
+Then `tools/tm1/music.py` puts Twisted Metal 1's songs next to its arenas and in the tournament.
 
 ## 8. Arenas
 
@@ -310,12 +386,12 @@ tm1-crimson-fury = endings/crimson_fury/            ; a movie or pictures (secti
 
 | File | What | Notes |
 |---|---|---|
-| `arena.dmd`, `arena.tms` | geometry, objects and textures, the game's formats | pickups, breakables and pedestrians are objects in the DMD (ids 401-430, 500-520...) |
+| `arena.dmd`, `arena.tms` | geometry, objects and textures, the game's formats | pickups, breakables and pedestrians are objects in the DMD (ids 401-430, 500-520...); people: `arena.ini`'s `personN`, `walkN`, and `spotN` lines and the switches of kinds 514 and 501 (`src/vplus/arena_people.c`, the arena template's GUIDE.txt) |
 | `arena.grp`, `arena.rmp` | sections (floors, edges) and ramps/raised surfaces | the GRP holds the computer cars' route tables too |
 | `arena.pts` | **route points for computer cars**: at most 140 points and 35 sections | without them computer cars cannot drive it; `tools/routes/` shows how ours were made |
-| `arena.ini` | name, start points (up to 15 route points), sky color and lighting, fall height, music track, cars it holds, King of the Hill hills (5-8), boss room | the game sets these per arena in code today: the mod's file replaces that |
+| `arena.ini` | name, start points (up to 15 route points), sky color and lighting, fall height, music track, cars it holds, King of the Hill's places (`hill1 = x, y, z`, up to 16), boss room | the game sets these per arena in code today: the mod's file replaces that |
 | `card.bmp` (required), `wide.bmp`, `lineup.bmp`, `radar.bmp` | its level-select card (344 x 260, 4:3, its name on it, as the game's `SC-*` cards: the browser, the lobbies), a 2:1 picture in the brick frame (Survival; made from the card if missing), the line-up's background, its radar map | a mod arena without a card is listed with the reason and cannot be turned on |
-| `music.*` (optional) | its music (MP3, FLAC, OGG or WAV, as Custom Music) | each mod arena gets a row in Options > Custom Music (default: its own music, or a game track it names); the page scrolls |
+| `music.*` (optional) | its music (MP3, FLAC, OGG or WAV, as Custom Music) | each mod arena that is on gets a row in Options > Custom Music (default: the "Mod arenas" row's choice, and with that on default too, its own music); saved as `arena.<its id>` in `[music]`, its own song folder is `music/<its id>` |
 | `intro.*` (optional, since v1.1.32) | its intro (MP3, FLAC, OGG or WAV): words about the arena, played once as a match there starts; its music starts when it ends | each player's own Options > Audio: Arena intros (Off, Tournament, Every match; Tournament by default) and Arena intro volume; nothing sent online, nobody waits (`runtime/cd_audio.c`) |
 
 **Random pickups** (since v1.1.29): a pickup placed as usual in `arena.dmd` (any kind, 401-430) comes back as another kind
@@ -577,6 +653,15 @@ generic ones (breakables, pedestrians, teleporters if the game's warps can be se
 The arena guide explains each file, the route rules (points kept off edges, every section reachable, jumps with a
 run-up and landing point as New York's), and `tools/routes/` as working examples. A checker (section 9) runs the
 route walk our generators' validators run, so a modder sees "section 12 cannot reach section 3" before playing.
+
+## 8.3 Texture packs
+
+`mods/textures/<pack>/` (guide: `assets/mods/textures/_TEMPLATE/GUIDE.txt`; code: `src/vplus/hd_textures.c`): pictures for
+the arenas' textures, each named by its key (the CRC-32 of the texture's palette and pixels: `0123abcd.bmp`), and
+`hole.bmp`, the windshield's bullet holes. Only on the player's own screen: a server's mods never turn one on or off, and
+none travels. See-through places stay the original's. With a folder `mods/textures/_EXPORT`, each arena that loads writes
+its textures there. `start = off` in a mod's `[mod]` keeps it off until the player turns it on. Later: the cars' and the
+HUD's pictures.
 
 ## 9. Checks the game makes (and a modder's tool)
 

@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "runtime/runtime.h"
 #include <SDL3/SDL.h>
 #include "mods/mod_files.h"
@@ -44,7 +45,8 @@ static struct {
     int mod, generation;             /* its index in the mods list, at mods_generation */
     unsigned char *ram;              /* the bank (NULL: none read, or nothing in it) */
     unsigned start[4][2];            /* by kind (1-3): played once [0] and looped [1], byte offsets; 0 none */
-    int rate[4];
+    int rate[4], frames[4], loud[4]; /* (loud: its loudest fifth of a second, RMS) */
+    unsigned silent;                 /* a moment of silence, played once: a copy of the special's beyond its first */
     unsigned long used;              /* (the oldest bank goes first when all are taken) */
 } banks[BANKS];
 static unsigned long bank_clock;
@@ -69,6 +71,7 @@ static int bank_load(int b, int mod)
     banks[b].generation = mods_generation();
     banks[b].used = ++bank_clock;
     memset(banks[b].start, 0, sizeof banks[b].start);
+    banks[b].silent = 0;
     if (!banks[b].ram) banks[b].ram = calloc(1, BANK_BYTES);
     if (!banks[b].ram || !m) return 0;
     memset(banks[b].ram, 0, BANK_BYTES);
@@ -92,9 +95,20 @@ static int bank_load(int b, int mod)
             at += n;
         }
         banks[b].rate[k] = w.rate;
+        banks[b].frames[k] = w.frames;
+        const int fifth = w.rate / 5 > 0 ? w.rate / 5 : 1;
+        double most = 0;
+        for (int i = 0; i < (int)w.frames; i += fifth / 4 + 1) {
+            double sum = 0;
+            for (int j = i; j < i + fifth && j < (int)w.frames; j++) sum += (double)w.pcm[j] * w.pcm[j];
+            if (sum > most) most = sum;
+        }
+        banks[b].loud[k] = (int)sqrt(most / fifth);
         fprintf(stderr, "mods: %s: %s, %.2f s at %d Hz\n", m->name, file, (double)w.frames / w.rate, w.rate);
         mod_wav_free(&w);
     }
+    static const short quiet[28];
+    if (at + 16 <= BANK_BYTES) { mod_adpcm_encode(quiet, 28, 0, banks[b].ram + at); banks[b].silent = at; at += 16; }
     const char *dump = getenv("TM2PC_MOD_SOUND_DUMP"); /* tests: the bank as encoded */
     FILE *f = dump ? fopen(dump, "wb") : NULL;
     if (f) { fwrite(banks[b].ram, 1, at, f); fclose(f); }
@@ -113,20 +127,11 @@ static int bank_of(int mod)
     return bank_load(oldest, mod) ? oldest : -1;
 }
 
-/* the game's sample at a voice's start address loops (its last block jumps back) */
-static int sample_loops(unsigned start)
-{
-    const unsigned char *ram = Psyz_SpuGetRam();
-    if (!ram) return 0;
-    for (unsigned a = (start << 3) & (BANK_BYTES - 16), n = 0; n < BANK_BYTES / 16; n++, a = (a + 16) & (BANK_BYTES - 16))
-        if (ram[a + 1] & 1) return (ram[a + 1] & 2) != 0;
-    return 0;
-}
-
 /* the key-ons of a sound the port starts for a mod (vplus/fixes.c: a character's scream as its car is destroyed, its
  * special in car select): mod_sound_force(mod, kind) before soundPlay, (-1, 0) after; libsnd keys its voices on within */
 static int force_mod = -1, force_kind;
-void mod_sound_force(int mod, int kind) { force_mod = mod, force_kind = kind; }
+uint64_t mod_sound_forced; /* the voices keyed on since for it (its silent copies too) */
+void mod_sound_force(int mod, int kind) { force_mod = mod, force_kind = kind; if (mod >= 0) mod_sound_forced = 0; }
 static int scream_mod = -1, scream_female;
 static uint64_t scream_at;
 void mod_sound_scream(int mod, int female) { scream_mod = mod, scream_female = female, scream_at = M.vblanks; } /* (fixes.c) */
@@ -179,10 +184,21 @@ static int pick(int mod, int kind, int who)
     return n;
 }
 
+/* car select: the volume (of a voice's 0x3FFF) at which that mod's special is as loud as every other's */
+int mod_sound_carsel_volume(int mod)
+{
+    int b = bank_of(mod), loud = b >= 0 ? banks[b].loud[KIND_SPECIAL] : 0;
+    if (loud <= 0) return 0;
+    long long v = 70000000LL / loud;
+    return v > 14000 ? 14000 : v < 1500 ? 1500 : (int)v;
+}
+
 /* whose sound voice v is keyed on for: the mod (its index in the mods list) and kind, else 0 */
+static int owner_slot; /* (voice_owner's: the car slot the voice is keyed for, -1 none known) */
 static int voice_owner(int v, int *mod, int *who)
 {
     *who = -1;
+    owner_slot = -1;
     if (force_mod >= 0) { *mod = force_mod; return force_kind; }
     /* a character's scream: keyed on at the game's sound flush later in the frame, so its voice by the scream's sample
      * (UACORE.VAB's, loaded once at boot: 508C the male one, the pedestrians' too; 5574 the female one) */
@@ -210,10 +226,21 @@ static int voice_owner(int v, int *mod, int *who)
     const Mod *md = m >= 0 ? mods_get(m) : NULL;
     if (!md || !mod_on(md) || !mod_sound_has(m, k)) return 0; /* (a character's or a skin's) */
     *mod = m, *who = slot;
+    owner_slot = slot;
     return k;
 }
 
 static int voice_rate[48];  /* a voice playing from a bank: its file's rate */
+static uint64_t voice_keep[48]; /* a mod's special sound: the VBlank it has played to its end by (key-offs before ignored) */
+int mod_sound_keep(int v) { return v >= 0 && v < 48 && M.vblanks < voice_keep[v]; }
+/* car select's special cut short (another car chosen, car select left, its time up): those voices' key-off taken again.
+ * Kept, a mod's special went on under the next car's (Mr. Grimm TM1's under Mr. Grimm's, the pitch heard rising and
+ * staying: the user's 2026-12-14) */
+void mod_sound_unkeep(uint64_t voices)
+{
+    for (int v = 0; v < 48; v++)
+        if ((voices >> v) & 1) voice_keep[v] = 0;
+}
 static uint64_t voice_until[48]; /* the VBlank its starting pitch is taken by (0: taken) */
 static int scale_for(int rate, unsigned pitch) /* the file at its own rate at that pitch: rate / 44100 x 4096 / pitch */
 {
@@ -226,6 +253,10 @@ int mod_sound_pitch(int v, unsigned pitch)
 {
     if (v < 0 || v >= 48 || M.vblanks >= voice_until[v] || !(pitch & 0x3FFF)) return 0;
     voice_until[v] = 0;
+    static int trace = -1;
+    if (trace < 0) trace = getenv("TM2PC_SOUND_TRACE") != NULL;
+    if (trace) fprintf(stderr, "mod sound: voice %d's pitch %04X: the file at %.2f times its rate\n", v, pitch & 0x3FFF,
+                       (double)(pitch & 0x3FFF) * scale_for(voice_rate[v], pitch & 0x3FFF) / 4096.0 / 4096.0 * 44100.0 / (voice_rate[v] ? voice_rate[v] : 44100));
     return scale_for(voice_rate[v], pitch & 0x3FFF);
 }
 
@@ -235,22 +266,40 @@ void mod_sound_keyon(int v, const unsigned char **ram, unsigned *start, int *pit
     *ram = NULL;
     *start = 0;
     *pitch_scale = 4096;
-    if (v >= 0 && v < 48) voice_until[v] = 0;
+    if (v >= 0 && v < 48) voice_until[v] = 0, voice_keep[v] = 0;
     int mod = -1, who, k = voice_owner(v, &mod, &who);
     if (!k) return;
     int n = pick(mod, k, who);
     int b = bank_of(mod + (k == KIND_ENGINE ? 0 : part_of(k, n)) * MODS_MAX);
     if (b < 0) return;
-    int loop = k == KIND_ENGINE || (k == KIND_SPECIAL && sample_loops(voice_reg(v, 6)));
+    /* the special once, whole, whatever its base's does (the base's looped while its shot flew and stopped at its hit:
+     * Crimson Fury's cut short, and a loop that stuttered; the user's 2026-12-14) */
+    int loop = k == KIND_ENGINE;
     if (!banks[b].start[k][loop]) return;
+    if (force_mod >= 0) mod_sound_forced |= 1ull << v;
+    /* the game's special: some built of several copies of one sample keyed on together, each at its own pitch (Mr.
+     * Grimm's two, Axel's and Mr. Slam's 4-5). The mod's file once: on the first; the others silent. Each played it,
+     * at its copy's pitch: Mr. Grimm TM1's twice, once high (the user's 2026-12-14) */
+    static uint64_t special_at;
+    static int special_bank = -1, special_slot;
+    if (k == KIND_SPECIAL && special_at == M.vblanks && special_bank == b && special_slot == owner_slot && banks[b].silent) {
+        *ram = banks[b].ram;
+        *start = banks[b].silent;
+        if (getenv("TM2PC_SOUND_TRACE")) fprintf(stderr, "mod sound: voice %d silent (another copy of the special)\n", v);
+        return;
+    }
+    if (k == KIND_SPECIAL) special_at = M.vblanks, special_bank = b, special_slot = owner_slot; /* (another car's the same
+                                                                                * VBlank, the same mod: its own) */
     *ram = banks[b].ram;
     *start = banks[b].start[k][loop];
     *pitch_scale = scale_for(banks[b].rate[k], voice_reg(v, 4) & 0x3FFF);
     voice_rate[v] = banks[b].rate[k];
     voice_until[v] = M.vblanks + 2;
+    if (k == KIND_SPECIAL && banks[b].rate[k] > 0) /* (to its end at its own rate; the pitch can only stretch it a bit) */
+        voice_keep[v] = M.vblanks + 2 + (uint64_t)banks[b].frames[k] * 60 / (unsigned)banks[b].rate[k];
     if (getenv("TM2PC_SOUND_TRACE"))
-        fprintf(stderr, "mod sound: voice %d plays %s's %s%s\n", v, mods_get(mod)->name,
-                k == KIND_ENGINE ? "engine" : part_file[part_of(k, n)], loop ? " (looped)" : "");
+        fprintf(stderr, "mod sound: voice %d plays %s's %s%s (pitch %04X)\n", v, mods_get(mod)->name,
+                k == KIND_ENGINE ? "engine" : part_file[part_of(k, n)], loop ? " (looped)" : "", voice_reg(v, 4));
 }
 
 /* tm2pc --test-mod-sound <character folder> <out.wav> (tests): the folder's sounds encoded into a bank and played by

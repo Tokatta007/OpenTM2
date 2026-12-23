@@ -12,6 +12,7 @@
 #include <string.h>
 #include "runtime/runtime.h"
 #include "runtime/rebase_table.h"
+#include "cockpit.h"
 #include "vplus.h"
 #include "settings.h"
 #include "profile/profile.h"
@@ -293,18 +294,32 @@ static uint32_t player_latch(int p) /* the game's latch layout (padDecode): the 
 }
 
 void F_800DE5F8_orig(CPU *c);
+int mod_specials_input_begin(uint32_t rec); /* vplus/mod_specials.c: overdrive holds the turbo */
+void mod_specials_input_end(uint32_t rec, int token);
 void vp_HumanCarReadInput(CPU *c) /* humanCarReadInput(car) */
 {
     uint32_t rec = c->r[4];
-    int p = (int16_t)mem_r16(c, rec);
+    int p = (int16_t)mem_r16(c, rec), token = mod_specials_input_begin(rec);
     void vp_slam_hold_input(uint32_t rec); /* vplus/fixes.c: the rear fire button holds Mr. Slam's arm up */
     void crane_input(uint32_t rec); /* mods/crane.c: a crane's driver */
-    if (!four_n || p < 2 || p > 3) { F_800DE5F8_orig(c); vp_slam_hold_input(rec); crane_input(rec); return; }
+    void mod_specials_test_input(uint32_t rec); /* (tests: TM2PC_TEST_SPECIAL_FIRE) */
+    if (!four_n || p < 2 || p > 3) {
+        F_800DE5F8_orig(c); mod_specials_input_end(rec, token); mod_specials_test_input(rec); vp_slam_hold_input(rec); crane_input(rec);
+        return;
+    }
     pad_as = p;
     F_800DE5F8_orig(c);
     pad_as = -1;
+    mod_specials_input_end(rec, token);
     vp_slam_hold_input(rec);
     crane_input(rec);
+}
+void F_800EC180_orig(CPU *c);
+void vp_AiInputFinalize(CPU *c) /* aiInputFinalize(ai): its turbo wish, flame and fire button */
+{
+    void mod_specials_ai_input(uint32_t rec); /* vplus/mod_specials.c */
+    mod_specials_ai_input(c->r[4]);
+    F_800EC180_orig(c);
 }
 
 /* Players 3-4's buttons per action: the game's table for port 0
@@ -616,6 +631,7 @@ void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the mai
     if (!mirror) wm_capture_gte(view);
     void hudstyle_world_marks(int view, uint32_t rec); /* (vplus/hud_styles.c: King of the Hill's box, in its world) */
     if (!mirror) hudstyle_world_marks(view, rec0);
+    if (!mirror && view >= 0 && view < 4) cockpit_draw(view, rec0, fp_car[view]); /* (first person: a mod car's cockpit) */
     if (port_config_on()) return; /* the port's C draws views 2..N (portViewsDraw) */
     if (view != 1 || ra < GA(0x800D1318u) || ra >= GA(0x800D1A08u) || four_views() < 3) return;
     four_radars(); /* after the world's step, before the HUDs */
@@ -952,6 +968,8 @@ static int special_runs(CPU *c, uint32_t car, int h, int who)
 {
     uint32_t type = mem_r32(c, car + 0x90) & 0xFF;
     if (type != 0xA0u && type != 0x60u) return 0;
+    int mod_specials_own(int slot); /* vplus/mod_specials.c */
+    if (mod_specials_own((int16_t)mem_r16(c, car + 4))) return 0; /* (Pit Viper on Grasshopper: her venom is no leap, the user's 2026-12-17) */
     static uint32_t key_fn = 1, sel_fn, rest_fn;
     if (key_fn == 1) key_fn = port_sym("portCarKey"), sel_fn = port_sym("portCarSpecialSelect"), rest_fn = port_sym("portCarSpecialRestore");
     int slot = (int16_t)mem_r16(c, car + 4);

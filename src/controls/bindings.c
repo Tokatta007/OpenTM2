@@ -176,6 +176,10 @@ static int menu_hints;
 static const char *const menu_hints_keys[2] = {"controller", "keyboard"};
 int bind_menu_hints(void) { return menu_hints; }
 void bind_set_menu_hints(int v) { if (v >= 0 && v <= 1) menu_hints = v; }
+/* the mouse in the menus (pointing, clicking, the wheel): on or off (the user's 2026-12-14: some like it, some don't) */
+static int menu_mouse = 1;
+int bind_menu_mouse(void) { return menu_mouse; }
+void bind_set_menu_mouse(int v) { menu_mouse = v != 0; }
 void bind_set_pad_type(int player, int type)
 {
     if (player >= 0 && player <= 3 && type >= 0 && type <= 2) pad_type[player] = type;
@@ -476,6 +480,10 @@ int bind_ini_key(const char *key, const char *val)
         input_set_wanted(key[6] - '1', val);
         return 1;
     }
+    if (!strcmp(key, "menu_mouse")) {
+        menu_mouse = strcmp(val, "off") != 0;
+        return 1;
+    }
     if (!strcmp(key, "menu_hints")) {
         for (int t = 0; t < 2; t++)
             if (!strcmp(val, menu_hints_keys[t])) menu_hints = t;
@@ -575,6 +583,8 @@ void bind_ini_write(FILE *f)
     fprintf(f, "player1_type = %s\nplayer2_type = %s\n", pad_type_keys[pad_type[0]], pad_type_keys[pad_type[1]]);
     fprintf(f, "; the menus' button hints: controller (its buttons) or keyboard (the keys)\n");
     fprintf(f, "menu_hints = %s\n", menu_hints_keys[menu_hints]);
+    fprintf(f, "; menu_mouse: the mouse points and clicks in the menus, on or off\n");
+    fprintf(f, "menu_mouse = %s\n", menu_mouse ? "on" : "off");
     fprintf(f, "; player 2's buttons per action: default (the keypad layout's) or select,\n"
                "; start, l1, l2, up, down, left, right, r1, r2, triangle, cross, square, circle;\n"
                "; and keyboard keys (a key name, or none). Player 1's are in the profile.\n");

@@ -13,7 +13,12 @@
  * art/health_heart.png, as the later releases' heart): the health box's texture, found by its pixels (every arena's
  * pack has it, each where its VRAM has room), drawn with the heart's colors, whatever Textures is. Only full health's:
  * its model is a copy whose primitives' CLUT has bit 15 set (vplus/fixes.c heart_model_build; PSY-Z patch 34 masks the
- * bit), and the heart's slot is keyed on that CLUT; the one third health pickups keep the cross (the user's 2026-12-06). */
+ * bit), and the heart's slot is keyed on that CLUT; the one third health pickups keep the cross (the user's 2026-12-06).
+ *
+ * Texture packs (mods/textures, docs/MODDING.md 8.3) the same way, before the PC version's and whatever Textures is: a pack's
+ * picture is named by its texture's key, the CRC-32 of its palette and pixels (no VRAM place: the same texture in several
+ * arenas is one picture). The texel stays the PS1's, so a pack can't make a wall see-through (the user's 2026-12-20). To
+ * make one: with a folder mods/textures/_EXPORT there, each arena that loads writes its textures into it, so named. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,12 +28,14 @@
 #include "settings.h"
 #include "vplus/vplus.h"
 #include "ui/draw.h"
+#include "mods/mods.h"
+#include "mods/mod_arena.h"
 #include <SDL3/SDL.h>
 
 uint32_t hd_crc32(const uint8_t *p, size_t n); /* assets/uibuild.c */
 const char *ui_folder(void);
 
-enum { FIRST_SLOT = 16, SLOTS = 192, MAX_PICS = 512 };
+enum { FIRST_SLOT = 16, SLOTS = 1008, MAX_PICS = 512 }; /* (an arena has 232 to 382 textures) */
 
 typedef struct { uint32_t crc; int w, h; uint8_t *rgba; } Pic;
 static Pic pics[MAX_PICS];
@@ -41,8 +48,11 @@ typedef struct {
     uint32_t pix_crc, clut_crc;  /* their VRAM contents */
     int page_x, page_y, clut, u0, v0, u1, v1;
     const Pic *pic;
+    int pack;                    /* a texture pack's (its picture freed with the slot) */
 } Slot;
 static Slot slots[SLOTS];
+static Pic pack_pics[SLOTS]; /* (the arena's from texture packs) */
+static int npack;
 static Pic heart;            /* (rgba NULL: art/health_heart.png not there) */
 static int heart_read;
 enum { HEART_PIX_CRC = 0x1BCE21ED }; /* the health box's TIM's pixels (32x64, 4 bits; its palette each arena's own) */
@@ -103,21 +113,125 @@ static uint32_t vram_crc(int x, int y, int w, int h)
 
 static void show(int on) /* the slots to the renderer, or away (the heart's: by its own switch) */
 {
-    for (int i = 0; i < nslots; i++) {
-        const Slot *s = &slots[i];
-        if ((s->pic == &heart ? vp_on(VP_HEALTH_HEART) : on) && s->on)
-            Psyz_VideoSetTextureColorsHD(FIRST_SLOT + i, s->page_x, s->page_y, s->clut, s->u0, s->v0, s->u1, s->v1,
-                                         s->pic->rgba, s->pic->w, s->pic->h);
-        else
-            Psyz_VideoClearTextureHD(FIRST_SLOT + i);
+    int none = 0;
+    for (int size = 512, less = 4096; less > 32; less = size, size /= 2) /* (the biggest first: no gaps left between them) */
+        for (int i = 0; i < nslots; i++) {
+            const Slot *s = &slots[i];
+            int side = s->pic->w > s->pic->h ? s->pic->w : s->pic->h;
+            if (side >= less || (side < size && size > 32)) continue;
+            if ((s->pic == &heart ? vp_on(VP_HEALTH_HEART) : on || s->pack) && s->on)
+                none += !Psyz_VideoSetTextureColorsHD(FIRST_SLOT + i, s->page_x, s->page_y, s->clut, s->u0, s->v0, s->u1, s->v1,
+                                                      s->pic->rgba, s->pic->w, s->pic->h);
+            else
+                Psyz_VideoClearTextureHD(FIRST_SLOT + i);
+        }
+    if (none) fprintf(stderr, "hd textures: %d not shown (no room)\n", none);
+    shown = 1;
+}
+
+/* more than the renderer's 12.4 million pixels for them (every texture of an arena at four times its size): the packs'
+ * biggest pictures at half their size until they fit (a tenth left for the gaps between them) */
+static size_t room_of(const Pic *p) { return (size_t)((p->w + 31) & ~31) * (size_t)((p->h + 31) & ~31); }
+static void fit_packs(void)
+{
+    const size_t most = 11200000;
+    size_t all = 0;
+    int shrunk = 0;
+    for (int i = 0; i < nslots; i++) all += room_of(slots[i].pic);
+    while (all > most) {
+        Pic *p = NULL;
+        for (int i = 0; i < npack; i++) if (!p || room_of(&pack_pics[i]) > room_of(p)) p = &pack_pics[i];
+        if (!p || p->w < 64 || p->h < 64) break;
+        all -= room_of(p);
+        const int w = p->w / 2, h = p->h / 2;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                for (int k = 0; k < 4; k++) {
+                    const uint8_t *q = p->rgba + 4 * ((size_t)(2 * y) * p->w + 2 * x) + k;
+                    p->rgba[4 * ((size_t)y * w + x) + k] = (uint8_t)((q[0] + q[4] + q[4 * p->w] + q[4 * p->w + 4] + 2) / 4);
+                }
+        p->w = w, p->h = h, shrunk++;
+        all += room_of(p);
     }
-    shown = on;
+    if (getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "texture packs: %u pixels of room for %d pictures\n", (unsigned)all, nslots);
+    if (shrunk) fprintf(stderr, "texture packs: %d of the biggest pictures at half their size (not enough room)\n", shrunk);
 }
 
 static void clear_all(void)
 {
-    if (shown) show(0);
-    nslots = 0;
+    for (int i = 0; shown && i < nslots; i++) Psyz_VideoClearTextureHD(FIRST_SLOT + i); /* (the heart's and the packs' too) */
+    for (int i = 0; i < npack; i++) free(pack_pics[i].rgba);
+    nslots = shown = npack = 0;
+}
+
+/* a texture pack's picture for a texture (NULL: none): any size to 512 x 512; magenta (see-through where the PS1's texel
+ * is) takes its neighbors' color, so the smooth edges have none in them */
+static const Pic *pack_pic(uint32_t key)
+{
+    char name[16], path[700];
+    snprintf(name, sizeof name, "%08x.bmp", key);
+    if (npack == SLOTS || !mods_texture_file(name, path, sizeof path)) return NULL;
+    Image im = image_load_bmp(path);
+    Pic *p = &pack_pics[npack];
+    if (!im.px || im.w > MOD_TEXTURE_SIZE || im.h > MOD_TEXTURE_SIZE || !(p->rgba = malloc((size_t)im.w * im.h * 4))) { image_free(&im); return NULL; }
+    p->crc = key, p->w = im.w, p->h = im.h;
+    for (int i = 0; i < im.w * im.h; i++) {
+        const uint8_t *s = im.px + 3 * i;
+        memcpy(p->rgba + 4 * i, s, 3);
+        p->rgba[4 * i + 3] = s[0] >= 250 && s[1] <= 5 && s[2] >= 250 ? 0 : 255;
+    }
+    for (int pass = 1; pass <= 4; pass++) /* (alpha: 255 a color, 255 - pass one filled in by that pass) */
+        for (int y = 0; y < im.h; y++)
+            for (int x = 0; x < im.w; x++) {
+                uint8_t *d = p->rgba + 4 * (y * im.w + x);
+                int sum[3] = {0}, n = 0;
+                if (d[3]) continue;
+                for (int j = y - 1; j <= y + 1; j++)
+                    for (int i = x - 1; i <= x + 1; i++) {
+                        const uint8_t *o = p->rgba + 4 * (j * im.w + i);
+                        if (i < 0 || j < 0 || i >= im.w || j >= im.h || o[3] <= 255 - pass) continue;
+                        for (int k = 0; k < 3; k++) sum[k] += o[k];
+                        n++;
+                    }
+                if (n) d[0] = (uint8_t)(sum[0] / n), d[1] = (uint8_t)(sum[1] / n), d[2] = (uint8_t)(sum[2] / n), d[3] = (uint8_t)(255 - pass);
+            }
+    for (int i = 0; i < im.w * im.h; i++) p->rgba[4 * i + 3] = 255;
+    image_free(&im);
+    npack++;
+    return p;
+}
+
+/* mods/textures/_EXPORT there: the texture as a BMP to paint on (its first palette; see-through magenta) */
+static const char *export_folder(void) /* the arena's, made if needed; NULL: no export asked for */
+{
+    static char dir[760];
+    static const char *const arenas[13] = {"", "los-angeles", "moscow", "paris", "amazonia", "new-york", "antarctica", "holland", "hong-kong",
+                                           "arena-9", "arena-10", "cyburbia", "roof-tops"};
+    snprintf(dir, sizeof dir, "%smods/textures/_EXPORT", mods_game_folder());
+    if (!SDL_GetPathInfo(dir, NULL)) return NULL;
+    int level = mem_r8(&M.cpu, GA(0x8016475Cu) + 24);
+    size_t n = strlen(dir);
+    snprintf(dir + n, sizeof dir - n, "/%s", mod_arena_on() ? mod_arena_id() : level > 0 && level < 13 ? arenas[level] : "other");
+    return SDL_CreateDirectory(dir) ? dir : NULL;
+}
+static void export_one(const char *dir, uint32_t key, const uint8_t *clut, const uint8_t *pix, int w16, int h, int bpp)
+{
+    char path[800];
+    snprintf(path, sizeof path, "%s/%08x.bmp", dir, key);
+    if (SDL_GetPathInfo(path, NULL)) return;
+    int w = w16 * (16 / bpp);
+    SDL_Surface *s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_BGR24);
+    if (!s) return;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            const uint8_t *row = pix + y * w16 * 2;
+            int i = bpp == 8 ? row[x] : row[x / 2] >> (x & 1 ? 4 : 0) & 15;
+            unsigned c = clut[2 * i] | (unsigned)clut[2 * i + 1] << 8;
+            uint8_t *d = (uint8_t *)s->pixels + y * s->pitch + 3 * x;
+            for (int k = 0; k < 3; k++) { unsigned v = c >> (10 - 5 * k) & 31; d[k] = c ? (uint8_t)(v << 3 | v >> 2) : k == 1 ? 0 : 255; }
+        }
+    SDL_SaveBMP(s, path);
+    SDL_DestroySurface(s);
 }
 
 /* each TIM of the arena's pack (TXSP: magic, version, result, count, keys, then each entry's size and TIM) */
@@ -126,11 +240,15 @@ void hdtex_arena_parsed(uint32_t buf)
     if (npics < 0) load();
     if (!heart_read) heart_load();
     clear_all();
-    if ((!npics && !heart.rgba) || mem_r32(&M.cpu, buf) != 0x50535854u) return;
+    const char *out = export_folder();
+    int packs = 0, full = 0;
+    for (int i = 0; i < mods_count(); i++) packs += mods_get(i)->kind == MOD_TEXTURES && mod_on(mods_get(i));
+    if ((!npics && !heart.rgba && !packs && !out) || mem_r32(&M.cpu, buf) != 0x50535854u) return;
     uint32_t count = mem_r32(&M.cpu, buf + 12), at = buf + 16 + 4 * count;
     static uint8_t tim[0x30000];
     Slot hearts[4];
-    int nhearts = 0;
+    static Slot pcs[SLOTS];
+    int nhearts = 0, npcs = 0;
     for (uint32_t k = 0; k < count && k < 4096; k++) {
         uint32_t size = mem_r32(&M.cpu, at), t = at + 4;
         at = t + (size & ~3u);
@@ -149,14 +267,23 @@ void hdtex_arena_parsed(uint32_t buf)
         for (uint32_t i = 0; i < bytes; i++) tim[i] = (uint8_t)mem_r8(&M.cpu, t + i);
         uint32_t crc = hd_crc32(tim, bytes);
         const Pic *pic = NULL;
+        int pack = 0;
+        if (bpp < 16 && cw * ch >= 1 << bpp && (packs || out)) {
+            static uint8_t both[sizeof tim];
+            size_t nc = (size_t)cw * ch * 2, np = (size_t)w16 * h * 2;
+            memcpy(both, tim + 8 + 12, nc), memcpy(both + nc, tim + 8 + clut_len + 12, np);
+            uint32_t key = hd_crc32(both, nc + np);
+            if (out) export_one(out, key, tim + 8 + 12, tim + 8 + clut_len + 12, w16, h, bpp);
+            if (packs && (pic = pack_pic(key)) != NULL) pack = 1;
+        }
         for (int i = 0; i < npics && !pic; i++) if (pics[i].crc == crc) pic = &pics[i];
-        if (!pic && heart.rgba && bpp == 4 && w16 == 8 && h == 64 && hd_crc32(tim + 8 + clut_len + 12, 8 * 64 * 2) == HEART_PIX_CRC)
-            pic = &heart;
-        if (pic == &heart && getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "hd textures: the health box at %d,%d (clut %04X): the heart\n", x, y,
+        int hearth = heart.rgba && bpp == 4 && w16 == 8 && h == 64 && hd_crc32(tim + 8 + clut_len + 12, 8 * 64 * 2) == HEART_PIX_CRC;
+        if (hearth && getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "hd textures: the health box at %d,%d (clut %04X): the heart\n", x, y,
                                                        cy * 64 + cx / 16);
-        if (!pic || nslots == SLOTS || bpp == 16) continue;
+        if ((!pic && !hearth) || bpp == 16) continue;
         int tpw = 16 / bpp, page_x = x & ~63, page_y = y & ~255, u0 = (x - page_x) * tpw, v0 = y - page_y;
-        if (u0 + w16 * tpw > 256 || v0 + h > 256 || pic->w != 2 * w16 * tpw || pic->h != 2 * h) continue;
+        if (u0 + w16 * tpw > 256 || v0 + h > 256) continue;
+        if (pic && !pack && (pic->w != 2 * w16 * tpw || pic->h != 2 * h)) pic = NULL;
         /* (VRAM as the TIM says: its pixels, its palette) */
         uint32_t pix_crc = hd_crc32(tim + 8 + clut_len + 12, (size_t)w16 * h * 2);
         uint32_t clut_crc = cw ? hd_crc32(tim + 8 + 12, (size_t)cw * ch * 2) : 0;
@@ -165,14 +292,21 @@ void hdtex_arena_parsed(uint32_t buf)
             continue;
         }
         Slot one = {1, x, y, w16, h, cx, cy, cw, ch, pix_crc, clut_crc, page_x, page_y, cy * 64 + cx / 16, u0, v0,
-                    u0 + w16 * tpw, v0 + h, pic};
-        if (pic == &heart) one.clut |= 0x8000; /* (full health's copy only: its CLUT word marked, vplus/fixes.c heart_model_build) */
-        if (pic != &heart) slots[nslots++] = one;
-        else if (nhearts < 4) hearts[nhearts++] = one;
+                    u0 + w16 * tpw, v0 + h, pic, pack};
+        if (pic && pack && nslots < SLOTS - 4) slots[nslots++] = one; /* (the packs' first: SLOTS of them at most, room kept for the heart) */
+        else if (pic && !pack && npcs < SLOTS) pcs[npcs++] = one;
+        else full += pic != NULL;
+        if (hearth && nhearts < 4) { /* (full health's copy only: its CLUT word marked, vplus/fixes.c heart_model_build) */
+            one.pic = &heart, one.pack = 0, one.clut |= 0x8000;
+            hearts[nhearts++] = one;
+        }
     }
     /* (the heart's slots after the PC version's: theirs as without it, each in its own place in the renderer) */
+    for (int i = 0; i < npcs && nslots < SLOTS - (nhearts ? 4 : 0); i++) slots[nslots++] = pcs[i];
     for (int i = 0; i < nhearts && nslots < SLOTS; i++) slots[nslots++] = hearts[i];
+    if (npack) fit_packs();
     if (nslots) show(settings_video.textures == 0);
+    if (npack) fprintf(stderr, "texture packs: %d of the arena's textures%s\n", npack, full ? " (more than there is room for: some left out)" : "");
     if (getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "hd textures: %d of the arena's sharper\n", nslots);
 }
 

@@ -78,7 +78,12 @@ static int car_of_slot(int slot)
 }
 
 static int in_battle; /* the session runner is running a match */
-void feats_battle(int on) { in_battle = on; }
+void feats_battle(int on)
+{
+    void mod_specials_reset(void); /* vplus/mod_specials.c */
+    if (on != in_battle) mod_specials_reset();
+    in_battle = on;
+}
 int feats_in_battle(void) { return in_battle; }
 
 static void match_damage(int attacker, int amount);
@@ -134,9 +139,15 @@ void feat_Special(CPU *c) /* sub_80105A7C(car, human): the car's special */
     int human = (int)(c->r[5] & 0xFF);
     /* a computer car's 4th special in 8 seconds: refused at no cost (the caller takes one: given back first) */
     const uint32_t ammo0 = car + 0x808 + 0x0E;
-    if (vp_ai_spam_full(car, human, 0)) { mem_w16(&M.cpu, ammo0, (uint16_t)(mem_r16(&M.cpu, ammo0) + 1)); return; }
+    int mod_specials_ai_wait(uint32_t car, int human); /* vplus/mod_specials.c: a computer mod character's own rules */
+    if (vp_ai_spam_full(car, human, 0) || mod_specials_ai_wait(car, human)) { mem_w16(&M.cpu, ammo0, (uint16_t)(mem_r16(&M.cpu, ammo0) + 1)); return; }
     const uint32_t ammo_own = car + (human ? 0x7C8u : 0x808u) + 0x0E;
     uint16_t before = mem_r16(&M.cpu, ammo_own);
+    int mod_specials_fire(uint32_t car, int human); /* vplus/mod_specials.c: a character's overdrive */
+    if (mod_specials_fire(car, human)) {
+        if (!human) vp_ai_spam_used(car, human, 0);
+        return;
+    }
     int rear = rear_flag(c->r[4]);
     int vp_slam_active(uint32_t car); void vp_slam_started(uint32_t car); /* vplus/fixes.c: his toss behind */
     int slam_was = human && vp_slam_active(car);
@@ -144,6 +155,11 @@ void feat_Special(CPU *c) /* sub_80105A7C(car, human): the car's special */
     F_80105A7C_orig(c);
     if (human && !slam_was && vp_slam_active(car)) vp_slam_started(car);
     tag_after(rear, 1);
+    void mod_specials_shot(uint32_t car, int human, int idx); /* vplus/mod_specials.c: a venom shot's look */
+    for (int i = 0; i < PROJ_N; i++) {
+        uint16_t life = mem_r16(&M.cpu, PROJECTILES + (uint32_t)i * PROJECTILE_SIZE + 4);
+        if (life && life != lives_before[i]) mod_specials_shot(car, human, i);
+    }
     if (mem_r16(&M.cpu, ammo_own) == before) { /* (a refund, as Twister's while her tornado runs: not a use) */
         if (!human) vp_ai_spam_used(car, human, 0);
         else four_special_fired(car); /* (the far camera: Grasshopper's hop) */
@@ -191,6 +207,11 @@ void feat_WeaponHit(CPU *c) /* sub_800DC65C(hit, kind, sub, amount, dir, shooter
         case 43: case 49: case 51: case 61: cur_attack = A_SPECIAL; break;
         default: cur_attack = A_OTHER; break;
         }
+        int mod_specials_char(int slot); /* vplus/mod_specials.c */
+        if (special && mod_specials_char(slot_of_object(shooter))) cur_attack = A_SPECIAL; /* (a mod character's special:
+                                                     * its template's shot, a special in the kill feed and the tally) */
+        void mod_specials_hit(int shooter_slot, int victim_id, int victim_slot, int type, int special); /* vplus/mod_specials.c: venom */
+        mod_specials_hit(slot_of_object(shooter), hit, slot_of_object(hit), type, special);
         break;
     }
     case 0x80109BF4u: cur_attack = A_MINE; break; /* retail-address */
@@ -337,6 +358,13 @@ void feat_Damage(CPU *c) /* sub_800E5628(victim id, amount, dir, type, attacker 
         }
         break;
     }
+    int mod_specials_ram(int s, int v, int amount), rammed = attack == A_RAM && attacker >= 0;
+    { /* the port's own specials (vplus/mod_specials.c): the venom's poison, the overdrive's rams */
+        int mod_specials_poisoning(void), mod_specials_boosting(int slot);
+        if (mod_specials_poisoning()) attack = A_SPECIAL;
+        else if (attack == A_RAM && attacker >= 0 && mod_specials_boosting(attacker)) attack = A_SPECIAL;
+    }
+    if (rammed) c->r[5] = (uint32_t)mod_specials_ram(attacker, r16s(rec + (human ? 4u : 6u)), (int)c->r[5]);
     static int team_dbg = -1; /* tests: TM2PC_TEAM_DEBUG, each hit on a teammate with its attack */
     if (team_dbg < 0) team_dbg = getenv("TM2PC_TEAM_DEBUG") != NULL;
     if (team_dbg && attacker >= 0 && vp_team_of_slot(attacker) >= 0 && vp_team_of_slot(attacker) == vp_team_of_slot(r16s(rec + (human ? 4u : 6u))) &&
@@ -574,6 +602,8 @@ void F_800D6FD8_orig(CPU *c);
 void feat_HitTest(CPU *c) /* sub_800D6FD8(pos, owner id, radius, type) */
 {
     int owner = (int)c->r[5], type = (int)c->r[7];
+    int mod_specials_venom_test(int owner, uint32_t pos); /* vplus/mod_specials.c */
+    if (type == 14 && mod_specials_venom_test(owner, c->r[4])) c->r[7] = (uint32_t)(type = 10); /* (venom: no freeze) */
     if (type != 14 || !in_battle) { F_800D6FD8_orig(c); return; }
     int before[KEYS];
     for (int i = 0; i < HK; i++) before[i] = i < humans() ? r16s(human_rec(i) + 0x168) : 0;
@@ -654,6 +684,11 @@ void feat_Target(CPU *c) /* sub_80124384(kind, instance, state) */
     F_80124384_orig(c);
 }
 
+void feat_person_run_over(int human) /* (vplus/arena_people.c: a mod arena's own pedestrian) */
+{
+    if (in_battle && human >= 0 && human < humans()) feat_add(human, FEAT_PEDESTRIANS, 1);
+}
+
 /* ---- every frame: top speed, the turbo from full to empty ---- */
 static int turbo_armed[HK];
 void vp_battle_frame(void); /* vplus/fixes.c: a Challenge Match's timed rules */
@@ -662,6 +697,8 @@ void feats_frame(void)
 {
     if (!in_battle) return;
     vp_battle_frame();
+    void mod_specials_frame(void); /* vplus/mod_specials.c: overdrive and venom times */
+    mod_specials_frame();
     { void dark_tooth_flames_frame(void); dark_tooth_flames_frame(); } /* (vplus/dt_flames.c) */
     { /* tools (decomp HIDDEN_AREAS.md 9.6): player 1 placed, a view, the chase camera logged each frame */
         static int n;
@@ -738,6 +775,16 @@ void feats_frame(void)
         }
         for (int k = 0; k < tan; k++) {
             int *t = ta[k];
+            if (t[0] == -3) { /* (k -3: every computer car, each 600 further along x, held there from that frame on: a
+                               * picture with none in sight) */
+                for (int j = 0; n >= t[5] && j < cars_ai_count(); j++) {
+                    uint32_t a = AI_REC(j);
+                    mem_w32(&M.cpu, a + 0x73C, (uint32_t)(t[1] + 600 * j));
+                    for (int i = 1; i < 3; i++) mem_w32(&M.cpu, a + 0x73C + 4u * (uint32_t)i, (uint32_t)t[1 + i]);
+                    mem_w32(&M.cpu, a + 0x750, (uint32_t)t[4]);
+                }
+                continue;
+            }
             if (n < t[5] || n > t[5] + t[6]) continue;
             uint32_t a = AI_REC(t[0]);
             for (int i = 0; i < 3; i++) mem_w32(&M.cpu, a + 0x73C + 4u * (uint32_t)i, (uint32_t)t[1 + i]);
@@ -817,6 +864,32 @@ void feats_frame(void)
                     r32s(h + 0x1C), r32s(h + 0x38), r32s(h + 0x3C), r32s(h + 0x40), r32s(h + 0x6FC), r32s(h + 0x700),
                     r32s(h + 0x704), r32s(h + 0x710));
             fflush(trace);
+        }
+        /* tests: TM2PC_CARS_TRACE=path, every 30 frames the player's and each computer car's x, y, z (arena routes and
+         * ground checks) */
+        static const char *cars_trace = (const char *)1;
+        static FILE *ct;
+        static int every = 30; /* (TM2PC_CARS_TRACE_EVERY=N: every N frames instead) */
+        if (cars_trace == (const char *)1) {
+            cars_trace = getenv("TM2PC_CARS_TRACE"), ct = cars_trace ? fopen(cars_trace, "w") : NULL;
+            if (getenv("TM2PC_CARS_TRACE_EVERY") && atoi(getenv("TM2PC_CARS_TRACE_EVERY")) > 0) every = atoi(getenv("TM2PC_CARS_TRACE_EVERY"));
+        }
+        /* tests: TM2PC_SHOTS_TRACE=path, every frame each projectile's record, type, life, and x, y, z */
+        static int shots_read;
+        static FILE *shots;
+        if (!shots_read) shots_read = 1, shots = getenv("TM2PC_SHOTS_TRACE") ? fopen(getenv("TM2PC_SHOTS_TRACE"), "w") : NULL;
+        for (int i = 0; shots && i < PROJ_N; i++) {
+            uint32_t rec = PROJECTILES + (uint32_t)i * PROJECTILE_SIZE, obj = mem_r32(&M.cpu, rec + 0x34);
+            if (r16s(rec + 4) <= 0 || obj < 0x80000000u) continue;
+            fprintf(shots, "%d %d type %d life %d pos %d %d %d\n", n, i, r16s(rec + 2), r16s(rec + 4), r32s(obj + 0xA8), r32s(obj + 0xAC), r32s(obj + 0xB0));
+            fflush(shots);
+        }
+        if (ct && n % every == 0) {
+            fprintf(ct, "%d  %d %d %d", n, r32s(h + 0x6FC), r32s(h + 0x700), r32s(h + 0x704));
+            for (int i = 0; i < cars_ai_count(); i++)
+                fprintf(ct, "  %d %d %d", r32s(AI_REC(i) + 0x73C), r32s(AI_REC(i) + 0x740), r32s(AI_REC(i) + 0x744));
+            fputc('\n', ct);
+            fflush(ct);
         }
         n++;
     }

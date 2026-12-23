@@ -205,6 +205,10 @@ static void video_key(const char *key, const char *val)
         settings_video.hud_reticle = !strcmp(val, "on");
     } else if (!strcmp(key, "hud_mirror_height")) {
         settings_video.hud_mirror_height = !strcmp(val, "car");
+    } else if (!strcmp(key, "hud_cockpit")) {
+        settings_video.hud_cockpit = !strcmp(val, "always") ? 1 : !strcmp(val, "off") ? 2 : 0;
+    } else if (!strcmp(key, "hud_bullet_holes")) {
+        settings_video.hud_bullet_holes = !strcmp(val, "first_person") ? 1 : !strcmp(val, "all") ? 2 : !strcmp(val, "off") ? 3 : 0;
     } else if (!strcmp(key, "hud_camera")) {
         int n = atoi(val);
         settings_video.hud_camera = n >= 1 && n <= 4 ? n - 1 : 0;
@@ -214,7 +218,7 @@ static void video_key(const char *key, const char *val)
 /* ---- each player's HUD (settings.h) ---- */
 #define HUD_FIELDS(X) X(no_radar) X(full_weapons) X(no_target) X(no_messages) X(no_turbo) X(no_speed) X(no_lives) \
     X(style) X(buttons) X(mirror) X(low_top) X(layout) X(size) X(no_energy) X(turbo_bar) \
-    X(markers) X(no_marker_health) X(marker_names) X(reticle) X(mirror_height) X(no_team_score) X(team_smile) X(camera)
+    X(markers) X(no_marker_health) X(marker_names) X(reticle) X(mirror_height) X(no_team_score) X(team_smile) X(camera) X(cockpit) X(bullet_holes)
 HudSettings hud_players[4];
 static HudSettings hud_defaults;
 static void hud_from_video(HudSettings *h)
@@ -229,7 +233,13 @@ static void hud_to_video(const HudSettings *h)
     HUD_FIELDS(TO)
 #undef TO
 }
-void hud_select(int p) { hud_to_video(p >= 0 && p < 4 ? &hud_players[p] : &hud_defaults); }
+void hud_select(int p)
+{
+    hud_to_video(p >= 0 && p < 4 ? &hud_players[p] : &hud_defaults);
+    static int cock = -2; /* tests: TM2PC_TEST_COCKPIT_HUD=0/1/2, every player's */
+    if (cock == -2) cock = getenv("TM2PC_TEST_COCKPIT_HUD") ? atoi(getenv("TM2PC_TEST_COCKPIT_HUD")) : -1;
+    if (cock >= 0) settings_video.hud_cockpit = cock;
+}
 void hud_store(int p) { hud_from_video(p >= 0 && p < 4 ? &hud_players[p] : &hud_defaults); }
 const HudSettings *hud_of(int p) { return p >= 0 && p < 4 ? &hud_players[p] : &hud_defaults; }
 void hud_reset_player(int p) { if (p >= 0 && p < 4) hud_players[p] = hud_defaults; }
@@ -323,6 +333,10 @@ static void hud_lines(FILE *f)
     static const char *const style[3] = {"tm2", "black", "2012"};
     fprintf(f, "; hud_style: tm2 (the game's), black (Twisted Metal: Black's) or 2012 (Twisted Metal 2012's)\n");
     fprintf(f, "hud_style = %s\n", style[settings_video.hud_style % 3]);
+    static const char *const cock[3] = {"cockpit", "always", "off"}, *const holes[4] = {"cockpit", "first_person", "all", "off"};
+    fprintf(f, "; hud_cockpit: the HUD in a car's cockpit's screens: cockpit (while you see one), always (the same parts in boxes\n"
+               "; in the other cameras) or off. hud_bullet_holes: cockpit, first_person, all (every camera) or off\n");
+    fprintf(f, "hud_cockpit = %s\nhud_bullet_holes = %s\n", cock[settings_video.hud_cockpit % 3], holes[settings_video.hud_bullet_holes & 3]);
     fprintf(f, "hud_target = %s\n", settings_video.hud_no_target ? "off" : "on");
     fprintf(f, "hud_messages = %s\n", settings_video.hud_no_messages ? "off" : "on");
     fprintf(f, "hud_message_text = %s\n", settings_video.hud_msg_classic ? "classic" : "centered");

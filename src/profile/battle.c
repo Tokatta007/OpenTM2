@@ -125,6 +125,8 @@ int battle_type_playable(const GameType *t)
     a.turbo_random = b.turbo_random;
     a.super_weapons = b.super_weapons;
     a.super_rarity = b.super_rarity;
+    a.infinite_energy = b.infinite_energy;
+    a.infinite_turbo = b.infinite_turbo;
     a.koth_move = b.koth_move;
     a.respawn = b.respawn; /* made: every mode (Last Car Standing's: with lives) */
     if (a.mode != MODE_LAST_CAR) a.mode = b.mode; /* the modes with respawns: made */
@@ -475,6 +477,8 @@ static void type_key(GameType *t, const char *key, const char *val)
         {"turbo_random", offsetof(GameType, turbo_random), 0, 1},
         {"super_weapons", offsetof(GameType, super_weapons), 0, SUPER_WEAPONS_READY},
         {"super_rarity", offsetof(GameType, super_rarity), 0, 100},
+        {"infinite_energy", offsetof(GameType, infinite_energy), 0, 1},
+        {"infinite_turbo", offsetof(GameType, infinite_turbo), 0, 1},
     };
     static const struct { const char *key; size_t at; unsigned all; } masks[] = {
         {"drivers", offsetof(GameType, drivers), ALL_DRIVERS},
@@ -674,6 +678,7 @@ static void type_write(FILE *f, const GameType *t)
         fprintf(f, "mines = %d\n", t->mines);
         fprintf(f, "turbo_random = %d\n", t->turbo_random);
         fprintf(f, "super_weapons = %d\nsuper_rarity = %d\n", t->super_weapons, t->super_rarity);
+        fprintf(f, "infinite_energy = %d\ninfinite_turbo = %d\n", t->infinite_energy, t->infinite_turbo);
     }
 }
 

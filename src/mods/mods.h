@@ -2,13 +2,14 @@
 #ifndef TM2PC_MODS_H
 #define TM2PC_MODS_H
 
-enum { MOD_CHARACTER, MOD_SKIN, MOD_ARENA, MOD_TOURNAMENT, MOD_VOICE, MOD_KINDS }; /* (MOD_VOICE: a voice pack, mods/voice.c) */
+enum { MOD_CHARACTER, MOD_SKIN, MOD_ARENA, MOD_TOURNAMENT, MOD_TEXTURES, MOD_VOICE, MOD_KINDS }; /* (new kinds last: a server names a mod's by number; MOD_VOICE: a voice pack, mods/voice.c) */
 enum { MODS_MAX = 512, MODS_FORMAT = 1 }; /* (MODS_FORMAT: the newest mod.ini format this game reads) */
 enum { MOD_NAME_MAX = 16 }; /* a mod's name: letters at most (as a profile's, PROFILE_NAME_MAX: the game's fixed letter sprites) */
 
 /* A character's own numbers ([character] in its mod.ini, MODDING.md 4.2), as the decomp's per-car profile takes them
  * (car_numbers.h TM2PortCarProfile, request 70, CAR_PROFILES.md): stats-block fields over the base car's, and the special's numbers */
 enum { MOD_STATS = 24, MOD_STAT_STEP = 1, MOD_STAT_SPECIAL = 2, MOD_STAT_RADAR = 4 };
+enum { MOD_PS_NONE, MOD_PS_OVERDRIVE, MOD_PS_VENOM, MOD_PS_MOLOTOV }; /* the port's own specials (ModStats.port_special) */
 typedef struct {
     int n;                                  /* stat entries */
     unsigned char offset[MOD_STATS], width[MOD_STATS];
@@ -22,13 +23,40 @@ typedef struct {
     int sp_n;                               /* its numbers: field ids (TM2_SPN_*) and values */
     unsigned char sp_field[16];
     short sp_value[16];
+    unsigned char port_special;             /* MOD_PS_*: one of the port's own specials (vplus/mod_specials.c), fired in
+                                             * place of the template's or through it */
+    short boost_time, boost_mass, boost_speed; /* overdrive: frames of free turbo, the car's mass meanwhile (percent), its top
+                                               * speed meanwhile (percent of its turbo's) */
+    short boost_accel;
+    short ram;       /* ram_damage: its rams' damage (percent, 0: 100) */
+    short boost_ram; /* overdrive: its first ram's damage, as a hit from the side, at its full speed on a light car (percent; 0: the game's ram) */
+    short boost_ramp, boost_fade, boost_damage; /* overdrive: the share of its time it takes to reach its top speed (percent, 0: by
+                                             * its acceleration), the frames its speed takes back to the car's own after it,
+                                             * damage added to a ram */
+    short flame_left_damaged;               /* its left turbo flame this much lower once it looks damaged (Darkside's broken stack) */
+    unsigned char boost_one_ram;            /* overdrive: its first ram on another car uses it up */
+    unsigned char shot_steps;               /* special_steps: its shots move this many times a frame (1..16; past the game's speed cap) */                      /* overdrive: its acceleration past the turbo's top speed (percent of the turbo's) */
+    short slow, slow_time, poison;          /* venom: the hit car's top speed taken (percent), for how long (frames),
+                                             * its damage over that time (per second) */
+    short fire_radius, fire_time, push, blast_damage;     /* molotov: its ground fire's radius (percent of napalm's), how long it burns
+                                             * (frames), its blast's push at the middle and its damage */
+    unsigned char trail[3], has_trail;      /* special_trail: its missile's trail color (venom's green unless set) */
     unsigned char ai_ahead, ai_behind;      /* computer drivers' chance to fire it (percent, 0: the template's own) */
     unsigned char ai_fire;                  /* [ai] fire_chance: how often its computer driver fires (1..100, 0: its
                                              * special template's, decomp request 87) */
     int has_team;                           /* team_paint set (a skin's too): else its own colors in team games */
     unsigned char team_paint[32];           /* car.tms image 0's palette entries that take the team's color, a bit each */
+    unsigned char team_more;                /* team_paint_2 .. team_paint_8: the pictures after the first with paint (bit 0: the second) */
+    unsigned char team_paint_more[7][32];
+    short team_strength, team_brightness, team_lift; /* percent: the least color a painted entry gets (35), its brightness
+                                                      * times this (100), plus this (0: black paint can show a color) */
+    short carsel_far;                       /* car select: its distance there (percent of the usual; 0: its base car's) */
+    short carsel_up;                        /* car select: how much higher it stands there (model units) */
+    short carsel_middle;                    /* car select: how far the model's middle is from its base car's, along its
+                                             * length (model units, its +y): the turntable spins it about its own middle */
 } ModStats;
 
+enum { MOD_WHEEL_W = 320, MOD_WHEEL_H = 260, MOD_HOLE = 32 }; /* (wheel.bmp, hole.bmp, at most) */
 typedef struct {
     char dir[600];       /* its folder, with a slash at the end */
     int kind;             /* MOD_* (its kind's folder) */
@@ -40,15 +68,18 @@ typedef struct {
     ModStats stats;       /* a character's own numbers (a skin: none, its car's; both: team_paint) */
     int scream;           /* a skin's or character's death scream: 0 its car's, 1 the male one, 2 the female one ([skin] or
                            * [character] scream = male / female; a character's scream.wav plays in its place) */
+    int cockpit;          /* a car's first person view (vplus/cockpit.c): 0 plain, 1 its cockpit.bmp, 2 its wheel.bmp too */
+    short wheel_at[2];    /* where the wheel's middle is in it */
     int ok;               /* passed every check */
     unsigned long long fingerprint; /* its allowed files' (mod_files.c): the same mod on every machine has the same */
     long bytes;           /* those files' size */
     char why[120];        /* else the first problem, for the menus ("missing car.dmd") */
+    int start_off;        /* [mod] start = off: off until the player turns it on (Twisted Metal 1's bullet holes) */
     int alt;              /* another version of a mod here (the same id and uid, other files: a server's, downloaded):
                            * used only online, with a server that has exactly it; offline the player's own is (mod_on) */
 } Mod;
 
-extern const char *const mod_kind_folders[MOD_KINDS]; /* "characters", "skins", "arenas", "tournaments", "voices" */
+extern const char *const mod_kind_folders[MOD_KINDS]; /* "characters", "skins", "arenas", "tournaments", "textures", "voices" */
 
 int mods_scan(const char *game_folder); /* reads <game folder>/mods: the count found */
 int mods_rescan(void);              /* again (a download added one) */
@@ -65,8 +96,28 @@ int mods_new(const char *kind, const char *id);
  * has no problem and is on. mods_generation changes with every switch (the users rebuild their lists). */
 int mod_on(const Mod *m);
 int mod_on_here(const Mod *m); /* the player's own switch, a server's set or not (a voice pack: sound on this PC only) */
+
+/* A tournament pack's setup ([tournament], [level1].., [endings] in its mod.ini, MODDING.md 7), as written: drivers are a
+ * game car's name ("Sweet Tooth") or a car mod's id, arenas an arena's name ("Los Angeles") or an arena mod's id (who
+ * plays it finds them: ui/options.c) */
+enum { TOUR_PACK_LEVELS = 8, TOUR_PACK_CARS = 32, TOUR_PACK_NAME = 48 };
+typedef struct {
+    int levels;
+    struct { char arena[TOUR_PACK_NAME]; int enemies; char boss[2][TOUR_PACK_NAME]; int bosses;
+             char boss_text[4][TOUR_PACK_NAME]; int boss_lines; /* the screen before the boss battle */ } level[TOUR_PACK_LEVELS];
+    char opponents[TOUR_PACK_CARS][TOUR_PACK_NAME]; /* the computer cars are drawn from these (none: the regular drivers) */
+    int opponents_n;
+    struct { char driver[32], file[24]; } ending[TOUR_PACK_CARS]; /* a driver's ending: ending_<file>.txt / .bmp / .mpg */
+    int endings_n;
+} TourPack;
+int mods_tour_pack(int i, TourPack *out); /* mod i's: 1 if it is a tournament pack and could be read */
 void mod_set_on(int i, int on); /* (saves [mods]) */
 int mods_generation(void);
+/* Texture packs (textures/<pack>, docs/MODDING.md 8.3): only this PC's screen, so a server's set never turns them on or off,
+ * and none travels. The first pack that is on and has the file: its path in out (1), else 0 */
+int mods_texture_file(const char *name, char *out, int size);
+int mod_texture_name(const char *name, unsigned *key); /* "0123abcd.bmp": a picture's key (1), else 0 */
+enum { MOD_TEXTURE_SIZE = 512 }; /* (a side, at most: a place in the renderer's atlas) */
 /* Options > Mods: Random computer drivers include the characters that are on (Challenge Match, Custom Tournament and
  * Survival; the game's Tournament never), [mods] random_characters */
 int mods_cpu_characters(void);

@@ -167,6 +167,8 @@ add_executable(tm2pc
     src/vplus/precise.c
     src/vplus/hud_layout.c
     src/vplus/hud_styles.c
+    src/vplus/cockpit.c
+    src/vplus/arena_people.c
     src/vplus/rumble.c
     src/vplus/world_marks.c
     src/vplus/hill_spots.c
@@ -179,10 +181,12 @@ add_executable(tm2pc
     src/vplus/mod_cars.c
     src/vplus/skin_original.c
     src/vplus/super_weapons.c
+    src/vplus/mod_specials.c
     src/vplus/mod_sounds.c
     src/vplus/dt_flames.c
     src/music/music.c
     src/music/decoders.c
+    src/music/encode.c
     src/settings.c
     src/profile/profile.c
     src/profile/profile_hooks.c

@@ -171,6 +171,14 @@ void vp_vblank(void)
          * York's roof tiles), with the depth test only (the car, nearer, still hides it); gpu.c's pull for it */
         extern int gpu_shadow_ground; /* runtime/gpu.c */
         gpu_shadow_ground = gpu_depth_enabled() && !getenv("TM2PC_NO_SHADOW_GROUND");
+        /* (a mod arena's ground, TM1's at slot 4092: hides what is under it, as the game's own arenas' do) */
+        extern int gpu_ground_slot; /* runtime/gpu.c */
+        int mod_arena_on(void);     /* mods/mod_arena.c */
+        static int ground_env = -1; /* (tests: TM2PC_GROUND_DEPTH=0 as before, 1 every arena's) */
+        if (ground_env < 0) ground_env = getenv("TM2PC_GROUND_DEPTH") ? atoi(getenv("TM2PC_GROUND_DEPTH")) : 2;
+        gpu_ground_slot = ground_env == 1 || (ground_env && mod_arena_on()) ? 4092 : 0;
+        extern int gpu_cards_true; /* (its large cards at their own depth: gpu.c sprite_nearer) */
+        gpu_cards_true = mod_arena_on();
         want = gpu_shadow_ground ? want | 0x400u : want & ~0x400u;
         /* bit 11 (request 116, decomp PORT_NOTES fifth part): a polygon NCLIP culls on its whole-pixel corners tested
          * again on the exact projection, kept when it faces the eye (Hong Kong's crosswalk strips, under a pixel tall
@@ -193,6 +201,19 @@ void vp_vblank(void)
             if (left <= 0 || dx * dx + dy * dy > tr * tr) continue;
             fprintf(stderr, "test: target %d/%d (counter %d) at %lld,%lld destroyed\n", type, inst, left, dx + tx, dy + ty);
             guest_call(GA(0x80125118u), (uint32_t)type, (uint32_t)inst, 10000, 0);
+        }
+    }
+    static int target_log = -1; /* tests: TM2PC_TARGET_LOG, each breakable's counter change logged */
+    if (target_log < 0) target_log = getenv("TM2PC_TARGET_LOG") != NULL;
+    if (target_log) {
+        static int16_t last[50];
+        for (int i = 0; i < 50; i++) {
+            uint32_t r = GA(0x801909D0u) + 20u * (uint32_t)i;
+            int16_t left = (int16_t)mem_r16(&M.cpu, r + 4);
+            if (left != last[i])
+                fprintf(stderr, "test: vblank %llu target %d/%d counter %d -> %d\n", (unsigned long long)M.vblanks,
+                        (int16_t)mem_r16(&M.cpu, r), (int16_t)mem_r16(&M.cpu, r + 2), last[i], left);
+            last[i] = left;
         }
     }
     if (boom_at && vp_gv() >= boom_at) {
@@ -292,7 +313,7 @@ void vp_CarAccept(CPU *c)
         for (int h = 2; h < four_humans(); h++) if ((int)car == four_car_of(h)) c->r[2] = 0;
     /* a Challenge Match: only the drivers its game type allows (a Versus Tournament's lobby: its Player Drivers page) */
     int ui_carsel_driver_ok(int car); /* ui/options.c */
-    if (!drawing && car <= TOUR_DARK_TOOTH && !ui_carsel_driver_ok((int)car)) c->r[2] = 0;
+    if (!drawing && car < 0x20 + 160 && !ui_carsel_driver_ok((int)car)) c->r[2] = 0;
 }
 
 /* settingsSetHumanCar(settings, human, number) (801378A4): every human 0-1's car handed to the game, by the game's car
@@ -1290,8 +1311,8 @@ int vp_carousel_look(void) /* the look shown: a skin's number, LOOK_DT2, else th
 /* Select in car select: the highlighted car's next look (its own, then its skins that are on); 1 if it changed */
 int vp_carousel_select(void)
 {
-    int mod_next_look(int number);
-    int now = vp_carousel_look(), next = now >= 0 ? mod_next_look(now) : now;
+    int ui_next_look(int number); /* ui/options.c */
+    int now = vp_carousel_look(), next = now >= 0 ? ui_next_look(now) : now;
     if (next == now || !carousel) return 0;
     if (next == LOOK_DT2 || next == 14) { /* (on and off his second phase: the same child) */
         carousel_dt2 = next == LOOK_DT2;
@@ -1325,6 +1346,12 @@ int vp_carousel_start(int number)
  * play in car select too. The last one is stopped first. */
 static const uint8_t special_sounds[16] = {0, 0x3D, 0x25, 0x27, 0x29, 0x2B, 0x2D, 0x2F,
                                            0x31, 0x33, 0x35, 0x37, 0x39, 0x3B, 13, 0};
+int vp_special_sound_code(int car) /* a disc car's special sound (soundPlay's code), 0 none (vplus/mod_specials.c too) */
+{
+    if (car < 0 || car >= 0x20) return 0;
+    int type = (int)guest_call(GA(0x8012B044u), GA(0x8016475Cu), (uint32_t)car, 0, 0);
+    return type >= 0 && type < 256 ? special_sounds[type >> 4] : 0;
+}
 int ui_carsel_live(void); /* ui/options.c: the port's live car select (2-4 players) */
 /* The sound goes to the sound chip at once (soundUpdate, then soundFlush: the car select
  * commits nothing until its next move, so each driver's sound came one step late). The game's
@@ -1355,6 +1382,8 @@ static void carsel_commit(void)
 void vp_carsel_sound(int car)
 {
     if (carsel_playing) {
+        void mod_sound_unkeep(uint64_t voices); /* vplus/mod_sounds.c: a mod's special keyed off too */
+        mod_sound_unkeep(carsel_voices);
         guest_call(GA(0x800D3464u), (uint32_t)carsel_playing, 0, 0, 0); /* soundStop */
         carsel_commit();
         if (carsel_voices & 0xFFFF) rc_io_write(&M.cpu, SPU_KEY_ON + 4, (uint32_t)(carsel_voices & 0xFFFF), 2);   /* key off */
@@ -1379,6 +1408,7 @@ void vp_carsel_sound(int car)
     spu_keyon_record = 1;
     void mod_sound_force(int mod, int kind); int mod_sound_has(int mod, int kind); int mod_car_mod(int number); /* vplus/mod_sounds.c, mod_cars.c */
     int own = mod_car_mod(number) >= 0 && mod_sound_has(mod_car_mod(number), 2); /* a character's special.wav (RoRo's: its car's played) */
+    extern uint64_t mod_sound_forced; /* (the voices it keyed) */
     if (own) mod_sound_force(mod_car_mod(number), 2);
     guest_call(GA(0x800D3334u), (uint32_t)code, 0, 0, 99);
     carsel_commit();
@@ -1389,9 +1419,21 @@ void vp_carsel_sound(int car)
     int n = 0;
     for (int v = 0; v < CARSEL_VOICES; v++) n += (int)((spu_keyed >> v) & 1);
     carsel_level = n ? CARSEL_SOUND_LEVEL * (n > 2 ? 2 : n) / n * (car == 0 ? 60 : car == 9 ? 48 : 100) / 100 : 0; /* Hammerhead, Axel: lower */
+    /* a mod's own sound is one voice of them, the others silent: at its own level, the same loudness for each mod (at the
+     * base's volumes shared among its copies TM1's Pit Viper played at an eighth, Hammerhead and Thumper at a third:
+     * the user's 2026-12-15) */
+    int mod_sound_carsel_volume(int mod);
+    int level = own ? mod_sound_carsel_volume(mod_car_mod(number)) : 0;
+    if (level) {
+        carsel_level = -level;
+        spu_keyed = mod_sound_forced, n = 1; /* (exactly its own voices: never the click's) */
+    }
     for (int v = 0; v < CARSEL_VOICES && n; v++)
         if ((spu_keyed >> v) & 1) { /* the copies together: one or two copies' worth; Hammerhead's crush a loud sample */
             audio_voice_scale(v, carsel_level);
+            if (getenv("TM2PC_SOUND_TRACE"))
+                fprintf(stderr, "carsel sound: car %d number %d voice %d of %d volume %04X %04X at %d\n", car, number, v, n,
+                        (unsigned)(rc_io_read(&M.cpu, voice_reg(v), 2) & 0xFFFF), (unsigned)(rc_io_read(&M.cpu, voice_reg(v) + 2, 2) & 0xFFFF), carsel_level);
             carsel_start[v] = (uint16_t)rc_io_read(&M.cpu, voice_reg(v) + 6, 2);
         }
     audio_volumes_vblank();
@@ -1442,6 +1484,8 @@ void vp_FourWayRun(CPU *c)
                 if (!accept || guest_call(accept, order[p], 0, 0, 0))
                     break;
             }
+            int ui_pack_look(int number), look = ui_pack_look(order[p]); /* (ui/options.c: a Mod Tournament's look of it) */
+            if (look >= 0 && look < mem_r8(c, choice + 6)) order[p] = (uint8_t)look;
             mem_w8(c, choice + 7, order[p]);
             if (getenv("TM2PC_MODS_DEBUG")) fprintf(stderr, "car select: stepped to %d (%d in its order)\n", order[p], n);
             return;
@@ -1577,10 +1621,11 @@ static const GameType *battle_rules(void)
     static int no_health = -1; /* tests: TM2PC_TEST_NO_HEALTH=1, the match's type with health pickups off */
     if (no_health < 0) no_health = getenv("TM2PC_TEST_NO_HEALTH") != NULL;
     if (no_health && t) { static GameType c; c = *t; c.health = 0; t = &c; }
-    int ui_custom_tour_on(void); /* ui/options.c */
-    if (t && ui_custom_tour_on() && t->ai_targets != AI_TARGETS_GAME) {
-        /* a Custom Tournament: the game's Tournament's computer cars, hunting the players, a quarter damage to each
-         * other (the user's 2026-12-22, Icarus's request: with All equal they fought each other, stages ended too soon) */
+    int ui_custom_tour_on(void), ui_pack_tour_on(void); /* ui/options.c */
+    if (t && (ui_custom_tour_on() || ui_pack_tour_on()) && t->ai_targets != AI_TARGETS_GAME) {
+        /* a Custom Tournament or a Mod Tournament: the game's Tournament's computer cars, hunting the players, a quarter
+         * damage to each other (the user's 2026-12-14 for Mod Tournaments, 2026-12-22 for Custom Tournaments, Icarus's
+         * request: with All equal they fought each other, stages ended too soon) */
         static GameType ct;
         ct = *t, ct.ai_targets = AI_TARGETS_GAME, t = &ct;
     }
@@ -1796,7 +1841,7 @@ void vp_battle_round(void)
     const GameType *t = battle_rules();
     if (!t) return;
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u));
-    for (int i = 0; i < humans && i < CARS_HUMANS_MAX; i++) mem_w32(&M.cpu, HUMAN_REC(i) + 0x7C8, (uint32_t)(t->infinite != 0)); /* (players 3-4 too) */
+    for (int i = 0; i < humans && i < CARS_HUMANS_MAX; i++) mem_w32(&M.cpu, HUMAN_REC(i) + 0x7C8, 0); /* (the cheat's: off at each round) */
 }
 
 void F_801046FC_orig(CPU *c);
@@ -1814,10 +1859,27 @@ static int fight_back(CPU *c, uint32_t car, int human)
     return human && (vp_online_rules() || vp_on(VP_BAL_HELD_SHIELD)) && mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) &&
            !mem_r16(c, car + 0x168) && (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2));
 }
+/* The game types' infinite weapons, energy, and turbo, each on its own (the user's 2026-12-16). The game's cheat flag
+ * (+0x7C8, weaponTick) fills all three, so it is the cheat's alone: here each fill is the game's own (one of each weapon,
+ * none of slot 8's; energy 1000; turbo 990), before the player's weapon step. A player who is the Juggernaut: the
+ * weapons by that mode's own setting. */
+static int jugg_slot_is(int slot); /* (below) */
+static int mode_is(int mode);
+static void infinite_fill(CPU *c, uint32_t car)
+{
+    const GameType *t = battle_rules();
+    if (!t) return;
+    if (t->infinite || (t->jugg_infinite && mode_is(MODE_JUGGERNAUT) && jugg_slot_is((int16_t)mem_r16(c, car + 4)))) {
+        for (uint32_t i = 0; i < 10; i++) mem_w16(c, car + 0x7D6 + 2 * i, i == 8 ? 0 : 1);
+    }
+    if (t->infinite_energy) mem_w16(c, car + 0x7F8, 1000);
+    if (t->infinite_turbo) mem_w16(c, car + 0x7FA, 990);
+}
 void F_8010388C_orig(CPU *c);
 void vp_WeaponTick(CPU *c) /* weaponTick(car, human) */
 {
     uint32_t car = c->r[4];
+    if (c->r[5] & 0xFF) infinite_fill(c, car);
     int lift = fight_back(c, car, (c->r[5] & 0xFF) != 0);
     if (lift) mem_w8(c, car + 0xA9, 0), fight_back_car = car;
     int super = (c->r[5] & 0xFF) && vp_super_on(); /* (vplus/super_weapons.c: a player's own, round the game's step) */
@@ -3623,6 +3685,7 @@ static void round_test_kills(void)
         p = end + 1;
     }
 }
+static int boss_first = -1, boss_state; /* (a custom tournament's bosses, below) */
 /* trailer footage: TM2PC_TEST_STAGE_CLEAR="S" (or "S:cpu", co-op: the computer cars only): each stage, S seconds after its
  * start, the other cars destroyed one at a time (every 0.7 s, the next one alive: a car back from a life goes again;
  * each stage starting at another car), player 1's kills, until the stage ends. Player 1 (the recorded copy's, the user)
@@ -3660,7 +3723,10 @@ static void stage_clear_test(void)
                                                                    * a quiet wreck, no explosion: the user's 16-player take 2026-11-17) */
             return;
         }
-        if (k < 0 || !ai_alive(k) || !mem_r8(&M.cpu, AI_REC(k) + 0x34)) continue; /* (not active: a boss waiting hidden, its
+        static int all = -1; /* (TM2PC_TEST_STAGE_CLEAR_ALL: cars far away (not active) too, but a waiting boss) */
+        if (all < 0) all = getenv("TM2PC_TEST_STAGE_CLEAR_ALL") != NULL;
+        int waiting = all ? boss_first >= 0 && k >= boss_first && boss_state != 3 : k >= 0 && !mem_r8(&M.cpu, AI_REC(k) + 0x34);
+        if (k < 0 || !ai_alive(k) || waiting) continue; /* (not active: a boss waiting hidden, its
                                                                                  * turn later; the next one instead) */
         if (!rbs_resimulating) fprintf(stderr, "test: stage clear: computer car %d at %llu\n", k + 1, (unsigned long long)vp_gv());
         if (by != (uint32_t)-1) guest_call5(GA(0x800E5628u), (uint32_t)(50 + k), 1000, 0, 1, by); /* (its id 50 + k; a weapon's death) */
@@ -4709,9 +4775,9 @@ void vp_survival_frame(void)
     for (int k = 0; k < count && k < m; k++) ai_respawn(pick[k]);
     guest_call(GA(0x800FBB6Cu), 0, 0, 0, 0); /* hudMessageReset: "Enemies: N" */
 }
-/* A custom tournament's bosses (ui/options.c): the opponents from boss_first on wait out of play until the others are
+/* A custom tournament's bosses (ui/options.c; boss_first -1 none, set above): the opponents from boss_first on wait out of play until the others are
  * out; then, 2 seconds later, they come in (as Survival's waves, ai_respawn) and the stage is won once they are out too */
-static int boss_first = -1, boss_state; /* state: 0 none, 1 waiting, 2 coming (boss_until), 3 in */
+/* boss_state: 0 none, 1 waiting, 2 coming (boss_until), 3 in */
 static uint64_t boss_until;
 void vp_boss_wave(int first) { boss_first = first; } /* ui: -1 none */
 static void boss_round_start(void)
@@ -5156,9 +5222,16 @@ void vp_FontSpritePrintCentered(CPU *c) /* fontSpritePrintCenteredXY(font, x, y,
         if (car_name < 0) car_name = getenv("TM2PC_TARGET_CAR_NAME") != NULL;
         int th = car_name ? -1 : interp_target_human();
         uint32_t modes = RB_hudTargetNameModes;
-        if (th >= 0 && c->r[7] >= modes && c->r[7] < modes + 0x30u) {
-            char nm[24];
-            vp_human_name_upper(th, nm, sizeof nm);
+        char nm[24] = "";
+        if (th < 0 && !car_name && c->r[7] >= modes && c->r[7] < modes + 0x30u) {
+            /* a computer car of a mod with a longer name than the game's have ("CRIMSON FURY", "YELLOW JACKET"): fitted
+             * the same way (the user's 2026-12-15). The game's own names are its own lines, as ever */
+            uint32_t t = mem_r32(c, c->r[29] + 20);
+            for (int i = 0; i < 23 && (nm[i] = (char)mem_r8(c, t + (uint32_t)i)); i++) nm[i + 1] = 0;
+            if (strlen(nm) <= 11) nm[0] = 0; /* ("MR SLAM" and the game's others fit with their space) */
+        }
+        if ((th >= 0 || nm[0]) && c->r[7] >= modes && c->r[7] < modes + 0x30u) {
+            if (th >= 0) vp_human_name_upper(th, nm, sizeof nm);
             const uint32_t buf = DM_TEXT + 0x100, arg = c->r[29] + 20; /* (the text: the 6th argument, on the stack) */
             /* as the panel's own long names (SWEETTOOTH): no spaces, in the room the game's longest name takes
              * (GRASSHOPPER); "SCOTT CAMPBELL" ran past the panel's left edge (the user's 2026-11-15) */
@@ -6128,6 +6201,7 @@ static void dm_frame(void)
  * Cars by their object slots (human +4, computer car +6). */
 static int specials[4] = {-1, -1, -1, -1}, special_n = 1; /* the targets (Hunted: 1-4) or the Juggernaut, -1 none */
 #define special_slot specials[0]
+static int jugg_slot_is(int slot) { return special_slot >= 0 && slot == special_slot; }
 /* Hunted with teams, Swap team (the game type's hunted_teams): the targets (as many as the game type's) all on one team,
  * hunted_team; a kill of one by another team's car: the killer and others of its team at random the targets.
  * hunted_team -1: none yet (special_fill picks a team at random). */
@@ -6259,7 +6333,7 @@ void F_800E8A84_orig(CPU *c);
 /* And a car that stays far from its target (HIDE_FAR units) for HIDE_TICKS comes out and fights until it is near
  * (HIDE_NEAR): the last car of a TM1 stage kept away for 15 minutes (the user's playtest, 2026-12-16: "after a minute or
  * two of hiding"). In game ticks, 60 a second, a car's own count. */
-enum { HIDE_FAR = 2400, HIDE_NEAR = 1200, HIDE_TICKS = 60 * 60 };
+enum { HIDE_FAR = 2400, HIDE_NEAR = 1200, HIDE_TICKS = 30 * 60 }; /* (30 s: the user's TM1 playtest 4, 2026-12-17) */
 static int hide_ticks[CARS_MAX];
 static int hide_over(uint32_t rec) /* a step of it: 1 its hiding time is over */
 {
@@ -6286,6 +6360,10 @@ void vp_AiUpdateMood(CPU *c)
         mem_w8(&M.cpu, rec + 0x01, 1);                             /* hunt, */
         mem_w16(&M.cpu, rec + 0x12, mem_r16(&M.cpu, rec + 0x582)); /* for its hunt time */
         mem_w16(&M.cpu, rec + 0x10, 0);
+        /* (its patience, +0x588, back as the game's own hunt order gives it (world_update.c: 100): below 0 the mood
+         * went to 2 again the next frame, its clock reset every frame, and the car kept away all match on TM1's
+         * Warehouse and Freeway: the user's TM1 playtest 4, 2026-12-17) */
+        if ((int16_t)mem_r16(&M.cpu, rec + 0x588) < 0) mem_w16(&M.cpu, rec + 0x588, 100);
     }
     if (retail || !battle_rules() || mem_r8(&M.cpu, rec + 0x01) != 3) return;
     int again = was == 3 && mem_r16(&M.cpu, rec + 0x10) == 0; /* (the clock just reset: a new roll, flee after a flee) */
@@ -6761,13 +6839,6 @@ static void mode_frame(void)
     if (!mode_is(MODE_JUGGERNAUT) && !mode_is(MODE_ODDBALL)) return;
     if (mode_is(MODE_JUGGERNAUT)) jc_frame();
     if (mode_is(MODE_JUGGERNAUT)) jugg_shimmer_frame();
-    if (mode_is(MODE_JUGGERNAUT)) { /* the players: infinite weapons while the Juggernaut (the game type's) */
-        int humans = (int)mem_r32(&M.cpu, GA(0x80181014u));
-        for (int i = 0; i < humans && i < CARS_HUMANS_MAX; i++) {
-            int jugg = (int16_t)mem_r16(&M.cpu, HUMAN_REC(i) + 4) == special_slot;
-            mem_w32(&M.cpu, HUMAN_REC(i) + 0x7C8, (uint32_t)((jugg && battle_rules()->jugg_infinite) || battle_rules()->infinite));
-        }
-    }
     special_fill(); /* none (it went without a killer): a new one */
     if (mode_is(MODE_ODDBALL) && vp_gv() >= hunted_tick + 60) { /* the targets: a point a second alive */
         hunted_tick += 60;
@@ -7077,7 +7148,8 @@ static void slot_name(int slot, char *out, size_t n)
     else if (k >= 0) {
         int mod_of_slot(int slot); /* vplus/mod_cars.c */
         const Mod *md = mods_get(mod_of_slot(slot)); /* a mod car: its own name, as its health bar (RoRo's: the feed said Spectre) */
-        snprintf(out, n, "%s", md ? md->name : type_names[(mem_r32(&M.cpu, AI_REC(k) + 0x30) >> 4) & 15]);
+        /* (a skin: its car's name, "Sweet Tooth", not "Sweet Tooth TM1", the user's 2026-12-16; a character: its own) */
+        snprintf(out, n, "%s", md && md->kind == MOD_CHARACTER ? md->name : type_names[(mem_r32(&M.cpu, AI_REC(k) + 0x30) >> 4) & 15]);
     } else snprintf(out, n, "?");
     for (char *p = out; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);
 }
@@ -7784,6 +7856,7 @@ static void hill_tour(void) /* tests: TM2PC_TOUR="x,y,z;x,y,z;...", player 1 mov
     uint32_t r = HUMAN_REC(0);
     double x, y, fx = 0, fy = 0; /* facing the arena's middle (0, 0) */
     int32_t px = p[at][0], py = p[at][1], pz = p[at][2];
+    if (getenv("TM2PC_TOUR_HOLD")) hill_x[0] = px, hill_y[0] = py, hill_z[0] = pz; /* tests: the hill on the spot, player 1 on it */
     if (getenv("TM2PC_TOUR_LOOK")) { /* the hill on the spot; player 1 at a route point 1500-3500 away (as high), facing it */
         hill_x[0] = px, hill_y[0] = py, hill_z[0] = pz, hill_holder[0] = -1;
         int count = (int)mem_r32(&M.cpu, GA(0x80180AD8u)), best = -1;
@@ -8096,12 +8169,16 @@ void vp_ThrottleSteer(CPU *c) /* carThrottleSteer(car, human) */
     int human = (c->r[5] & 0xFF) != 0, p = human ? (int16_t)mem_r16(c, rec) : -1;
     int humans_on(void), humans_steer(int h); /* vplus/humans.c */
     int amount = p >= 0 && humans_on() ? humans_steer(p) : p >= 0 && p <= 3 ? (int)killcam_input(1, p, (uint32_t)input_steer_amount(p)) : 4096;
-    if (amount >= 4096) { F_800DD304_orig(c); return; }
+    int mod_specials_throttle_begin(uint32_t rec, int human); /* vplus/mod_specials.c: overdrive, venom */
+    void mod_specials_throttle_end(uint32_t rec, int human, int token);
+    int token = mod_specials_throttle_begin(rec, human);
+    if (amount >= 4096) { F_800DD304_orig(c); mod_specials_throttle_end(rec, human, token); return; }
     uint16_t saved = mem_r16(c, rec + 0x1B0);
     int lim = (int16_t)saved * amount / 4096;
     mem_w16(c, rec + 0x1B0, (uint16_t)(lim < 1 ? 1 : lim));
     F_800DD304_orig(c);
     mem_w16(c, rec + 0x1B0, saved);
+    mod_specials_throttle_end(rec, human, token);
 }
 
 /* ---- Teams: team-colored cars (decomp TEAM_COLORS.md, way A) ----
@@ -8113,6 +8190,8 @@ void vp_ThrottleSteer(CPU *c) /* carThrottleSteer(car, human) */
  * copy; assetInstallImage then points that car's primitives at it. */
 #include "team_paint.h"
 static const int team_hue[BATTLE_TEAM_COLORS] = {0, 225, 120, 55}; /* red, blue, green, yellow */
+static int team_look[3] = {35, 100, 0}; /* a mod car's own strength, brightness, and lift (percent; mods.c), for car TEAM_MOD */
+enum { TEAM_MOD = 15 };
 static uint16_t team_recolor(uint16_t e, int hue, int car) /* car: its strength (team_smin, team_vgain) */
 {
     if (!(e & 0x7FFF)) return e; /* transparent stays */
@@ -8120,6 +8199,7 @@ static uint16_t team_recolor(uint16_t e, int hue, int car) /* car: its strength 
     double mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
     double s = mx > 0 ? (mx - mn) / mx : 0, v = mx;
     double smin = team_smin[car < 0 || car > 14 ? 14 : car] / 100.0, gain = team_vgain[car < 0 || car > 14 ? 14 : car] / 100.0;
+    if (car == TEAM_MOD) smin = team_look[0] / 100.0, gain = team_look[1] / 100.0;
     static int tune_car = -2, tune_smin, tune_gain, tune_flat; /* tests: TM2PC_TEAM_TUNE=car:smin:gain[:flat] (hundredths), a
                                                                 * car's strength; flat: its paint's brightness evened out */
     if (tune_car == -2 && (tune_car = -1, getenv("TM2PC_TEAM_TUNE")))
@@ -8132,6 +8212,7 @@ static uint16_t team_recolor(uint16_t e, int hue, int car) /* car: its strength 
     if (smin < floor_team) smin = floor_team;
     s = smin + (1 - smin) * s;
     v *= gain;
+    if (car == TEAM_MOD) v += team_look[2] / 100.0;
     if (hue == 55) v *= 1.3; /* yellow: bright, not olive */
     if (v > 1) v = 1;
     double h = hue / 60.0, f = h - floor(h), p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
@@ -8183,31 +8264,38 @@ void F_80121A2C_orig(CPU *c);
  * own CLUT in its bank (portTexBanks.body_clut / body_bank, uploaded by portTexLoadImage); else where its first texture
  * slot put it (vramTexSlots, 20 bytes a slot: x +12, y +16; a group's slots group * stride: 20 retail, 32 with the
  * decomp's TM2_PORT_CARS) */
-static int team_clut_upload(uint32_t pal, int group)
+static uint32_t tex_banks, tex_load, tex_stride = 0xFFFFFFFFu;
+/* where a load group's body CLUT is: its x, y and bank (0: VRAM itself); 0 if nowhere */
+int vp_car_body_clut(int group, int *px, int *py, int *pbank)
 {
-    static uint32_t tb = 1, up, stride;
-    if (tb == 1) {
-        tb = port_sym("portTexBanks");
-        up = port_sym("portTexLoadImage");
-        stride = port_sym("portCarDmdArea") ? 32 : 20;
+    if (tex_stride == 0xFFFFFFFFu) {
+        tex_banks = port_sym("portTexBanks");
+        tex_load = port_sym("portTexLoadImage");
+        tex_stride = port_sym("portCarDmdArea") ? 32 : 20;
     }
     int x, y, bank = 0;
-    if (tb && up && mem_r32(&M.cpu, tb)) { /* banks live */
-        uint16_t id = (uint16_t)mem_r16(&M.cpu, tb + 0x310 + 2u * (uint32_t)group);
-        bank = mem_r8(&M.cpu, tb + 0x390 + (uint32_t)group);
+    if (tex_banks && tex_load && mem_r32(&M.cpu, tex_banks)) { /* banks live */
+        uint16_t id = (uint16_t)mem_r16(&M.cpu, tex_banks + 0x310 + 2u * (uint32_t)group);
+        bank = mem_r8(&M.cpu, tex_banks + 0x390 + (uint32_t)group);
         x = (id & 0x3F) * 16;
         y = id >> 6;
     } else {
         uint32_t slots = mem_r32(&M.cpu, GA(0x80181034u));
         if (!slots) return 0;
-        x = (int)mem_r32(&M.cpu, slots + 20u * stride * (uint32_t)group + 12);
-        y = (int)mem_r32(&M.cpu, slots + 20u * stride * (uint32_t)group + 16);
+        x = (int)mem_r32(&M.cpu, slots + 20u * tex_stride * (uint32_t)group + 12);
+        y = (int)mem_r32(&M.cpu, slots + 20u * tex_stride * (uint32_t)group + 16);
     }
     if (x < 0 || x > 1024 - 256 || y < 0 || y >= 512) return 0;
+    *px = x, *py = y, *pbank = bank;
+    return 1;
+}
+static int clut_upload(uint32_t pal, int x, int y, int bank, int n)
+{
+    uint32_t up = tex_load;
     const uint32_t rect = DM_TEXT + 0x3F0; /* a RECT: x, y, w, h */
     mem_w16(&M.cpu, rect, (uint16_t)x);
     mem_w16(&M.cpu, rect + 2, (uint16_t)y);
-    mem_w16(&M.cpu, rect + 4, 256);
+    mem_w16(&M.cpu, rect + 4, (uint16_t)n);
     mem_w16(&M.cpu, rect + 6, 1);
     if (bank) {
         guest_call(up, (uint32_t)bank, rect, pal, 0); /* portTexLoadImage: LoadImage into the bank */
@@ -8215,8 +8303,29 @@ static int team_clut_upload(uint32_t pal, int group)
         guest_call(GA(0x801416F4u), rect, pal, 0, 0); /* LoadImage */
         guest_call(GA(0x801414CCu), 0, 0, 0, 0);      /* DrawSync */
     }
-    if (getenv("TM2PC_TEAM_DEBUG")) fprintf(stderr, "team colors: palette over the car's own at %d,%d (bank %d)\n", x, y, bank);
+    static int dbg = -1; /* (each frame of a poison: no getenv each time) */
+    if (dbg < 0) dbg = getenv("TM2PC_TEAM_DEBUG") != NULL;
+    if (dbg) fprintf(stderr, "team colors: palette over the car's own at %d,%d (bank %d)\n", x, y, bank);
     return 1;
+}
+static int team_clut_upload(uint32_t pal, int group)
+{
+    int x, y, bank;
+    return vp_car_body_clut(group, &x, &y, &bank) && clut_upload(pal, x, y, bank, 256);
+}
+/* another of its CLUTs (n colors at x, y in its bank) */
+void vp_car_clut_put(const uint16_t *pal, int x, int y, int bank, int n)
+{
+    const uint32_t buf = DM_TEXT + 0x400;
+    for (uint32_t i = 0; i < (uint32_t)n; i++) mem_w16(&M.cpu, buf + 2 * i, pal[i]);
+    clut_upload(buf, x, y, bank, n);
+}
+/* a load group's body CLUT written over (256 colors; vplus/mod_specials.c: a poisoned car's green) */
+int vp_car_body_clut_put(const uint16_t *pal, int group)
+{
+    const uint32_t buf = DM_TEXT + 0x400; /* (team_clut_upload's 512 bytes: used only while cars load) */
+    for (uint32_t i = 0; i < 256; i++) mem_w16(&M.cpu, buf + 2 * i, pal[i]);
+    return team_clut_upload(buf, group);
 }
 /* Before the texture goes up: the parts that keep their own colors (team_split, team_masks.py) get copies
  * of the paint colors they share with the rest, in entries freed by merging near-identical colors; so the
@@ -8350,6 +8459,43 @@ int vp_team_dark_tooth_file(uint32_t buf, int team) /* (vplus/mod_cars.c: car se
     }
     return changed;
 }
+/* a mod car's pictures after the first that have paint (mod.ini's team_paint_2 ..: TM1's Minion's wheels), recolored in
+ * the file before it goes up, as Dark Tooth's (team_look: set) */
+static int team_mod_more(uint32_t buf, int number, int team)
+{
+    const unsigned char *mod_car_team_paint_more(int number, int picture);
+    uint32_t count = mem_r32(&M.cpu, buf + 12), t = buf + 4u * (4u + count + 1u);
+    int changed = 0;
+    for (uint32_t img = 0; img < count && img < 8; img++) {
+        uint32_t flags = mem_r32(&M.cpu, t + 4), clut = flags & 8 ? mem_r32(&M.cpu, t + 8) : 0;
+        if (mem_r32(&M.cpu, t) != 0x10u || clut > 0x20Cu) break;
+        const uint8_t *paint = img && clut ? mod_car_team_paint_more(number, (int)img) : NULL;
+        for (uint32_t i = 0; paint && i < (clut - 12) / 2; i++)
+            if (paint[i >> 3] & (1 << (i & 7))) {
+                uint32_t at = t + 20 + 2 * i;
+                mem_w16(&M.cpu, at, team_recolor(mem_r16(&M.cpu, at), team_hue[team % BATTLE_TEAM_COLORS], TEAM_MOD));
+                changed++;
+            }
+        t += 8 + clut + mem_r32(&M.cpu, t + 8 + clut) + 4;
+    }
+    return changed;
+}
+/* a mod car's file in car select, its paint in the team's color before it goes up (as in battle) */
+int vp_team_mod_file(uint32_t buf, int number, int team)
+{
+    const unsigned char *mod_car_team_paint(int number);
+    void mod_car_team_look(int number, int *strength, int *brightness, int *lift);
+    const uint8_t *paint = mod_car_team_paint(number);
+    uint32_t t = buf + 4u * (4u + mem_r32(&M.cpu, buf + 12) + 1u);
+    if (!paint || team < 0 || mem_r32(&M.cpu, t) != 0x10u || !(mem_r32(&M.cpu, t + 4) & 8)) return 0;
+    uint32_t n = (mem_r32(&M.cpu, t + 8) - 12) / 2;
+    mod_car_team_look(number, &team_look[0], &team_look[1], &team_look[2]);
+    for (uint32_t i = 0; i < n && i < 256; i++)
+        if (paint[i >> 3] & (1 << (i & 7)))
+            mem_w16(&M.cpu, t + 20 + 2 * i, team_recolor(mem_r16(&M.cpu, t + 20 + 2 * i), team_hue[team % BATTLE_TEAM_COLORS], TEAM_MOD));
+    team_mod_more(buf, number, team);
+    return 1;
+}
 static void team_dark_tooth(uint32_t buf, int n)
 {
     if (mem_r32(&M.cpu, buf + 16) != 0xEA65u) return; /* (not his file: no team lookup) */
@@ -8363,11 +8509,16 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
     if (buf == 0x80019C40u) last_group = n; /* (the Santa's group: the next) */
     int mod_cars_group_number(int g); /* vplus/mod_cars.c: the group's mod car number this load, -1 the disc's */
     const unsigned char *mod_car_team_paint(int number);
+    void mod_car_team_look(int number, int *strength, int *brightness, int *lift);
     int mod_number = buf == 0x80019C40u && n >= 1 ? mod_cars_group_number(n) : -1;
     if (buf == 0x80019C40u && n >= 1 && mod_number < 0) team_split_apply(buf, n); /* (a mod's texture: not the base's layout) */
     if (buf == 0x80019C40u && n >= 1 && mod_number < 0) team_dark_tooth(buf, n);
     if (buf == 0x80019C40u && n == 0) team_carsel_test(buf);
     if (buf == 0x80019C40u && n == 0) team_split_minion_carsel(buf);
+    if (mod_number >= 0 && team_of_group(n) >= 0 && mod_car_team_paint(mod_number)) {
+        mod_car_team_look(mod_number, &team_look[0], &team_look[1], &team_look[2]);
+        team_mod_more(buf, mod_number, team_of_group(n));
+    }
     F_80121A2C_orig(c);
     void hdtex_arena_parsed(uint32_t buf);
     if (buf == 0x80019C40u && n == 0) hdtex_arena_parsed(buf); /* (the arena's textures: the PC's sharper ones) */
@@ -8376,7 +8527,10 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
     /* a mod car (a skin or a character): the entries its mod.ini names (team_paint), else its own colors */
     const uint8_t *paint = mod_number >= 0 ? mod_car_team_paint(mod_number) : car >= 0 && car <= 13 ? team_paint[car] : NULL;
     if (team < 0 || !paint) return;
-    if (mod_number >= 0) car = 14; /* (the recolor's strength: the general one; no accents, no Axel eyes) */
+    if (mod_number >= 0) { /* (the recolor's strength: its own; no accents, no Axel eyes) */
+        mod_car_team_look(mod_number, &team_look[0], &team_look[1], &team_look[2]);
+        car = TEAM_MOD;
+    }
     uint32_t body = buf + 4u * (4u + mem_r32(&M.cpu, buf + 12) + 1u + 5u);
     const uint32_t pal = DM_TEXT + 0x400; /* 512 bytes */
     int changed = 0;
@@ -9375,6 +9529,10 @@ void vp_keep_register(void)
     teleporters_keep(); /* mods/teleporters.c */
     conveyors_keep(); /* mods/conveyors.c */
     set_pieces_keep(); /* mods/set_pieces.c */
+    void mod_specials_keep_register(void); /* vplus/mod_specials.c: overdrive and venom times */
+    mod_specials_keep_register();
+    void arena_people_keep_register(void); /* vplus/arena_people.c: a mod arena's guards */
+    arena_people_keep_register();
     void ui_keep_register(void); /* ui/options.c: a Versus Tournament's totals (the honorable mentions), its computer cars */
     ui_keep_register();
     KEEP(spect_retarget); KEEP(team_next); KEEP(equal_next); KEEP(hill_retarget); KEEP(versus);

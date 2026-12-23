@@ -36,6 +36,10 @@ Files
                      to draw: make them match its stats)
     plate.bmp        the car's picture in the match line-up, the lobby and the opponents page: 128 x 64, or larger
                      in the same shape
+    cockpit.bmp, wheel.bmp   (optional) the first person camera's cockpit (Select + Up): the whole view, 320 x 240,
+                     and the steering wheel with the hands, at most 320 x 260, both see-through where they are pure
+                     magenta (255, 0, 255). The wheel turns about its picture's middle; wheel_at = x, y in [character]
+                     says where that is in the cockpit (160, 230 unless set).
 
 Optional:
     carselect.dmd, carselect.tms     the car turning in car select, as a pair; without them car select turns
@@ -45,7 +49,7 @@ Optional:
     scream.wav       its driver's death scream (see "Sounds")
     ending.txt       the story shown when it wins the tournament (see "The ending")
     ending.bmp       the ending's picture: 640 x 480, or 16:9 (see "The ending")
-    ending.mpg       the ending's video: MPEG-1, at most 2 minutes (see "The video")
+    ending.mpg       the ending's video: MPEG-1, at most 3 minutes (see "The video")
 
 The name shown in car select and in matches is [mod] name. The car-select font has no round brackets: "(" and ")"
 show as square ones.
@@ -103,6 +107,14 @@ The special:
                                     remote_bomb, power_missile, napalm, ricochet, mega_napalm, freeze_missile.
                                     (Hammerhead's, Grasshopper's, Twister's, Mr. Slam's and Dark Tooth's need their own
                                     car: a character built on one of them keeps its own special.)
+                                    Or one of OpenTM2's own:
+                                    overdrive: no shot; free turbo and a heavier car for a few seconds, so its rams
+                                    throw cars (special_boost_time, special_boost_mass, special_boost_speed)
+                                    venom: a freeze missile whose hit slows the car and poisons it, with no freeze
+                                    (special_slow, special_slow_time, special_poison)
+                                    molotov: a napalm with a wider, longer fire on the ground, and a blast that hurts cars
+                                    near it and pushes them away (special_fire_radius, special_fire_time,
+                                    special_blast_damage, special_push)
     special_recharge = 300..2400    frames for one more special (360 Sweet Tooth .. 1600 Thumper)
     special_max = 1..6              specials held at most (3 .. 5)
     special_damage = 0..8191        each shot's damage (also the taser's hits, the flame each frame, Shadow's strike)
@@ -115,9 +127,22 @@ The special:
     special_freeze_damage = 0..8191 Minion's freeze missile's damage (7)
     special_freeze_time = 1..6000   how long its freeze missiles freeze, in ticks (300)
     special_burn_time = 1..2000     how long its flame or napalm burns a car, in frames (100)
-    special_blast_damage = 0..8191  Shadow's blast at its center (25)
+    special_blast_damage = 0..8191  Shadow's blast at its center (25), or the molotov's on every car near it (15)
     special_blast_radius = 1..400   Shadow's blast radius (75)
     special_turn_back = 1..4000     how far the boomerang flies before it turns back (300)
+    special_boost_time = 10..200    overdrive: how long, in frames (50, 2.5 seconds)
+    special_boost_mass = 100..250   overdrive: the car's mass meanwhile, percent of its own (200; 90 at most)
+    special_boost_speed = 100..250  overdrive: its top speed, percent of its turbo's (125)
+    special_boost_accel = 100..400  overdrive: its speed-up past the turbo, percent of the turbo's (100)
+    special_slow = 0..90            venom: the top speed the hit car loses, percent (60; its turbo's too)
+    special_slow_time = 1..400      venom: how long, in frames (100, 5 seconds)
+    special_poison = 0..20          venom: the hit car's health lost each second meanwhile (3)
+    special_fire_radius = 100..200  molotov: its ground fire's size, percent of napalm's (200)
+    special_fire_time = 100..600    molotov: how long it burns on the ground, in frames (200, 10 seconds; napalm's: 100)
+    special_push = 0..1000          molotov: its blast's push on cars near it (600; a 25-damage missile's: 280)
+    special_trail = r, g, b         its missile's trail color, 0..255 each (a missile's own; venom's green)
+    special_steps = 1..8            its shots move this many times a frame, past the game's top shot speed (1);
+                                    special_life counts that many a frame
     ai_special_ahead = 1..100       computer drivers: their chance (percent) to fire it at a car ahead
     ai_special_behind = 1..100      ... and at a car behind (else the special's own habits)
 The numbers apply to whatever special the car fires, its own or the one chosen. A mass of 100 doubles the damage of
@@ -136,6 +161,12 @@ entries of the car's body texture, the first picture in its TMS, shifted to the 
 tires, weapons and driver keep theirs. List your car's paint entries in mod.ini, under [character]:
 
     team_paint = 16-47, 80, 82-95     ; palette entries 0..255 of car.tms's first picture
+    team_strength = 35                ; optional: the least color the paint takes, 0 to 100 (more for gray or white)
+    team_brightness = 100             ; optional: the paint's brightness, 10 to 400 percent
+    team_lift = 0                     ; optional: brightness added, 0 to 80 percent (so black paint can show a color)
+
+If other pictures in car.tms have paint too (the wheels, for example), list theirs with the picture's place in the
+file: team_paint_2 for the second picture, up to team_paint_8.
 
 Keep the paint in palette entries of its own (not shared with the glass or the tires), so only the paint turns.
 Without team_paint the car keeps its own colors in team games.
@@ -196,6 +227,9 @@ An ending can be a video, a page, or both:
 - The page: ending.bmp (else its portrait), "<NAME> WINS", and the text of ending.txt (a few short paragraphs; a
   blank line between them). With a video, the page follows only when there is an ending.txt.
 - Without either, the page shows its portrait and "<NAME> WINS".
+- A text too long for the page rolls up over the picture instead.
+
+It also plays when your character wins a Versus Tournament. A mod tournament plays its own endings.
 
 The video
 ---------
@@ -214,8 +248,9 @@ ffmpeg may say "VBV buffer size not set, using default size": that is fine.
 The limits:
     picture         MPEG-1 (not MPEG-2: ffmpeg's -c:v mpeg1video, not mpeg2video), at most 854 x 480
     sound           MP2 (not MP3 or AAC), or none
-    length          at most 2 minutes
-    file            at most 40 MB (2 minutes with the command above: about 33 MB)
+    length          at most 3 minutes
+    file            at most 40 MB (2 minutes with the command above: about 33 MB; for a longer video use
+                    -b:v 1500k, about 12 MB a minute)
 
 OpenTM2.exe --check-mod tells you when the video breaks a rule ("is MPEG-2 video", "has sound that is not MP2",
 "is 1280 x 720", ...). A video that breaks one is never played (the page is shown instead).

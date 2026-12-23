@@ -14,7 +14,7 @@
  * last (section N's surfaces, for any past 255: the GRP's bytes hold 0..255), surfaces_extra, short_chase (0 or 1), and
  * warpN = x, y, z, to x, y, z, its pair (0..2), fall_limit and fall_death (the heights a car is lost and destroyed
  * at), lightningN = x, y, z, range (where the lightning weapon strikes), jumpN
- * (jump pads: jump_pads.c). Its music: music.wav / .mp3 / .flac / .ogg in its folder (music/music.c), else another arena's track. */
+ * (jump pads: jump_pads.c), and its people (personN, walkN, spotN: vplus/arena_people.c). Its music: music.wav / .mp3 / .flac / .ogg in its folder (music/music.c), else another arena's track. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,6 +60,11 @@ static struct {
     int exits[3][2], has_exit[3];      /* warpN_exit = spawn node, target node: a computer car leaving teleporter N */
     char music[700]; /* its own music file ("": none) */
     char intro[700]; /* its intro (intro.<ext>: played once as a match starts, the music after it), "" none */
+    ArenaPerson person[6];             /* personN = walking, aiming, and dying pictures, gun, safe, jetpack, first way, ways (N 1..6) */
+    int walks, walk[32][5];            /* walkN = x, y, to x, y, height (N 1..32) */
+    int spots, spot[32][3];            /* spotN = x, y, z */
+    int hills;                         /* hillN = x, y, z: King of the Hill's places */
+    int32_t hill[16][3];
     int randoms;                       /* randomN = x, y, z, what it may be (mod_arena_random) */
     int32_t random[MOD_ARENA_RANDOMS][3];
     uint32_t random_mix[MOD_ARENA_RANDOMS];
@@ -93,6 +98,7 @@ static int intros_setting(void) /* Options > Sound's Arena intros (tests: TM2PC_
     if (test == -2) test = getenv("TM2PC_TEST_INTROS") ? atoi(getenv("TM2PC_TEST_INTROS")) : -1;
     return test >= 0 ? test : settings_game.intros;
 }
+static char chosen_id[48];
 static char chosen_uid[40]; /* its mod's uid (a replay's battle names it) */
 
 static void trim(char *s)
@@ -209,6 +215,25 @@ static int read_ini(const char *path)
         else if (!SDL_strcasecmp(key, "fall_limit") && numbers(val, one, 1)) ma.fall_limit = one[0], ma.has_fall_limit = 1;
         else if (!SDL_strcasecmp(key, "fall_death") && numbers(val, one, 1)) ma.fall_death = one[0], ma.has_fall_death = 1;
         else if (!SDL_strcasecmp(key, "health_spot")) { int xz[2]; if (numbers(val, xz, 2) == 2) ma.heal = 1, ma.heal_x = xz[0], ma.heal_z = xz[1]; }
+        else if (!SDL_strncasecmp(key, "person", 6)) {
+            int k = atoi(key + 6) - 1;
+            if (k >= 0 && k < 6 && numbers(val, &ma.person[k].walk, 8) != 8) ma.person[k].count = 0;
+        }
+        else if (!SDL_strncasecmp(key, "walk", 4)) {
+            int k = atoi(key + 4) - 1;
+            if (k >= 0 && k < 32 && numbers(val, ma.walk[k], 5) == 5 && k + 1 > ma.walks) ma.walks = k + 1;
+        }
+        else if (!SDL_strncasecmp(key, "hill", 4)) {
+            int k = atoi(key + 4) - 1, xyz[3];
+            if (k == ma.hills && k < 16 && numbers(val, xyz, 3) == 3) { /* (1, 2, 3... in order) */
+                for (int i = 0; i < 3; i++) ma.hill[k][i] = xyz[i];
+                ma.hills++;
+            }
+        }
+        else if (!SDL_strncasecmp(key, "spot", 4)) {
+            int k = atoi(key + 4) - 1;
+            if (k >= 0 && k < 32 && numbers(val, ma.spot[k], 3) == 3 && k + 1 > ma.spots) ma.spots = k + 1;
+        }
         else if (!SDL_strncasecmp(key, "random", 6)) {
             int k = atoi(key + 6) - 1, v[3 + 16], n = numbers(val, v, 3 + 16);
             if (k == ma.randoms && k < MOD_ARENA_RANDOMS && n >= 3) { /* (1, 2, 3... in order) */
@@ -363,6 +388,12 @@ static int read_ini(const char *path)
     if (ma.sections < 1 || ma.sections > 35) ma.sections = ma.sections < 1 ? 1 : 35;
     if (ma.surfaces < 0 || ma.surfaces > mod_arena_surface_limit()) ma.surfaces = ma.surfaces < 0 ? 0 : mod_arena_surface_limit();
     if (ma.nstarts < 1) ma.starts[0] = 0, ma.nstarts = 1;
+    for (int k = 0; k < 6; k++) { /* (a person whose ways or pictures make no sense: none) */
+        ArenaPerson *p = &ma.person[k];
+        p->first--;
+        if (p->walk < 1 || p->walk > 16 || p->aim < 0 || p->aim > 16 || p->die < 0 || p->die > 16 || p->first < 0 || p->count < 1 ||
+            p->count > 32 || p->first + p->count > (p->jet ? ma.spots : ma.walks) || (!p->safe && !p->jet && !p->die)) p->count = 0;
+    }
     return 1;
 }
 
@@ -393,6 +424,7 @@ int mod_arena_choose(const char *id)
         if (mod_sound_file(m->dir, MOD_ARENA, "music", path, sizeof path, NULL, 0) == 1) snprintf(ma.music, sizeof ma.music, "%s", path);
         if (mod_sound_file(m->dir, MOD_ARENA, "intro", path, sizeof path, NULL, 0) == 1) snprintf(ma.intro, sizeof ma.intro, "%s", path);
         chosen = 1;
+        snprintf(chosen_id, sizeof chosen_id, "%s", m->id);
         snprintf(chosen_uid, sizeof chosen_uid, "%s", m->uid);
         fprintf(stderr, "mod arena: %s (%s): %d route points, %d starts, %d sections, %d surfaces, %d teleporters\n", ma.name, m->id,
                 ma.points, ma.nstarts, ma.sections, ma.surfaces, ma.warps);
@@ -401,7 +433,17 @@ int mod_arena_choose(const char *id)
     fprintf(stderr, "mod arena: no arena mod \"%s\" (or it has problems: --check-mod)\n", id);
     return 0;
 }
+const ArenaPerson *mod_arena_person(int n) { return chosen && n >= 0 && n < 6 && ma.person[n].count ? &ma.person[n] : NULL; }
+const int *mod_arena_walk(int i) { return ma.walk[i >= 0 && i < 32 ? i : 0]; }
+const int *mod_arena_spot(int i) { return ma.spot[i >= 0 && i < 32 ? i : 0]; }
+int mod_arena_hills(const int32_t (**xyz)[3])
+{
+    if (!mod_arena_on() || !ma.hills) return 0;
+    *xyz = (const int32_t (*)[3])ma.hill;
+    return ma.hills;
+}
 const char *mod_arena_name(void) { return chosen ? ma.name : ""; }
+const char *mod_arena_id(void) { return chosen ? chosen_id : ""; }
 const char *mod_arena_music(void) { return chosen ? ma.music : ""; }
 const char *mod_arena_intro(void) { return chosen ? ma.intro : ""; }
 const int32_t *mod_arena_random(int i, uint32_t *mix)

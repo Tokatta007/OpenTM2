@@ -75,7 +75,7 @@ quarter of a modern CPU core; an empty server, about 100 MB and almost nothing.
   and are deleted when nobody is left (or at the server's next start, if it stopped before).
 - **Co-op Tournaments:** where a host chooses (CONTINUE / EXIT after a level, RESTART / QUIT after a lost one, the
   bosses' texts), the player hosting the server does, and the others wait for them. If they leave, the next host chooses.
-  NEW and CUSTOM only: no saves there (a server on your own PC has them).
+  NEW and CUSTOM only: no saves, and no Mod Tournaments (a server on your own PC has both).
 - **Movies:** none.
 - **Texture banks:** the server keeps them in memory as the players' graphics cards do, so the game makes the same
   choices on every machine (any mix of cars, room for a boss) and the players can use its state.

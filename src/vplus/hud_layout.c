@@ -31,6 +31,7 @@
 #include "settings.h"
 #include "vplus.h"
 #include "hud_layout.h"
+#include "cockpit.h"
 #include "runtime/rebase_table.h"
 
 #define DIVIDER GA(0x80183EE8u)         /* hudSplitDivider */
@@ -39,8 +40,14 @@
 #define OUT_END 0x80DDF000u
 
 static int active, forced = -1;
+static CockpitHud cock; /* the Cockpit HUD's places for the player being drawn (mode 0: off) */
+float hudlay_lives_at[4][3] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}};
+int hudlay_cockpit(void) { return active ? cock.mode : 0; }
+const float *hudlay_cockpit_panel(void) { return cock.panel; }
+const float *hudlay_cockpit_speed(void) { return cock.speed; }
 static float pre_k = 1, pre_x, pre_y; /* hudlay_prescale: scaled about (pre_x, pre_y) first */
 static HudLayout lay;
+int hudlay_split(void) { return active && lay.src != 0; }
 
 static const int SRC_W[3] = {320, 160, 320}, SRC_H[3] = {240, 240, 120};
 
@@ -184,6 +191,12 @@ int mirrors_wanted(void);               /* mirrors.c */
 int hudstyle_drops(uint32_t offset);
 extern int hudstyle_raw;
 float wide_k(void);                     /* wide.c */
+static int cockpit_wanted(int p) /* player p's HUD in the cockpit's places now */
+{
+    int vp_watch_hud(int player);
+    if (settings_video.hud_cockpit == 2 || vp_watch_hud(p)) return 0;
+    return settings_video.hud_cockpit == 1 || cockpit_shown(p);
+}
 int hudlay_adaptive(void) { return settings_video.hud_layout == 0 || hudstyle() || wide_k() > 1; } /* (a style, widescreen: always laid out) */
 static uint32_t hud_rec; /* the HUD record of the player whose HUD is drawn */
 int mirror_on(int p);                   /* mirrors.c */
@@ -221,6 +234,13 @@ static void fix_update(int p) /* the last frame's measures into the corrections 
     if (m->radar_top < 1e8f && m->bar_top < 1e8f) NUDGE(fix[p].tm, m->radar_top - m->bar_top);
     /* the feed's top: the radar's (its corner), else 2 units under the bar or the mirror */
     int fm = fix[p].mode;
+    if (cock.mode) { /* (the cockpit's places are exact; only the bar's line is kept in Always On) */
+        fix[p].blx = fix[p].bly = fix[p].feed = 0;
+        if (cock.mode != 3) fix[p].tm = 0;
+        fix[p].bar_seen = m->bar_bot > -1e8f;
+        seen_reset(m);
+        return;
+    }
     /* (under the bar: below the timer's row too while it is in use, as hudlay_feed_top; lined up with the bar's bottom
      * alone, a bar with words (King of the Hill's) put the feed back over the timer and team scores: KinggzZ's) */
     int vp_hud_row_under_bar(void);
@@ -306,6 +326,50 @@ int hudlay_br_block(int p, float b[4], float *scale)
     return b[1] > b[0] && b[3] > b[2];
 }
 void hudlay_feed_measure(int on) { feed_on = on; }   /* fixes.c: the kill feed's letters follow */
+static int spd_r[4], spd_b[4], liv_l[4], liv_b[4]; /* (below) */
+/* the Cockpit HUD: each part's group from the layout to its screen, the message bar's line and the target's under it in the
+ * top screen, the speed (its last digit's right edge) between the hands; the lives' where the panel has them (hud_styles.c) */
+static void group_at(int g, float ax, float ay, float vx, float vy, float scale)
+{
+    lay.ax[g] = ax, lay.ay[g] = ay, lay.vx[g] = vx, lay.vy[g] = vy, lay.scale[g] = scale, lay.show[g] = 1;
+}
+static float cock_row; /* (the lines under the message bar, the timer and team scores: this far from it, the layout's units) */
+static void cockpit_groups(int q)
+{
+    int vp_hud_row_under_bar(void);
+    const float *t = cock.top, *s = cock.speed, bar_w = lay.src == 0 ? 150.0f : 130.0f, bar_x = lay.src == 0 ? 149.0f : lay.src == 1 ? 79.0f : 159.0f,
+                bar_y = lay.src == 0 ? 26.5f : 12.5f;
+    float bottom;
+    int line2 = vp_hud_row_under_bar() && fix[q].bar_seen;
+    if (cock.mode == 1) {
+        float w = bar_w;
+        if (lay.src == 0) { /* (a longer message: its bar wider, vp_HudDraw; smaller here) */
+            uint32_t bar = hud_rec + 8;
+            int x0 = (int16_t)mem_r16(&M.cpu, bar), x1 = (int16_t)mem_r16(&M.cpu, bar + 4);
+            if (x1 - x0 > w && x1 - x0 < 400) w = (float)(x1 - x0);
+        }
+        int rows = settings_video.hud_no_messages ? 1 : 2 + line2;
+        float rh = t[3] / rows, k = t[2] / (w - 8), km = rh / 12;
+        if (k > km) k = km;
+        if (k > 1.1f) k = 1.1f;
+        group_at(G_TM, bar_x, bar_y, t[0] + t[2] / 2, t[1] + rh / 2, k);
+        if (settings_video.hud_no_messages) lay.show[G_TM] = 0;
+        cock_row = rh / k;
+        float kt = t[2] / 88, kh = rh / 14;
+        group_at(G_TARGET, 48, 74, t[0] + t[2] / 2, t[1] + t[3] - rh / 2, kt < kh ? kt : kh);
+    } else { /* the bar where it is, the target under it, as wide as the bar lets it be */
+        float k = lay.scale[G_TM], cx = lay.vx[G_TM] + (bar_x - lay.ax[G_TM]) * k;
+        bottom = lay.vy[G_TM] + (bar_y - lay.ay[G_TM] + 8) * k;
+        if (!lay.show[G_TM]) cx = lay.vw / 2.0f, bottom = settings_video.hud_no_messages ? 4 : bottom;
+        cock_row = 0;
+        group_at(G_TARGET, 48, 74, cx, bottom + (1 + line2 * 12 + 7) * k, k);
+    }
+    float ks = s[2] / 30, kh = s[3] / 17;
+    if (kh < ks) ks = kh;
+    if (ks > 1.4f) ks = 1.4f;
+    group_at(G_SPEED, spd_r[q] > 0 ? (float)spd_r[q] : 247.0f, spd_b[q] > 0 ? spd_b[q] - 7.0f : 216.0f, s[0] + s[2] - 3 * ks, s[1] + s[3] / 2, ks);
+    group_at(G_LIVES, liv_l[q] > 0 ? (float)liv_l[q] : 28.0f, liv_b[q] > 0 ? liv_b[q] - 4.5f : 207.0f, hudlay_lives_at[q][0], hudlay_lives_at[q][1], hudlay_lives_at[q][2]);
+}
 void hudlay_player(int p) /* the player whose HUD is laid out (split screen: their own mirror, or none) */
 {
     hud_rec = RB_hudPlayerRecords + 1900u * (uint32_t)(p & 3);
@@ -315,13 +379,17 @@ void hudlay_player(int p) /* the player whose HUD is laid out (split screen: the
         int mirror_split_mode(int p); /* mirrors.c: 0 none, 1 full, 2 small */
         hudlay_compute(&lay, lay.src, lay.vw, lay.vh, lay.src == 0 ? mem_r32(&M.cpu, REAR_VIEW) != 0 : mirror_split_mode(p & 3));
         lay.wk = wk;
-        int q = p & 3, key = lay.src * 1000003 + lay.vw * 1009 + lay.vh * 17 + hudstyle() * 7 + settings_video.hud_size;
+        cock.mode = 0;
+        if (cockpit_wanted(p & 3)) cockpit_hud(p & 3, (float)lay.vw, (float)lay.vh, lay.scale[G_C], &cock);
+        int q = p & 3, key = lay.src * 1000003 + lay.vw * 1009 + lay.vh * 17 + hudstyle() * 7 + settings_video.hud_size + cock.mode * 31;
         if (fix[q].key != key) { memset(&fix[q], 0, sizeof fix[q]); fix[q].key = key; seen_reset(&seen[q]); }
         if (fix[q].at != M.vblanks) { fix[q].at = M.vblanks; fix_update(q); } /* (a new frame: the last one's measures) */
         lay.vy[G_TM] += fix[q].tm;
         lay.vy[G_BL] += fix[q].bly;
         { int hudstyle_super_rows(int player); lay.vy[G_BR] -= hudstyle_super_rows(q) * SUPER_ROW * lay.scale[G_BR]; } /* (TM2 List: room for them) */
         lay.vx[G_BL] += fix[q].blx * (lay.wk > 1 ? lay.wk : 1);
+        void hudstyle_cockpit_box(void); /* hud_styles.c */
+        if (cock.mode) cockpit_groups(q), hudstyle_cockpit_box();
     }
 }
 
@@ -335,7 +403,7 @@ void hudlay_begin(int src, int vw, int vh)
 }
 void hudlay_force(int group) { forced = group; } /* the port's own lines: their group, -1 by place */
 void hudlay_source(int src) { (void)src; }
-void hudlay_end(void) { active = 0; forced = -1; pre_k = 1; }
+void hudlay_end(void) { active = 0; cock.mode = 0; forced = -1; pre_k = 1; }
 
 static int cur_sprite; /* the primitive being placed is a sprite or textured quad (letters) */
 static int cur_speed;  /* the primitive being placed is the speedometer's */
@@ -343,12 +411,12 @@ static uint32_t cur_off = 0xFFFFFFFFu, cur_addr; /* its offset in the player's H
 static int mirror_dy; /* the rear-view mirror raised (hudlay_mirror): its frame with it */
 /* The speedometer (its sprites' right and bottom edges, the frame before) beside a style's box */
 extern int hudstyle_box_ok[4], hudstyle_box_left[4], hudstyle_box_bottom[4];
-static int spd_r[4] = {-9999, -9999, -9999, -9999}, spd_b[4], spd_r_now[4] = {-9999, -9999, -9999, -9999}, spd_b_now[4];
+static int spd_r[4] = {-9999, -9999, -9999, -9999}, spd_r_now[4] = {-9999, -9999, -9999, -9999}, spd_b_now[4];
 static uint64_t spd_at[4];
 static int cur_player(void) { return hud_rec ? (int)((hud_rec - RB_hudPlayerRecords) / 1900u) & 3 : 0; }
 /* TM:2012's lives ("Lives: N", their letters' left and bottom edges, the frame before), above the energy bar */
 extern int hudstyle_en_ok[4], hudstyle_en_left[4], hudstyle_en_top[4];
-static int liv_l[4] = {-9999, -9999, -9999, -9999}, liv_b[4], liv_l_now[4] = {9999, 9999, 9999, 9999}, liv_b_now[4];
+static int liv_l[4] = {-9999, -9999, -9999, -9999}, liv_l_now[4] = {9999, 9999, 9999, 9999}, liv_b_now[4];
 static uint64_t liv_at[4];
 static int cur_lives; /* the primitive being placed is a letter of the lives' line */
 static void lives_seen(int lo, int bot)
@@ -404,6 +472,15 @@ static int place(int cx, int cy, int *dx, int *dy, int *g)
     if (forced < 0 && lay.src == 0 && cur_sprite && cy >= 20 && cy <= 36) *g = G_TM; /* the message's letters, however long (past the mirror's left edge too) */
     if (forced < 0 && cur_sprite && *g != G_TL && *g != G_TM && cx < 140 && cy >= 40 && cy < (lay.src == 2 ? 85 : 100))
         *g = G_TL; /* the target's name, however long ("DARK TOOTH": its last letters past the radar's group) */
+    if (cock.mode && (cur_speed || cur_lives || (*g == G_TL && cy >= 67))) { /* (the target's panel: 6..90 x 67..81 in every layout) */
+        *g = cur_speed ? G_SPEED : cur_lives ? G_LIVES : G_TARGET;
+        return 1;
+    }
+    if (cock.mode && *g == G_TM && forced == G_TM && cock_row > 0) { /* the lines under the bar: on the screen's next line */
+        float from = cy - (lay.src == 0 ? 26.5f : 12.5f);
+        if (from > 14) *dy = (int)lrintf(cock_row - (lay.src == 0 ? 22 : 20));
+        else if (from > 5) *dy = (int)lrintf(-from);
+    }
     if (forced < 0 && lay.src == 0 && *g == G_TL && cy >= 64) *dx = -3; /* the target panel: its left under the radar frame's */
     if (*g == G_FIX) *dy = mirror_dy;
     if (hudstyle() == 2 && lay.src == 0 && *g == G_BL) { *dx = -17; *dy = 8; } /* TM:2012: the lives left, over the energy bar */
@@ -446,10 +523,10 @@ static int place(int cx, int cy, int *dx, int *dy, int *g)
 static int tx, ty, tg; /* the current primitive's move */
 static float px(int x) { return pre_x + (x - pre_x) * pre_k; }
 static float py(int y) { return pre_y + (y - pre_y) * pre_k; }
-static float mir_fx, mir_fy; /* (hudlay_mirror) */
+static float mir_fx, mir_fy, mir_right; /* (hudlay_mirror) */
 static float mapf_x(int x) /* unrounded (precise vertices) */
 {
-    if (tg == G_FIX && lay.src == 0) return 312.0f - (312.0f - (px(x) + tx)) * mir_fx; /* the mirror's frame: its size, about its picture's corner */
+    if (tg == G_FIX && lay.src == 0) return mir_right - (312.0f - (px(x) + tx)) * mir_fx; /* the mirror's frame: its size, about its picture's corner */
     float v = lay.vx[tg] + (px(x) + tx - lay.ax[tg]) * lay.scale[tg];
     if (lay.wk > 1 && tg != G_FIX) v /= lay.wk; /* widescreen (the rear-view mirror's frame stays with its picture) */
     return v;
@@ -500,6 +577,11 @@ int hudlay_feed_top(float width)
 {
     feed_corner = 0;
     if (!active) return 10;
+    float own[4]; /* (a cockpit's own mirror: under it) */
+    if (hud_rec && cockpit_mirror_rect(cur_player(), (float)lay.vw, (float)lay.vh, own) && lay.scale[G_TR] > 0) {
+        feed_corner = 4;
+        return (int)((own[1] + own[3] + 4 - lay.vy[G_TR]) / lay.scale[G_TR] + lay.ay[G_TR]) + 1;
+    }
     feed_corner = 3; /* (under the mirror) */
     if (lay.mw > 0 && lay.scale[G_TR] > 0) return (int)((lay.my + lay.mh - lay.vy[G_TR]) / lay.scale[G_TR] + lay.ay[G_TR]) + 3;
     if (lay.src == 0 && mem_r32(&M.cpu, REAR_VIEW)) return 56 + mirror_dy;
@@ -655,6 +737,7 @@ static void prim_placed(uint32_t p, int words, uint32_t *e1)
         if (X1 <= X0) X1 = X0 + 1;
         if (Y1 <= Y0) Y1 = Y0 + 1;
         measure(tg, X0, Y0, X1, Y1, cur_sprite);
+        if (cock.mode == 1 && tg == G_TM && !cur_sprite) return; /* (the bar's back: the cockpit's screen is one) */
         if (!(cmd & 4) && gte_precise_on) { /* a tile, as a flat quad at its exact place */
             uint32_t c0 = out_words[0];
             out_words[0] = (c0 & 0x00FFFFFFu) | ((0x28u | (cmd & 2)) << 24);
@@ -717,6 +800,7 @@ static void prim_placed(uint32_t p, int words, uint32_t *e1)
             if (X < mx0) mx0 = X; if (X > mx1) mx1 = X; if (Y < my0) my0 = Y; if (Y > my1) my1 = Y;
         }
         if (nv) measure(tg, mx0, my0, mx1, my1, cur_sprite);
+        if (cock.mode == 1 && tg == G_TM && !cur_sprite) return; /* (the bar's back: the cockpit's screen is one) */
     }
     emit(words);
     if (gte_precise_on && cmd >= 0x20 && cmd < 0x40 && !cur_sprite) /* a polygon (not a letter) */
@@ -846,10 +930,12 @@ void hudlay_vblank(void) /* the dividers away once no HUD is drawn */
  * picture is in it), Small (Rear-view mirror: Small) 70%; right edge and top kept. The view-mode row 4 (w +0x18,
  * h +0x1C, x +0x20, the projection's H +0x08) is written each frame from its values as the game has them (kept
  * once), with the drawing area (clip x +0x10, w +0x14, h +0x16, offset x +0x18); the frame's bars follow (mir_fx). */
-static float mir_fx = 1, mir_fy = 1;
+static float mir_fx = 1, mir_fy = 1, mir_right = 312;
 void hudlay_mirror(void)
 {
-    int raised = hudlay_adaptive() && !settings_video.hud_low_top;
+    float own[4], wide = wide_k();
+    int cockpit = cockpit_mirror_rect(0, 320 * wide, 240, own); /* (a cockpit's own mirror: the game's place and size, stretched as the cockpit) */
+    int raised = hudlay_adaptive() && !settings_video.hud_low_top && !cockpit;
     int y = raised ? 7 : 20;
     mirror_dy = y - 20;
     const uint32_t row = RB_viewModeTable + 0x60u * 4;
@@ -857,8 +943,8 @@ void hudlay_mirror(void)
     if (!ow) { ow = (int32_t)mem_r32(&M.cpu, row + 0x18); oh = (int32_t)mem_r32(&M.cpu, row + 0x1C);
                ox = (int32_t)mem_r32(&M.cpu, row + 0x20); oH = (int32_t)mem_r32(&M.cpu, row + 0x08); }
     int mirror_mode(int p); /* mirrors.c: player 1's this round (the rear-view button: Full, Small, Off) */
-    float size = mirror_mode(0) == 2 ? 0.7f : 1.0f, wk = hudlay_wk();
-    int32_t w = (int32_t)lrintf(ow * size / wk), h = (int32_t)lrintf(oh * size), x = ox + ow - w;
+    float size = mirror_mode(0) == 2 && !cockpit ? 0.7f : 1.0f, wk = cockpit ? 101 * wide / own[2] : hudlay_wk();
+    int32_t w = (int32_t)lrintf(ow * size / wk), h = (int32_t)lrintf(oh * size), x = cockpit ? (int32_t)lrintf(own[0] / wide) : ox + ow - w;
     int row_x_was = (int32_t)mem_r32(&M.cpu, row + 0x20); /* (the buffers' x were made from it) */
     if (ow > 0) {
         mem_w32(&M.cpu, row + 0x18, (uint32_t)w);
@@ -867,6 +953,7 @@ void hudlay_mirror(void)
         mem_w32(&M.cpu, row + 0x08, (uint32_t)(int32_t)lrintf(oH * size));
     }
     mir_fx = size / wk;
+    mir_right = 312.0f + (float)(x + w - (ox + ow));
     mir_fy = size;
     for (uint32_t r = GA(0x8018138Cu); r <= GA(0x8018140Cu); r += 0x80) {
         mem_w16(&M.cpu, r + 0x10 + 2, (uint16_t)y);

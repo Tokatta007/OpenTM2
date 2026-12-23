@@ -20,6 +20,7 @@
 #include "runtime/rebase_table.h"
 #include "settings.h"
 #include "hud_layout.h"
+#include "cockpit.h"
 
 #define VIEW_SPLIT GA(0x801809E4u)   /* viewSplitScreenMode */
 #define SLOT_VIEW0 GA(0x80180EE4u)   /* the frame record view 1 draws into */
@@ -61,13 +62,24 @@ int mirrors_wanted(void) /* split screen with someone's mirror on */
     for (int p = 0; p < 4; p++) if (mirror_on(p)) return 1;
     return 0;
 }
-void mirrors_round(void) { for (int p = 0; p < 4; p++) mode_set[p] = 0; } /* each round: as the setting */
+void mirrors_round(void) { for (int p = 0; p < 4; p++) mode_set[p] = 0; } /* each round: as the setting (the button
+                                  * changes it: the mirror stays as the player left it, the user's 2026-12-16; before,
+                                  * a tournament's next level had it off again) */
 void mirrors_toggle(int p) /* the rear-view button in split screen */
 {
     if (p < 0 || p > 3) return;
     int m = mirror_mode(p);
     mode[p] = m == 1 ? 2 : m == 2 ? 0 : 1; /* Full, Small, Off */
     mode_set[p] = 1;
+    extern HudSettings hud_players[4]; /* settings.c */
+    const char *profile_hud_owner(int p); /* profile/profile.c */
+    int profile_hud_save(int p);
+    extern int killcam_replaying;
+    int replay_playing(void); /* vplus/replay.c */
+    if (!killcam_replaying && !replay_playing()) {
+        hud_players[p].mirror = mode[p];
+        if (profile_hud_owner(p)[0]) profile_hud_save(p);
+    }
     fprintf(stderr, "mirrors: player %d's %s\n", p + 1, mode[p] == 1 ? "full" : mode[p] == 2 ? "small" : "off");
 }
 
@@ -218,6 +230,8 @@ void mirrors_present(void) /* after the last HUD of a split-screen frame: each p
         hud_select(p); /* their HUD's size */
         float wk = wide_k(); /* widescreen: placed in the view as seen, squeezed back (as the HUD) */
         hudlay_compute(&L, src, (int)lrintf((float)w * wk), h, mirror_mode(p)); /* (1 full, 2 small) */
+        float own[4]; /* (a cockpit's own mirror: in it) */
+        if (cockpit_mirror_rect(p, w * wk, (float)h, own)) L.mx = own[0] - 2, L.my = own[1] - 2, L.mw = own[2] + 4, L.mh = own[3] + 4;
         if (L.mw <= 0) continue;
         L.mx /= wk;
         L.mw = (L.mw - 4) / wk + 4;

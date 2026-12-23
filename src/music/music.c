@@ -29,6 +29,7 @@
 #include "decoders.h"
 #include "settings.h"
 #include "mods/mod_arena.h"
+#include "mods/mods.h"
 #include <math.h>
 
 typedef struct {
@@ -39,7 +40,9 @@ typedef struct {
     int track;          /* disc track (0-based), -1 until looked up */
 } Slot;
 
-static Slot slots[] = {
+/* then a row for each mod arena that is on (arena_rows), its settings key arena.<id>; kept for one that is off */
+enum { SHOWDOWN_SLOT = 18, SLOT_COUNT, ARENA_SLOTS = 64 };
+static Slot slots[SLOT_COUNT + ARENA_SLOTS] = {
     {"FRWYSUB", "Los Angeles", "Los Angeles", "", -1},
     {"DISH", "Moscow", "Moscow", "", -1},
     {"PARIS", "Paris", "Paris", "", -1},
@@ -60,18 +63,43 @@ static Slot slots[] = {
     {"TMLOGO", "title screen and menus (in the Dark Tooth fight: the Dark Tooth setting)", "Menus", "", -1},
     {"BLANK", "silence on the disc (where the game uses it is not known yet)", NULL, "", -1},
     {"MODARENA", "a mod arena: default (its own music.wav / .mp3 / .flac / .ogg, else a random arena's track from the disc), "
-     "random, order, or a file", "Mod arenas", "", -2},
+     "random, order, or a file; one with its own setting (arena.<id>, below) plays that", "Mod arenas", "", -2},
     {"PODIUM", "a Versus Tournament's podium and final standings: default (the menus' music), random, order, or a file",
      "Versus podium", "", -2},
     {"MENULOOP", "the menus' loop after the title song: default (the game's own), random, order, or a file", "Menu loop", "", -2},
     {"MINION", "the tournament's Minion fight (Amazonia, after its stage): default (the arena's song), "
      "random, order, its folder, or a file", "Minion fight", "", -2},
-    {"SHOWDOWN", "a battle's final moments: off, default (the Dark Tooth track as set), random, order, or a file",
+    [SHOWDOWN_SLOT] = {"SHOWDOWN", "a battle's final moments: off, default (the Dark Tooth track as set), random, order, or a file",
      "Showdown", "", -2},
 };
-#define SHOWDOWN_SLOT (SLOT_COUNT - 1)
 static int showdown_playing;
-#define SLOT_COUNT ((int)(sizeof slots / sizeof slots[0]))
+static char arena_key[ARENA_SLOTS][64]; /* "arena.<id>" */
+static char arena_label[ARENA_SLOTS][64];
+static int arena_slots;
+static int arena_slot(const char *id) /* a mod arena's slot (made if new), -1 none left */
+{
+    char key[64];
+    snprintf(key, sizeof key, "arena.%s", id);
+    for (int k = 0; k < arena_slots; k++) if (!strcmp(arena_key[k], key)) return SLOT_COUNT + k;
+    if (arena_slots >= ARENA_SLOTS) return -1;
+    snprintf(arena_key[arena_slots], sizeof arena_key[0], "%s", key);
+    snprintf(arena_label[arena_slots], sizeof arena_label[0], "%s", id);
+    slots[SLOT_COUNT + arena_slots] = (Slot){arena_key[arena_slots], "", arena_label[arena_slots], "", -2};
+    return SLOT_COUNT + arena_slots++;
+}
+static int arena_rows(int out[ARENA_SLOTS]) /* the mod arenas that are on: their slots, in the mods' order */
+{
+    int n = 0;
+    for (int i = 0; i < mods_count(); i++) {
+        const Mod *m = mods_get(i);
+        int s = m->kind == MOD_ARENA && m->ok && !m->alt && mod_on(m) ? arena_slot(m->id) : -1;
+        if (s < 0) continue;
+        snprintf(arena_label[s - SLOT_COUNT], sizeof arena_label[0], "%s", m->name);
+        out[n++] = s;
+    }
+    return n;
+}
+static int is_set(int i) { return *slots[i].setting && SDL_strcasecmp(slots[i].setting, "default"); }
 
 static const char *const extensions[] = {"wav", "mp3", "flac", "ogg"};
 static char folder[512] = "music";
@@ -97,6 +125,7 @@ static const char *slot_dir(int i)
         {"CYBURBIA", "Cyburbia"}, {"ROOFTOPS", "Roof Tops"},
         {"TMLEVELS", "Dark Tooth"}, {"MINION", "Minion"}}; /* (his fight's own folder too: Navi's, 2026-11-26) */
     if (i < 0) return NULL;
+    if (i >= SLOT_COUNT) return slots[i].da + 6; /* (a mod arena's: its id) */
     for (size_t k = 0; k < sizeof dirs / sizeof dirs[0]; k++)
         if (!SDL_strcasecmp(slots[i].da, dirs[k].da)) return dirs[k].dir;
     return NULL;
@@ -113,6 +142,12 @@ void music_make_folders(void) /* (each arena's folder, empty, for the player to 
         in_folder(slot_dir(i), path, sizeof path);
         SDL_CreateDirectory(path);
     }
+    int rows[ARENA_SLOTS], n = arena_rows(rows);
+    for (int k = 0; k < n; k++) {
+        char path[1024];
+        in_folder(slot_dir(rows[k]), path, sizeof path);
+        SDL_CreateDirectory(path);
+    }
 }
 int music_showdown(void) { return !is_off(slots[SHOWDOWN_SLOT].setting); }
 int music_podium_slot(void) /* the Versus podium's own song (its slot), or -1: the menus' music (default) */
@@ -122,11 +157,13 @@ int music_podium_slot(void) /* the Versus podium's own song (its slot), or -1: t
             return *slots[i].setting && SDL_strcasecmp(slots[i].setting, "default") ? i : -1;
     return -1;
 }
+static char pack_song[700]; /* a tournament pack's song in the menus' loop's place (ui/options.c: its endings) */
+void music_pack_song(const char *path) { snprintf(pack_song, sizeof pack_song, "%s", path ? path : ""); }
 int music_menuloop_slot(void) /* the menus' loop's own song (its slot), or -1: the game's loop (default) */
 {
     for (int i = 0; i < SLOT_COUNT; i++)
         if (!SDL_strcasecmp(slots[i].da, "MENULOOP"))
-            return *slots[i].setting && SDL_strcasecmp(slots[i].setting, "default") ? i : -1;
+            return pack_song[0] || (*slots[i].setting && SDL_strcasecmp(slots[i].setting, "default")) ? i : -1;
     return -1;
 }
 void music_showdown_play(int on) { showdown_playing = on; }
@@ -167,6 +204,11 @@ void music_ini_key(const char *key, const char *val)
     }
     if (!SDL_strcasecmp(key, "at_end")) { next_at_end = SDL_strcasecmp(val, "repeat") != 0; return; }
     if (!SDL_strcasecmp(key, "include_original")) { include_original = !SDL_strcasecmp(val, "on"); return; }
+    if (!strncmp(key, "arena.", 6) && key[6]) {
+        int s = arena_slot(key + 6);
+        if (s >= 0) snprintf(slots[s].setting, sizeof slots[s].setting, "%s", val);
+        return;
+    }
     for (int i = 0; i < SLOT_COUNT; i++)
         if (!SDL_strcasecmp(key, slots[i].da))
             snprintf(slots[i].setting, sizeof slots[i].setting, "%s", val);
@@ -189,6 +231,9 @@ void music_ini_write(FILE *f)
         if (*slots[i].where) fprintf(f, "; %s\n", slots[i].where);
         fprintf(f, "%s = %s\n", slots[i].da, *slots[i].setting ? slots[i].setting : i == SHOWDOWN_SLOT ? "off" : "default");
     }
+    fprintf(f, "; a mod arena's own (arena.<its id> = ...): as above; default: MODARENA's\n");
+    for (int i = SLOT_COUNT; i < SLOT_COUNT + arena_slots; i++)
+        if (is_set(i)) fprintf(f, "%s = %s\n", slots[i].da, slots[i].setting);
 }
 
 static void find_tracks(void)
@@ -206,7 +251,7 @@ static void find_tracks(void)
     }
 }
 
-static int mod_slot(void)
+static int mod_slot_all(void)
 {
     static int at = -2;
     if (at == -2) {
@@ -214,6 +259,11 @@ static int mod_slot(void)
         for (int i = 0; i < SLOT_COUNT; i++) if (!SDL_strcasecmp(slots[i].da, "MODARENA")) at = i;
     }
     return at;
+}
+static int mod_slot(void) /* the arena on now: its own row if set, else every mod arena's */
+{
+    int own = mod_arena_on() ? arena_slot(mod_arena_id()) : -1;
+    return own >= 0 && is_set(own) ? own : mod_slot_all();
 }
 /* A mod arena plays as Holland (mod_arena.c): the game starts Holland's track. Without a file of its own (or a setting)
  * it is another arena's track instead, picked at random when the arena loads (cd_audio.c: music_remap). */
@@ -408,13 +458,19 @@ int music_page_count(void)
 {
     int n = 0;
     for (int i = 0; i < SLOT_COUNT; i++) n += slots[i].name != NULL;
-    return n;
+    int rows[ARENA_SLOTS];
+    return n + arena_rows(rows);
 }
 
 static Slot *page_slot(int i)
 {
     for (int k = 0; k < SLOT_COUNT; k++)
         if (slots[k].name && i-- == 0) return &slots[k];
+        else if (k == mod_slot_all() && i >= 0) { /* (under "Mod arenas": each one's own) */
+            int rows[ARENA_SLOTS], n = arena_rows(rows);
+            if (i < n) return &slots[rows[i]];
+            i -= n;
+        }
     return NULL;
 }
 
@@ -436,7 +492,7 @@ void music_page_set(int i, const char *setting)
 
 int music_slot_changes(int slot)
 {
-    if (slot < 0 || slot >= SLOT_COUNT)
+    if (slot < 0 || slot >= SLOT_COUNT + arena_slots)
         return 0;
     const char *set = slots[slot].setting;
     return !SDL_strcasecmp(set, "order") || !SDL_strncasecmp(set, "order:", 6) || !SDL_strcasecmp(set, "random") ||
@@ -448,10 +504,11 @@ static short *decode(int slot, const char *path, size_t *frames);
 /* step 0: the track starts; +1 next song; -1 previous song */
 static short *load_stepped(int slot, int step, size_t *frames)
 {
-    if (slot < 0 || slot >= SLOT_COUNT)
+    if (slot < 0 || slot >= SLOT_COUNT + arena_slots)
         return NULL;
     const char *set = slots[slot].setting;
     char path[1024];
+    if (pack_song[0] && !step && !SDL_strcasecmp(slots[slot].da, "MENULOOP")) return decode(slot, pack_song, frames);
     if (step < 0 && history_at > 0) {          /* back through the songs played */
         snprintf(path, sizeof path, "%s", history[--history_at]);
         return decode(slot, path, frames);
@@ -460,13 +517,13 @@ static short *load_stepped(int slot, int step, size_t *frames)
         snprintf(path, sizeof path, "%s", history[++history_at]);
         return decode(slot, path, frames);
     }
-    int with_disc = include_original && slot_dir(slot) && step == 0; /* (an arena's own song one of them: as it starts) */
+    int with_disc = include_original && slot_dir(slot) && step == 0 && (slot < SLOT_COUNT || mod_arena_music()[0]); /* (an arena's own song one of them: as it starts) */
     if (!SDL_strcasecmp(set, "random") || !SDL_strncasecmp(set, "random:", 7)) {
         char dir[1024];
         if (set[6] == ':') in_folder(set + 7, dir, sizeof dir);
         else snprintf(dir, sizeof dir, "%s", folder);
         int got = pick_random(dir, history_len ? history[history_at] : NULL, path, sizeof path, with_disc);
-        if (got == 2) { fprintf(stderr, "music %s: the arena's own song (random)\n", slots[slot].da); return NULL; }
+        if (got == 2) { fprintf(stderr, "music %s: the arena's own song (random)\n", slots[slot].da); if (slot < SLOT_COUNT) return NULL; snprintf(path, sizeof path, "%s", mod_arena_music()); }
         if (!got) {
             fprintf(stderr, "music %s: no music files in %s\n", slots[slot].da, dir);
             return NULL;
@@ -476,12 +533,12 @@ static short *load_stepped(int slot, int step, size_t *frames)
         if (set[5] == ':') in_folder(set + 6, dir, sizeof dir);
         else snprintf(dir, sizeof dir, "%s", folder);
         int got = pick_in_order(dir, step < 0 ? -1 : 1, path, sizeof path, with_disc);
-        if (got == 2) { fprintf(stderr, "music %s: the arena's own song (in order)\n", slots[slot].da); return NULL; }
+        if (got == 2) { fprintf(stderr, "music %s: the arena's own song (in order)\n", slots[slot].da); if (slot < SLOT_COUNT) return NULL; snprintf(path, sizeof path, "%s", mod_arena_music()); }
         if (!got) {
             fprintf(stderr, "music %s: no music files in %s\n", slots[slot].da, dir);
             return NULL;
         }
-    } else if (slot == mod_slot() && (!*set || !SDL_strcasecmp(set, "default"))) {
+    } else if (slot == mod_slot_all() && (!*set || !SDL_strcasecmp(set, "default"))) {
         snprintf(path, sizeof path, "%s", mod_arena_music()); /* (a mod arena's own music file) */
     } else {
         in_folder(set, path, sizeof path);

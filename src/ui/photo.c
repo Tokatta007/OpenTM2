@@ -418,6 +418,7 @@ static int session(int rewound)
         double a0 = yaw * 2 * M_PI / 4096;
         double back = 400, up = 160; /* tests: TM2PC_PHOTO_BACK=distance,height (a big car's whole back in view) */
         if (getenv("TM2PC_PHOTO_BACK")) sscanf(getenv("TM2PC_PHOTO_BACK"), "%lf,%lf", &back, &up);
+        if (getenv("TM2PC_PHOTO_TURN")) a0 += atof(getenv("TM2PC_PHOTO_TURN")) * 3.14159265 / 180, yaw += atof(getenv("TM2PC_PHOTO_TURN")) * 4096 / 360; /* (from a side) */
         x = car[0] - sin(a0) * back, y = car[1] - cos(a0) * back, z = car[2] + up; /* (pitch 233: down at it) */
         pose_kept = 1;
     }
