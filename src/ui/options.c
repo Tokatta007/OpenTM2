@@ -12727,6 +12727,37 @@ static void menu_loop_stop_all(int wait) /* every copy of the menus' loop: a mat
     menu_music = 0;
     if (wait) rt_vblank(); /* (the stops take effect at the game's VBlank) */
 }
+/* A character's bio read aloud on CAR INFO (bio.<ext> in its folder; the level editor's request 2026-12-23, as Twisted
+ * Metal 3's and 4's): the menus' song stops, the bio plays once, then quiet until CAR INFO is put away, when the song
+ * starts again. Each PC's own (no match state). */
+static int bio_on, bio_player = -1, bio_cd; /* (split screen: the player whose CAR INFO reads; the CD playing before) */
+static int32_t bio_serial;
+int cd_audio_stop(void); void cd_audio_resume(void); /* runtime/cd_audio.c */
+static void set_serial_volume(int32_t v);
+static void bio_begin(int number)
+{
+    int mod_car_bio(int number, char *path, int size); /* vplus/mod_cars.c */
+    char path[700];
+    if (bio_on || number < 0x20 || !mod_car_bio(number, path, sizeof path)) return;
+    menu_loop_stop_all(0);
+    /* the CD's music (the game's own under car select: silent there, its volume 0) stopped where it is, the bio on the CD
+     * input at the music's volume (as Custom Music's menu loop); both put back after it */
+    bio_serial = (int32_t)mem_r32(&M.cpu, VOL_SERIAL);
+    bio_cd = cd_audio_stop();
+    set_serial_volume((int32_t)guest_call(GA(0x800D362Cu), 0, 0, 0, 0));
+    if (getenv("TM2PC_MUSIC_DEBUG")) fprintf(stderr, "bio: CD volume was %d, the CD %s\n", (int)bio_serial, bio_cd ? "playing" : "stopped");
+    cd_audio_bio_play(path);
+    bio_on = 1;
+}
+static void bio_end(void)
+{
+    if (!bio_on) return;
+    bio_on = 0;
+    cd_audio_intro_stop();
+    set_serial_volume(bio_serial);
+    if (bio_cd) cd_audio_resume();
+    menu_loop_start();
+}
 static void set_serial_volume(int32_t v)
 {
     v = clamp_volume(v);
@@ -16016,7 +16047,9 @@ void ui_ScreenWait(CPU *c)
     }
     carsel_info = 1;
     carsel_overlay(1);
+    bio_begin(vp_carousel_number());
     F_801291CC_orig(c);
+    bio_end();
     carsel_info = 2; /* put away: the bar again once car select has drawn itself (ui_frame_start) */
     carsel_info_frames = 0;
 }
@@ -16574,16 +16607,17 @@ static void cl_player_frame(int p)
     was[p] = now;
     if (cl.finishing) pressed = 0;
     if (!cl.split && cl.shared_info) { /* player 1's CAR INFO up: only player 1, to put it away */
-        if (p == 0 && (pressed & (B_CROSS | B_CIRCLE | B_START | B_SELECT | B_SQUARE))) { cl.shared_info = 0; menu_sound(1); }
+        if (p == 0 && (pressed & (B_CROSS | B_CIRCLE | B_START | B_SELECT | B_SQUARE))) { cl.shared_info = 0; menu_sound(1); bio_end(); }
         return;
     }
     if (!cl.split && p == 0 && (pressed & B_SQUARE) && cl.p[0].anim == CL_IDLE) {
         cl.shared_info = 1;
         menu_sound(1);
+        bio_begin(cl_shared_car());
         return;
     }
     if (cl.split && cl.p[p].info) { /* CAR INFO up: X, O or Start puts it away */
-        if (pressed & (B_CROSS | B_CIRCLE | B_START | B_SELECT)) { cl.p[p].info = 0; menu_sound(1); }
+        if (pressed & (B_CROSS | B_CIRCLE | B_START | B_SELECT)) { cl.p[p].info = 0; menu_sound(1); if (bio_player == p) bio_end(); }
         pressed = 0;
     } else if (cl.split && cl.p[p].anim == CL_IDLE && !cs2[p].locked && (pressed & (B_UP | B_DOWN))) {
         cl.p[p].title ^= 1;
@@ -16593,6 +16627,7 @@ static void cl_player_frame(int p)
                (pressed & (B_CROSS | B_START))) {
         cl.p[p].info = 1;
         menu_sound(1);
+        if (!bio_on) bio_begin(cs_look(p)), bio_player = bio_on ? p : -1; /* (split screen: the first one opened reads) */
         pressed = 0;
     }
     if (!cs2[p].locked && (pressed & B_TRIANGLE) && carsel_teams()) { team_cycle(p); pressed = 0; } /* the next team */

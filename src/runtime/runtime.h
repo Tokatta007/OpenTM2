@@ -162,6 +162,7 @@ int cd_audio_music_playing(void);
 void cd_audio_intro_load(const char *path); /* cd_audio.c: a mod arena's intro, decoded ahead ("": none) */
 int cd_audio_intro_start(void);             /* it plays, the music waiting behind it: 1 if it does */
 void cd_audio_intro_stop(void);
+void cd_audio_bio_play(const char *path); /* a character's bio on CAR INFO, played once as soon as it is decoded */
 int cd_audio_intro_playing(void);
 void cd_audio_skip(int step);     /* next (+1) or previous (-1) song, on a random or order track */
 void cd_audio_skip_vblank(void);

@@ -42,15 +42,15 @@ static int name_chars_ok(const char *n) /* lowercase letters, digits, '_', '-', 
  * A sound's file may have a label before the name the game reads, joined by '_': blimp_intro.wav,
  * crash-laugh_special_2.wav, wilhelm_scream_3.wav. The label is lowercase letters, digits, and '-' (an empty one,
  * _special.wav, is the plain name). special_1 and scream_1 are the first sound, as special and scream. A car's sounds are
- * WAVs; an arena's music and intro may be WAV, MP3, FLAC, or Ogg Vorbis. */
-static const char *const car_sounds[] = {"engine", "special", "special_2", "special_3", "scream", "scream_2", "scream_3", NULL};
+ * WAVs; an arena's music and intro, and a character's bio (read aloud on CAR INFO), may be WAV, MP3, FLAC, or Ogg Vorbis. */
+static const char *const car_sounds[] = {"engine", "special", "special_2", "special_3", "scream", "scream_2", "scream_3", "bio", NULL};
 static const char *const arena_sounds[] = {"music", "intro", NULL};
 int mod_sound_of(int kind, const char *name, char *stem, size_t n)
 {
     if ((kind != MOD_SKIN && kind != MOD_CHARACTER && kind != MOD_ARENA) || !name_chars_ok(name)) return 0;
     const char *dot = strrchr(name, '.'), *ext = dot + 1;
-    int arena = kind == MOD_ARENA;
-    if (arena ? strcmp(ext, "wav") && strcmp(ext, "mp3") && strcmp(ext, "flac") && strcmp(ext, "ogg") : strcmp(ext, "wav")) return 0;
+    int arena = kind == MOD_ARENA, any = strcmp(ext, "wav") && strcmp(ext, "mp3") && strcmp(ext, "flac") && strcmp(ext, "ogg") ? 0 : 1;
+    if (!any) return 0;
     char base[MOD_FILE_NAME];
     snprintf(base, sizeof base, "%.*s", (int)(dot - name), name);
     const char *const *list = arena ? arena_sounds : car_sounds;
@@ -68,6 +68,8 @@ int mod_sound_of(int kind, const char *name, char *stem, size_t n)
             t[tl - 2] = 0; /* (special_1: the first, as special) */
         for (int i = kind == MOD_SKIN ? 1 : 0; list[i]; i++) /* (a skin has no engine) */
             if (!strcmp(list[i], t)) {
+                if (!arena && strcmp(t, "bio") ? strcmp(ext, "wav") != 0 : 0) return 0; /* (a car's sounds WAVs; its bio any) */
+                if (!strcmp(t, "bio") && kind != MOD_CHARACTER) return 0;           /* (a character's bio only) */
                 if (stem) snprintf(stem, n, "%s", t);
                 return 1;
             }

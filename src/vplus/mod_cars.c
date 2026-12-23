@@ -23,6 +23,7 @@
 #include <ctype.h>
 #include "runtime/runtime.h"
 #include "mods/mods.h"
+#include "mods/mod_files.h"
 
 #define MOD_NAMES 0x80E60000u  /* 64 bytes a name (rollback's node list ends at 0x80E60000: net/rb_state.c) */
 #define MOD_TARGETS 0x80E62000u /* 32 bytes a target panel name (portCarProfile's) */
@@ -131,6 +132,12 @@ const char *mod_car_name(int number) /* a skin's or a character's name, else NUL
     return m ? m->name : NULL;
 }
 /* a skin's picture file (portrait_1.bmp, portrait_2.bmp, portrait_hq.bmp) when it has one, else 0 */
+/* a character's bio (bio.<ext>, a label before it too: mods/mod_files.c), read aloud on CAR INFO: 1 and its path */
+int mod_car_bio(int number, char *path, int size)
+{
+    const Mod *m = skin_of(number);
+    return m && m->kind == MOD_CHARACTER && mod_sound_file(m->dir, MOD_CHARACTER, "bio", path, (size_t)size, NULL, 0) == 1;
+}
 int mod_car_picture(int number, const char *file, char *path, int size)
 {
     const Mod *m = skin_of(number);
