@@ -518,6 +518,12 @@ static void check_cockpit(Mod *m, const Ini *ini, const char *sec) /* (optional:
     if (w > MOD_WHEEL_W || h > MOD_WHEEL_H || (w & 1) || (h & 1)) problem(m, "wheel.bmp is %d x %d: at most %d x %d, even", w, h, MOD_WHEEL_W, MOD_WHEEL_H);
     m->cockpit = 2;
 }
+static int id_chars_ok(const char *s) /* lowercase letters, digits and '-' (as ids are) */
+{
+    for (; *s; s++)
+        if (!(islower((unsigned char)*s) || isdigit((unsigned char)*s) || *s == '-')) return 0;
+    return 1;
+}
 static void check_kind(Mod *m, const Ini *ini)
 {
     m->base = -1;
@@ -531,6 +537,11 @@ static void check_kind(Mod *m, const Ini *ini)
         const char *scream = ini_get(ini, sec, "scream"); /* (RoRo's: Outlaw 2's skin screamed as her) */
         m->scream = !scream ? 0 : !SDL_strcasecmp(scream, "male") ? 1 : !SDL_strcasecmp(scream, "female") ? 2 : -1;
         if (m->scream < 0) { problem(m, "[%s] scream = %s: male or female", sec, scream); m->scream = 0; }
+        const char *driver = m->kind == MOD_CHARACTER ? ini_get(ini, sec, "driver") : NULL; /* (one driver from several packs) */
+        m->driver[0] = 0;
+        if (driver && (!driver[0] || strlen(driver) >= sizeof m->driver || !id_chars_ok(driver)))
+            problem(m, "[character] driver = %s: lowercase letters, digits, and '-', %d at most", driver, (int)sizeof m->driver - 1);
+        else if (driver) snprintf(m->driver, sizeof m->driver, "%s", driver);
         need_file(m, "car.dmd");
         need_file(m, "car.tms");
         if (file_size(m, "carselect.dmd") >= 0 || file_size(m, "carselect.tms") >= 0) { /* (optional, as a pair) */

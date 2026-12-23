@@ -65,6 +65,9 @@ typedef struct {
                                  * Options > Mods lists a pack's mods together with one switch; "" none. Menus only */
     int format;           /* game_version */
     int base;             /* a character's or a skin's car (car-select number 0..14), else -1 */
+    char driver[32];      /* [character] driver: who it is, the same in several packs (tm1-darkside and tm3-darkside:
+                           * darkside): one car-select entry, Select going between them; a voice line's "about" may name
+                           * it. "" none: its id alone */
     ModStats stats;       /* a character's own numbers (a skin: none, its car's; both: team_paint) */
     int scream;           /* a skin's or character's death scream: 0 its car's, 1 the male one, 2 the female one ([skin] or
                            * [character] scream = male / female; a character's scream.wav plays in its place) */

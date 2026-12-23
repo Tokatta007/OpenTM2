@@ -221,6 +221,9 @@ the special's behavior. `[character]` sets:
 - Death scream (2026-11-30, RoRo's; skins too): `scream = male` or `scream = female` picks the game's scream for the
   car (else its base car's: the female one for Grasshopper's, Outlaw 2's and Twister's, the male one for the rest; the
   male one is the sample the pedestrians use too). A character's `scream.wav` plays in its place.
+- Who it is (since v1.1.32): `driver = darkside` (lowercase letters, digits, and `-`) names the driver when the same one
+  comes in several packs (TM1's Darkside and TM3's: `tm1-darkside` and `tm3-darkside`, both `driver = darkside`). A voice
+  line about `darkside` is about either.
 
 ### 4.3 The special
 
@@ -742,7 +745,7 @@ line2 = darkside_boss-intro.ogg, boss intro, darkside
   announcer).
 - **What it's about:** an id. The game's cars: `hammerhead`, `outlaw-2`, `warthog`, `mr-grimm`, `grasshopper`,
   `thumper`, `spectre`, `roadkill`, `twister`, `axel`, `mr-slam`, `shadow`, `sweet-tooth`, `minion`, `dark-tooth`
-  (`mods/voice.c` `voice_car_id`); a mod character's: its id.
+  (`mods/voice.c` `voice_car_id`); a mod character's: its id, or its `driver` (section 4).
 - **Sound on this PC only:** a pack is never sent online and nobody waits for it. Its Options > Mods switch is the
   player's own, online too.
 
@@ -750,4 +753,9 @@ line2 = darkside_boss-intro.ogg, boss intro, darkside
 boss intro is installed): Auto (a line about that stage's boss, one at random when there are several), Off, or any boss
 intro installed, whoever it's about (kept in the profile beside the tournament's setup, `stageN_boss_intro`). It plays in
 place of the arena's intro as the boss's match starts (a Custom Tournament: the boss stage; a Versus Tournament: its boss
-round), with Options > Audio's Arena intros (not Off) and Arena intro volume. Online, a player who joins hears Auto.
+round; a Mod Tournament: its boss stages, always Auto), with Options > Audio's Arena intros (not Off) and Arena intro
+volume. Online, a player who joins hears Auto. A mod character as a boss: Auto plays a line about its driver, else its id.
+
+**Mod characters as bosses** (since v1.1.32): a Custom or Versus Tournament's Boss rows list the mod characters that are on,
+after the game's cars. The profile keeps them by id (`stageN_boss_mods = tm1-darkside, `); one that is off or gone is
+Minion. In a Versus Tournament's boss round, a player drives it.

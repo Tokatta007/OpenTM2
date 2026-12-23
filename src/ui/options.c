@@ -2621,12 +2621,62 @@ static const char *const tour_stage_values[2] = {"6", "8"};
 static const char *const tour_enemy_values[10] = {"RANDOM", "1", "2", "3", "4", "5", "6", "7", "8", "9"};
 /* a stage's bosses: how many, and each one's driver (any, in car-select order: Minion 13, Dark Tooth 14) */
 static const char *const tour_boss_count_values[TOUR_BOSSES_MAX + 1] = {"NONE", "1", "2"};
-enum { TOUR_BOSS_CHOICES = 15 };
-static const char *const tour_boss_values[TOUR_BOSS_CHOICES] = {
+/* the game's 15, then the mod characters that are on (the level editor's request, 2026-12-23: Darkside and Primeval as
+ * bosses), in the mods list's order; a stage keeps a mod boss by its id (battle_tour_boss_mod) */
+enum { TOUR_BOSS_GAME = 15, TOUR_BOSS_CHOICES = TOUR_BOSS_GAME + 48 };
+static const char *tour_boss_values[TOUR_BOSS_CHOICES] = {
     "HAMMERHEAD", "OUTLAW 2", "WARTHOG", "MR. GRIMM", "GRASSHOPPER", "THUMPER", "SPECTRE", "ROADKILL", "TWISTER", "AXEL",
     "MR. SLAM", "SHADOW", "SWEET TOOTH", "MINION", "DARK TOOTH"};
-static int get_tour_boss(int a) { return battle_tour()->stage[(a >> 1) % TOUR_STAGES_MAX].boss[a & 1]; }
-static void set_tour_boss(int a, int v) { battle_tour()->stage[(a >> 1) % TOUR_STAGES_MAX].boss[a & 1] = v; changed |= SAVE_BATTLE; }
+static int tour_boss_mod[TOUR_BOSS_CHOICES - TOUR_BOSS_GAME], tour_boss_n = TOUR_BOSS_GAME; /* (the mods list's index) */
+int mod_car_number_of(int mod_index); /* vplus/mod_cars.c */
+static void tour_boss_list(void)
+{
+    static char names[TOUR_BOSS_CHOICES - TOUR_BOSS_GAME][48];
+    tour_boss_n = TOUR_BOSS_GAME;
+    for (int i = 0; i < mods_count() && tour_boss_n < TOUR_BOSS_CHOICES; i++) {
+        const Mod *m = mods_get(i);
+        if (m->kind != MOD_CHARACTER || !m->ok || m->alt || !mod_on(m) || mod_car_number_of(i) < 0) continue;
+        int k = tour_boss_n - TOUR_BOSS_GAME;
+        snprintf(names[k], sizeof names[k], "%s", m->name[0] ? m->name : m->id);
+        for (char *c = names[k]; *c; c++) *c = (char)SDL_toupper((unsigned char)*c);
+        tour_boss_values[tour_boss_n] = names[k];
+        tour_boss_mod[k] = i;
+        tour_boss_n++;
+    }
+}
+/* the stages' mod bosses: their car numbers found again from their ids (this session's numbers; online, the server's
+ * order); one not here or off: Minion */
+static void tour_bosses_resolve(void)
+{
+    CustomTour *t = battle_tour();
+    for (int st = 0; st < TOUR_STAGES_MAX; st++)
+        for (int b = 0; b < TOUR_BOSSES_MAX; b++) {
+            const char *id = battle_tour_boss_mod(st, b);
+            if (!id[0]) continue; /* (a game car; or a pack's tournament, whose numbers are its own) */
+            int car = -1;
+            for (int i = 0; i < mods_count() && car < 0; i++) {
+                const Mod *m = mods_get(i);
+                if (m->kind == MOD_CHARACTER && m->ok && (!m->alt || mods_online()) && mod_on(m) && !strcmp(m->id, id))
+                    car = mod_car_number_of(i);
+            }
+            t->stage[st].boss[b] = car >= 0 ? car : TOUR_MINION;
+        }
+}
+static int get_tour_boss(int a)
+{
+    int car = battle_tour()->stage[(a >> 1) % TOUR_STAGES_MAX].boss[a & 1];
+    if (car >= 0 && car < TOUR_BOSS_GAME) return car;
+    for (int k = 0; k < tour_boss_n - TOUR_BOSS_GAME; k++)
+        if (mod_car_number_of(tour_boss_mod[k]) == car) return TOUR_BOSS_GAME + k;
+    return TOUR_MINION;
+}
+static void set_tour_boss(int a, int v)
+{
+    int st = (a >> 1) % TOUR_STAGES_MAX, b = a & 1, mod = v >= TOUR_BOSS_GAME && v < tour_boss_n ? tour_boss_mod[v - TOUR_BOSS_GAME] : -1;
+    battle_tour()->stage[st].boss[b] = mod >= 0 ? mod_car_number_of(mod) : v < TOUR_BOSS_GAME ? v : TOUR_MINION;
+    battle_tour_set_boss_mod(st, b, mod >= 0 ? mods_get(mod)->id : "");
+    changed |= SAVE_BATTLE;
+}
 /* a stage's Boss intro (a voice pack's line, mods/voice.c; the level editor's request, 2026-12-23): Auto (a line about its
  * boss, one at random), Off, or any boss intro installed, whoever it's about */
 enum { BOSS_INTRO_CHOICES = 2 + 64 };
@@ -3018,6 +3068,8 @@ static int net_hosting_versus(void); /* (below, with the server's settings) */
 static void add_tour_rule_rows(const ProfileSave *sv, int online); /* (below) */
 static void add_tour_rows(void)
 {
+    tour_boss_list();
+    tour_bosses_resolve();
     const CustomTour *t = battle_tour();
     int versus_host = net_hosting_versus(); /* (a custom co-op tournament: as Local Play's) */
     add_choice("Stages", "How many arenas the tournament has.", get_tour, set_tour, 0 << 2, tour_stage_values, 2);
@@ -3034,8 +3086,8 @@ static void add_tour_rows(void)
         add_choice("Bosses", "How many bosses arrive once this stage's enemies are out.", get_tour, set_tour, s << 2 | 3,
                    tour_boss_count_values, TOUR_BOSSES_MAX + 1)->small = 1;
         for (int bi = 0; bi < t->stage[s].bosses && bi < TOUR_BOSSES_MAX; bi++)
-            add_choice(bi ? "Boss 2" : "Boss 1", "Any driver: a boss or a regular one.", get_tour_boss, set_tour_boss, s * 2 + bi,
-                       tour_boss_values, TOUR_BOSS_CHOICES)->small = 1;
+            add_choice(bi ? "Boss 2" : "Boss 1", "Any driver: a boss, a regular one, or a mod character.", get_tour_boss,
+                       set_tour_boss, s * 2 + bi, tour_boss_values, tour_boss_n)->small = 1;
         if (t->stage[s].bosses > 0 && voice_count(VOICE_KIND_BOSS_INTRO) > 0) { /* (with a voice pack's boss intro only) */
             boss_intro_values[0] = "AUTO", boss_intro_values[1] = "OFF", boss_intro_n = 2;
             for (int i = 0; i < voice_count(VOICE_KIND_BOSS_INTRO) && boss_intro_n < BOSS_INTRO_CHOICES; i++)
@@ -4104,6 +4156,7 @@ static void net_send_settings(void) /* (host) the game as it is now; (a dedicate
     if (net_server.game == NET_GAME_VERSUS || s.tour_custom) { /* (the random ones rolled here: every machine plays the same) */
         battle_tour_versus(net_server.game == NET_GAME_VERSUS); /* (Versus: its own setup; a custom co-op tournament the
                                                                   * Custom Tournament's) */
+        tour_bosses_resolve(); /* (its mod bosses: the server's numbers) */
         s.vt = *battle_tour();
         if (packed) { /* (a Mod Tournament: its own stages) */
             pack_difficulty = net_server.tour_difficulty % 3;
@@ -14569,6 +14622,11 @@ static int versus_cpu[BATTLE_OPPONENT_SLOTS], versus_cpu_n; /* (versus) the firs
                                        * every stage after it (from the host's state: every machine the same) */
 static MatchSetup tour_match;          /* the stage being played (battle_match() while trun.on) */
 static int tour_returning;             /* the tournament is over: back to its page */
+int mod_car_mod(int number); /* vplus/mod_cars.c: a mod car's index in the mods list, -1 */
+static int boss_car_ok(int car) /* a stage's boss: a game car, or a mod car here */
+{
+    return car >= 0 && (car <= TOUR_DARK_TOOTH || (car >= 0x20 && mod_car_mod(car) >= 0));
+}
 int ui_boss_intro(char *path, int size) /* mods/mod_arena.c: this match's boss intro, 1 and its path (a boss stage of a
                                          * Custom Tournament, a Versus Tournament's boss round) */
 {
@@ -14576,13 +14634,25 @@ int ui_boss_intro(char *path, int size) /* mods/mod_arena.c: this match's boss i
     if (!battle_live || !trun.on || trun.duel || (trun.versus && !vp_versus_boss_round_on())) return 0;
     int s = trun.stage % TOUR_STAGES_MAX;
     const TourStage *ts = &battle_tour()->stage[s];
-    if (ts->bosses <= 0) return 0;
+    int bosses = ts->bosses;
+    if (trun.pack && pack_boss_level[s]) /* (a Mod Tournament's boss stage: its bosses are its enemies) */
+        for (int b = bosses = 0; b < TOUR_BOSSES_MAX; b++) bosses += ts->boss[b] >= 0;
+    if (bosses <= 0) return 0;
     const char *key = battle_tour_boss_intro(s);
     if (!strcmp(key, "off")) return 0;
     int i = voice_find(VOICE_KIND_BOSS_INTRO, key);
     if (i >= 0) return voice_path(VOICE_KIND_BOSS_INTRO, i, path, size);
-    for (int b = 0; b < ts->bosses && b < TOUR_BOSSES_MAX; b++) /* (Auto, or the line chosen gone: one about its boss) */
-        if (voice_pick(VOICE_KIND_BOSS_INTRO, voice_car_id(ts->boss[b]), path, size)) return 1;
+    for (int b = 0; b < bosses && b < TOUR_BOSSES_MAX; b++) { /* (Auto, or the line chosen gone: one about its boss) */
+        int car = ts->boss[b];
+        if (car >= 0 && car <= TOUR_DARK_TOOTH) {
+            if (voice_pick(VOICE_KIND_BOSS_INTRO, voice_car_id(car), path, size)) return 1;
+            continue;
+        }
+        const Mod *m = car >= 0x20 && mod_car_mod(car) >= 0 ? mods_get(mod_car_mod(car)) : NULL; /* (a mod character:
+                                                                * a line about its driver, else its id) */
+        if (m && m->driver[0] && voice_pick(VOICE_KIND_BOSS_INTRO, m->driver, path, size)) return 1;
+        if (m && voice_pick(VOICE_KIND_BOSS_INTRO, m->id, path, size)) return 1;
+    }
     return 0;
 }
 int ui_custom_tour_on(void) { return battle_live && trun.on && !trun.versus; } /* (its duel too: a tournament's rules, not a match's) */
@@ -14627,6 +14697,7 @@ static void tour_stage_setup(void)
 static int pack_tour_starting; /* (pack_tour_begin) */
 static void tour_begin(void)
 {
+    if (!pack_tour_starting) tour_bosses_resolve(); /* (a pack's: its own, by pack_car) */
     const CustomTour *t = battle_tour();
     memset(&trun, 0, sizeof trun);
     carry_clear(); /* (a new tournament: nothing carried in) */
@@ -14921,7 +14992,7 @@ static void versus_cars(void)
         int d = k ? versus_boss_driver2 : versus_boss_driver;
         if (d < 0 || d >= humans) continue;
         cars[d] = (int8_t)ts->boss[k];
-        fprintf(stderr, "versus: stage %d's boss %s driven by player %d\n", trun.stage + 1, profile_character_name(ts->boss[k]), d + 1);
+        fprintf(stderr, "versus: stage %d's boss %s driven by player %d\n", trun.stage + 1, car_label(ts->boss[k]), d + 1);
     }
     for (int p = 0; p < humans && p < 2; p++) guest_call(GA(0x801378A4u), S, (uint32_t)p, (uint32_t)cars[p], 0);
     if (humans > 2) four_setup_cars(humans, cars + 2);
@@ -15196,7 +15267,7 @@ static void versus_stage_end(void)
         }
         vp_versus_score(humans, VERSUS_POINTS, (int)(sizeof VERSUS_POINTS / sizeof VERSUS_POINTS[0])); /* (the top 8, whatever the
                                                                                     * field: one rule, the user's) */
-        if (ts->bosses > 0 && ts->boss[0] >= 0 && ts->boss[0] <= TOUR_DARK_TOOTH && humans >= 2) { /* a boss stage: its boss round next */
+        if (ts->bosses > 0 && boss_car_ok(ts->boss[0]) && humans >= 2) { /* a boss stage: its boss round next */
             int w = 0, low = 0x7FFFFFFF, n = 0, pick[16], lows = 0;
             int vp_human_left_match(int h); /* vplus/fixes.c: a player who left (online): never the boss */
             for (int h = 0; h < humans; h++) { int place, won; vp_versus_last(h, &place, &won); (void)won; if (place == 1) { w = h; break; } }
@@ -15214,7 +15285,7 @@ static void versus_stage_end(void)
             for (int i = 0; i < n; i++) lows += vp_versus_points(pick[i]) == low;
             /* 2 bosses (the stage's second one set, the user's 2026-12-05): two drivers, both on the wheel, never the same
              * one; with only one player besides the winner, one boss */
-            int want = ts->bosses >= 2 && ts->boss[1] >= 0 && ts->boss[1] <= TOUR_DARK_TOOTH ? 2 : 1;
+            int want = ts->bosses >= 2 && boss_car_ok(ts->boss[1]) ? 2 : 1;
             int quarter = (humans + 2) / 4 < want ? want : (humans + 2) / 4;
             if (n > quarter) n = lows > quarter ? lows : quarter;
             if (n < want) want = 1;
@@ -22583,7 +22654,7 @@ static void compose_boss_intro(Image *c, int w, int b, int shown, int landed, in
             int d = k ? b2 : b, car = k ? boss_car2 : boss_car;
             if (car < 0) continue;
             snprintf(name, sizeof name, "%s", match_human_name(d) ? match_human_name(d) : "PLAYER");
-            snprintf(line, sizeof line, "%s IS %s!", name, profile_character_name(car));
+            snprintf(line, sizeof line, "%s IS %s!", name, car_label(car));
             upper(line);
             int sz = S(&v, two ? 24 : 28), room = S(&v, 600);
             if (text_width(line, sz) > room) sz = sz * room / text_width(line, sz);
@@ -22621,8 +22692,8 @@ static void versus_boss_intro(int w, int b, int boss_car, int b2, int boss_car2)
     int last_step = -1, landed_sounded = 0, shot = 0;
     if (b2 >= 0)
         fprintf(stderr, "versus: the boss intro: player %d against player %d as %s and player %d as %s\n", w + 1, b + 1,
-                profile_character_name(boss_car), b2 + 1, profile_character_name(boss_car2));
-    else fprintf(stderr, "versus: the boss intro: player %d against player %d as %s\n", w + 1, b + 1, profile_character_name(boss_car));
+                car_label(boss_car), b2 + 1, car_label(boss_car2));
+    else fprintf(stderr, "versus: the boss intro: player %d against player %d as %s\n", w + 1, b + 1, car_label(boss_car));
     for (;;) {
         uint64_t t = SDL_GetTicks() - t0;
         if (t >= BI_END) break;

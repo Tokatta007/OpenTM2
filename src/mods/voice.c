@@ -122,7 +122,8 @@ static const char *about_name(const char *about) /* the car's own name (a mod's:
     for (int c = 0; c < 15; c++)
         if (!strcmp(about, voice_car_id(c))) return profile_character_name(c);
     for (int i = 0; i < mods_count(); i++)
-        if (mods_get(i)->kind == MOD_CHARACTER && !strcmp(mods_get(i)->id, about)) return mods_get(i)->name;
+        if (mods_get(i)->kind == MOD_CHARACTER && (!strcmp(mods_get(i)->id, about) || !strcmp(mods_get(i)->driver, about)))
+            return mods_get(i)->name; /* (its id, or its driver: darkside) */
     return about;
 }
 static void build(void)

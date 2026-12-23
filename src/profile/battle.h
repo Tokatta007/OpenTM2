@@ -205,6 +205,8 @@ CustomTour *battle_versus_tour(void);              /* the profile's Versus Tourn
  * "" for a server's (each player's own sound) */
 const char *battle_tour_boss_intro(int stage);
 void battle_tour_set_boss_intro(int stage, const char *v);
+const char *battle_tour_boss_mod(int stage, int b);                 /* a boss that is a mod character: its id ("" none) */
+void battle_tour_set_boss_mod(int stage, int b, const char *id);
 const GameType *battle_match_type(void);           /* its game type (Twisted Metal when gone), the match's own rules over it */
 void battle_match_rules_take(const GameType *t, int all); /* the match's rules from t (all 0: only those t has changed) */
 

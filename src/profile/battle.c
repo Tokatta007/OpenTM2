@@ -347,6 +347,21 @@ void battle_tour_set_boss_intro(int stage, const char *v)
     if (!tour_override && stage >= 0 && stage < TOUR_STAGES_MAX)
         snprintf(boss_intro[!!tour_versus][stage], sizeof boss_intro[0][0], "%s", v ? v : "");
 }
+/* a stage's bosses that are mod characters: their ids (the boss's car number is the mod's in this session only: kept by
+ * id, its number found again as the tournament starts; "" a game car) */
+static char boss_mod[2][TOUR_STAGES_MAX][TOUR_BOSSES_MAX][48];
+const char *battle_tour_boss_mod(int stage, int b)
+{
+    battle_match();
+    return tour_override || stage < 0 || stage >= TOUR_STAGES_MAX || b < 0 || b >= TOUR_BOSSES_MAX ? ""
+                                                                     : boss_mod[!!tour_versus][stage][b];
+}
+void battle_tour_set_boss_mod(int stage, int b, const char *id)
+{
+    battle_match();
+    if (!tour_override && stage >= 0 && stage < TOUR_STAGES_MAX && b >= 0 && b < TOUR_BOSSES_MAX)
+        snprintf(boss_mod[!!tour_versus][stage][b], sizeof boss_mod[0][0][0], "%s", id ? id : "");
+}
 CustomTour *battle_tour(void)
 {
     battle_match();
@@ -411,6 +426,7 @@ void battle_clear(void)
     tour_defaults(&tour);
     tour_defaults(&vtour);
     memset(boss_intro, 0, sizeof boss_intro);
+    memset(boss_mod, 0, sizeof boss_mod);
     memset(user, 0, sizeof user);
     user_count = 0;
     types_gen++;
@@ -532,6 +548,16 @@ void battle_key(const char *section, const char *key, const char *val)
         }
         else if (!strncmp(key, "stage", 5) && atoi(key + 5) >= 1 && atoi(key + 5) <= TOUR_STAGES_MAX && strstr(key, "_boss_intro"))
             snprintf(boss_intro[section[0] == 'v'][atoi(key + 5) - 1], sizeof boss_intro[0][0], "%s", val);
+        else if (!strncmp(key, "stage", 5) && atoi(key + 5) >= 1 && atoi(key + 5) <= TOUR_STAGES_MAX && strstr(key, "_boss_mods")) {
+            const char *q = val; /* (id, id: "" for a game car) */
+            for (int b = 0; b < TOUR_BOSSES_MAX && q; b++) {
+                size_t n = strcspn(q, ",");
+                while (n && q[n - 1] == ' ') n--;
+                snprintf(boss_mod[section[0] == 'v'][atoi(key + 5) - 1][b], sizeof boss_mod[0][0][0], "%.*s", (int)n, q);
+                q = strchr(q, ',');
+                if (q) for (q++; *q == ' '; q++) {}
+            }
+        }
         else if (!strncmp(key, "stage", 5) && atoi(key + 5) >= 1 && atoi(key + 5) <= TOUR_STAGES_MAX) {
             int v[5];
             ints(v, 5, val, 0, 14, 0);
@@ -639,6 +665,9 @@ void battle_write(FILE *f)
                     T->stage[i].boss[0], T->stage[i].boss[1]);
         for (int i = 0; i < TOUR_STAGES_MAX; i++) /* (its Boss intro: a voice pack's line's key, or off; Auto not written) */
             if (boss_intro[k][i][0]) fprintf(f, "stage%d_boss_intro = %s\n", i + 1, boss_intro[k][i]);
+        for (int i = 0; i < TOUR_STAGES_MAX; i++) /* (its bosses that are mod characters, by id) */
+            if (boss_mod[k][i][0][0] || boss_mod[k][i][1][0])
+                fprintf(f, "stage%d_boss_mods = %s, %s\n", i + 1, boss_mod[k][i][0], boss_mod[k][i][1]);
     }
     for (int i = 0; i < user_count; i++) {
         fprintf(f, "\n[game_type%d]\n", i + 1);
