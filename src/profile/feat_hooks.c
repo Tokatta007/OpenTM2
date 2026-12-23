@@ -697,6 +697,29 @@ void feats_frame(void)
             else if (hp2[t[0]] > 0) mem_w16(&M.cpu, h2 + 0x1F0, (uint16_t)hp2[t[0]]);
             if (n == t[5]) fprintf(stderr, "test: player %d placed at VBlank %llu\n", t[0] + 1, (unsigned long long)M.vblanks);
         }
+        static int sp[6] = {-2}; /* tests: TM2PC_TEST_SPIN=k,step@frame+frames[,x,y,z], player k + 1 held where it is at the
+                                  * frame (or at x, y, z) and turned step (4096 a turn) each frame: a slow spin in place */
+        if (sp[0] == -2) {
+            const char *e = getenv("TM2PC_TEST_SPIN");
+            sp[0] = -1;
+            if (e && sscanf(e, "%d,%d@%d+%d", &sp[0], &sp[1], &sp[2], &sp[3]) != 4) sp[0] = -1;
+        }
+        if (sp[0] >= 0 && sp[0] < 4 && n >= sp[2] && n <= sp[2] + sp[3]) {
+            static int pos[4], hp;
+            uint32_t hs = human_rec(sp[0]);
+            if (n == sp[2]) {
+                for (int i = 0; i < 3; i++) pos[i] = (int)mem_r32(&M.cpu, hs + 0x6FC + 4u * (uint32_t)i);
+                const char *xyz = strchr(strchr(getenv("TM2PC_TEST_SPIN"), '+'), ',');
+                if (xyz) sscanf(xyz, ",%d,%d,%d", &pos[0], &pos[1], &pos[2]);
+                pos[3] = (int)mem_r32(&M.cpu, hs + 0x710);
+                hp = (int16_t)mem_r16(&M.cpu, hs + 0x1F0);
+                fprintf(stderr, "test: player %d spins at %d,%d,%d from yaw %d, VBlank %llu\n", sp[0] + 1, pos[0], pos[1], pos[2],
+                        pos[3], (unsigned long long)M.vblanks);
+            }
+            for (int i = 0; i < 3; i++) mem_w32(&M.cpu, hs + 0x6FC + 4u * (uint32_t)i, (uint32_t)pos[i]);
+            mem_w32(&M.cpu, hs + 0x710, (uint32_t)((pos[3] + sp[1] * (n - sp[2])) & 4095));
+            if (hp > 0) mem_w16(&M.cpu, hs + 0x1F0, (uint16_t)hp);
+        }
         static int fov_h = -2; /* tests: TM2PC_TEST_FOV_H=N, view mode 1's projection distance (H; 228 the game's) from frame 30 */
         if (fov_h == -2) fov_h = getenv("TM2PC_TEST_FOV_H") ? atoi(getenv("TM2PC_TEST_FOV_H")) : -1;
         if (fov_h > 0 && n >= 30) { mem_w32(&M.cpu, RB_viewModeTable + 0x68u, (uint32_t)fov_h); mem_w32(&M.cpu, RB_viewModeTable + 0x6Cu, (uint32_t)fov_h); }
