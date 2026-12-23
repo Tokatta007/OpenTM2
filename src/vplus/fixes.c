@@ -242,6 +242,7 @@ int vp_dt_player_offered(void);
 static int carousel_cars(void) { return vp_dt_player_offered() ? 15 : 14; } /* (the decomp's 15-child carousel, bit 8) */
 int mod_cars_count(void), mod_car_base(int number); /* vplus/mod_cars.c: the mod cars (car numbers 0x20 + m) */
 int mod_car_is_character(int number), mod_characters(void), mod_character(int i);
+int mod_select_character(int i), mod_car_lead(int number); /* (car select: one entry per driver) */
 static int is_carousel(CPU *c, uint32_t ch) /* a car select carousel's choice (type 9, 14 or 15 entries; 0x20 + the skins) */
 {
     int n = ch && mem_r8(c, ch) == 9 ? mem_r8(c, ch + 6) : 0;
@@ -258,7 +259,7 @@ static int car_order(uint8_t out[160], int n)
     for (int i = 0; i < cars; i++) {
         out[k++] = last ? CAR_ORDER[i] : (uint8_t)i;
         if (i == (last ? cars - 1 : 6))
-            for (int j = 0, ch; n > 0x20 && (ch = mod_character(j)) >= 0 && k < 160; j++)
+            for (int j = 0, ch; n > 0x20 && (ch = mod_select_character(j)) >= 0 && k < 160; j++)
                 if (ch < n) out[k++] = (uint8_t)ch;
     }
     return k;
@@ -267,6 +268,7 @@ static int car_order_pos(const uint8_t *order, int len, uint32_t car)
 {
     if (car >= 0x20 && mod_car_base((int)car) >= 0 && !mod_car_is_character((int)car))
         car = (uint32_t)mod_car_base((int)car); /* (a skin: from its car) */
+    car = (uint32_t)mod_car_lead((int)car); /* (a character: its driver's entry) */
     int p = 0;
     while (p < len - 1 && order[p] != car) p++;
     return p;

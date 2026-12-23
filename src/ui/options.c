@@ -8855,6 +8855,7 @@ static void draw_portrait(const View *v, int pic, int unlocked)
  * Shadow, or last with Vanilla Plus's Secret cars last). */
 int vp_dt_player_offered(void); /* vplus/fixes.c */
 int mod_characters(void), mod_character(int i), mod_car_is_character(int number); /* vplus/mod_cars.c */
+int mod_select_characters(void), mod_select_character(int i), mod_car_lead(int number); /* (one entry per driver) */
 static int grid_car(int column)
 {
     static const int original[PROFILE_CHARACTERS] = {7, 8, 9, 10, 11, 12, 13, 0, 1, 2, 3, 4, 5, 6};
@@ -8862,7 +8863,7 @@ static int grid_car(int column)
     if (column >= PROFILE_CHARACTERS) { /* (after the 14: Dark Tooth, 14, then the mods' characters, 0x20 + m) */
         int k = column - PROFILE_CHARACTERS;
         if (vp_dt_player_offered() && k-- == 0) return 14;
-        return mod_character(k);
+        return mod_select_character(k);
     }
     return (vp_on(VP_SECRET_CARS_LAST) ? secret_last : original)[column];
 }
@@ -8870,7 +8871,7 @@ static int grid_car(int column)
 /* Car select's roster: the 14 drivers, Dark Tooth (14) once a player may drive him (decomp request 36), then the
  * mods' characters that are on (the user's: at the very end). Every car select, its portrait bars and the line-ups go
  * through it. */
-static int roster_n(void) { return PROFILE_CHARACTERS + (vp_dt_player_offered() ? 1 : 0) + mod_characters(); }
+static int roster_n(void) { return PROFILE_CHARACTERS + (vp_dt_player_offered() ? 1 : 0) + mod_select_characters(); }
 /* a player's car at random: never Minion or Dark Tooth (the bosses); one the game allows (car select's check,
  * carIsSelectable 8012CC10: locked, or the game type's drivers), but not against the cars in the settings block: those
  * are the last match's (its opponents: after a match with 15 every car was "taken" and Start fell back to car select,
@@ -8889,6 +8890,7 @@ static int random_car_ok(int car)
 
 static int grid_column(int car)
 {
+    car = mod_car_lead(car); /* (a driver's other look: its entry) */
     for (int i = 0; i < roster_n(); i++)
         if (grid_car(i) == car) return i;
     return 0;
@@ -17222,7 +17224,9 @@ int mod_car_base(int number), mod_car_on(int number), mod_next_look(int number),
 static int cs_look(int p) /* the player's car number: their skin (Select), else the car */
 {
     int l = cs2[p & 3].look;
-    l = mod_is_look(l) && mod_car_base(l) == cs2[p & 3].car && mod_car_on(l) ? l : cs2[p & 3].car; /* (a character: its car) */
+    l = mod_is_look(l) && mod_car_on(l) && ((mod_car_base(l) == cs2[p & 3].car && !mod_car_is_character(l)) ||
+                                            (mod_car_is_character(l) && mod_car_lead(l) == cs2[p & 3].car)) ? l : cs2[p & 3].car;
+    /* (a skin worn on its car; a character's other look under its driver's entry) */
     return ui_pack_look(l) >= 0 ? ui_pack_look(l) : l;
 }
 static int cs_cycle_look(int p) /* Select: the car's next look; 0 if the car has no skins on */
@@ -17582,7 +17586,8 @@ static void carsel_live_begin(int split, int n)
         const char *q = getenv("TM2PC_TEST_CARSEL_CARS");
         for (int p = 0; p < cl.n && *q; p++) {
             cs2[p].car = atoi(q);
-            if (cs2[p].car >= 0x20) cs2[p].look = cs2[p].car, cs2[p].car = mod_car_base(cs2[p].look); /* (a skin: its car, worn) */
+            if (cs2[p].car >= 0x20) /* (a skin: its car, worn; a character: its driver's entry) */
+                cs2[p].look = cs2[p].car, cs2[p].car = mod_car_is_character(cs2[p].look) ? mod_car_lead(cs2[p].look) : mod_car_base(cs2[p].look);
             q += strcspn(q, ",");
             if (*q) q++;
         }

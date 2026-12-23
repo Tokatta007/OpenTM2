@@ -111,6 +111,33 @@ int mod_character(int i)
         if (mod_car_is_character(k) && mod_car_on(k) && i-- == 0) return k;
     return -1;
 }
+/* One driver from several packs ([character] driver = darkside: TM1's Darkside and TM3's): one car-select entry, the
+ * first that is on in the scan's order; Select goes on to the others (mod_next_look). A character with no driver: its own */
+static const char *driver_of(int k)
+{
+    const Mod *m = mod_car_is_character(k) ? skin_of(k) : NULL;
+    return m && m->driver[0] ? m->driver : NULL;
+}
+int mod_car_lead(int number) /* the car-select entry a character is under (a skin, a game car: itself) */
+{
+    const char *d = driver_of(number);
+    if (!d) return number;
+    for (int k = FIRST; k < number; k++)
+        if (mod_car_on(k) && driver_of(k) && !strcmp(driver_of(k), d)) return k;
+    return number;
+}
+int mod_select_characters(void) /* car select's character entries: one per driver */
+{
+    int n = 0;
+    for (int k = FIRST; k < FIRST + mod_cars_count(); k++) n += mod_car_is_character(k) && mod_car_on(k) && mod_car_lead(k) == k;
+    return n;
+}
+int mod_select_character(int i)
+{
+    for (int k = FIRST; k < FIRST + mod_cars_count(); k++)
+        if (mod_car_is_character(k) && mod_car_on(k) && mod_car_lead(k) == k && i-- == 0) return k;
+    return -1;
+}
 /* the mod cars with an ending to watch (Movies > Mods): the characters that are on, and the skins that are on with an
  * ending of their own (ending.mpg or ending.txt; the user's 2026-12-17: the TM1 skins' endings there too), in order */
 int mod_car_picture(int number, const char *file, char *path, int size); /* (below) */
@@ -144,7 +171,14 @@ int mod_skins_of(int base, int *out, int max)
 int mod_next_look(int number)
 {
     int base = mod_car_base(number);
-    if (base < 0 || mod_car_is_character(number)) return number; /* (a character: itself) */
+    if (base >= 0 && mod_car_is_character(number)) { /* a character: the next of its driver's, round to the first (none: itself) */
+        const char *d = driver_of(number);
+        if (!d) return number;
+        for (int k = number + 1; k < FIRST + mod_cars_count(); k++)
+            if (mod_car_on(k) && driver_of(k) && !strcmp(driver_of(k), d)) return k;
+        return mod_car_lead(number);
+    }
+    if (base < 0) return number;
     if (number == 14 && vp_dt_player_offered()) return LOOK_DT2; /* (Dark Tooth: his second phase next, then his skins) */
     for (int k = number < FIRST ? FIRST : number + 1; k < FIRST + mod_cars_count(); k++)
         if (mod_car_base(k) == base && !mod_car_is_character(k) && mod_car_on(k)) return k;

@@ -222,8 +222,9 @@ the special's behavior. `[character]` sets:
   car (else its base car's: the female one for Grasshopper's, Outlaw 2's and Twister's, the male one for the rest; the
   male one is the sample the pedestrians use too). A character's `scream.wav` plays in its place.
 - Who it is (since v1.1.32): `driver = darkside` (lowercase letters, digits, and `-`) names the driver when the same one
-  comes in several packs (TM1's Darkside and TM3's: `tm1-darkside` and `tm3-darkside`, both `driver = darkside`). A voice
-  line about `darkside` is about either.
+  comes in several packs (TM1's Darkside and TM3's: `tm1-darkside` and `tm3-darkside`, both `driver = darkside`). Car
+  select shows one entry for them (the first in the mods list), and Select goes between their looks, as with a skin.
+  Either pack works alone. A voice line about `darkside` is about either.
 
 ### 4.3 The special
 
