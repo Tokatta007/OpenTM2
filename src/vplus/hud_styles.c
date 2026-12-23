@@ -1844,6 +1844,35 @@ static void wm_cranes(const WmView *v)
     }
 }
 
+/* A map weapon's beam (mods/map_weapons.c: the radar's pink laser): light from the dish to the car it struck, a white-pink
+ * core in a wide pink glow, fading out over its time */
+static void wm_weapon_beams(const WmView *v)
+{
+    double interp_redraw_t(void);
+    pad_pieces = 300;
+    for (int k = 0; k < MOD_ARENA_WEAPONS; k++) {
+        int32_t from[3], to[3];
+        int left, total;
+        if (!map_weapons_beam(k, from, to, &left, &total)) continue;
+        double f = (left - (interp_redraw_t() - 1) * 2) / total; /* (between the steps too) */
+        f = f < 0 ? 0 : f > 1 ? 1 : f;
+        const double a[3] = {from[0], from[1], from[2]}, b[3] = {to[0], to[1], to[2]};
+        const double len = sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]) + (b[2] - a[2]) * (b[2] - a[2]));
+        const int cuts = len < 600 ? 1 : len > 12000 ? 20 : (int)(len / 600); /* (pieces, each sorted at its own depth) */
+        static const struct { double wide; int r, g, b; } layer[3] = {{220, 150, 20, 110}, {90, 255, 60, 200}, {30, 255, 210, 255}};
+        for (int l = 0; l < 3; l++) {
+            int c[3];
+            pad_color(c, layer[l].r, layer[l].g, layer[l].b, l == 2 ? f : f * f);
+            const double wide = layer[l].wide * (0.4 + 0.6 * f);
+            for (int i = 0; i < cuts; i++) {
+                double p0[3], p1[3];
+                for (int e = 0; e < 3; e++) p0[e] = a[e] + (b[e] - a[e]) * i / cuts, p1[e] = a[e] + (b[e] - a[e]) * (i + 1) / cuts;
+                pad_streak(v, p0, p1, wide, c);
+            }
+        }
+    }
+}
+
 static void wm_belts(const WmView *v)
 {
     double interp_redraw_t(void);
@@ -1987,6 +2016,7 @@ void hudstyle_world_marks(int view, uint32_t rec)
     wm_cranes(&v);
     wm_view_no = -1;
     wm_lights(&v);
+    wm_weapon_beams(&v);
     hudstyle_podium(&v);
     wm_rec = 0;
     sq = 1;

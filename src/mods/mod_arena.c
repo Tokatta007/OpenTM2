@@ -86,6 +86,8 @@ static struct {
     MaMover mover[MOD_ARENA_MOVERS];
     int spinners;                      /* spinnerN (MaSpinner): the highest N */
     MaSpinner spinner[MOD_ARENA_SPINNERS];
+    int weapons;                       /* weaponN (MaWeapon): the highest N */
+    MaWeapon weapon[MOD_ARENA_WEAPONS];
     int cranes;                        /* craneN (MaCrane): the highest N */
     MaCrane crane[MOD_ARENA_CRANES];
     int belts;                         /* beltN (MaBelt) */
@@ -301,6 +303,26 @@ static int read_ini(const char *path)
             sn->speed = within(v[6], -100000, 100000);
             if (k + 1 > ma.spinners) ma.spinners = k + 1;
         }
+        else if (!SDL_strncasecmp(key, "weapon", 6) && key[6] >= '1' && key[6] <= '9') {
+            char *end;
+            int k = (int)strtol(key + 6, &end, 10) - 1, v[5], n;
+            if (k < 0 || k >= MOD_ARENA_WEAPONS) continue;
+            MaWeapon *w = &ma.weapon[k];
+            if (!SDL_strcasecmp(end, "_wait")) w->wait = within(ticks_of(val, 0, 4 * 60), 6, 600 * 60);
+            else if (!SDL_strcasecmp(end, "_beam") && numbers(val, v, 3) == 3) for (int i = 0; i < 3; i++) w->beam[i] = within(v[i], -5000, 5000);
+            else if (!*end) {
+                const char *s = val + strspn(val, " \t");
+                if (SDL_strncasecmp(s, "radar", 5) || (n = numbers(s + 5, v, 5)) < 4) {
+                    fprintf(stderr, "mod arena: weapon%d: \"%s\" is not kind, x, y, z, range (kinds: radar)\n", k + 1, val);
+                    continue;
+                }
+                w->kind = MA_WEAPON_RADAR;
+                for (int i = 0; i < 3; i++) w->at[i] = within(v[i], -60000, 60000);
+                w->range = within(v[3], 1, 60000), w->tilt = n > 4 ? within(v[4], 0, 80) : 0;
+                if (!w->wait) w->wait = 4 * 60;
+                if (k + 1 > ma.weapons) ma.weapons = k + 1;
+            }
+        }
         else if (!SDL_strncasecmp(key, "mover", 5) && key[5] >= '1' && key[5] <= '9') {
             char *end;
             int k = (int)strtol(key + 5, &end, 10) - 1, v[3 * MOD_ARENA_MOVER_POINTS], n;
@@ -501,6 +523,11 @@ int mod_arena_spinners(const MaSpinner **out)
 {
     *out = ma.spinner;
     return ma.spinners && mod_arena_on() ? ma.spinners : 0;
+}
+int mod_arena_weapons(const MaWeapon **out)
+{
+    *out = ma.weapon;
+    return ma.weapons && mod_arena_on() ? ma.weapons : 0;
 }
 int mod_arena_cranes(const MaCrane **out)
 {

@@ -232,6 +232,11 @@ void feat_WeaponHit(CPU *c) /* sub_800DC65C(hit, kind, sub, amount, dir, shooter
         break;
     }
     if (hit >= 6000) ped_hitter = shooter;
+    static int hit_log = -1; /* (tests: TM2PC_HIT_LOG, every hit on the arena with its kind) */
+    if (hit_log < 0) hit_log = getenv("TM2PC_HIT_LOG") != NULL;
+    if (hit_log && hit == 8) fprintf(stderr, "weapon hit: the arena, kind %d sub %d, by object %d, VBlank %llu\n", (int16_t)c->r[5], (int16_t)c->r[6], shooter, (unsigned long long)M.vblanks);
+    if (hit == 8 && (int16_t)c->r[5] >= 4170 && (int16_t)c->r[5] < 4170 + MOD_ARENA_WEAPONS) /* a map weapon's hit boxes */
+        map_weapons_hit((int16_t)c->r[5], shooter);
     F_800DC65C_orig(c);
     cur_attack = saved;
     cur_rear = saved_rear;
@@ -965,6 +970,11 @@ void feats_frame(void)
         if (turbo >= 999) turbo_armed[i] = 1;
         else if (turbo <= 0 && turbo_armed[i]) { turbo_armed[i] = 0; feat_set(i, FEAT_TURBO_EMPTIED); }
     }
+}
+
+void feat_set_igniter(int victim_key, int attacker_slot) /* mods/map_weapons.c: a car it set burning (keys: cars.h's) */
+{
+    if (victim_key >= 0 && victim_key < KEYS && attacker_slot >= 0) igniter[victim_key] = attacker_slot + 1;
 }
 
 /* ---- burning: its drain credited to whoever set the car on fire ----

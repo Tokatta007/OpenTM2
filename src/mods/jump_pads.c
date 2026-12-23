@@ -41,6 +41,14 @@ static struct {
 
 void jump_pads_keep(void) { killcam_keep(fly, sizeof fly); } /* (rollback, replays, the kill cam) */
 void jump_pads_round(void) { memset(fly, 0, sizeof fly); }
+enum { THROWN = 0xFF }; /* (a flight's pad: none, a throw: map_weapons.c's, as a push pad's) */
+void jump_pads_throw(int key, int px, int py, int vz) /* units a second */
+{
+    if (key < 0 || key >= CARS_HUMANS_MAX + CARS_MAX) return;
+    memset(&fly[key], 0, sizeof fly[key]);
+    fly[key].state = F_AIR, fly[key].pad = THROWN, fly[key].z0 = -1; /* (its height at its next tick) */
+    fly[key].px = px * 256 / 60, fly[key].py = py * 256 / 60, fly[key].vz = vz * 256 / 60;
+}
 void jump_pads_cancel(int key) /* (a crane took the car: crane.c) */
 {
     if (key >= 0 && key < CARS_HUMANS_MAX + CARS_MAX) memset(&fly[key], 0, sizeof fly[key]);
@@ -91,7 +99,7 @@ void jump_pads_tick(uint32_t rec, int human, int key)
     if (key < 0 || key >= CARS_HUMANS_MAX + CARS_MAX) return;
     const MaJump *pads;
     int n = mod_arena_jumps(&pads);
-    if (!n) return;
+    if (!n && fly[key].pad != THROWN) return;
     CPU *c = &M.cpu;
     const uint32_t wheels = rec + (human ? 0x5A4u : 0x5E4u) + 0x18u, pos = rec + (human ? 0x6FCu : 0x73Cu);
     if (mem_r8(c, rec + (human ? 0x9Cu : 0x6Cu))) { fly[key].state = F_NONE; return; } /* (a wreck: the game's own) */
@@ -110,7 +118,7 @@ void jump_pads_tick(uint32_t rec, int human, int key)
     }
     if (fly[key].state == F_AIR && fly[key].t >= 3 * ticks && !air) { /* landed */
         if (debug()) fprintf(stderr, "jump pad: car %d down at %d, %d, %d after %d ticks\n", key, x, y, (int32_t)mem_r32(c, pos + 8), fly[key].t);
-        fly[key].state = pads[fly[key].pad < n ? fly[key].pad : 0].push ? F_SLIDE : F_NONE;
+        fly[key].state = fly[key].pad == THROWN || pads[fly[key].pad < n ? fly[key].pad : 0].push ? F_SLIDE : F_NONE;
         if (!human && !mem_r8(c, rec + 0x83u)) guest_call(GA(0x800E9578u), rec, 0, 0, 0); /* aiReplanRoute: on from the route point nearest to here */
     }
     if (fly[key].state != F_AIR && air < 4) { /* onto a pad? */
@@ -158,8 +166,24 @@ void jump_pads_tick(uint32_t rec, int human, int key)
         }
     }
     if (fly[key].state == F_NONE) return;
-    if (fly[key].pad >= n) { fly[key].state = F_NONE; return; }
-    const MaJump *p = &pads[fly[key].pad];
+    if (fly[key].pad >= n && fly[key].pad != THROWN) { fly[key].state = F_NONE; return; }
+    static const MaJump thrown = {.push = 1};
+    const MaJump *p = fly[key].pad == THROWN ? &thrown : &pads[fly[key].pad];
+    if (fly[key].state == F_AIR && fly[key].z0 == -1 && fly[key].pad == THROWN) { /* a throw's start: off the ground here */
+        int32_t z = 0;
+        for (int i = 0; i < 4; i++) z += (int32_t)mem_r32(c, WHEEL(i) + W_Z);
+        fly[key].z0 = z / 4;
+        for (int i = 0; i < 4; i++) {
+            uint32_t w = WHEEL(i);
+            if (!mem_r8(c, w + W_ON)) {
+                mem_w16(c, w + W_LEVEL, (uint16_t)(mem_r32(c, w + W_Z) + 1));
+                mem_w16(c, w + W_NEXT, mem_r16(c, w + W_SURFACE));
+            }
+            mem_w8(c, w + W_ON, 1);
+            mem_w8(c, w + W_AIR, 1);
+        }
+        if (debug()) fprintf(stderr, "jump pad: car %d thrown from %d, %d, %d\n", key, x, y, fly[key].z0);
+    }
 
     if (fly[key].state == F_SPEED) {
         const uint32_t contact = rec + (human ? 0x234u : 0xD8u);

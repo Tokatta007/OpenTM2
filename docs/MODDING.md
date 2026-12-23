@@ -684,6 +684,28 @@ death1_break = -15840, -515, 710              ; optional: armed only once a brea
 - Computer cars don't know about them: keep the route points out of the box, or close the section over it with an
   `eventN = break, x, y, z` line and `eventN_close` (or `_links`) so they stop driving there once it's armed.
 
+**Map weapons** (since v1.1.32; the arena's own weapon, as TM2's lightning is: TM3's Tokyo radar dish): set off by the
+players, each arena its own kind.
+
+```
+weapon1 = radar, -15840, -515, 120, 6000, 30  ; kind, x, y, z of the point it turns about, its range, the most it tips (degrees, optional)
+weapon1_wait = 4                              ; optional: seconds before it can fire again (default 4)
+weapon1_beam = 0, 120, 380                    ; optional: where its beam starts, from x, y, z, the model at rest
+```
+
+- The model is a transform node (type 5) of `arena.dmd` with the id 4170 for weapon 1, 4171 for weapon 2, and so on
+  (up to 8). Model it at rest facing +y; it turns from there about the up line through the point, and tips up or down
+  toward its car by up to the tilt (0 or none: it only turns).
+- Its hit boxes go under the node with no id of their own (0): the hit test gives each box its node's id, and a shot
+  that hits one (a bullet, a missile, any shot that stops on the arena) sets it off. A box with its own id keeps it,
+  and isn't the weapon's. `TM2PC_HIT_LOG=1` logs each hit on the arena with its id.
+- It can't be destroyed.
+- **radar:** it turns to face the nearest car within its range and follows it as it drives (until it's a quarter
+  farther than the range). Set off, it fires a pink laser at that car: 30 damage, the car catches fire, and it's thrown
+  about 950 up and 4,000 away from the dish. The car that shot the dish gets the damage, the kill, and the burning's; a
+  teammate is spared when friendly fire is off. With no car in range it doesn't fire.
+- Every machine online turns and fires them the same.
+
 **Hazards:** the original arenas' own events (LA's quakes, Moscow's collapse) are code; a mod arena gets the set pieces above and the
 generic ones (breakables, pedestrians, teleporters if the game's warps can be set as data: to be checked).
 
