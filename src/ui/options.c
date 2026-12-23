@@ -7972,7 +7972,13 @@ static void draw_level(const View *v, int x, int cy, int size, int level, int ma
     int cap_top, cap_h;
     text_caps(size, &cap_top, &cap_h);
     int h = cap_h, w = S(v, LEVEL_W), top = cy - h / 2, t = S(v, 1) > 1 ? S(v, 1) : 1;
-    int gap = S(v, 3), cell = (w - 2 * t - gap * (max + 1)) / max;
+    int gap = S(v, 3), cell;
+    if (h < S(v, 14)) { /* (a small row's: the gaps by its height, so the segments stay as thick as the big rows' look; a little
+                          * taller than the letters, as the big bar looks beside its own) */
+        h = h * 6 / 5, top = cy - h / 2;
+        gap = h / 6 > 1 ? h / 6 : 1;
+    }
+    cell = (w - 2 * t - gap * (max + 1)) / max;
     draw_fill(v->c, x, top, w, h, frame, 255);
     draw_fill(v->c, x + t, top + t, w - 2 * t, h - 2 * t, (const uint8_t[3]){0, 0, 0}, 255);
     for (int i = 0; i < max; i++)
