@@ -649,6 +649,19 @@ event1_show = 4110
 What has fallen stays down until the arena is loaded again, as in Paris. Older versions of the game leave these lines
 alone.
 
+**Spinners** (since v1.1.32; TM3's fans, propellers, and disco balls): a model that turns all match.
+
+```
+spinner1 = -15840, -515, 120, 0, 0, 1, 790    ; x, y, z of the point it turns about, its axis (x, y, z), degrees a second
+```
+
+- The model is a transform node (type 5) of `arena.dmd` with the id 4150 for spinner 1, 4151 for spinner 2, and so on
+  (up to 16). Model it at rest; it turns from there about the line through the point along the axis (0, 0, 1 is
+  straight up). A minus speed turns the other way.
+- Its hit boxes turn with it, but it hurts nobody: put a death spot round a fan in a pit to make falling in deadly.
+- From a TM3 turn each frame (4096 a turn, 30 frames a second): degrees a second = turn × 30 × 360 ÷ 4096 (Tokyo's fan,
+  300: 791).
+
 **Death spots** (since v1.1.32; TM3's Tokyo pit, the level editor's request): a box where a car is destroyed at once.
 
 ```

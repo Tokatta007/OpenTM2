@@ -231,6 +231,7 @@ add_executable(tm2pc
     src/mods/jump_pads.c
     src/mods/teleporters.c
     src/mods/crane.c
+    src/mods/spinners.c
     src/mods/conveyors.c
     src/mods/anims.c
     src/mods/mod_arena.c

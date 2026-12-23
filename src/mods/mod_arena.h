@@ -81,6 +81,16 @@ void movers_node(int k, uint32_t node, const int32_t place[3], int fine);
  * craneN_magnet = pull, damage, hold: how near a car's middle must be (default 160), what a dropped car takes when it
  * lands (default 20), the most seconds it holds one (default 8). Models: arena.dmd's nodes 4140 + 2 (N - 1) (the jib)
  * and 4141 + 2 (N - 1) (the magnet) */
+/* spinnerN = x, y, z, axis x, axis y, axis z, degrees a second: a model (arena.dmd's transform node 4150 + N - 1) turning
+ * about the point (x, y, z) and the axis the whole match (spinners.c); a fan, a propeller, a disco ball */
+#define MOD_ARENA_SPINNERS 16
+typedef struct { int at[3], axis[3], speed; } MaSpinner;
+int mod_arena_spinners(const MaSpinner **out); /* how many (the highest N with a line), 0 none */
+void spinners_node(int k, uint32_t node, const int32_t place[3], int fine);
+void spinners_step(void);
+void spinners_reset(void);
+void spinners_keep(void);
+void spinners_forget(void);
 #define MOD_ARENA_CRANES 4
 typedef struct { int at[3], height, reach[2], heading, spot[4], pull, damage, hold, magnet; } MaCrane;
 int mod_arena_cranes(const MaCrane **out); /* how many (the highest N with a line), 0 none */

@@ -84,6 +84,8 @@ static struct {
     int movers;                        /* moverN (MaMover): the highest N */
     int mover_roofs;                   /* the movers' roof surfaces after the file's (0: no room) */
     MaMover mover[MOD_ARENA_MOVERS];
+    int spinners;                      /* spinnerN (MaSpinner): the highest N */
+    MaSpinner spinner[MOD_ARENA_SPINNERS];
     int cranes;                        /* craneN (MaCrane): the highest N */
     MaCrane crane[MOD_ARENA_CRANES];
     int belts;                         /* beltN (MaBelt) */
@@ -290,6 +292,15 @@ static int read_ini(const char *path)
                 if (k + 1 > ma.loops) ma.loops = k + 1;
             }
         }
+        else if (!SDL_strncasecmp(key, "spinner", 7) && key[7] >= '1' && key[7] <= '9') {
+            int k = atoi(key + 7) - 1, v[7];
+            if (k < 0 || k >= MOD_ARENA_SPINNERS || key[7 + strspn(key + 7, "0123456789")] || numbers(val, v, 7) != 7) continue;
+            if (!v[3] && !v[4] && !v[5]) continue; /* (no axis) */
+            MaSpinner *sn = &ma.spinner[k];
+            for (int i = 0; i < 3; i++) sn->at[i] = within(v[i], -60000, 60000), sn->axis[i] = within(v[3 + i], -60000, 60000);
+            sn->speed = within(v[6], -100000, 100000);
+            if (k + 1 > ma.spinners) ma.spinners = k + 1;
+        }
         else if (!SDL_strncasecmp(key, "mover", 5) && key[5] >= '1' && key[5] <= '9') {
             char *end;
             int k = (int)strtol(key + 5, &end, 10) - 1, v[3 * MOD_ARENA_MOVER_POINTS], n;
@@ -485,6 +496,11 @@ int mod_arena_movers(const MaMover **out)
 {
     *out = ma.mover;
     return ma.movers && mod_arena_on() ? ma.movers : 0;
+}
+int mod_arena_spinners(const MaSpinner **out)
+{
+    *out = ma.spinner;
+    return ma.spinners && mod_arena_on() ? ma.spinners : 0;
 }
 int mod_arena_cranes(const MaCrane **out)
 {

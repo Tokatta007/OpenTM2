@@ -31,7 +31,7 @@ static struct {
     struct { uint8_t state; int32_t t; } ev[MOD_ARENA_EVENTS]; /* 0 waiting, 1 under way, 2 over */
     int32_t clock;                       /* ticks of battle since the arena's loading */
 } sp;
-void set_pieces_keep(void) { killcam_keep(&sp, sizeof sp); movers_keep(); crane_keep(); death_spots_keep(); }
+void set_pieces_keep(void) { killcam_keep(&sp, sizeof sp); movers_keep(); crane_keep(); death_spots_keep(); spinners_keep(); }
 
 static int debug(void)
 {
@@ -83,7 +83,7 @@ static void part_put(int k, const int16_t r[9], const int32_t at[3])
     for (uint32_t i = 0; i < 9; i++) mem_w16(&M.cpu, sp.part[k] + 4 + 2 * i, (uint16_t)r[i]);
     for (uint32_t i = 0; i < 3; i++) mem_w32(&M.cpu, sp.part[k] + 0x18 + 4 * i, (uint32_t)at[i]);
 }
-void set_pieces_forget(void) { memset(&sp, 0, sizeof sp); movers_forget(); crane_forget(); } /* arena.dmd is read anew: its nodes come after */
+void set_pieces_forget(void) { memset(&sp, 0, sizeof sp); movers_forget(); crane_forget(); spinners_forget(); } /* arena.dmd is read anew: its nodes come after */
 void set_pieces_reset(void)                                  /* the arena's ground and routes are read anew */
 {
     for (int k = 0; k < PARTS; k++) part_put(k, sp.r[k], sp.at[k]);
@@ -92,6 +92,7 @@ void set_pieces_reset(void)                                  /* the arena's grou
     sp.clock = 0;
     movers_reset(); /* (movers.c) */
     death_spots_reset(); /* (mod_arena.c) */
+    spinners_reset(); /* (spinners.c) */
     crane_round(); /* (crane.c) */
 }
 /* worldLoadObject(id, node, place, parent): the arena's nodes with ids */
@@ -105,6 +106,13 @@ void ma_WorldLoadObject(CPU *c)
         int32_t place[3];
         for (uint32_t i = 0; i < 3; i++) place[i] = (int32_t)mem_r32(&M.cpu, c->r[6] + 4 * i);
         movers_node(id - 4120, node, place, part_fine(node));
+        return;
+    }
+    if (id >= 4150 && id < 4150 + MOD_ARENA_SPINNERS && mod_arena_on()) { /* a spinner's model (spinners.c) */
+        if (mem_r8(&M.cpu, node) != 5) { fprintf(stderr, "mod arena: spinner %d is a node of type %d, not 5\n", id - 4149, mem_r8(&M.cpu, node)); return; }
+        int32_t place[3];
+        for (uint32_t i = 0; i < 3; i++) place[i] = (int32_t)mem_r32(&M.cpu, c->r[6] + 4 * i);
+        spinners_node(id - 4150, node, place, part_fine(node));
         return;
     }
     if (id >= 4140 && id < 4140 + 2 * MOD_ARENA_CRANES && mod_arena_on()) { /* a crane's jib or magnet (crane.c) */
@@ -273,6 +281,7 @@ void set_pieces_step(void) /* each step of a battle */
 {
     movers_step(); /* (movers.c) */
     crane_step(); /* (crane.c) */
+    spinners_step(); /* (spinners.c) */
     const MaEvent *e;
     int n = mod_arena_events(&e);
     if (!n) return;
