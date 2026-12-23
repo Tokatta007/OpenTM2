@@ -378,7 +378,8 @@ static int poly_trace;
 #define PTRACE(...) do { if (poly_trace) { unsigned long long rt_vblanks_now(void); \
     fprintf(stderr, "poly trace: v%llu slot %d ", rt_vblanks_now(), gpu_ot_slot); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } } while (0)
 
-/* try: with the depth test only (1 drawn; 0 nothing done, the caller goes on as before) */
+/* try: with the depth test only (1 drawn; 0 nothing done, the caller goes on as before); 2: whole with its precise corners,
+ * with or without the depth test (the sky) */
 static int send_polygon(const uint32_t *w, int n, const int *vtx, int nv, const uint32_t *addr, int try)
 {
     PTRACE("send try %d precise %d", try, gte_precise_on);
@@ -451,7 +452,7 @@ static int send_polygon(const uint32_t *w, int n, const int *vtx, int nv, const 
     if (ok && depth_active() && gpu_ot_slot >= 0 && gpu_ot_slot < 4090) /* (4090..4095: the sky and backdrops, drawn first) */
         depth = (w[0] >> 24) & 2 ? 2 : 1; /* a see-through polygon is tested, not written */
     PTRACE("depth %d (active %d)", depth, depth_active());
-    if (try && !depth) return 0;
+    if (try == 1 && !depth) return 0;
     float push = 0; /* (w units: the depth test's extra distance, the order table's bias) */
     static int old_bias = -1; /* (tests: TM2PC_OLD_BIAS=1, no bias push) */
     if (old_bias < 0) old_bias = getenv("TM2PC_OLD_BIAS") != NULL;
@@ -604,6 +605,15 @@ static void polygon(const uint32_t *w, int n)
     }
     /* with the depth test, a polygon with precise depth is drawn whole (no size limit: clipped by the graphics card) */
     if (depth_active() && send_polygon(w, n, vtx, nv, cmd_addr, 1)) return;
+    /* the sky's dome (slots 4090..4095, no depth test) whole too, with its precise corners (wobble none: their depths, a
+     * corner behind the eye clipped by the graphics card). Its polygons reach round behind the camera: their corners there
+     * pinned at the GTE's -1024 made one half too big, and the PS1 dropped it. Off a 4:3 screen, but a wide view's top
+     * left corner saw the background's flat color through the gap at some headings (Skully's brown in Holland's sky,
+     * 2026-12-22). Tests: TM2PC_OLD_SKY=1, the size limit as before */
+    static int old_sky = -1;
+    if (old_sky < 0) old_sky = getenv("TM2PC_OLD_SKY") != NULL;
+    if (!old_sky && gpu_ot_world && gpu_ot_slot >= 4090 && gpu_ot_slot < 4096 && gte_precise_on >= 2 &&
+        send_polygon(w, n, vtx, nv, cmd_addr, 2)) return;
     PTRACE("not drawn whole (depth active %d): the size-limit path", depth_active());
     int gte_precise_stored(uint32_t addr, uint32_t *word, float out[3]);
     static int drop_log = -1; /* tests: TM2PC_DROP_LOG=1, each polygon of a view's 3D the size limit cuts (whole or half) */
