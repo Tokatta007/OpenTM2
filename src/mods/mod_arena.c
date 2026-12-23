@@ -57,6 +57,7 @@ static struct {
     int warps, warp[3][7];
     int fall_limit, fall_death, has_fall_limit, has_fall_death;
     int deaths, death[MA_DEATHS][6];   /* deathN = x, y, z, half x, half y, half z: a car whose middle comes in is destroyed */
+    int floors, floor_[MA_FLOORS][5];  /* floorN = x, y, z, half x, half y: a breakable lying flat (set_pieces.c) */
     int death_break[MA_DEATHS][3], has_death_break[MA_DEATHS]; /* deathN_break = x, y, z: armed once a breakable within 400
                                        * of there is destroyed (none: from the start) */
     int heal, heal_x, heal_z;          /* health_spot = x, z (heal 1), none without it (2) */
@@ -230,6 +231,13 @@ static int read_ini(const char *path)
                 if (k + 1 > ma.deaths) ma.deaths = k + 1;
             } else if (!SDL_strcasecmp(rest, "_break") && numbers(val, v, 3) == 3)
                 memcpy(ma.death_break[k], v, sizeof ma.death_break[k]), ma.has_death_break[k] = 1;
+        }
+        else if (!SDL_strncasecmp(key, "floor", 5) && key[5] >= '1' && key[5] <= '9') {
+            char *end;
+            int k = (int)strtol(key + 5, &end, 10) - 1, v[5];
+            if (k < 0 || k >= MA_FLOORS || *end || numbers(val, v, 5) != 5 || v[3] <= 0 || v[4] <= 0) continue;
+            memcpy(ma.floor_[k], v, sizeof ma.floor_[k]);
+            if (k + 1 > ma.floors) ma.floors = k + 1;
         }
         else if (!SDL_strcasecmp(key, "health_spot")) { int xz[2]; if (numbers(val, xz, 2) == 2) ma.heal = 1, ma.heal_x = xz[0], ma.heal_z = xz[1]; }
         else if (!SDL_strncasecmp(key, "person", 6)) {
@@ -874,6 +882,7 @@ void death_spots_break(const int32_t at[3]) /* a breakable destroyed there */
         }
 }
 int mod_arena_deaths(void) { return mod_arena_on() ? ma.deaths : 0; }
+int mod_arena_floors(const int (**out)[5]) { *out = ma.floor_; return mod_arena_on() ? ma.floors : 0; }
 static void death_spots_check(uint32_t car, int human)
 {
     const uint32_t pos = car + (human ? 0x6FCu : 0x73Cu), hp = car + (human ? 0x1F0u : 0x5A0u);

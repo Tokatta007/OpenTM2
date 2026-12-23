@@ -138,6 +138,11 @@ void death_spots_keep(void);
 void death_spots_reset(void);
 void death_spots_break(const int32_t at[3]);
 int mod_arena_deaths(void);
+/* floorN = x, y, z, half x, half y: a breakable lying flat in the road (TM3's Tokyo grate): the one within 400 of x, y, z
+ * (its top's middle) is hurt by every shot that lands on the arena within the area, up to 300 above it (set_pieces.c) */
+enum { MA_FLOORS = 8 };
+int mod_arena_floors(const int (**out)[5]);
+void set_pieces_floor_hit(const int32_t at[3], int amount);
 void set_pieces_forget(void);
 void set_pieces_reset(void);
 enum { MOD_ARENA_SURFACES = 512 };      /* ground surfaces a mod arena may have (decomp request 140; the game's 225) */

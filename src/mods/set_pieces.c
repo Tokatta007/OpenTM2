@@ -183,6 +183,40 @@ void ma_TargetDamage(CPU *c)
     if (found && r2) started_at(MA_EVENT_BREAK, at), death_spots_break(at); /* (and a death spot under it armed) */
     c->r[2] = r2;
 }
+/* A breakable lying flat (arena.ini floorN): a shot that lands on the arena over its area hurts it, as a hit on it would
+ * (weaponApplyHit, profile/feat_hooks.c: the shot's place) */
+void set_pieces_floor_hit(const int32_t at[3], int amount)
+{
+    const int (*f)[5];
+    int n = mod_arena_floors(&f);
+    if (!n || amount <= 0) return;
+    static uint32_t pool = 1;
+    if (pool == 1 && !(pool = port_sym("targetPool"))) pool = GA(0x801909D0u);
+    for (int k = 0; k < n; k++) {
+        if (f[k][3] <= 0 || abs(at[0] - f[k][0]) > f[k][3] || abs(at[1] - f[k][1]) > f[k][4] || at[2] < f[k][2] - 60 || at[2] > f[k][2] + 300) continue;
+        for (uint32_t r = pool; r < pool + 50 * 20; r += 20) {
+            if ((int16_t)mem_r16(&M.cpu, r + 4) <= 0) continue;
+            int near_ = 1;
+            for (uint32_t i = 0; i < 3; i++) if (abs((int32_t)mem_r32(&M.cpu, r + 8 + 4 * i) - f[k][i]) > 400) near_ = 0;
+            if (!near_) continue;
+            if (debug()) fprintf(stderr, "set piece: floor %d hit at %d, %d, %d for %d (its health %d)\n", k + 1, at[0], at[1], at[2], amount, (int16_t)mem_r16(&M.cpu, r + 4));
+            uint32_t done = guest_call(GA(0x80125118u), mem_r16(&M.cpu, r), mem_r16(&M.cpu, r + 2), (uint32_t)amount, 0); /* targetDamage (ma_TargetDamage) */
+            if (done && (int16_t)mem_r16(&M.cpu, r + 4) <= 0) { /* broken: what waits for it (as ma_TargetDamage; each once) */
+                int32_t place[3];
+                for (uint32_t i = 0; i < 3; i++) place[i] = (int32_t)mem_r32(&M.cpu, r + 8 + 4 * i);
+                started_at(MA_EVENT_BREAK, place), death_spots_break(place);
+                if (debug()) fprintf(stderr, "set piece: floor %d broken, VBlank %llu\n", k + 1, (unsigned long long)M.vblanks);
+            }
+            break;
+        }
+        static int listed;
+        if (debug() && !listed++) /* (tests: once, where the breakables are) */
+            for (uint32_t r = pool; r < pool + 50 * 20; r += 20)
+                if ((int16_t)mem_r16(&M.cpu, r + 4) > 0)
+                    fprintf(stderr, "set piece: floor %d: a breakable at %d, %d, %d (health %d)\n", k + 1, (int32_t)mem_r32(&M.cpu, r + 8),
+                            (int32_t)mem_r32(&M.cpu, r + 12), (int32_t)mem_r32(&M.cpu, r + 16), (int16_t)mem_r16(&M.cpu, r + 4));
+    }
+}
 /* eiffelTowerBombCheck(place): a remote bomb's explosion. The game asks it on Paris only: gameGetLevel answers Paris for
  * the two functions with those explosions (weaponDropWrite, weaponDropCheckHit; mod_arena.c) */
 void F_800D6698_orig(CPU *c);

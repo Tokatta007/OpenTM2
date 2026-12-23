@@ -684,6 +684,18 @@ death1_break = -15840, -515, 710              ; optional: armed only once a brea
 - Computer cars don't know about them: keep the route points out of the box, or close the section over it with an
   `eventN = break, x, y, z` line and `eventN_close` (or `_links`) so they stop driving there once it's armed.
 
+**Breakables lying flat** (since v1.1.32; TM3's Tokyo grate over its fan pit): a breakable in the road that shots fly
+over is still broken by what lands on it.
+
+```
+floor1 = -15840, -515, 710, 360, 360      ; x, y, z of its top's middle (the road there), how far it reaches each way (x, y)
+```
+
+- The breakable within 400 of x, y, z takes every shot that stops on the arena inside the area, from 60 under the top to
+  300 over it: bullets hitting the road, a missile or napalm landing, as much as a hit on it would. Once broken, the
+  death spots and events waiting for it (`deathN_break`, `eventN = break`) start as for any breakable.
+- Up to 8 (`floor1` to `floor8`).
+
 **Map weapons** (since v1.1.32; the arena's own weapon, as TM2's lightning is: TM3's Tokyo radar dish): set off by the
 players, each arena its own kind.
 

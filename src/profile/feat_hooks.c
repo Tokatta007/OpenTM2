@@ -237,6 +237,16 @@ void feat_WeaponHit(CPU *c) /* sub_800DC65C(hit, kind, sub, amount, dir, shooter
     if (hit_log && hit == 8) fprintf(stderr, "weapon hit: the arena, kind %d sub %d, by object %d, VBlank %llu\n", (int16_t)c->r[5], (int16_t)c->r[6], shooter, (unsigned long long)M.vblanks);
     if (hit == 8 && (int16_t)c->r[5] >= 4170 && (int16_t)c->r[5] < 4170 + MOD_ARENA_WEAPONS) /* a map weapon's hit boxes */
         map_weapons_hit((int16_t)c->r[5], shooter);
+    if (hit == 8 && cur_attack != A_NONE) { /* a shot on the arena: where (a projectile's object, a bullet's record), for a
+                                             * breakable lying flat there (mods/set_pieces.c) */
+        uint32_t at = 0;
+        if (proj) at = mem_r32(&M.cpu, proj + 0x34) + 0xA8;
+        else if (cur_attack == A_MG) at = mem_r32(&M.cpu, c->r[29] + 16) - 0x18; /* (bulletsMove: its direction is the record's +0x18) */
+        if (at >= 0x80000000u && at < 0x80800000u) {
+            int32_t p[3] = {r32s(at), r32s(at + 4), r32s(at + 8)};
+            set_pieces_floor_hit(p, (int)c->r[7]);
+        }
+    }
     F_800DC65C_orig(c);
     cur_attack = saved;
     cur_rear = saved_rear;
