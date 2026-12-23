@@ -216,7 +216,16 @@ static uint64_t rw_frame;            /* rewinding: the frame about to run */
 static Snap rw_snaps[RW_SNAPS], rw_now;
 static uint64_t rw_last_gv, rw_target, rw_frame_gv[REC]; /* per frame: the gameplay clock at its start */
 /* the shots: three of them picked for each kill cam */
-enum { SHOT_ORBIT, SHOT_AERIAL, SHOT_CHASE, SHOT_FLIGHT, SHOT_LOW, SHOT_COUNT, SHOT_CIRCLE = SHOT_COUNT /* (spectating only) */ };
+enum { SHOT_ORBIT, SHOT_AERIAL, SHOT_CHASE, SHOT_FLIGHT, SHOT_LOW, SHOT_COUNT, SHOT_CIRCLE = SHOT_COUNT /* (spectating only) */,
+       SHOT_SIDE_FRONT, SHOT_SIDE_BACK, SHOT_SPECT_END };
+/* Spectating's two shots locked to the car, as Twisted Metal (2012)'s trailers (the user's, 2026-12-23): low by the
+ * driver's side, from in front looking back along it (SIDE_FRONT) or from behind looking forward (SIDE_BACK), turning
+ * with the car. Numbers (tests: TM2PC_SIDE_SHOT=ahead,out,up,look_ahead,look_out,look_up in their place):
+ *   ahead       the eye this far ahead of the car's middle (behind for SIDE_BACK), out to the driver's side, up
+ *   look_ahead  the point looked at: this far behind the middle (ahead for SIDE_BACK), out and up */
+/* (the user's 2026-12-23: closer, the car more centered, as low as the ground allows) */
+static double side_ahead = 175, side_out = 70, side_up = 5, side_look_ahead = 35, side_look_out = 15, side_look_up = 25;
+static double side_heading; /* (radians: the car's heading, eased; set by the caller each frame) */
 /* Spectating's circling shot, as Twisted Metal 3's car select (the level editor's request, 2026-12-23): the car from high
  * and steep, starting three quarters from its front and going round it (a turn in 8 s). Its numbers, to tune until it
  * matches (tests: TM2PC_CIRCLE=distance,pitch,seconds,start[,look_up] in their place, no rebuild):
@@ -911,9 +920,9 @@ int killcam_camera(int view)
         int vp_cinema_held(int view); /* vplus/fixes.c: the view held (its shot kept) */
         if (*shotp < 0 || (now >= *atp + 240 && !vp_cinema_held(view)) || wo != was_v[view]) {
             int s;
-            static int force = -2; /* tests: TM2PC_SPECT_SHOT=n, always that shot (5 the circling one) */
+            static int force = -2; /* tests: TM2PC_SPECT_SHOT=n, always that shot (5 the circling one, 6 and 7 the side ones) */
             if (force == -2) force = getenv("TM2PC_SPECT_SHOT") ? atoi(getenv("TM2PC_SPECT_SHOT")) : -1;
-            do s = force >= 0 ? force : (int)SDL_rand(SHOT_COUNT + 1); while (force < 0 && s == *shotp);
+            do s = force >= 0 ? force : (int)SDL_rand(SHOT_SPECT_END); while (force < 0 && s == *shotp);
             *shotp = s;
             *atp = now;
             was_v[view] = wo;
@@ -933,6 +942,20 @@ int killcam_camera(int view)
             base_at[view] = shot_at;
         }
         circle_base = base_v[view];
+        { /* the side shots' heading: the car's, eased a little (its steps' turns smoothed between them) */
+            static double hd_v[4];
+            static uint64_t hd_at[4];
+            int vp_cinema_heading(int view);
+            int hd = vp_cinema_heading(view);
+            double want = hd < 0 ? hd_v[view] : hd * 2 * M_PI / 4096, d = remainder(want - hd_v[view], 2 * M_PI);
+            hd_v[view] = now - hd_at[view] > 2 ? want : hd_v[view] + d * 0.3; /* (after a gap: at once) */
+            hd_at[view] = now;
+            side_heading = hd_v[view];
+            static int side_tuned;
+            if (!side_tuned && getenv("TM2PC_SIDE_SHOT"))
+                sscanf(getenv("TM2PC_SIDE_SHOT"), "%lf,%lf,%lf,%lf,%lf,%lf", &side_ahead, &side_out, &side_up, &side_look_ahead, &side_look_out, &side_look_up);
+            side_tuned = 1;
+        }
         for (int i = 0; i < 3; i++) {
             v[i] = (int32_t)mem_r32(&M.cpu, wo + 0xA8 + 4u * (uint32_t)i);
             k[i] = oo ? (int32_t)mem_r32(&M.cpu, oo + 0xA8 + 4u * (uint32_t)i) : v[i];
@@ -1127,6 +1150,16 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
         look[2] = v[2] + circle_look_up;
         break;
     }
+    case SHOT_SIDE_FRONT:
+    case SHOT_SIDE_BACK: { /* spectating: low by the driver's side, locked to the car (numbers above) */
+        double way = shot == SHOT_SIDE_FRONT ? 1 : -1, fx = sin(side_heading), fy = cos(side_heading);
+        double lx = -fy, ly = fx; /* (the driver's side: the car's left) */
+        e[0] = v[0] + fx * side_ahead * way + lx * side_out; e[1] = v[1] + fy * side_ahead * way + ly * side_out;
+        e[2] = v[2] + side_up;
+        look[0] = v[0] - fx * side_look_ahead * way + lx * side_look_out; look[1] = v[1] - fy * side_look_ahead * way + ly * side_look_out;
+        look[2] = v[2] + side_look_up;
+        break;
+    }
     case SHOT_FLIGHT: { /* the shot's path: from behind the killer along the line to the victim, there at the kill; then by it */
         double w = u < 0.15 ? 0 : u > 1 ? 1 : (u - 0.15) / 0.85;
         w = w * w * (3 - 2 * w);
@@ -1145,7 +1178,7 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
         for (int i = 0; i < 3; i++) look[i] = T[i] + (i == 2 ? 30 : 0);
     /* the close shots 12% farther from what they look at (the user's 2026-11-03: "a bit too close", 10-15%); the aerial
      * one is far already */
-    if (shot != SHOT_AERIAL && shot != SHOT_CIRCLE)
+    if (shot != SHOT_AERIAL && shot != SHOT_CIRCLE && shot != SHOT_SIDE_FRONT && shot != SHOT_SIDE_BACK)
         for (int i = 0; i < 3; i++) e[i] = look[i] + (e[i] - look[i]) * 1.12;
     /* in the arena: over a floor near the victim's (not over a drop or outside the map: nearer then), above it; the pull
      * and the lift eased over a few frames, not jumped: over lava's and paths' edges the floor test flipped from frame
@@ -1154,7 +1187,8 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
     for (int tries = 0; tries < 4; tries++) {
         double x = look[0] + (p0[0] - look[0]) * pull, y = look[1] + (p0[1] - look[1]) * pull;
         double g = ground_at(x, y, e[2] + 400);
-        if (g > v[2] - 250) { if (e[2] < g + 70) lift = g + 70 - e[2]; break; } /* (lower: the view's bottom in the ground) */
+        const double clear = shot == SHOT_SIDE_FRONT || shot == SHOT_SIDE_BACK ? 22 : 70; /* (the side shots low by the ground) */
+        if (g > v[2] - 250) { if (e[2] < g + clear) lift = g + clear - e[2]; break; } /* (lower: the view's bottom in the ground) */
         pull *= 0.5;
     }
     static double pull_s = 1, lift_s = 0;
@@ -1204,7 +1238,7 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
     for (int i = 0; i < 3; i++) mem_w32(&M.cpu, cam + 0xA8 + 4u * (uint32_t)i, (uint32_t)(int32_t)e[i]);
     static int clog = -1; /* tests: TM2PC_CIRCLE_LOG=1, each second the shot's eye, the car, and the pull (circling shot) */
     if (clog < 0) clog = getenv("TM2PC_CIRCLE_LOG") != NULL;
-    if (clog && shot == SHOT_CIRCLE && M.vblanks % 30 == 0)
-        fprintf(stderr, "circle %llu: car %.0f %.0f %.0f eye %.0f %.0f %.0f pull %.2f lift %.0f wall %.2f\n", (unsigned long long)M.vblanks,
-                v[0], v[1], v[2], e[0], e[1], e[2], pull_s, lift_s, wall_s);
+    if (clog && shot >= SHOT_CIRCLE && M.vblanks % 30 == 0)
+        fprintf(stderr, "circle %llu: car %.0f %.0f %.0f eye %.0f %.0f %.0f pull %.2f lift %.0f wall %.2f heading %.2f %.2f\n", (unsigned long long)M.vblanks,
+                v[0], v[1], v[2], e[0], e[1], e[2], pull_s, lift_s, wall_s, sin(side_heading), cos(side_heading));
 }
