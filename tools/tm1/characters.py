@@ -307,6 +307,9 @@ scream = {scream}
         # (a long truck: near his own size, a little higher so his front stays off the portraits; at 155, small, the
         # user's 2026-12-18)
         text += 'carsel_far = 112\ncarsel_up = 14\n'
+        # (one Darkside from two packs: a TM3 Darkside names the same driver, so car select shows one Darkside and
+        # Select switches between the looks; the game ignores this line until drivers are built)
+        text += 'driver = darkside\n'
     if notes.get('carsel_middle'):
         text += ('; car select: how far its middle is from its base car\'s, along its length (it spins about its own)\n'
                  'carsel_middle = %d\n' % notes['carsel_middle'])
