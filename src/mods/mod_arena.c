@@ -798,6 +798,9 @@ int ma_lightning(CPU *c)
             if (ma.has_lightning_below[p] && (int32_t)mem_r32(&M.cpu, pos + 8) >= ma.lightning_below[p]) continue; /* (higher: safe) */
             if (d < ma.lightning[p][3] && (best < 0 || d < best_d)) best = p, best_d = d;
         }
+        static int debug = -1;
+        if (debug < 0) debug = getenv("TM2PC_MODS_DEBUG") != NULL;
+        if (debug) fprintf(stderr, "lightning: car %d at height %d: %s\n", i, (int32_t)mem_r32(&M.cpu, pos + 8), best < 0 ? "out of reach" : "in reach");
         if (best < 0) continue;
         int slot = (int32_t)guest_call(F_ARC_FIND, (uint32_t)(human ? k : k + 100), 0, 0, 0);
         if (slot < 0) continue;
