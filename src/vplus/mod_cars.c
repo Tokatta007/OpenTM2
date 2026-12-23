@@ -132,11 +132,12 @@ const char *mod_car_name(int number) /* a skin's or a character's name, else NUL
     return m ? m->name : NULL;
 }
 /* a skin's picture file (portrait_1.bmp, portrait_2.bmp, portrait_hq.bmp) when it has one, else 0 */
-/* a character's bio (bio.<ext>, a label before it too: mods/mod_files.c), read aloud on CAR INFO: 1 and its path */
+/* a mod car's bio (bio.<ext>, a label before it too: mods/mod_files.c), read aloud on CAR INFO: 1 and its path. A skin's
+ * its own only: one without keeps the menus' song (never its character's bio, the user's 2026-12-23) */
 int mod_car_bio(int number, char *path, int size)
 {
     const Mod *m = skin_of(number);
-    return m && m->kind == MOD_CHARACTER && mod_sound_file(m->dir, MOD_CHARACTER, "bio", path, (size_t)size, NULL, 0) == 1;
+    return m && mod_sound_file(m->dir, m->kind, "bio", path, (size_t)size, NULL, 0) == 1;
 }
 int mod_car_picture(int number, const char *file, char *path, int size)
 {

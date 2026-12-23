@@ -217,6 +217,17 @@ static Snap rw_snaps[RW_SNAPS], rw_now;
 static uint64_t rw_last_gv, rw_target, rw_frame_gv[REC]; /* per frame: the gameplay clock at its start */
 /* the shots: three of them picked for each kill cam */
 enum { SHOT_ORBIT, SHOT_AERIAL, SHOT_CHASE, SHOT_FLIGHT, SHOT_LOW, SHOT_COUNT, SHOT_CIRCLE = SHOT_COUNT /* (spectating only) */ };
+/* Spectating's circling shot, as Twisted Metal 3's car select (the level editor's request, 2026-12-23): the car close,
+ * from a little above, starting three quarters from its front and going slowly round it. Its numbers, to tune until it
+ * matches (tests: TM2PC_CIRCLE=distance,pitch,seconds,start[,look_up] in their place, no rebuild):
+ *   distance  out from the car, level (world units; the chase camera sits about 400 behind)
+ *   pitch     degrees down at the car (the height is distance x tan(pitch): 300 and 20 are 109 up)
+ *   seconds   one turn round it
+ *   start     degrees from straight ahead of the car where it starts (35: three quarters from the front), then round
+ *             at a steady speed, not turning with the car
+ *   look_up   where it looks: this far above the car's middle */
+static double circle_dist = 300, circle_pitch = 20, circle_seconds = 18, circle_start = 35, circle_look_up = 30;
+static double circle_base; /* (radians: the car's heading + start, as the shot began) */
 static const char *const shot_names[SHOT_COUNT] = {"around the wreck", "aerial", "chasing the killer",
                                                   "the shot's path (killer, its fire, the victim)", "low beside the victim"};
 static int shots[3];
@@ -907,6 +918,19 @@ int killcam_camera(int view)
         }
         int shot = *shotp;
         uint64_t shot_at = *atp;
+        static int tuned;
+        if (!tuned && getenv("TM2PC_CIRCLE")) /* tests: the circling shot's numbers (above) */
+            sscanf(getenv("TM2PC_CIRCLE"), "%lf,%lf,%lf,%lf,%lf", &circle_dist, &circle_pitch, &circle_seconds, &circle_start, &circle_look_up);
+        tuned = 1;
+        static double base_v[4];
+        static uint64_t base_at[4] = {~0ull, ~0ull, ~0ull, ~0ull};
+        if (base_at[view] != shot_at) { /* (the car's heading as the shot began: three quarters from its front) */
+            int vp_cinema_heading(int view);
+            int hd = vp_cinema_heading(view);
+            base_v[view] = (hd < 0 ? 0 : hd * 2 * M_PI / 4096) + circle_start * M_PI / 180;
+            base_at[view] = shot_at;
+        }
+        circle_base = base_v[view];
         for (int i = 0; i < 3; i++) {
             v[i] = (int32_t)mem_r32(&M.cpu, wo + 0xA8 + 4u * (uint32_t)i);
             k[i] = oo ? (int32_t)mem_r32(&M.cpu, oo + 0xA8 + 4u * (uint32_t)i) : v[i];
@@ -1093,10 +1117,12 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
     case SHOT_CHASE: /* behind the killer (on the far side from the victim), following it, at the victim */
         e[0] = k[0] + dx * 380; e[1] = k[1] + dy * 380; e[2] = k[2] + 120;
         break;
-    case SHOT_CIRCLE: { /* spectating: high and angled down at the car, slowly going round it (as Twisted Metal 3's car
-                         * select), a turn in about 14 s; u: 0.8 a 4 s shot */
-        double a = sign * u / 0.8 * 4 * 0.45; /* (from the north: the line to its target turns as they drive, a jolt) */
-        e[0] = v[0] + 620 * sin(a); e[1] = v[1] + 620 * cos(a); e[2] = v[2] + 430;
+    case SHOT_CIRCLE: { /* spectating: the car close, from a little above, slowly going round it (numbers above); u: 0.8
+                         * a 4 s shot */
+        double a = circle_base + (u / 0.8 * 4) / circle_seconds * 2 * M_PI; /* (always the same way round) */
+        e[0] = v[0] + circle_dist * sin(a); e[1] = v[1] + circle_dist * cos(a);
+        e[2] = v[2] + circle_look_up + circle_dist * tan(circle_pitch * M_PI / 180);
+        look[2] = v[2] + circle_look_up;
         break;
     }
     case SHOT_FLIGHT: { /* the shot's path: from behind the killer along the line to the victim, there at the kill; then by it */
@@ -1174,4 +1200,9 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
     mem_w16(&M.cpu, cam + 0xA2, 0);
     mem_w16(&M.cpu, cam + 0xA4, (uint16_t)(int16_t)yaw);
     for (int i = 0; i < 3; i++) mem_w32(&M.cpu, cam + 0xA8 + 4u * (uint32_t)i, (uint32_t)(int32_t)e[i]);
+    static int clog = -1; /* tests: TM2PC_CIRCLE_LOG=1, each second the shot's eye, the car, and the pull (circling shot) */
+    if (clog < 0) clog = getenv("TM2PC_CIRCLE_LOG") != NULL;
+    if (clog && shot == SHOT_CIRCLE && M.vblanks % 30 == 0)
+        fprintf(stderr, "circle %llu: car %.0f %.0f %.0f eye %.0f %.0f %.0f pull %.2f lift %.0f wall %.2f\n", (unsigned long long)M.vblanks,
+                v[0], v[1], v[2], e[0], e[1], e[2], pull_s, lift_s, wall_s);
 }

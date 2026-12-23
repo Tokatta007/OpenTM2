@@ -407,9 +407,11 @@ static void check_kind(Mod *m, const Ini *ini)
                 mod_wav_free(&w);
             }
         }
+        {
+            char bio[700], dup[100]; /* its bio, read aloud on CAR INFO (optional; a label too; a skin's its own) */
+            if (mod_sound_file(m->dir, m->kind, "bio", bio, sizeof bio, dup, sizeof dup) < 0) problem(m, "two files for one sound: %s", dup);
+        }
         if (m->kind == MOD_CHARACTER) {
-            char bio[700], dup[100]; /* its bio, read aloud on CAR INFO (optional; a label too) */
-            if (mod_sound_file(m->dir, MOD_CHARACTER, "bio", bio, sizeof bio, dup, sizeof dup) < 0) problem(m, "two files for one sound: %s", dup);
             if (file_size(m, "ending.mpg") >= 0) { /* its ending's video (optional) */
                 char path[700], why[120];
                 snprintf(path, sizeof path, "%sending.mpg", m->dir);

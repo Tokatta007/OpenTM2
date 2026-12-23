@@ -2646,6 +2646,12 @@ static int spectate_begin(void)
 /* killcam.c: view `view` watching with cinematic: the car watched and the one it is after (a computer car's target, else
  * the nearest other driver still in) */
 int vp_player_out(int p);
+int vp_cinema_heading(int view) /* the car a cinematic view watches: its heading (0-4095), -1 none */
+{
+    int32_t x, y;
+    int hd;
+    return view >= 0 && view < 4 && wv[view].on && watched_pos(view, &x, &y, NULL, &hd) ? hd & 4095 : -1;
+}
 int vp_cinema_held(int view) { return view >= 0 && view < 4 && wv[view].on && wv[view].cinema && wv[view].held; } /* (its shot kept) */
 int vp_cinema_watch(int view, uint32_t *watched, uint32_t *other)
 {
