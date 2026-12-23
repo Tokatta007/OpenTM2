@@ -3605,6 +3605,26 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
         dead_for[k] = (int16_t)(ai_alive(k) ? 0 : dead_for[k] + 1);
         if (dead_for[k] == wreck_test) mem_w16(&M.cpu, AI_REC(k) + 0x522, (uint16_t)-1195);
     }
+    { /* tests: TM2PC_TEST_P1_HP=pct@vblank[,...]: player 1's health set to that percent of its most, once each (its damage looks) */
+        static const char *hp_list;
+        static int hp_read;
+        static uint32_t hp_done;
+        if (!hp_read) hp_read = 1, hp_list = getenv("TM2PC_TEST_P1_HP");
+        int k = 0;
+        for (const char *p = hp_list; p && *p && k < 32; k++) {
+            int pct = atoi(p);
+            const char *at = strchr(p, '@');
+            if (!at) break;
+            if (!(hp_done >> k & 1) && vp_gv() >= strtoull(at + 1, NULL, 10)) {
+                hp_done |= 1u << k;
+                int most = (int16_t)mem_r16(&M.cpu, HUMAN_REC(0) + 0x186);
+                mem_w32(&M.cpu, HUMAN_REC(0) + 0x1F0, (uint32_t)(most * pct / 100));
+                fprintf(stderr, "test: player 1's health %d%% (%d of %d) at %llu\n", pct, most * pct / 100, most, (unsigned long long)M.vblanks);
+            }
+            p = strchr(at, ',');
+            if (p) p++;
+        }
+    }
     static const char *list;
     static int read;
     if (!read) read = 1, list = getenv("TM2PC_TEST_KILL");
