@@ -58,8 +58,8 @@ void feats_clear(int player)
 
 extern int killcam_replaying;
 /* nothing counted while the kill cam or a replay plays a battle again (vplus/replay.c: watching one never adds to the
- * viewer's profile) */
-static int not_counting(void) { int replay_playing(void); return killcam_replaying || replay_playing(); }
+ * viewer's profile), nor in the level editor's test match (--test-arena) */
+static int not_counting(void) { int replay_playing(void), ui_test_running(void); return killcam_replaying || replay_playing() || ui_test_running(); }
 void feat_add(int player, FeatCounter c, int n)
 {
     player = local_of(player);

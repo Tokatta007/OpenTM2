@@ -80,12 +80,17 @@ typedef struct {
     int start_off;        /* [mod] start = off: off until the player turns it on (Twisted Metal 1's bullet holes) */
     int alt;              /* another version of a mod here (the same id and uid, other files: a server's, downloaded):
                            * used only online, with a server that has exactly it; offline the player's own is (mod_on) */
+    int test;             /* the --test-arena folder (the level editor's Test in game): this run only, always on, not in
+                           * Options > Mods; an installed arena with its id or uid is left out */
 } Mod;
 
 extern const char *const mod_kind_folders[MOD_KINDS]; /* "characters", "skins", "arenas", "tournaments", "textures", "voices" */
 
 int mods_scan(const char *game_folder); /* reads <game folder>/mods: the count found */
 int mods_rescan(void);              /* again (a download added one) */
+void mods_set_test_arena(const char *folder); /* --test-arena: an arena mod folder anywhere, read with the others */
+const char *mods_test_arena_id(void); /* its id once read and passed its checks, else NULL */
+int mods_checked_kind(void);        /* the kind of the folder mods_check_one checked last (-1 none) */
 void mods_make_folders(void); /* mods/ and each kind's folder, made if missing */
 const char *mods_game_folder(void);
 int mods_count(void);

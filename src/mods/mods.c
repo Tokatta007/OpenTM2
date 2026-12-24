@@ -789,6 +789,18 @@ static int scan_pack(int k, const char *folder, const char *folder_name)
 
 static char scanned_folder[600];
 static int generation;
+static char test_arena_dir[600]; /* --test-arena (the level editor's Test in game): one arena folder anywhere, this run only */
+void mods_set_test_arena(const char *folder)
+{
+    size_t n = strlen(folder);
+    snprintf(test_arena_dir, sizeof test_arena_dir, "%.*s", (int)(n && (folder[n - 1] == '/' || folder[n - 1] == '\\') ? n - 1 : n), folder);
+}
+const char *mods_test_arena_id(void)
+{
+    for (int i = 0; i < count; i++)
+        if (mods[i].test) return mods[i].ok ? mods[i].id : NULL;
+    return NULL;
+}
 int mods_scan(const char *game_folder)
 {
     if (game_folder != scanned_folder) snprintf(scanned_folder, sizeof scanned_folder, "%s", game_folder);
@@ -809,6 +821,25 @@ int mods_scan(const char *game_folder)
             scan_one(k, sub, NULL, NULL);
         }
         SDL_free(list);
+    }
+    if (test_arena_dir[0] && count < MODS_MAX) { /* the test arena: an installed one with its id or uid left out (it wins) */
+        scan_one(MOD_ARENA, test_arena_dir, NULL, NULL);
+        Mod *t = &mods[count - 1];
+        t->test = 1;
+        Mod keep = *t;
+        int n = 0;
+        for (int i = 0; i < count - 1; i++) {
+            const Mod *m = &mods[i];
+            if (m->kind == MOD_ARENA && ((keep.id[0] && !strcmp(m->id, keep.id)) || (keep.uid[0] && !strcmp(m->uid, keep.uid)))) {
+                fprintf(stderr, "mods: %s left out for this run: the test arena has its id or uid\n", m->dir);
+                continue;
+            }
+            if (n != i) mods[n] = mods[i];
+            n++;
+        }
+        mods[n++] = keep;
+        count = n;
+        fprintf(stderr, "mods: test arena %s (%s)%s\n", keep.dir, keep.id, keep.ok ? "" : ": has problems");
     }
     check_across();
     qsort(mods, (size_t)count, sizeof mods[0], by_kind_and_name);
@@ -944,6 +975,7 @@ int mods_find(const char *uid, unsigned long long fingerprint)
 int mod_on(const Mod *m)
 {
     if (!m->ok) return 0;
+    if (m->test) return online_count < 0; /* (the test arena: on for this run, whatever the switches; never online) */
     if (m->kind == MOD_TEXTURES || m->kind == MOD_VOICE) { /* (this PC's screen only: the player's own switch, in a server too) */
         const Switch *t = switch_of(m->uid, 0);
         return use_mods && !m->alt && (t ? t->on : !m->start_off);
@@ -975,6 +1007,7 @@ int mods_texture_file(const char *name, char *out, int size)
 }
 int mod_on_here(const Mod *m)
 {
+    if (m->test) return m->ok;
     if (!m->ok || m->alt || !use_mods) return 0;
     const Switch *w = switch_of(m->uid, 0);
     return !w || w->on;
@@ -991,6 +1024,8 @@ void mod_set_on(int i, int on)
 int mods_generation(void) { return generation; }
 const Mod *mods_get(int i) { return i >= 0 && i < count ? &mods[i] : NULL; }
 
+static int checked_kind = -1;
+int mods_checked_kind(void) { return checked_kind; }
 int mods_check_one(const char *folder)
 {
     Mod *m = &mods[0];
@@ -1027,6 +1062,7 @@ int mods_check_one(const char *folder)
         }
     }
     check_folder(m);
+    checked_kind = m->kind;
     printf(m->ok ? "  OK: %s (%s)\n" : "  %s (%s): has problems (requires are checked when the game starts)\n",
            m->name[0] ? m->name : "(no name)", kind_names[m->kind]);
     verbose = 0;

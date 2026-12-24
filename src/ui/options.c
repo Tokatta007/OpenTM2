@@ -6979,7 +6979,7 @@ static void build(PageId page)
                    "stays.", get_others_skins, set_others_skins, 0, onoff_values, 2);
         for (int k = 0; k < MOD_KINDS; k++) {
             int n = 0;
-            for (int i = 0; i < mods_count(); i++) n += mods_get(i)->kind == kinds[k];
+            for (int i = 0; i < mods_count(); i++) n += mods_get(i)->kind == kinds[k] && !mods_get(i)->test;
             snprintf(counts[k], sizeof counts[k], "%d", n);
             add_page(names[k], mods_used() ? PAGE_MOD_LIST : PAGE_NONE, mods_used() ? descs3[k] : "Turn on Use mods first.");
             rows[row_count - 1].arg = kinds[k];
@@ -6996,7 +6996,7 @@ static void build(PageId page)
         int order[MODS_MAX], n_order = 0; /* the rows in order: a mod's index, or -1 - a pack */
         for (int i = 0; i < mods_count() && i < MODS_MAX; i++) { /* (the mods come sorted by name) */
             const Mod *m = mods_get(i);
-            if (m->kind != kind) continue;
+            if (m->kind != kind || m->test) continue; /* (the --test-arena folder: this run's only, not listed) */
             int p = 0;
             if (m->pack_id[0]) for (; p < packs && strcmp(mod_pack_ids[p], m->pack_id); p++) {}
             if (!m->pack_id[0] || p == MOD_PACKS) order[n_order++] = i;
@@ -15831,8 +15831,83 @@ static uint32_t pack_tour_load(const ProfileSave *sv)
     fprintf(stderr, "tournament pack: loaded at stage %d (%d player%s)\n", sv->level, sv->players, sv->players > 1 ? "s" : "");
     return tour_next_stage();
 }
+/* ---- --test-arena (the level editor's Test in game, its request of 2026-12-23): no menus, straight into a 1-player
+ * Deathmatch on the test arena (mods.c reads its folder; mod_arena_test_level picks it), then the game closes when the
+ * match is left (the pause's Quit, the match's end: the title or the 1 Player menu next) ---- */
+static int test_run; /* 0 off; 1 the match to start; 2 started */
+static char test_car[64];
+static int test_enemies = 3;
+static MatchSetup test_match;
+void ui_test_arena(const char *car, int enemies)
+{
+    test_run = 1;
+    snprintf(test_car, sizeof test_car, "%s", car ? car : "");
+    test_enemies = enemies < 0 ? 0 : enemies > 9 ? 9 : enemies;
+}
+static int test_name_eq(const char *a, const char *b) /* letters and digits only, any case ("mr-grimm" is Mr. Grimm) */
+{
+    for (;;) {
+        while (*a && !SDL_isalnum((unsigned char)*a)) a++;
+        while (*b && !SDL_isalnum((unsigned char)*b)) b++;
+        if (!*a || !*b) return !*a && !*b;
+        if (SDL_tolower((unsigned char)*a++) != SDL_tolower((unsigned char)*b++)) return 0;
+    }
+}
+static int test_car_number(void) /* --car: a car's name, or a skin's or character's id; -1 none (car select) */
+{
+    if (!test_car[0]) return -1;
+    for (int c = 0; c < PROFILE_CHARACTERS; c++)
+        if (test_name_eq(test_car, profile_character_name(c))) return c;
+    for (int i = 0; i < mods_count(); i++) {
+        const Mod *m = mods_get(i);
+        if ((m->kind != MOD_SKIN && m->kind != MOD_CHARACTER) || strcmp(m->id, test_car)) continue;
+        int n = mod_car_number_of(i);
+        if (n >= 0 && mod_on(m)) return n;
+        fprintf(stderr, "test arena: --car %s is off or has a problem: car select\n", test_car);
+        return -1;
+    }
+    fprintf(stderr, "test arena: no car %s: car select\n", test_car);
+    return -1;
+}
+int ui_test_running(void) { return test_run != 0; }
+int ui_test_free_drive(void) { return test_run == 2 && test_enemies == 0 && battle_live; }
+static uint32_t test_run_start(void)
+{
+    test_run = 2;
+    if (!mod_arena_test_level()) {
+        fprintf(stderr, "test arena: the arena could not be read: closing\n");
+        exit(1);
+    }
+    from_title = 0;
+    play_players = 1;
+    four_setup(0, -1, -1);
+    int difficulty = battle_match()->difficulty; /* (the player's own) */
+    battle_match_defaults(&test_match);
+    snprintf(test_match.game_type, sizeof test_match.game_type, "Deathmatch"); /* (cars come back; no kills goal: it goes on) */
+    test_match.kills = 0;
+    test_match.opponents = test_enemies;
+    test_match.difficulty = difficulty;
+    battle_match_override(&test_match);
+    battle_new_match = 1;
+    battle_back = 0;
+    for (int p = 0; p < 4; p++) lobby_car[p] = lobby_skin[p] = -1;
+    int n = test_car_number();
+    fprintf(stderr, "test arena: %s, %d computer cars, %s\n", mods_test_arena_id(), test_enemies,
+            n >= 0 ? car_label(n) : "car select");
+    if (n < 0) return battle_start(0); /* car select, then the match */
+    lobby_car[0] = mod_car_base(n);
+    lobby_skin[0] = mod_is_look(n) ? n : -1;
+    lobby_next = GA(0x80131EECu); /* as after car select: on to the opponents */
+    battle_start(0);
+    lobby_next = lobby_next_for_mode();
+    guest_call(GA(0x801378A4u), GA(0x8016475Cu), 0, lobby_number(0), 0);
+    lobby_last[0] = lobby_car[0];
+    return lobby_next;
+}
 static uint32_t local_play_from(int two_menu)
 {
+    if (test_run == 2) { fprintf(stderr, "test arena: the match left: closing\n"); exit(0); }
+    if (test_run == 1) return test_run_start();
     from_title = 1;
     boom_queued = 0;
     play_players = 1;
@@ -16518,6 +16593,11 @@ void ui_TitleScreen(CPU *c)
         run(PAGE_MAIN);
         from_title = 0;
         c->r[2] = TITLE_SCREEN;
+        return;
+    }
+    if (test_run == 2) { fprintf(stderr, "test arena: the match left: closing\n"); exit(0); }
+    if (test_run == 1) { /* --test-arena: no profiles page, no title menu */
+        c->r[2] = LOCAL_PLAY_SCREEN;
         return;
     }
     if (net_return) { /* car select from Network Play's lobby: the lobby again (net_play: the music, one copy) */

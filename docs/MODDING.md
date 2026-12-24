@@ -756,6 +756,20 @@ At start, for every mod:
 A failed mod is listed with the reason and stays off. The same checks as a command-line tool for modders
 (`tm2pc --check-mod <folder>`).
 
+**Test in game** (the level editor's button): `OpenTM2.exe --test-arena <folder> [--car <name>] [--enemies N]`.
+- The folder is an arena mod anywhere. It's checked first: with a problem, the problems are printed and the game quits
+  without a window (exit code 1).
+- It's read for this run only: not installed, not listed in Options > Mods, and on whatever the switches say. An
+  installed arena with its id or uid is left out for the run.
+- The game skips the menus and starts a one-player Deathmatch there with no kills goal: the player's own profile,
+  controls, settings, and difficulty. Nothing counts in the profile's stats.
+- `--enemies N`: 0 to 9 computer cars (default 3), picked as a Challenge Match picks them. With 0 the match doesn't end:
+  drive round with nothing to fight.
+- `--car <name>`: player 1's car, a car's name (`roadkill`, `mr-grimm`; letters and digits, any case) or a skin's or
+  character's id. With none, or one not found or off, car select opens first.
+- The match has no kills goal and no time limit, so it goes on until the pause's Quit, which closes the game.
+- `OpenTM2.exe --features` prints `features: test-arena`.
+
 ## 10. Online
 
 - **The host's mods:** a server lists the mods it runs (ids, versions, and a hash of every file). The server browser

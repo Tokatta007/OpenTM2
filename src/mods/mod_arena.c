@@ -577,11 +577,15 @@ int mod_arena_events(const MaEvent **out)
 }
 int mod_arena_on(void) { return chosen && mem_r8(&M.cpu, SETTINGS + 24) == MOD_ARENA_LEVEL; }
 
-/* tests: TM2PC_TEST_MOD_ARENA=<id>: a Challenge Match's arena is that mod's (read once) */
+/* tests: TM2PC_TEST_MOD_ARENA=<id>: a Challenge Match's arena is that mod's (read once); --test-arena's (the level
+ * editor's Test in game) the same way */
 int mod_arena_test_level(void)
 {
     static int state = -1;
-    if (state < 0) state = getenv("TM2PC_TEST_MOD_ARENA") && mod_arena_choose(getenv("TM2PC_TEST_MOD_ARENA"));
+    if (state < 0) {
+        const char *id = mods_test_arena_id() ? mods_test_arena_id() : getenv("TM2PC_TEST_MOD_ARENA");
+        state = id && mod_arena_choose(id);
+    }
     return state ? MOD_ARENA_LEVEL : 0;
 }
 

@@ -4086,6 +4086,9 @@ void vp_AiCountRemaining(CPU *c) /* aiCarsRemaining = the cars with HP > 0: and 
     if (teams_on()) mem_w32(c, AI_REMAINING, (uint32_t)enemies_left()); /* teams: only the other teams' cars */
     else if (battle_rules())
         mem_w32(c, AI_REMAINING, mem_r32(c, AI_REMAINING) + (uint32_t)(ai_pending() + vp_survival_waiting() + boss_coming()));
+    int ui_test_free_drive(void); /* ui/options.c: --test-arena with no computer cars */
+    if (ui_test_free_drive() && (int32_t)mem_r32(c, AI_REMAINING) < 1) mem_w32(c, AI_REMAINING, 1); /* (not won at once: driven
+                                    * round until the pause's Quit) */
 }
 void F_8011E16C_orig(CPU *c);
 static int enemies_true; /* the last count, before the cap at 12 (the message table's last "Enemies: N") */
