@@ -607,6 +607,32 @@ crane1_look = beam                        ; beam (the default) or cable
 
 Older versions of the game leave these lines alone.
 
+**Transports** (since v1.1.32): a craft no one drives, flying a path, as Twisted Metal 4's Neon City hover craft. A car
+in its pickup spot as it comes over is lifted up to it in a beam, carried along, and let go over the drop-off. Up to
+4, numbered 1, 2, 3, 4.
+
+```
+transport1 = 400, 1                       ; its speed (units a second) and 1 a loop, 0 back and forth
+transport1_points = 2700, -6068, 650, 4100, -6068, 650 ; the path its middle flies (x, y, z each; up to 64 points)
+transport1_pickup = 3652, -6068, 0, 200   ; the pickup spot: x, y, z and its radius (40 to 4,000)
+transport1_dropoff = 3000, -6068, 0, 150  ; the drop-off: x, y, z and its radius
+transport1_beam = 300                     ; optional: how far under the craft a carried car's roof hangs (60 to 4,000)
+```
+
+- **Pickup**: while the craft is over the pickup spot (its middle inside the spot's radius, seen from above) and carries
+  no car, it takes the car nearest the spot's middle that is in the spot (within its radius, and 400 of its height).
+  Any car, computer cars too. The car is drawn up into the beam and carried, turning with the craft.
+- **Drop-off**: over the drop-off spot it lets go, and the car falls (no damage). It also lets go of a wrecked car, and
+  after 60 seconds. A car on a crane's magnet that a transport takes is let go by the crane, and a crane can't take a
+  car a transport carries. The craft takes no more cars until it has left the pickup spot.
+- It can't be hurt. Make the path pass over both spots: the craft only takes and lets go while over them.
+- **The model**: a transform node (type 5) of `arena.dmd` with the id 4180 is transport 1's craft (4181 transport 2's,
+  and so on), with its origin at the craft's middle and its +y its front; it doesn't block cars or shots. Without one,
+  the game draws a saucer. The beam is the cranes' (pale blue, with rings of light). The pickup spot shows as a blue
+  ring on the ground, the drop-off as a fainter one.
+
+Older versions of the game leave these lines alone.
+
 **Moving pictures** (since v1.1.32): screens, signs, water, or lights whose picture changes as the match runs, as in
 Twisted Metal III and 4. The frames are in the arena's `anim.tms`, a texture file in the game's format (as `arena.tms`),
 at most 8 MB and 1024 frames. Each frame is a TIM at the VRAM place of the `arena.tms` picture it stands in for: the

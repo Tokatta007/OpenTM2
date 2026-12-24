@@ -186,6 +186,14 @@ static int in_spot(const MaCrane *q, int key, int grow)
     int64_t r = (int64_t)q->spot[3] * grow / 100;
     return dx * dx + dy * dy <= r * r && abs((int32_t)mem_r32(&M.cpu, pos + 8) - q->spot[2]) < 400;
 }
+int crane_let_go_of(int key) /* (transports.c: a car it takes) */
+{
+    int n;
+    cranes(&n);
+    for (int k = 0; k < n; k++)
+        if (cr.c[k].held == key + 1) { let_go(k, "a transport took it"); cr.dropped[key] = 0; return 1; }
+    return 0;
+}
 int crane_driver(uint32_t rec) /* the crane human rec works, -1 none */
 {
     int n;
@@ -281,7 +289,7 @@ void crane_step(void)
                 if (key == cr.c[k].op - 1 || !alive(key)) continue;
                 int taken = 0;
                 for (int j = 0; j < n; j++) taken |= cr.c[j].held == key + 1;
-                if (taken) continue;
+                if (taken || transports_carrying(key) >= 0) continue; /* (not one a transport carries) */
                 uint32_t pos = pos_of(key);
                 int64_t dx = (int32_t)mem_r32(&M.cpu, pos) - mag[0], dy = (int32_t)mem_r32(&M.cpu, pos + 4) - mag[1];
                 int32_t top = (int32_t)mem_r32(&M.cpu, pos + 8) + roof_of(key);

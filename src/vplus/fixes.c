@@ -1752,6 +1752,7 @@ void vp_battle_round(void)
     jump_pads_round(); /* (mods/jump_pads.c) */
     teleporters_round(); /* (mods/teleporters.c) */
     crane_round(); /* (mods/crane.c) */
+    transports_reset(); /* (mods/transports.c) */
     conveyors_round(); /* (mods/conveyors.c) */
     mod_anims_round(); /* (mods/anims.c) */
     hud_round();
@@ -2262,6 +2263,7 @@ void vp_HumanCarTick(CPU *c)
     uint32_t rec = c->r[4];
     int32_t before = (int32_t)mem_r32(c, rec + 0x1F0u);
     crane_tick(rec, 1, (int)((rec - HUMAN_REC(0)) / HUMAN_REC_SIZE)); /* (a mod arena's) */
+    transports_tick(rec, 1, (int)((rec - HUMAN_REC(0)) / HUMAN_REC_SIZE));
     jump_pads_tick(rec, 1, (int)((rec - HUMAN_REC(0)) / HUMAN_REC_SIZE));
     teleporters_tick(rec, 1, (int)((rec - HUMAN_REC(0)) / HUMAN_REC_SIZE));
     conveyors_tick(rec, 1, (int)((rec - HUMAN_REC(0)) / HUMAN_REC_SIZE));
@@ -2286,10 +2288,12 @@ void vp_AiCarDrive(CPU *c)
     uint32_t rec = c->r[4];
     int32_t before = (int32_t)mem_r32(c, rec + 0x5A0u);
     crane_tick(rec, 0, CARS_HUMANS_MAX + (int)((rec - AI_REC(0)) / AI_REC_SIZE));
+    transports_tick(rec, 0, CARS_HUMANS_MAX + (int)((rec - AI_REC(0)) / AI_REC_SIZE));
     jump_pads_tick(rec, 0, CARS_HUMANS_MAX + (int)((rec - AI_REC(0)) / AI_REC_SIZE));
     teleporters_tick(rec, 0, CARS_HUMANS_MAX + (int)((rec - AI_REC(0)) / AI_REC_SIZE));
     conveyors_tick(rec, 0, CARS_HUMANS_MAX + (int)((rec - AI_REC(0)) / AI_REC_SIZE));
     F_800E7EDC_orig(c);
+    transports_after(rec, 0, CARS_HUMANS_MAX + (int)((rec - AI_REC(0)) / AI_REC_SIZE)); /* (its own driving undone) */
     fall_rescue(c, rec, 0, before);
 }
 

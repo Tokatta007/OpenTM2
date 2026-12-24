@@ -1809,7 +1809,7 @@ static void energy_beam(const WmView *v, const double top[3], const double botto
     const int near_by = dist < 4000 + len, cuts = len < 300 ? 1 : len > 6000 ? 16 : (int)(len / 300);
     /* (its rings and end glow faded for an eye close by: a held car's own camera, just behind it) */
     const double ex = bottom[0] + v->eye[0], ey = bottom[1] + v->eye[1], ez = bottom[2] + v->eye[2], close_d = sqrt(ex * ex + ey * ey + ez * ez);
-    const double ring_f = close_d < 400 ? 0 : close_d > 1000 ? 1 : (close_d - 400) / 600;
+    const double ring_f = close_d < 600 ? 0 : close_d > 1600 ? 1 : (close_d - 600) / 1000;
     int c[3];
     static const struct { double wide; int r, g, b; double a; } layer[3] = {{1.0, 40, 120, 255, 0.35}, {0.45, 90, 190, 255, 0.6}, {0.12, 210, 245, 255, 0.9}};
     for (int l = 0; l < 3; l++) { /* the column: pieces (each sorted at its own depth), wider at the bottom */
@@ -1826,7 +1826,7 @@ static void energy_beam(const WmView *v, const double top[3], const double botto
         double g = T * 0.9 + i * 0.25;
         g -= floor(g);
         const double at[3] = {top[0] + (bottom[0] - top[0]) * g, top[1] + (bottom[1] - top[1]) * g, top[2] - len * g};
-        pad_color(c, 150, 220, 255, ring_f * f * 0.7 * (g < 0.15 ? g / 0.15 : g > 0.85 ? (1 - g) / 0.15 : 1));
+        pad_color(c, 150, 220, 255, ring_f * f * 0.7 * (g < 0.15 ? g / 0.15 : g > 0.6 ? (g > 0.8 ? 0 : (0.8 - g) / 0.2) : 1)); /* (gone before the end: not through what it holds) */
         tele_circle(v, at, r * (0.6 + 0.4 * g), u, w, r * 0.06, c, 16);
     }
     { /* where it ends: a glow, breathing */
@@ -1879,6 +1879,65 @@ static void wm_cranes(const WmView *v)
                 pad_color(c, 255, 200, 30, (sd < 5000 ? 1 : 1 - (sd - 5000) / 4000) * (0.45 + 0.15 * sin(T * 3)));
                 tele_circle(v, g, p->spot[3], u, w, p->spot[3] * 0.06, c, sd < 3500 ? 32 : 12);
             }
+        }
+    }
+}
+
+/* A mod arena's transports (mods/transports.c): the craft when the model has none (a dark saucer with a blue glow under
+ * it), its beam down to the car it carries (or, over the pickup spot, a faint one to the ground), and the pickup spot
+ * as a blue ring on the ground (the drop-off a fainter one) */
+static void wm_transports(const WmView *v)
+{
+    double interp_redraw_t(void);
+    const MaTransport *p;
+    int n = mod_arena_transports(&p);
+    if (!n) return;
+    const double T = ((double)vp_gv() + (interp_redraw_t() - 1) * 2) / 60;
+    pad_pieces = 500;
+    for (int k = 0; k < n && k < MOD_ARENA_TRANSPORTS; k++, p++) {
+        int32_t craft[3], top[3];
+        int yaw, has_model;
+        const int st = transports_draw(k, craft, &yaw, top, &has_model);
+        if (!st) continue;
+        const double u[3] = {1, 0, 0}, w[3] = {0, 1, 0};
+        int c[3];
+        const double dx = craft[0] + v->eye[0], dy = craft[1] + v->eye[1], dz = craft[2] + v->eye[2];
+        const double dist = sqrt(dx * dx + dy * dy + dz * dz);
+        if (!has_model && dist < 14000) { /* the craft: a saucer, 180 across */
+            const double fade = (dist < 9000 ? 1 : 1 - (dist - 9000) / 5000) * (dist < 600 ? 0 : dist < 1100 ? (dist - 600) / 500 : 1); /* (not for an eye
+                                                                                            * under it: a carried car's) */
+            pad_color(c, 60, 60, 75, fade);
+            for (int i = 0; i < 4; i++) {
+                const double at[3] = {craft[0], craft[1], craft[2] - 10.0 + 8 * i};
+                tele_circle(v, at, 180 - 30 * abs(i - 1), u, w, 14, c, dist < 4000 ? 20 : 10);
+            }
+            const double dome[3] = {craft[0], craft[1], craft[2] + 30.0};
+            tele_circle(v, dome, 50, u, w, 30, c, 10);
+            pad_color(c, 90, 190, 255, fade * (0.5 + 0.2 * sin(T * 5)));
+            const double glow[3] = {craft[0], craft[1], craft[2] - 16.0};
+            tele_circle(v, glow, 90, u, w, 20, c, dist < 4000 ? 16 : 8);
+        }
+        const double from[3] = {craft[0], craft[1], craft[2] - 20.0};
+        if (st == 2) { /* carrying: the beam down to the car's roof */
+            const double to[3] = {top[0], top[1], top[2]};
+            energy_beam(v, from, to, 130, 1, T);
+        } else { /* over its pickup spot, empty: a faint beam to the ground */
+            const double sx = craft[0] - p->pickup[0], sy = craft[1] - p->pickup[1];
+            if (p->pickup[3] && sx * sx + sy * sy <= (double)p->pickup[3] * p->pickup[3]) {
+                const double to[3] = {craft[0], craft[1], (double)p->pickup[2]};
+                energy_beam(v, from, to, 110, 0.35, T);
+            }
+        }
+        for (int e = 0; e < 2; e++) { /* the spots */
+            const int *spot = e ? p->dropoff : p->pickup;
+            if (!spot[3]) continue;
+            const double sx = spot[0] + v->eye[0], sy = spot[1] + v->eye[1], sz = spot[2] + v->eye[2];
+            const double sd = sqrt(sx * sx + sy * sy + sz * sz);
+            if (sd > 9000) continue;
+            const double g[3] = {spot[0], spot[1], spot[2] + 5.0}, hd = sqrt(sx * sx + sy * sy) - spot[3] - 100;
+            const double inside = hd < 0 ? 0 : hd > 300 ? 1 : hd / 300; /* (not round an eye in it: its pieces would cross the view) */
+            pad_color(c, 90, 190, 255, inside * (sd < 5000 ? 1 : 1 - (sd - 5000) / 4000) * (e ? 0.25 : 0.45 + 0.15 * sin(T * 3)));
+            tele_circle(v, g, spot[3], u, w, spot[3] * 0.05, c, sd < 3500 ? 32 : 12);
         }
     }
 }
@@ -2052,6 +2111,7 @@ void hudstyle_world_marks(int view, uint32_t rec)
     wm_teles(&v);
     wm_belts(&v);
     wm_cranes(&v);
+    wm_transports(&v);
     wm_lights(&v);
     wm_weapon_beams(&v);
     hudstyle_podium(&v);

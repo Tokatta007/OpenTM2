@@ -93,6 +93,8 @@ static struct {
     MaWeapon weapon[MOD_ARENA_WEAPONS];
     int cranes;                        /* craneN (MaCrane): the highest N */
     MaCrane crane[MOD_ARENA_CRANES];
+    int transports;                    /* transportN (MaTransport): the highest N */
+    MaTransport transport[MOD_ARENA_TRANSPORTS];
     int belts;                         /* beltN (MaBelt) */
     MaBelt belt[MOD_ARENA_BELTS];
     int anims;                         /* animN (MaAnim) */
@@ -355,6 +357,26 @@ static int read_ini(const char *path)
                 if (k + 1 > ma.movers) ma.movers = k + 1;
             }
         }
+        else if (!SDL_strncasecmp(key, "transport", 9) && key[9] >= '1' && key[9] <= '9') {
+            char *end;
+            int k = (int)strtol(key + 9, &end, 10) - 1, v[3 * MOD_ARENA_TRANSPORT_POINTS], n;
+            if (k < 0 || k >= MOD_ARENA_TRANSPORTS) continue;
+            MaTransport *t = &ma.transport[k];
+            if (!SDL_strcasecmp(end, "_points")) {
+                n = numbers(val, v, 3 * MOD_ARENA_TRANSPORT_POINTS);
+                for (int i = 0; i + 2 < n && t->path.n < MOD_ARENA_TRANSPORT_POINTS; i += 3, t->path.n++)
+                    for (int j = 0; j < 3; j++) t->path.pt[t->path.n][j] = within(v[i + j], -60000, 60000);
+            } else if ((!SDL_strcasecmp(end, "_pickup") || !SDL_strcasecmp(end, "_dropoff")) && numbers(val, v, 4) == 4) {
+                int *s = !SDL_strcasecmp(end, "_pickup") ? t->pickup : t->dropoff;
+                for (int i = 0; i < 3; i++) s[i] = within(v[i], -60000, 60000);
+                s[3] = within(v[3], 40, 4000);
+            } else if (!SDL_strcasecmp(end, "_beam") && numbers(val, v, 1) == 1) {
+                t->beam = within(v[0], 60, 4000);
+            } else if (!*end && (n = numbers(val, v, 2)) >= 1) {
+                t->path.speed = within(v[0], 0, 20000), t->path.loop = n > 1 ? v[1] != 0 : 1;
+                if (k + 1 > ma.transports) ma.transports = k + 1;
+            }
+        }
         else if (!SDL_strncasecmp(key, "crane", 5) && key[5] >= '1' && key[5] <= '9') {
             char *end;
             int k = (int)strtol(key + 5, &end, 10) - 1, v[7], n;
@@ -486,6 +508,7 @@ int mod_arena_choose(const char *id)
         char path[700];
         snprintf(path, sizeof path, "%sarena.ini", m->dir);
         if (!read_ini(path)) { fprintf(stderr, "mod arena: %s has no arena.ini\n", id); return 0; }
+        for (int k = 0; k < ma.transports; k++) if (!ma.transport[k].beam) ma.transport[k].beam = 300; /* (its default) */
         for (int k = 0; k < ma.cranes; k++) /* (a crane without its _magnet line: the defaults) */
             if (!ma.crane[k].magnet) ma.crane[k].pull = 160, ma.crane[k].damage = 20, ma.crane[k].hold = 8;
         /* its own music and intro: music.<ext> and intro.<ext> in its folder (wav, mp3, flac, ogg; a label before the name
@@ -551,6 +574,11 @@ int mod_arena_weapons(const MaWeapon **out)
 {
     *out = ma.weapon;
     return ma.weapons && mod_arena_on() ? ma.weapons : 0;
+}
+int mod_arena_transports(const MaTransport **out)
+{
+    *out = ma.transport;
+    return ma.transports && mod_arena_on() ? ma.transports : 0;
 }
 int mod_arena_cranes(const MaCrane **out)
 {

@@ -31,7 +31,7 @@ static struct {
     struct { uint8_t state; int32_t t; } ev[MOD_ARENA_EVENTS]; /* 0 waiting, 1 under way, 2 over */
     int32_t clock;                       /* ticks of battle since the arena's loading */
 } sp;
-void set_pieces_keep(void) { killcam_keep(&sp, sizeof sp); movers_keep(); crane_keep(); death_spots_keep(); spinners_keep(); map_weapons_keep(); }
+void set_pieces_keep(void) { killcam_keep(&sp, sizeof sp); movers_keep(); crane_keep(); transports_keep(); death_spots_keep(); spinners_keep(); map_weapons_keep(); }
 
 static int debug(void)
 {
@@ -83,7 +83,7 @@ static void part_put(int k, const int16_t r[9], const int32_t at[3])
     for (uint32_t i = 0; i < 9; i++) mem_w16(&M.cpu, sp.part[k] + 4 + 2 * i, (uint16_t)r[i]);
     for (uint32_t i = 0; i < 3; i++) mem_w32(&M.cpu, sp.part[k] + 0x18 + 4 * i, (uint32_t)at[i]);
 }
-void set_pieces_forget(void) { memset(&sp, 0, sizeof sp); movers_forget(); crane_forget(); spinners_forget(); map_weapons_forget(); } /* arena.dmd is read anew: its nodes come after */
+void set_pieces_forget(void) { memset(&sp, 0, sizeof sp); movers_forget(); crane_forget(); transports_forget(); spinners_forget(); map_weapons_forget(); } /* arena.dmd is read anew: its nodes come after */
 void set_pieces_reset(void)                                  /* the arena's ground and routes are read anew */
 {
     for (int k = 0; k < PARTS; k++) part_put(k, sp.r[k], sp.at[k]);
@@ -95,6 +95,7 @@ void set_pieces_reset(void)                                  /* the arena's grou
     spinners_reset(); /* (spinners.c) */
     map_weapons_reset(); /* (map_weapons.c) */
     crane_round(); /* (crane.c) */
+    transports_reset(); /* (transports.c) */
 }
 /* worldLoadObject(id, node, place, parent): the arena's nodes with ids */
 void F_800D1DB0_orig(CPU *c);
@@ -121,6 +122,13 @@ void ma_WorldLoadObject(CPU *c)
         int32_t place[3];
         for (uint32_t i = 0; i < 3; i++) place[i] = (int32_t)mem_r32(&M.cpu, c->r[6] + 4 * i);
         map_weapons_node(id - 4170, node, place, part_fine(node));
+        return;
+    }
+    if (id >= 4180 && id < 4180 + MOD_ARENA_TRANSPORTS && mod_arena_on()) { /* a transport's craft (transports.c) */
+        if (mem_r8(&M.cpu, node) != 5) { fprintf(stderr, "mod arena: transport %d is a node of type %d, not 5\n", id - 4179, mem_r8(&M.cpu, node)); return; }
+        int32_t place[3];
+        for (uint32_t i = 0; i < 3; i++) place[i] = (int32_t)mem_r32(&M.cpu, c->r[6] + 4 * i);
+        transports_node(id - 4180, node, place, part_fine(node));
         return;
     }
     if (id >= 4140 && id < 4140 + 2 * MOD_ARENA_CRANES && mod_arena_on()) { /* a crane's jib or magnet (crane.c) */
@@ -324,6 +332,7 @@ void set_pieces_step(void) /* each step of a battle */
 {
     movers_step(); /* (movers.c) */
     crane_step(); /* (crane.c) */
+    transports_step(); /* (transports.c) */
     spinners_step(); /* (spinners.c) */
     map_weapons_step(); /* (map_weapons.c) */
     const MaEvent *e;

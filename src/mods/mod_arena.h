@@ -124,8 +124,24 @@ void crane_keep(void);
 void crane_input(uint32_t rec);
 void crane_tick(uint32_t rec, int human, int key);
 int crane_driver(uint32_t rec);
+int crane_let_go_of(int key); /* a car on a magnet let go: 1 it was */
 int crane_eye(uint32_t rec, int32_t eye[3], int16_t rot[3]);
 int crane_draw(int k, int32_t mag[3], int32_t tip[3], int32_t hang[3], int *yaw, int *driver, int *has_magnet); /* (has_magnet: 1 the model's, +2 holding a car; hang: the magnet drawn, mag the grab) */
+/* transportN = speed, loop and its lines: a craft on a path that lifts a car from its pickup spot in a beam and lets it
+ * go over its drop-off (transports.c; the level editor's request 22, TM4's Neon City hover craft) */
+#define MOD_ARENA_TRANSPORTS 4
+#define MOD_ARENA_TRANSPORT_POINTS 64
+typedef struct { MaMover path; int pickup[4], dropoff[4], beam; } MaTransport; /* (path: speed, loop, n, pt; the rest 0) */
+int mod_arena_transports(const MaTransport **out); /* how many (the highest N with a line), 0 none */
+void transports_node(int k, uint32_t node, const int32_t place[3], int fine);
+void transports_forget(void);
+void transports_reset(void);
+void transports_step(void);
+void transports_keep(void);
+void transports_tick(uint32_t rec, int human, int key);
+void transports_after(uint32_t rec, int human, int key); /* after a computer car's drive: a carried one back under its craft */
+int transports_draw(int k, int32_t craft[3], int *yaw, int32_t car_top[3], int *has_model); /* 0 none, 1 empty, 2 carrying (car_top its roof) */
+int transports_carrying(int key); /* the transport carrying car key, -1 none */
 /* eventN and its lines: set pieces (set_pieces.c) */
 #define MOD_ARENA_EVENTS 4
 enum { MA_EVENT_NONE, MA_EVENT_BREAK, MA_EVENT_BOMB, MA_EVENT_TIME };
