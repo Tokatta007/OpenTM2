@@ -298,7 +298,7 @@ games (Mr. Grimm without his sidecar, TM1's Sweet Tooth...) is a skin (section 5
   v1.1.32 a skin's car file may also give its special's **shot** its own model, as a character's can: the third step
   of the turbo flame switch is drawn in place of the shot (`vplus/mod_specials.c` `mod_specials_shot`). Only the look
   changes (hits, speed, and trail stay the car's). The cars whose special shot has a model to swap: Warthog, Mr. Grimm,
-  Spectre, and Roadkill.
+  Spectre, Roadkill, and Sweet Tooth.
 - Chosen in car select per player (the original or any skin that is on); computer cars use the original unless the
   match says otherwise (an option for later).
 
