@@ -763,7 +763,7 @@ A failed mod is listed with the reason and stays off. The same checks as a comma
   installed arena with its id or uid is left out for the run.
 - The game skips the menus and starts a one-player Deathmatch there with no kills goal: the player's own profile,
   controls, settings, and difficulty. Nothing counts in the profile's stats.
-- `--enemies N`: 0 to 9 computer cars (default 3), picked as a Challenge Match picks them. With 0 the match doesn't end:
+- `--enemies N`: 0 to 15 computer cars (default 3; fewer if the arena has less room), picked as a Challenge Match picks them. With 0 the match doesn't end:
   drive round with nothing to fight.
 - `--car <name>`: player 1's car, a car's name (`roadkill`, `mr-grimm`; letters and digits, any case) or a skin's or
   character's id. With none, or one not found or off, car select opens first.

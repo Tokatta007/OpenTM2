@@ -15842,7 +15842,7 @@ void ui_test_arena(const char *car, int enemies)
 {
     test_run = 1;
     snprintf(test_car, sizeof test_car, "%s", car ? car : "");
-    test_enemies = enemies < 0 ? 0 : enemies > 9 ? 9 : enemies;
+    test_enemies = enemies < 0 ? 0 : enemies > BATTLE_OPPONENT_SLOTS ? BATTLE_OPPONENT_SLOTS : enemies; /* (15: 16 cars; fewer where the arena has less room) */
 }
 static int test_name_eq(const char *a, const char *b) /* letters and digits only, any case ("mr-grimm" is Mr. Grimm) */
 {
