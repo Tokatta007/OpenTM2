@@ -18462,11 +18462,13 @@ void ui_SceneBackground(CPU *c)
     } else if (on) { /* the picture with the port's art: the cars and the game's arrows and name over it */
         static int hd_state = -1;
         Image *hdp = &carsel_hd_img;
+        int vp_carousel_look(void); /* vplus/fixes.c */
         int car = vp_carousel_car(), item = carsel_chosen_item();
         int st = (cl.on ? 1 + carsel_live_state() * 2
                         : 2 + (car + 1) * 4 + (item == ITEM_SELECT_CAR) * 2 + carsel_second * 256 + (int)(carsel_text_hash << 9)) ^
                  (carsel_title_x[0] * 7919 + carsel_title_x[1] * 104729) ^ (names_as_sprites << 30) ^
-                 (bar_count() << 24); /* (the bar's drivers too: Sweet Tooth's or Minion's code adds one, the user's 2026-11-24) */
+                 (bar_count() << 24) /* (the bar's drivers too: Sweet Tooth's or Minion's code adds one, the user's 2026-11-24) */
+                 ^ (cl.on ? 0 : (vp_carousel_look() + 1) * 40503); /* (the look: Select onto a skin, its own portrait) */
         /* the other item's picture kept: SELECT CAR / CAR INFO flicked up and down swaps the two, not composed again each
          * time (each ~40 ms at 1280 x 960 and more with the overlay at the window's size: the user's stutter, 2026-11-03) */
         static Image other_img;
