@@ -114,8 +114,9 @@ void map_weapons_bomb(const int32_t at[3]); /* a remote bomb going off there (ma
 void sound_loops_once(const char *file, const int32_t at[3], int range); /* sound_loops.c: the arena's WAV, once, there */
 void jump_pads_throw(int key, int px, int py, int vz); /* jump_pads.c: a car thrown (units a second), as by a push pad */
 #define MOD_ARENA_CRANES 4
-typedef struct { int at[3], height, reach[2], heading, spot[4], pull, damage, hold, magnet, cable, look; } MaCrane; /* (look: craneN_look,
-            * 0 beam (TM4's pale column, the default), 1 rings (the blue beam with rings), 2 cable; cable: look 2) */
+typedef struct { int at[3], height, reach[2], heading, spot[4], pull, damage, hold, magnet, cable, look, eye[6], has_eye; } MaCrane;
+/* (look: craneN_look, 0 beam (TM4's pale column, the default), 1 rings (the blue beam with rings), 2 cable; cable: look 2;
+ * eye: craneN_eye, the driver's eye and the point it looks at from the pivot, in the jib's frame: out, side, up each) */
 int mod_arena_cranes(const MaCrane **out); /* how many (the highest N with a line), 0 none */
 void crane_node(int k, int j, uint32_t node, const int32_t place[3], int fine);
 void crane_step(void);
@@ -130,6 +131,7 @@ void ice_keep(void), ice_reset(void); /* ice.c: ground class 5 */
 int crane_let_go_of(int key);
 int crane_spot_open(int k); /* crane.c: 1 while no breakable still stands over crane k's cab spot (its ring shown) */ /* a car on a magnet let go: 1 it was */
 int crane_eye(uint32_t rec, int32_t eye[3], int16_t rot[3]);
+void crane_hide(int k, int on); /* crane k's jib and magnet models out of (1) or back in (0) the view being drawn */
 int crane_draw(int k, int32_t mag[3], int32_t tip[3], int32_t hang[3], int *yaw, int *driver, int *has_magnet); /* (has_magnet: 1 the model's, +2 holding a car; hang: the magnet drawn, mag the grab) */
 /* transportN = speed, loop and its lines: a craft on a path that lifts a car from its pickup spot in a beam and lets it
  * go over its drop-off (transports.c; the level editor's request 22, TM4's Neon City hover craft) */

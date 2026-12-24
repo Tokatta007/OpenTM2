@@ -406,18 +406,41 @@ int crane_eye(uint32_t rec, int32_t eye[3], int16_t rot[3])
     int32_t mag[3], tip[3];
     magnet_at(k, &q[k], mag, tip);
     int a = cr.c[k].yaw / SUB;
-    /* (the level editor's request 24, TM4's: high on the crane, over the jib and down the beam to the ground where the
-     * magnet aims; beside the tower, as an eye inside it, as TM4's own camera point, is blocked by a tower with walls
-     * and one on the jib by the jib) */
+    /* (with no craneN_eye, the level editor's request 24: high beside the tower, over the jib and down the beam to the
+     * ground where the magnet aims) */
     const int32_t back = 0, side = 180, up = 800;
-    int32_t s = rsin(a), co = rcos(a);
-    eye[0] = q[k].at[0] - back * s / 4096 + side * co / 4096, eye[1] = q[k].at[1] - back * co / 4096 - side * s / 4096, eye[2] = q[k].at[2] + q[k].height + up;
+    int32_t s = rsin(a), co = rcos(a); /* (out along the jib: s, co; to its right: co, -s) */
     int32_t look[3] = {mag[0], mag[1], q[k].at[2]};
+    if (q[k].has_eye) { /* craneN_eye (the level editor's request 25, TM4's own camera: inside the tower, its walls and
+                         * the jib and magnet out of the driver's view, four.c) */
+        const int *e = q[k].eye;
+        for (int j = 0; j < 2; j++) {
+            int32_t *p = j ? look : eye, o = e[3 * j], sd = e[3 * j + 1];
+            p[0] = q[k].at[0] + (o * s + sd * co) / 4096, p[1] = q[k].at[1] + (o * co - sd * s) / 4096, p[2] = q[k].at[2] + e[3 * j + 2];
+        }
+    } else
+        eye[0] = q[k].at[0] - back * s / 4096 + side * co / 4096, eye[1] = q[k].at[1] - back * co / 4096 - side * s / 4096, eye[2] = q[k].at[2] + q[k].height + up;
     double dx = look[0] - eye[0], dy = look[1] - eye[1], dz = look[2] - eye[2], flat = __builtin_sqrt(dx * dx + dy * dy);
     rot[0] = (int16_t)((int)(-__builtin_atan2(dz, flat) * 4096 / 6.283185307179586) & 4095);
     rot[1] = 0;
-    rot[2] = (int16_t)a;
+    rot[2] = (int16_t)(q[k].has_eye && flat > 0 ? (int)(__builtin_atan2(dx, dy) * 4096 / 6.283185307179586) & 4095 : a);
     return 1;
+}
+/* the driver's own view with an eye set: the jib's and magnet's models hidden (a node's +0x27 bit 2, as movers.c hides
+ * its originals) while that view's world is drawn, so the eye inside TM4's tower sees out; everyone else's view as ever */
+void crane_hide(int k, int on)
+{
+    int n;
+    const MaCrane *q = cranes(&n);
+    static uint8_t was[MOD_ARENA_CRANES][2];
+    if (k < 0 || k >= n || !q[k].has_eye) return;
+    for (int j = 0; j < 2; j++) {
+        uint32_t node = nd.node[k][j];
+        if (!node) continue;
+        uint8_t f = mem_r8(&M.cpu, node + 0x27);
+        if (on) was[k][j] = f, mem_w8(&M.cpu, node + 0x27, f | 2);
+        else mem_w8(&M.cpu, node + 0x27, (uint8_t)((f & ~2) | (was[k][j] & 2)));
+    }
 }
 
 /* the cab's ring (the level editor's request 24, TM4's Construction Yard: the cab behind door walls, its ring shown once

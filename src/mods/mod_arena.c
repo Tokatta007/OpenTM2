@@ -391,6 +391,9 @@ static int read_ini(const char *path)
                                                           * pulls), rings (the blue beam with rings running down), cable */
                 cn->look = SDL_strcasestr(val, "cable") ? 2 : SDL_strcasestr(val, "ring") ? 1 : 0;
                 cn->cable = cn->look == 2;
+            } else if (!SDL_strcasecmp(end, "_eye") && numbers(val, v, 6) == 6) { /* the driver's eye (TM4's crane camera) */
+                for (int i = 0; i < 6; i++) cn->eye[i] = within(v[i], -8000, 8000);
+                cn->has_eye = 1;
             } else if (!SDL_strcasecmp(end, "_magnet") && (n = numbers(val, v, 3)) >= 1) {
                 cn->pull = within(v[0], 20, 2000), cn->magnet = 1;
                 cn->damage = n > 1 ? within(v[1], 0, 200) : 20;

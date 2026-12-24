@@ -585,6 +585,7 @@ crane1_spot = -600, -1800, 0, 200         ; the cab: x, y, z and how far from it
 crane1_magnet = 160, 20, 8                ; how near the magnet's middle a car must be, the damage a dropped car takes
                                           ; when it lands, and the most seconds the magnet holds a car (1 to 60)
 crane1_look = beam                        ; beam (the default), rings, or cable
+crane1_eye = 0, 0, 934, 1169, 2, 438      ; the driver's eye and the point it looks at (optional, see below)
 ```
 
 - **Taking it**: a player's car stopped in the spot for half a second has the crane. It stays parked there (and can be
@@ -595,6 +596,11 @@ crane1_look = beam                        ; beam (the default), rings, or cable
   drops the car; the magnet also lets go after its most seconds. A dropped car that falls 300 or more takes the damage
   when it lands, as the driver's hit (a kill is theirs). The driver's camera looks down from high beside the tower, out
   along the jib, and only the driver sees a green ring with arrows on the ground where the magnet aims.
+- **The driver's eye** (`crane1_eye`, optional): out, side, up of the eye, then out, side, up of the point it looks at,
+  both from the pivot, turning with the jib (out: along the jib toward the magnet; side: to its right; up: over the
+  pivot), each within 8,000. Put it inside the cab or tower, as TM4's own crane camera: in the driver's own view the
+  jib's and magnet's models aren't drawn, so they never block it, and walls seen from inside (one-sided, facing out)
+  don't show. Everyone else sees the crane as ever. Without it, the camera is the one above.
 - Without `crane1_magnet`: 160, 20, and 8. The magnet goes no lower than 40 over the pivot's height: put the pivot on
   the ground. (At its lowest, a `beam` crane's beam still takes a car up to 300 lower, for a tower on a base.)
 - **The model**: two transform nodes (type 5) of `arena.dmd`, both optional: the id 4140 is crane 1's jib (it turns

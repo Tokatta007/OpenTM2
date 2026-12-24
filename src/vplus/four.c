@@ -530,6 +530,7 @@ void vp_WeaponFlameUpdate(CPU *c) { if (!streaks_draw_only) F_8010A7A0_orig(c); 
 void F_80152284_orig(CPU *c);
 int first_person(int view); /* (below) */
 static uint32_t fp_car[4]; /* view i's car while its eye is on it (0: the chase camera) */
+static uint32_t crane_car[4]; /* view i's car while it works a crane (its eye there, crane_view) */
 void four_streaks_draw_only(int on) { streaks_draw_only = on; } /* vplus/interp.c's redraws */
 void interp_capture(int view); /* vplus/interp.c */
 /* Roof Tops with the hotel's hall drawn from anywhere (portVisual bit 6, decomp request 134): two models there are the
@@ -605,7 +606,12 @@ void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the mai
     uint32_t own = !mirror && first_person(view) ? car_slot_object((int16_t)mem_r16(c, fp_car[view] + 4)) : 0;
     uint32_t own_drawn = own ? mem_r32(c, own + 0x08) : 0;
     if (own) mem_w32(c, own + 0x08, 0);
+    int crane_driver(uint32_t rec), killcam_showing(void), photo_open(void);
+    void crane_hide(int k, int on);
+    int crane_k = !mirror && view >= 0 && view < 4 && crane_car[view] && !killcam_showing() && !photo_open() ? crane_driver(crane_car[view]) : -1;
+    if (crane_k >= 0) crane_hide(crane_k, 1); /* (its driver's eye inside the tower: the jib and magnet not in this view) */
     F_80152284_orig(c);
+    if (crane_k >= 0) crane_hide(crane_k, 0);
     if (own) mem_w32(c, own + 0x08, own_drawn);
     if (stand_ins) roof_tops_stand_ins(c, 0);
     if (whole_near) mem_w32(c, vis_word, mem_r32(c, vis_word) & ~0x100u);
@@ -811,11 +817,12 @@ static void crane_view(CPU *c, uint32_t car, int i)
     extern int killcam_replaying;
     int crane_eye(uint32_t rec, int32_t eye[3], int16_t rot[3]);
     if (i < 0 || i >= 4 || killcam_replaying) return;
+    crane_car[i] = 0;
     uint32_t cam = mem_r32(c, RB_viewCameraObjects + 4u * (uint32_t)i);
     int32_t eye[3];
     int16_t rot[3];
     if (!cam || !crane_eye(car, eye, rot)) return;
-    fp_car[i] = 0;
+    fp_car[i] = 0, crane_car[i] = car;
     for (uint32_t k = 0; k < 3; k++) mem_w32(c, cam + 0xA8 + 4 * k, (uint32_t)eye[k]), mem_w16(c, cam + 0xA0 + 2 * k, (uint16_t)rot[k]);
 }
 void vp_CarCameraUpdate(CPU *c) /* viewCarCameraUpdate(car, i): the chase offsets of its view's shape */
@@ -872,7 +879,7 @@ static uint32_t hop_car[4]; /* (below: Grasshopper's hop; each player's) */
 static unsigned long long far_start[4];
 void four_cam_round(void) /* (fixes.c hud_round: a round starts) */
 {
-    for (int k = 0; k < 4; k++) cam_steps[k] = 60, far_on[k] = 0, far_block[k] = 0, hop_car[k] = 0, fp_car[k] = 0;
+    for (int k = 0; k < 4; k++) cam_steps[k] = 60, far_on[k] = 0, far_block[k] = 0, hop_car[k] = 0, fp_car[k] = 0, crane_car[k] = 0;
 }
 
 /* 1 while player h's own Twister tornado or Grasshopper leap runs: her key's special state (decomp request 33-2a: a
