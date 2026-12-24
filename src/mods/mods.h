@@ -41,6 +41,8 @@ typedef struct {
     short fire_radius, fire_time, push, blast_damage;     /* molotov: its ground fire's radius (percent of napalm's), how long it burns
                                              * (frames), its blast's push at the middle and its damage */
     unsigned char trail[3], has_trail;      /* special_trail: its missile's trail color (venom's green unless set) */
+    unsigned char shot_trail[2][3], has_shot_trail; /* a skin's shot_trail and shot_trail_sparkle: its kept special trail's
+                                             * colors outside team games (bit 0 the first, bit 1 the sparkle) */
     unsigned char ai_ahead, ai_behind;      /* computer drivers' chance to fire it (percent, 0: the template's own) */
     unsigned char ai_fire;                  /* [ai] fire_chance: how often its computer driver fires (1..100, 0: its
                                              * special template's, decomp request 87) */

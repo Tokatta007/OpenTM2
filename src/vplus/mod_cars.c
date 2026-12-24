@@ -286,6 +286,8 @@ void mod_cars_sync(int online)
         if (written < 0 && mod_cars_count())
             fprintf(stderr, "mods: %d mod car%s in car select (%d character%s)\n", mod_cars_count(),
                     mod_cars_count() == 1 ? "" : "s", mod_characters(), mod_characters() == 1 ? "" : "s");
+        if (written < 0 && getenv("TM2PC_MODS_DEBUG")) /* (tests: TM2PC_TEST_P1_SKIN's numbers) */
+            for (int m = 0; m < mod_cars_count(); m++) fprintf(stderr, "mods: mod car %d is %s\n", m, mods_get(skin_mod[m])->id);
         written = mods_generation();
         for (int m = 0; m < mod_cars_count(); m++) {
             const Mod *mod = mods_get(skin_mod[m]);

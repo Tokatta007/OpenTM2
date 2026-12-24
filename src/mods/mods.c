@@ -583,6 +583,21 @@ static void check_kind(Mod *m, const Ini *ini)
         }
         check_team(m, ini, sec);
         check_cockpit(m, ini, sec);
+        if (m->kind == MOD_SKIN) { /* shot_trail, shot_trail_sparkle: its special shot's kept trail in its own colors (outside team
+                                    * games; the skin editor's request, 2026-12-24: Crash's gold Aku Aku) */
+            static const char *const keys[2] = {"shot_trail", "shot_trail_sparkle"};
+            for (int k = 0; k < 2; k++) {
+                const char *t = ini_get(ini, sec, keys[k]);
+                int r, g, b;
+                if (!t) continue;
+                if (sscanf(t, "%d , %d , %d", &r, &g, &b) != 3 || r < 0 || g < 0 || b < 0 || r > 255 || g > 255 || b > 255)
+                    problem(m, "[%s] %s = %s: red, green, blue (0 to 255 each)", sec, keys[k], t);
+                else
+                    m->stats.shot_trail[k][0] = (unsigned char)r, m->stats.shot_trail[k][1] = (unsigned char)g,
+                    m->stats.shot_trail[k][2] = (unsigned char)b, m->stats.has_shot_trail |= (unsigned char)(1 << k);
+            }
+            if (m->stats.has_shot_trail == 2) problem(m, "[%s] shot_trail_sparkle needs shot_trail", sec);
+        }
         {
             int n;
             m->stats.carsel_far = section_value(m, ini, sec, "carsel_far", 50, 400, &n) ? (short)n : 0;
