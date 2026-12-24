@@ -300,10 +300,11 @@ games (Mr. Grimm without his sidecar, TM1's Sweet Tooth...) is a skin (section 5
   changes (hits, speed, and trail stay the car's). The cars whose special shot has a model to swap: Warthog, Mr. Grimm,
   Spectre, Roadkill, and Sweet Tooth. Mr. Grimm's skull keeps its car's red trail: only the skull's face is replaced by
   the skin's model, so make it about the face's size (some 400 units across).
-  `shot_trail = 224, 160, 32` in `[skin]` draws that kept trail in the skin's own color (red, green, blue, 0 to 255:
-  the trail's tint, the stock red is 201, 0, 0), and `shot_trail_sparkle = 255, 224, 96` adds a second color that
-  takes turns with the first, sheet by sheet, so the trail twinkles. Outside team games only: in a team game the trail
-  stays the car's own, as stock Mr. Grimm's. Looks only.
+  `shot_trail = 224, 160, 32` in `[skin]` draws that kept trail in the skin's own color (red, green, blue, 0 to 255),
+  and `shot_trail_sparkle = 255, 224, 96` adds a second color that takes turns with the first, sheet by sheet, so the
+  trail twinkles. The trail's picture loses its own reds for this (a gray copy of its palette), so the color shows as
+  given: 255, 255, 255 is the brightest the trail gets. In a team game the trail takes the team's color instead (the
+  Visual Updates setting "Team-colored skull trail", always on online; with it off, the stock red). Looks only.
 - Chosen in car select per player (the original or any skin that is on); computer cars use the original unless the
   match says otherwise (an option for later).
 

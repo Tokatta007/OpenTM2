@@ -8345,6 +8345,7 @@ static int team_clut_upload(uint32_t pal, int group)
 /* another of its CLUTs (n colors at x, y in its bank) */
 void vp_car_clut_put(const uint16_t *pal, int x, int y, int bank, int n)
 {
+    if (tex_stride == 0xFFFFFFFFu) { int a, b, d; vp_car_body_clut(0, &a, &b, &d); } /* (clut_upload's portTexLoadImage) */
     const uint32_t buf = DM_TEXT + 0x400;
     for (uint32_t i = 0; i < (uint32_t)n; i++) mem_w16(&M.cpu, buf + 2 * i, pal[i]);
     clut_upload(buf, x, y, bank, n);

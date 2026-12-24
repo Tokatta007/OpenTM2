@@ -36,6 +36,7 @@
 #include "runtime/rebase_table.h"
 #include "mods/mods.h"
 #include "vplus/cars.h"
+#include "vplus/vplus.h"
 
 int mod_of_slot(int slot); /* vplus/mod_cars.c */
 void killcam_keep(void *p, size_t n);
@@ -666,14 +667,84 @@ static uint32_t shot_model(int s) /* a character's own shot model (tools/tm1: TM
 #define SKIN_SHOT_RAM 0x80CAA000u /* free high RAM to 0x80CAF000 (fixes.c's SHIELD_RAM): 0x500 a car slot (precise.c's
                                    * emitter check knows its mesh copies) */
 #define SKIN_SHOTS 16
-/* A skin's shot_trail (and shot_trail_sparkle): the kept trail's sheets copied with its colors in place of the car's
- * (their color bytes, +16: the texture's tint; Mr. Grimm's red C9 00 00), outside team games, where the team's colors
- * stay (the skin editor's request, 2026-12-24: Crash's gold Aku Aku). With a sparkle the two take turns, sheet by
- * sheet, a step further each frame, so the trail twinkles as it animates. 0x800 a car slot, in free high RAM after
- * interp.c's HI_OT (0x80C00000..0x80C14000); built at each launch, the same bytes each time */
+/* A trail in other colors (the skin editor's requests, 2026-12-24): a skin's shot_trail (and shot_trail_sparkle) outside
+ * team games (Crash's gold Aku Aku), and in a team game Mr. Grimm's trail in his team's color (VP_TEAM_TRAILS; online
+ * always), a skin on him too. The sheets are copied with their tint bytes (+16; Mr. Grimm's red C9 00 00) set to the
+ * color, and their palette (16 colors of reds and oranges) a gray copy of it, its brightest at the tint's full strength
+ * (0x80), so the color reads as itself, not over red: put in the car's own texture bank at 1008, 511 (x 960 and on is
+ * the fonts' in the PS1's VRAM, never a car's texture in a bank; without banks, the sheets keep their palette). With a
+ * sparkle the two colors take turns, sheet by sheet, a step further each frame, so the trail twinkles as it animates.
+ * 0x800 a car slot, in free high RAM after interp.c's HI_OT (0x80C00000..0x80C14000); built at each launch, the same
+ * bytes each time (the bank's palette too: the match's state, the same on every machine) */
 #define SKIN_TRAIL_RAM 0x80C20000u
+#define GRAY_CLUT_X 1008
+#define GRAY_CLUT_Y 511
 static const unsigned char (*trail_colors)[3];
 static int trail_n;
+void vp_car_clut_put(const uint16_t *pal, int x, int y, int bank, int n); /* vplus/fixes.c */
+/* the sheets' picture with its color taken out: a gray copy of its 16-color palette, its brightest the tint's full
+ * strength. In a car's texture bank (a skin's, or any car's when banks are live) at 1008, 511; in the PS1's VRAM itself
+ * (few cars: no banks) a 16-texel spot the load's VRAM-usage bitmap (80181038) leaves free, marked used there so no
+ * later load takes it; a match keeps its spot (its texels still the gray copy: TRAIL_SPOT). Its CLUT word, else 0 */
+#define TRAIL_SPOT 0x80C30000u /* (free high RAM: the spot's x, y, the bitmap's address; guest RAM, so rollback-safe) */
+static uint16_t gray_clut(uint32_t prim)
+{
+    CPU *c = &M.cpu;
+    const uint16_t cl = (uint16_t)mem_r16(c, prim + 0x16), tp = (uint16_t)mem_r16(c, prim + 0x1A);
+    const int bank = tp >> 9 & 0x7F;
+    static int off = -1; /* (tests: TM2PC_TRAIL_NO_GRAY, the tint over the sheets' own palette, as before) */
+    if (off < 0) off = getenv("TM2PC_TRAIL_NO_GRAY") != NULL;
+    if (off || (tp >> 7 & 3) != 0) return 0; /* (4-bit sheets only) */
+    uint16_t e[16], g[16];
+    gpu_vram_read_bank(bank, (cl & 0x3F) * 16, cl >> 6 & 0x1FF, 16, 1, e);
+    int y[16], top = 1;
+    for (int i = 0; i < 16; i++) {
+        y[i] = (77 * (e[i] & 31) + 150 * (e[i] >> 5 & 31) + 29 * (e[i] >> 10 & 31)) >> 8;
+        if (y[i] > top) top = y[i];
+    }
+    for (int i = 0; i < 16; i++) {
+        int v = y[i] * 31 / top; /* (the sheets blend half with what is behind them: the full brightness) */
+        if (v < 1) v = 1;
+        g[i] = e[i] & 0x7FFF ? (uint16_t)(v | v << 5 | v << 10 | (e[i] & 0x8000)) : e[i]; /* (see-through stays) */
+    }
+    int x = GRAY_CLUT_X, yy = GRAY_CLUT_Y;
+    if (!bank) {
+        const uint32_t words = mem_r32(c, GA(0x80181038u));
+        if (!in_ram(words)) return 0;
+        x = (int)mem_r16(c, TRAIL_SPOT), yy = (int)mem_r16(c, TRAIL_SPOT + 2);
+        uint16_t now[16];
+        int kept = mem_r32(c, TRAIL_SPOT + 4) == words && x >= 0 && x <= 1008 && yy >= 0 && yy < 512;
+        if (kept) {
+            gpu_vram_read_bank(0, x, yy, 16, 1, now);
+            kept = !memcmp(now, g, sizeof g);
+        }
+        if (!kept) { /* (the first free spot, rows 256 on first: car textures' CLUTs fill the upper rows) */
+            int found = 0;
+            for (int pass = 0; pass < 2 && !found; pass++)
+                for (yy = pass ? 0 : 256; yy < (pass ? 256 : 512) && !found; yy++)
+                    for (x = 0; x <= 1008 && !found; x += 16) {
+                        int fr = 1;
+                        for (int k = 0; k < 16 && fr; k++) {
+                            const int b = (yy << 10) + x + k;
+                            fr = !(mem_r32(c, words + 4u * (uint32_t)(b >> 5)) >> (b & 31) & 1);
+                        }
+                        if (fr) found = 1;
+                    }
+            if (!found) return 0;
+            x -= 16, yy--; /* (the loops stepped past it) */
+            for (int k = 0; k < 16; k++) { /* (marked used: bitmapMarkUsed) */
+                const int b = (yy << 10) + x + k;
+                const uint32_t a = words + 4u * (uint32_t)(b >> 5);
+                mem_w32(c, a, mem_r32(c, a) | 1u << (b & 31));
+            }
+            mem_w16(c, TRAIL_SPOT, (uint16_t)x), mem_w16(c, TRAIL_SPOT + 2, (uint16_t)yy), mem_w32(c, TRAIL_SPOT + 4, words);
+        }
+    }
+    vp_car_clut_put(g, x, yy, bank, 16);
+    return (uint16_t)(yy << 6 | x / 16);
+}
+/* the stock shot's frames, each in high RAM: with a model (a skin's), a group of the frame's sheets without the solid
+ * face and the model; without one, the frame's whole mesh (its face too). The sheets in trail_colors when trail_n */
 static uint32_t skin_shot_with_trail(int slot, uint32_t stock, uint32_t model)
 {
     CPU *c = &M.cpu;
@@ -681,7 +752,10 @@ static uint32_t skin_shot_with_trail(int slot, uint32_t stock, uint32_t model)
     uint32_t frames = mem_r8(c, stock + 0x0B);
     if (frames < 1 || frames > 8 || mem_r8(c, stock + 0x12)) return 0; /* (one registered at load is stepped as its own) */
     uint32_t base = SKIN_SHOT_RAM + 0x500u * (uint32_t)slot, anim = base, grp = anim + 0x20 + 4 * frames, mesh = grp + 0x20 * frames;
-    uint32_t trail_at = 0; /* (the skin's colored sheets: how far into its slot's room; 0x800 none fit, the car's own kept) */
+    const uint32_t room = SKIN_TRAIL_RAM + 0x800u * (uint32_t)slot, room_end = room + 0x800u;
+    uint32_t to = room;
+    int fits = 1;
+    uint16_t gray = 0xFFFF; /* (not yet made) */
     if (mesh + 0x2C * frames > base + 0x500) return 0;
     for (uint32_t f = 0; f < frames; f++) {
         uint32_t m = mem_r32(c, stock + 0x20 + 4 * f);
@@ -695,22 +769,28 @@ static uint32_t skin_shot_with_trail(int slot, uint32_t stock, uint32_t model)
             if (see) keep_n++; else solid = 1;
             pr += 4u * mem_r8(c, pr + 2);
         }
-        if (!solid || !keep_n) return 0;
+        if (!solid || !keep_n || n > 64) return 0;
+        const uint32_t copied = model ? keep_n : n; /* (no model: the face too) */
         uint32_t me = mesh + 0x2C * f, g = grp + 0x20 * f;
         for (uint32_t k = 0; k < 0x2C; k += 4) mem_w32(c, me + k, mem_r32(c, m + k));
-        mem_w32(c, me + 0x10, keep_n);
-        if (trail_n) { /* (the sheets in the skin's colors) */
-            uint32_t from = mem_r32(c, m + 0x0C), to = SKIN_TRAIL_RAM + 0x800u * (uint32_t)slot + trail_at, start = to;
-            for (uint32_t i = 0; i < keep_n; i++) {
+        mem_w32(c, me + 0x10, copied);
+        if (trail_n && fits) { /* (the sheets in the new colors) */
+            uint32_t from = mem_r32(c, m + 0x0C), start = to;
+            for (uint32_t i = 0; i < copied && fits; i++) {
                 uint32_t len = 4u * mem_r8(c, from + 2);
-                if (len < 0x14 || to + len > SKIN_TRAIL_RAM + 0x800u * (uint32_t)(slot + 1)) { trail_at = 0x800; break; }
+                if (len < 0x24 || to + len > room_end) { fits = 0; break; }
                 for (uint32_t k = 0; k < len; k += 4) mem_w32(c, to + k, mem_r32(c, from + k));
-                const unsigned char *rgb = trail_colors[(i + f) % (uint32_t)trail_n];
-                for (int k = 0; k < 3; k++) mem_w8(c, to + 16 + (uint32_t)k, rgb[k]);
+                if (i < keep_n) {
+                    const unsigned char *rgb = trail_colors[(i + f) % (uint32_t)trail_n];
+                    for (int k = 0; k < 3; k++) mem_w8(c, to + 16 + (uint32_t)k, rgb[k]);
+                    if (gray == 0xFFFF) gray = gray_clut(from);
+                    if (gray) mem_w16(c, to + 0x16, gray);
+                }
                 from += len, to += len;
             }
-            if (trail_at < 0x800) mem_w32(c, me + 0x0C, start), trail_at = to - (SKIN_TRAIL_RAM + 0x800u * (uint32_t)slot);
+            if (fits) mem_w32(c, me + 0x0C, start);
         }
+        if (!model) { mem_w32(c, anim + 0x20 + 4 * f, me); continue; }
         int32_t r = (int32_t)mem_r32(c, m + 0x28), rm = mem_r8(c, model) == 1 ? (int32_t)mem_r32(c, model + 0x10) : 0;
         mem_w32(c, g, 1); /* type 1, id 0 */
         for (uint32_t k = 4; k < 0x10; k += 4) mem_w32(c, g + k, 0);
@@ -720,8 +800,10 @@ static uint32_t skin_shot_with_trail(int slot, uint32_t stock, uint32_t model)
         mem_w32(c, g + 0x1C, model);
         mem_w32(c, anim + 0x20 + 4 * f, g);
     }
-    if (trail_n && trail_at >= 0x800) /* (no room for them all: the car's own colors on every frame) */
+    if (trail_n && !fits) { /* (no room for them all: the car's own colors on every frame) */
+        if (!model) return 0;
         for (uint32_t f = 0; f < frames; f++) mem_w32(c, mesh + 0x2C * f + 0x0C, mem_r32(c, mem_r32(c, stock + 0x20 + 4 * f) + 0x0C));
+    }
     for (uint32_t k = 0; k < 0x20; k += 4) mem_w32(c, anim + k, mem_r32(c, stock + k));
     mem_w32(c, anim + 0x1C, 0); /* (no chained node) */
     return anim;
@@ -747,10 +829,24 @@ void mod_specials_shot(uint32_t car, int human, int idx)
         uint32_t obj = idx >= 0 && idx < SHOTS_MAX ? mem_r32(&M.cpu, GA(0x801A5B08u) + 980u * (uint32_t)idx + 0x34) : 0;
         static int keep = -1; /* (tests: TM2PC_SHOT_MODEL_OFF, the shot's own) */
         if (keep < 0) keep = getenv("TM2PC_SHOT_MODEL_OFF") != NULL;
+        int vp_slot_team(int slot); /* vplus/fixes.c: a team game's team, else -1 */
+        const int team = own >= 0 ? vp_slot_team(own) : -1;
+        static const unsigned char team_rgb[4][3] = {{0xE4, 0x18, 0x24}, {0x32, 0x6E, 0xEB}, {0x32, 0xBE, 0x46}, {0xF5, 0xDC, 0x28}}; /* (fixes.c's team colors) */
+        const int team_trail = team >= 0 && team < 4 && (vp_online_rules() || vp_on(VP_TEAM_TRAILS));
+        if (!model && team_trail && !keep && own >= 0 && own < SKIN_SHOTS && in_ram(obj) && mem_r32(&M.cpu, obj + 0x11C)) {
+            trail_n = 1, trail_colors = &team_rgb[team]; /* (the stock shot, its trail in the team's color) */
+            uint32_t kept = skin_shot_with_trail(own, mem_r32(&M.cpu, obj + 0x11C), 0);
+            trail_n = 0;
+            if (kept) mem_w32(&M.cpu, obj + 0x11C, kept);
+            if (log_on && kept) fprintf(stderr, "specials: shot %d's trail in team %d's color (%08X)\n", idx, team, kept);
+            return;
+        }
         if (model && !keep && in_ram(obj) && mem_r32(&M.cpu, obj + 0x11C)) {
-            int vp_slot_team(int slot); /* vplus/fixes.c: a team game's team, else -1 */
-            trail_n = m->stats.has_shot_trail & 1 && vp_slot_team(own) < 0 ? (m->stats.has_shot_trail & 2 ? 2 : 1) : 0;
-            trail_colors = m->stats.shot_trail;
+            if (team_trail) trail_n = 1, trail_colors = &team_rgb[team];
+            else {
+                trail_n = m->stats.has_shot_trail & 1 && team < 0 ? (m->stats.has_shot_trail & 2 ? 2 : 1) : 0;
+                trail_colors = m->stats.shot_trail;
+            }
             uint32_t kept = own >= 0 && own < SKIN_SHOTS ? skin_shot_with_trail(own, mem_r32(&M.cpu, obj + 0x11C), model) : 0;
             trail_n = 0;
             mem_w32(&M.cpu, obj + 0x11C, kept ? kept : model);

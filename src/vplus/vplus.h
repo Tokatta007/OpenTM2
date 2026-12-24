@@ -90,6 +90,7 @@ typedef enum {
     VP_AUTO_FAR_CAM,        /* Twister's tornado and Grasshopper's leap: the far camera while it runs (four.c; Gibbers's) */
     VP_CAM_TIGHT,           /* Far and Farthest come in toward the normal view where there's no room (four.c; SG's) */
     VP_FIRST_PERSON,        /* a fourth camera on Select + Up: first person (four.c; the user's) */
+    VP_TEAM_TRAILS,         /* team games: Mr. Grimm's skull trail in his team's color (mod_specials.c; online always) */
     VP_COUNT
 } VpChangeId;
 
