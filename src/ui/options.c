@@ -17146,7 +17146,9 @@ static void carsel_art(const View *vp, Image *ovp, int car, int item)
         int t = chosen ? S(&v, 3) : (S(&v, 1) > 1 ? S(&v, 1) : 1);
         draw_fill(ovp, x - t, y - t, w + 2 * t, h + 2 * t, chosen ? copper : frame, 255);
         draw_fill(ovp, x, y, w, h, black, 255);
-        draw_car_portrait(&v, bar_look(c), chosen && carsel_second, x, y, w, h); /* a locked secret driver: "?" */
+        int look = chosen && number >= 0x20 && !mod_car_is_character(number) && mod_car_base(number) == c ? number : bar_look(c);
+        draw_car_portrait(&v, look, chosen && carsel_second, x, y, w, h); /* a locked secret driver: "?"; the highlighted
+                                                                           * car's skin (Select): its own portrait */
         if (chosen && carsel_second) draw_fill(ovp, x, y, w, h, black, 110); /* chosen: the second portrait, dimmed */
     }
 }
@@ -18514,7 +18516,7 @@ void ui_SceneBackground(CPU *c)
             static int base_state = -1; /* without the titles' slide: the overlay's parts only change with it */
             /* (and without the chosen item: the overlay's parts, the bottom bar, are the same for both) */
             int bs = (cl.on ? 1 + carsel_live_state() * 2 : 2 + (car + 1) * 4 + carsel_second * 256 + (int)(carsel_text_hash << 9)) ^
-                     (names_as_sprites << 30) ^ (bar_count() << 24);
+                     (names_as_sprites << 30) ^ (bar_count() << 24) ^ (cl.on ? 0 : (vp_carousel_look() + 1) * 40503); /* (a skin's portrait in the bar) */
             if (bs != base_state) { base_state = bs; carsel_art_gen++; }
         }
     composed:
