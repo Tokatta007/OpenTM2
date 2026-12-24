@@ -1832,11 +1832,43 @@ static void set_battle(int a, int v)
     changed |= SAVE_BATTLE;
     if (a != BF_DIFFICULTY && a != BF_LIVES) rebuild_page = 1; /* the opponents' rows follow */
 }
+int mod_car_lead(int number), mod_car_on(int number), mod_car_is_character(int number); /* vplus/mod_cars.c */
+int ui_next_look(int number); /* (below) */
+static int opponent_entry(int car) /* a pick's driver in the list: a skin's car, a character's look its driver's entry */
+{
+    if (car < 0x20 || car == LOOK_DT2) return car;
+    return mod_car_is_character(car) ? mod_car_lead(car) : mod_car_base(car);
+}
 static int get_opponent(int a)
 {
-    int car = battle_match()->opponent[a];
+    int car = opponent_entry(battle_match()->opponent[a]);
     for (int k = 0; k < opponent_count; k++) if (opponent_order[k] == car) return k + 1;
     return 0; /* random */
+}
+/* a computer car's looks (Icarus's request, 2026-12-23: the bots' skins offline): its car's own, then each of its skins
+ * that is on, as car select's Select gives them (a character: its driver's looks); never online (the same rule as the
+ * Random drivers' skins) */
+static int opponent_looks(int a, int *out, int max)
+{
+    int car = battle_match()->opponent[a], n = 0;
+    if (car < 0 || car == LOOK_DT2 || netplay_lobby() || max < 1) return 0;
+    int first = opponent_entry(car), k = first;
+    do {
+        if (k != LOOK_DT2) out[n++] = k;
+        k = ui_next_look(k);
+    } while (k != first && n < max);
+    return n;
+}
+static int opponent_next_look(int a) /* Select on a computer car: its next look; 0 if it has only one */
+{
+    int looks[32], n = opponent_looks(a, looks, 32), car = battle_match()->opponent[a];
+    if (n < 2) return 0;
+    int i = 0;
+    while (i < n && looks[i] != car) i++;
+    battle_match()->opponent[a] = looks[i < n ? (i + 1) % n : 0];
+    changed |= SAVE_BATTLE;
+    fprintf(stderr, "lobby: computer car %d's look %s\n", a + 1, car_label(battle_match()->opponent[a]));
+    return 1;
 }
 static void set_opponent(int a, int v)
 {
@@ -6719,8 +6751,9 @@ static void opponent_values_init(void)
         const char *t = getenv("TM2PC_TEST_OPPONENTS"); /* tests: the page's picks (as ui_AiSelect takes them) */
         for (int i = 0; t && *t && i < BATTLE_OPPONENT_SLOTS; i++, t = strchr(t, ',') ? strchr(t, ',') + 1 : NULL)
             m->opponent[i] = atoi(t);
-        for (int i = 0; i < BATTLE_OPPONENT_SLOTS; i++)
-            if (m->opponent[i] >= 0x20 && get_opponent(i) == 0) m->opponent[i] = -1;
+        for (int i = 0; i < BATTLE_OPPONENT_SLOTS; i++) /* (a skin or character no longer here, or off: Random) */
+            if (m->opponent[i] >= 0x20 && (get_opponent(i) == 0 || (m->opponent[i] != LOOK_DT2 && !mod_car_on(m->opponent[i]))))
+                m->opponent[i] = -1;
     }
     if (!opponent_values[0]) { /* car select's order (the twelve that can be opponents) */
         opponent_values[0] = "RANDOM";
@@ -6742,7 +6775,22 @@ static int lobby_cpu = -1;
 static int lobby_player = -1; /* the player whose page is open (PAGE_LOBBY_PLAYER) */
 static int mod_list_kind = MOD_SKIN; /* the kind PAGE_MOD_LIST lists (Options > Mods) */
 static int get_lobby_cpu_driver(int a) { (void)a; return get_opponent(lobby_cpu); }
-static void set_lobby_cpu_driver(int a, int v) { (void)a; set_opponent(lobby_cpu, v); }
+static void set_lobby_cpu_driver(int a, int v) { (void)a; set_opponent(lobby_cpu, v); rebuild_page = 1; } /* (its Skin row follows) */
+static int lobby_cpu_looks[32], lobby_cpu_look_n;
+static const char *lobby_cpu_look_names[32];
+static int get_lobby_cpu_look(int a)
+{
+    (void)a;
+    for (int i = 0; i < lobby_cpu_look_n; i++) if (lobby_cpu_looks[i] == battle_match()->opponent[lobby_cpu]) return i;
+    return 0;
+}
+static void set_lobby_cpu_look(int a, int v)
+{
+    (void)a;
+    if (v < 0 || v >= lobby_cpu_look_n) return;
+    battle_match()->opponent[lobby_cpu] = lobby_cpu_looks[v];
+    changed |= SAVE_BATTLE;
+}
 static int get_lobby_cpu_team(int a) { (void)a; return get_ai_team(lobby_cpu); }
 static void set_lobby_cpu_team(int a, int v) { (void)a; set_ai_team(lobby_cpu, v); }
 static void lobby_cpu_remove(void)
@@ -7291,6 +7339,17 @@ static void build(PageId page)
     case PAGE_LOBBY_CPU:
         opponent_values_init();
         add_choice("Driver", "A driver, or Random: one of the drivers the game type allows.", get_lobby_cpu_driver, set_lobby_cpu_driver, 0, opponent_values, 1 + opponent_count);
+        lobby_cpu_look_n = lobby_cpu >= 0 ? opponent_looks(lobby_cpu, lobby_cpu_looks, 32) : 0;
+        if (lobby_cpu_look_n > 1) { /* (its skins: Select on its card in the lobby too) */
+            static char names[32][48];
+            for (int i = 0; i < lobby_cpu_look_n; i++) {
+                snprintf(names[i], sizeof names[i], "%s", i ? car_label(lobby_cpu_looks[i]) : "NORMAL");
+                upper(names[i]);
+                lobby_cpu_look_names[i] = names[i];
+            }
+            add_choice("Skin", "This driver's look: its own, or one of its skins that are on. Select on its card in the "
+                       "lobby does the same.", get_lobby_cpu_look, set_lobby_cpu_look, 0, lobby_cpu_look_names, lobby_cpu_look_n);
+        }
         if (battle_match_teams() >= 2)
             add_choice("Team", "This computer car's team.", get_lobby_cpu_team, set_lobby_cpu_team, 0, team_values,
                        battle_match_teams());
@@ -11152,8 +11211,11 @@ static void draw_lobby_screen(const View *v, int sel, int online)
     int watch = online && netplay_lobby() && lobby_spectator(netplay_lobby()); /* (here to watch: the chat, and out) */
     if (watch) legend[n++] = SQUARE " = CHAT";
     else legend[n++] = TRIANGLE " = CAR SELECT";
+    int skin_looks[2];
+    if (!online && sel >= 0 && sel < row_count && rows[sel].lobby >= 10 && opponent_looks(rows[sel].lobby - 10, skin_looks, 2) > 1)
+        legend[n++] = "SELECT = SKIN"; /* (a computer car with skins: Select cycles them; on the other cards Edit game) */
+    else if (!online || net_in_charge()) legend[n++] = online && net_pl.on && net_server.host ? "SELECT = EDIT PLAYLIST" : "SELECT = EDIT GAME";
     if (!online || net_in_charge()) {
-        legend[n++] = online && net_pl.on && net_server.host ? "SELECT = EDIT PLAYLIST" : "SELECT = EDIT GAME";
         legend[n++] = "START = START GAME";
     }
     legend[n++] = CIRCLE " = LEAVE";
@@ -12522,6 +12584,12 @@ static int run(PageId start)
                     sel = cell[to];
                     dirty = 1;
                     pressed &= (uint16_t)~(B_UP | B_DOWN | B_LEFT | B_RIGHT);
+                }
+                if (!online && (pressed & B_SELECT) && sel >= 0 && sel < row_count && rows[sel].lobby >= 10 &&
+                    opponent_next_look(rows[sel].lobby - 10)) { /* Select on a computer car with skins: its next look */
+                    menu_sound(0);
+                    dirty = 1;
+                    pressed &= (uint16_t)~B_SELECT;
                 }
                 int act = !online ? ((pressed & B_TRIANGLE) ? ACT_LOBBY_CAR : (pressed & B_START) ? ACT_BATTLE_START
                                      : (pressed & B_CIRCLE) ? ACT_LOBBY_QUIT : (pressed & B_SELECT) ? ACT_LOBBY_EDIT : 0)
@@ -20691,7 +20759,12 @@ void ui_AiSelect(CPU *c)
         int car = b->opponent[i];
         /* a pick the Drivers rows have off (No bosses, or the driver's own row; a pick kept from before, online the
          * host's): Random, from the allowed ones (a tournament's: its stage's enemies, kept) */
-        if (!trun.on && car >= 0 && car <= TOUR_DARK_TOOTH && !battle_driver_allowed(battle_match_type(), car)) {
+        if (car >= 0x20 && car != LOOK_DT2 && !mod_car_is_character(car) && (online || !mod_car_on(car))) {
+            car = mod_car_base(car); /* (a skin picked in the lobby: offline only, while it is on; else its car) */
+            if (car < 0) car = -1;
+        }
+        int pick_driver = car >= 0x20 && car != LOOK_DT2 && !mod_car_is_character(car) ? mod_car_base(car) : car;
+        if (!trun.on && pick_driver >= 0 && pick_driver <= TOUR_DARK_TOOTH && !battle_driver_allowed(battle_match_type(), pick_driver)) {
             fprintf(stderr, "challenge match: opponent %d, %s, off in Drivers: Random\n", i + 1, car_label(car));
             car = -1;
         }
