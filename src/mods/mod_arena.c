@@ -387,8 +387,10 @@ static int read_ini(const char *path)
             if (!SDL_strcasecmp(end, "_spot") && numbers(val, v, 4) == 4) {
                 for (int i = 0; i < 3; i++) cn->spot[i] = within(v[i], -60000, 60000);
                 cn->spot[3] = within(v[3], 40, 2000);
-            } else if (!SDL_strcasecmp(end, "_look")) { /* beam (the default: the magnet stays under the jib, light pulls), cable */
-                cn->cable = SDL_strcasestr(val, "cable") != NULL;
+            } else if (!SDL_strcasecmp(end, "_look")) { /* beam (the default: the magnet stays under the jib, TM4's pale light
+                                                          * pulls), rings (the blue beam with rings running down), cable */
+                cn->look = SDL_strcasestr(val, "cable") ? 2 : SDL_strcasestr(val, "ring") ? 1 : 0;
+                cn->cable = cn->look == 2;
             } else if (!SDL_strcasecmp(end, "_magnet") && (n = numbers(val, v, 3)) >= 1) {
                 cn->pull = within(v[0], 20, 2000), cn->magnet = 1;
                 cn->damage = n > 1 ? within(v[1], 0, 200) : 20;

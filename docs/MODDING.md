@@ -584,7 +584,7 @@ crane1 = 0, -1800, 0, 900, 200, 1400, 90 ; its pivot (x, y, z: the tower's foot)
 crane1_spot = -600, -1800, 0, 200         ; the cab: x, y, z and how far from it a car may park (40 to 2,000)
 crane1_magnet = 160, 20, 8                ; how near the magnet's middle a car must be, the damage a dropped car takes
                                           ; when it lands, and the most seconds the magnet holds a car (1 to 60)
-crane1_look = beam                        ; beam (the default) or cable
+crane1_look = beam                        ; beam (the default), rings, or cable
 ```
 
 - **Taking it**: a player's car stopped in the spot for half a second has the crane. It stays parked there (and can be
@@ -593,18 +593,21 @@ crane1_look = beam                        ; beam (the default) or cable
 - **Working it**: steering turns the crane, accelerate (or Up) runs the magnet out along the jib, brake (or Down) brings
   it in. Fire (either fire button) lowers the magnet: it takes the first car it comes down on and lifts it. Fire again
   drops the car; the magnet also lets go after its most seconds. A dropped car that falls 300 or more takes the damage
-  when it lands, as the driver's hit (a kill is theirs). The driver's camera looks down from behind the jib.
+  when it lands, as the driver's hit (a kill is theirs). The driver's camera looks down from high beside the tower, out
+  along the jib, and only the driver sees a green ring with arrows on the ground where the magnet aims.
 - Without `crane1_magnet`: 160, 20, and 8. The magnet goes no lower than 40 over the pivot's height: put the pivot on
-  the ground.
+  the ground. (At its lowest, a `beam` crane's beam still takes a car up to 300 lower, for a tower on a base.)
 - **The model**: two transform nodes (type 5) of `arena.dmd`, both optional: the id 4140 is crane 1's jib (it turns
   about the pivot's up axis), 4141 its magnet (put where the magnet is, turned with the jib; it doesn't block cars).
   Crane 2's are 4142 and 4143, and so on. Model the jib as it points at the start heading. The game draws the cable from
-  the jib's tip to the magnet, a round magnet when the model has none, and the cab spot as a yellow ring while the
-  crane is free.
-- **The look** (`crane1_look`): with `beam` (the default) the magnet stays hanging under the jib, and an energy beam
-  (pale blue, with rings of light running down it) reaches from it down to the ground as it lowers. A held car hangs
-  260 under the magnet, in the beam. With `cable`, the magnet itself comes down on its cable and holds the car against
-  it. The grab works the same either way.
+  the jib's tip to the magnet, a magnet head when the model has none, and the cab spot as a big green glowing ring
+  while the crane is free. The ring shows only while no breakable stands within 250 of the spot (as TM4's cab behind
+  its door walls): put the cab's walls there and it shows once they're broken.
+- **The look** (`crane1_look`): with `beam` (the default, TM4's) the magnet stays hanging under the jib, and a soft
+  pale column of light, bright at the magnet and fading toward the ground, reaches down as it lowers. Holding a car, it
+  narrows to a point at the car (a held car hangs 260 under the magnet). The game's magnet head for it is a dark bell.
+  `rings` is the same beam in blue, with rings of light running down it. With `cable`, the magnet itself comes down on
+  its cable and holds the car against it. The grab works the same in all three.
 
 Older versions of the game leave these lines alone.
 

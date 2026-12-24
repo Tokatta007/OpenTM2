@@ -279,6 +279,9 @@ void crane_step(void)
         }
         if (cr.c[k].state == C_DOWN) {
             cr.c[k].drop += LOWER * ticks;
+            if (cr.c[k].drop > lowest) cr.c[k].drop = lowest;
+            /* (at its lowest, a beam reaches 300 further down: a crane whose foot stands on a base, over lower ground) */
+            const int below = !p->cable && cr.c[k].drop >= lowest ? 300 : 30;
             int32_t mag[3], tip[3];
             magnet_at(k, p, mag, tip);
             /* the first car under it whose roof it reaches (nearest the magnet's middle) */
@@ -293,7 +296,7 @@ void crane_step(void)
                 uint32_t pos = pos_of(key);
                 int64_t dx = (int32_t)mem_r32(&M.cpu, pos) - mag[0], dy = (int32_t)mem_r32(&M.cpu, pos + 4) - mag[1];
                 int32_t top = (int32_t)mem_r32(&M.cpu, pos + 8) + roof_of(key);
-                if (dx * dx + dy * dy > (int64_t)p->pull * p->pull || top < mag[2] - 30 || top > mag[2] + 400) continue;
+                if (dx * dx + dy * dy > (int64_t)p->pull * p->pull || top < mag[2] - below || top > mag[2] + 400) continue;
                 if (best < 0 || dx * dx + dy * dy < best_d) best = key, best_d = dx * dx + dy * dy;
             }
             if (best >= 0) {
@@ -403,13 +406,42 @@ int crane_eye(uint32_t rec, int32_t eye[3], int16_t rot[3])
     int32_t mag[3], tip[3];
     magnet_at(k, &q[k], mag, tip);
     int a = cr.c[k].yaw / SUB;
-    int32_t s = rsin(a), co = rcos(a), back = 450;
-    eye[0] = q[k].at[0] - back * s / 4096, eye[1] = q[k].at[1] - back * co / 4096, eye[2] = q[k].at[2] + q[k].height + 350;
-    int32_t look[3] = {mag[0], mag[1], mag[2] - 250};
+    /* (the level editor's request 24, TM4's: high on the crane, over the jib and down the beam to the ground where the
+     * magnet aims; beside the tower, as an eye inside it, as TM4's own camera point, is blocked by a tower with walls
+     * and one on the jib by the jib) */
+    const int32_t back = 0, side = 180, up = 800;
+    int32_t s = rsin(a), co = rcos(a);
+    eye[0] = q[k].at[0] - back * s / 4096 + side * co / 4096, eye[1] = q[k].at[1] - back * co / 4096 - side * s / 4096, eye[2] = q[k].at[2] + q[k].height + up;
+    int32_t look[3] = {mag[0], mag[1], q[k].at[2]};
     double dx = look[0] - eye[0], dy = look[1] - eye[1], dz = look[2] - eye[2], flat = __builtin_sqrt(dx * dx + dy * dy);
     rot[0] = (int16_t)((int)(-__builtin_atan2(dz, flat) * 4096 / 6.283185307179586) & 4095);
     rot[1] = 0;
     rot[2] = (int16_t)a;
+    return 1;
+}
+
+/* the cab's ring (the level editor's request 24, TM4's Construction Yard: the cab behind door walls, its ring shown once
+ * they're broken): no breakable left standing (targetPool's records, 20 bytes each, health at +4, place at +8) within the
+ * spot's radius and 250 more, side to side, and 400 up or down */
+int crane_spot_open(int k)
+{
+    int n;
+    const MaCrane *q = cranes(&n);
+    if (k < 0 || k >= n || !q[k].spot[3]) return 0;
+    static uint32_t pool = 1;
+    if (pool == 1 && !(pool = port_sym("targetPool"))) pool = GA(0x801909D0u);
+    const int64_t r = q[k].spot[3] + 250;
+    for (uint32_t t = pool; t < pool + 50 * 20; t += 20) {
+        if ((int16_t)mem_r16(&M.cpu, t + 4) <= 0) continue;
+        int64_t dx = (int32_t)mem_r32(&M.cpu, t + 8) - q[k].spot[0], dy = (int32_t)mem_r32(&M.cpu, t + 12) - q[k].spot[1];
+        int32_t dz = (int32_t)mem_r32(&M.cpu, t + 16) - q[k].spot[2];
+        if (dx * dx + dy * dy <= r * r && dz > -400 && dz < 400) {
+            static int said = -1;
+            if (debug() && said != (int)(t - pool) / 20) said = (int)(t - pool) / 20,
+                fprintf(stderr, "crane %d: spot covered by breakable %d (health %d)\n", k + 1, said, (int16_t)mem_r16(&M.cpu, t + 4));
+            return 0;
+        }
+    }
     return 1;
 }
 
