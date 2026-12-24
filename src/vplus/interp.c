@@ -1149,7 +1149,12 @@ int interp_extra(double left)
      * second, Antarctica 48: the user's 2026-12-15) */
     static Uint64 due;
     if (sixty) {
-        const Uint64 each = (Uint64)(1e9 / NTSC_HZ_);
+        /* (an even share of the display's refresh, the nearest at or over 60 a second: 144 Hz 72, 165 Hz 82.5, 120 and 240
+         * Hz 60, 75 and 100 Hz each refresh. 60 a second on a display not a multiple of 60 is uneven: at 144 Hz each picture
+         * stayed 2 refreshes or 3 in turn, 14 ms then 21, a judder however fast the PC: Noopy's 2026-12-24 "choppy") */
+        int share = (int)(hz / 59.0);
+        if (share < 1) share = 1;
+        const Uint64 each = (Uint64)(1e9 * share / hz);
         if (now < due && due - now <= each) return 0;
         due = now - due < each / 2 && due ? due + each : now + each; /* (more than half a picture behind: from here) */
     }
