@@ -134,6 +134,9 @@ void vp_ModelEmit(CPU *c)
                 if (roof == 1) roof = port_sym("portHiddenRoof");
                 if (!bad && roof && mesh - roof < 0x58u) prims = 0;
                 if (!bad && mesh - 0x80CFC000u < 0x1000u && prims - 0x80CFC000u < 0x1000u && prims > mesh) prims = 0;
+                /* (a skin's shot with its car's trail, mod_specials.c's SKIN_SHOT_RAM: copies of the stock shot's mesh
+                 * headers, the primitives the stock mesh's own) */
+                if (!bad && mesh - 0x80CAA000u < 0x5000u) prims = 0;
                 if (!bad && prims && prims != mesh + 0x2C && prims != mesh + 0x58) {
                     static int told;
                     if (told++ < 20)
