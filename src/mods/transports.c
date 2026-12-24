@@ -267,6 +267,7 @@ void transports_step(void) /* each step of a battle (set_pieces.c) */
                 if (tr.t[k].near && dd > tr.t[k].near) let_go(k, "the drop-off");
                 else tr.t[k].near = dd;
             }
+            else if (tr.t[k].near) let_go(k, "the drop-off"); /* (a fast craft or a small spot: over it one step only) */
             else if (tr.t[k].held_t > HOLD_MAX) let_go(k, "held long enough");
         } else if (tr.t[k].away && over(q->pickup, tr.t[k].pos)) {
             int best = -1;
