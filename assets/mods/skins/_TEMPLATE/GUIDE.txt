@@ -89,8 +89,8 @@ Sounds
 A skin may have its own special weapon's sound and death scream, in its folder (each optional: without it, its car's):
 
     WAV, PCM, 8 or 16 bits, mono or stereo (mixed to mono), 8000 to 48000 Hz
-    special.wav     at most 6 seconds (in car select too). It loops when the car's own special sound loops
-                    (Thumper's flame), else it plays once each time.
+    special.wav     at most 6 seconds (in car select too). It plays once, start to end, each time the special
+                    fires, never looped (Thumper's flame burns 2.5 seconds: make it that long to cover the flame).
     scream.wav      at most 4 seconds, played once as the car is destroyed, in place of scream = male / female.
 
 Up to three of each: special_2.wav and special_3.wav, scream_2.wav and scream_3.wav. Each time, one of them plays,

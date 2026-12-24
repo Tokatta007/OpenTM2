@@ -8,7 +8,7 @@
  * them (volume, envelope, reverb, pitch as the engine's revs move it), its pitch scaled so the file plays at its own
  * rate at the pitch the game starts it with: some sounds have it written before the key-on, others just after, so the
  * key-on's pitch until the first one written after it, or until two VBlanks have passed without one. The engine loops;
- * the special loops when the base's sample does.
+ * the special plays once, whole (since 2026-12-14: below).
  *
  * A character's bank is read and encoded at its first key-on (mod_wav.c), kept until the mods change. Sounds are not
  * match state (the rollback hashes no SPU), so a machine without a character's sounds plays the base's.

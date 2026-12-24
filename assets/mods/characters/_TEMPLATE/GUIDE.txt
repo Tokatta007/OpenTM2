@@ -202,8 +202,8 @@ scream.wav its driver's death scream. Each is optional: without it the car has i
     WAV, PCM, 8 or 16 bits, mono or stereo (mixed to mono), 8000 to 48000 Hz
     engine.wav      at most 4 seconds: the engine at idle, made to loop (its end runs into its start). The game
                     raises its pitch as the car speeds up, as it does its own engines'.
-    special.wav     at most 6 seconds. It loops when the base car's special sound loops (Thumper's flame), else it
-                    plays once each time.
+    special.wav     at most 6 seconds. It plays once, start to end, each time the special fires, never looped
+                    (Thumper's flame burns 2.5 seconds: make it that long to cover the flame).
     scream.wav      at most 4 seconds, played once as the car is destroyed.
 
 Up to three of each of the last two: special_2.wav and special_3.wav, scream_2.wav and scream_3.wav, at the same

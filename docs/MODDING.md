@@ -42,7 +42,7 @@
     have sounds. At each key-on (`runtime/hw.c`) the decomp's tags (request 87: `portVoiceCar`, `portVoiceKind`) say
     whose engine or special the voice plays; a character's voice plays its file with the game's volume, envelope,
     reverb and pitch, the pitch scaled so the file plays at its own rate at the pitch the game starts it with. The
-    engine loops; the special loops when the base's sample does. Not match state. Linked 2026-10-30 (decomp 3acd36c),
+    engine loops; the special plays once, whole (since 2026-12-14). Not match state. Linked 2026-10-30 (decomp 3acd36c),
     checked in a match on a Spectre-based character: its engine from its file on its own voice, each of 4 specials
     fired from its file (two voices each, as Spectre's), other cars' sounds untouched (`TM2PC_SOUND_TRACE=1`). Tests: `tm2pc --test-mod-sound <folder> <out.wav>` (the files through the SPU: checked, each at its
     rate, the engine looping), `TM2PC_TEST_MOD_SOUND=<mod>,<kind>,<sample or *>`, `TM2PC_MOD_SOUND_DUMP`.
