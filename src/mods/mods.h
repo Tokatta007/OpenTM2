@@ -9,7 +9,7 @@ enum { MOD_NAME_MAX = 16 }; /* a mod's name: letters at most (as a profile's, PR
 /* A character's own numbers ([character] in its mod.ini, MODDING.md 4.2), as the decomp's per-car profile takes them
  * (car_numbers.h TM2PortCarProfile, request 70, CAR_PROFILES.md): stats-block fields over the base car's, and the special's numbers */
 enum { MOD_STATS = 24, MOD_STAT_STEP = 1, MOD_STAT_SPECIAL = 2, MOD_STAT_RADAR = 4 };
-enum { MOD_PS_NONE, MOD_PS_OVERDRIVE, MOD_PS_VENOM, MOD_PS_MOLOTOV, MOD_PS_PRIMEVAL }; /* the port's own specials (ModStats.port_special) */
+enum { MOD_PS_NONE, MOD_PS_OVERDRIVE, MOD_PS_VENOM, MOD_PS_MOLOTOV }; /* the port's own specials (ModStats.port_special) */
 typedef struct {
     int n;                                  /* stat entries */
     unsigned char offset[MOD_STATS], width[MOD_STATS];

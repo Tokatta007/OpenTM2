@@ -115,9 +115,6 @@ The special:
                                     molotov: a napalm with a wider, longer fire on the ground, and a blast that hurts cars
                                     near it and pushes them away (special_fire_radius, special_fire_time,
                                     special_blast_damage, special_push)
-                                    primeval: Minion's three missiles as a skull and two spikes, homing while they
-                                    sweep side to side; the skull turns round after a miss; a hit pushes the car
-                                    hard (special_push; the skull and a spike: the turbo switch's third and fourth step)
     special_recharge = 300..2400    frames for one more special (360 Sweet Tooth .. 1600 Thumper)
     special_max = 1..6              specials held at most (3 .. 5)
     special_damage = 0..8191        each shot's damage (also the taser's hits, the flame each frame, Shadow's strike)
@@ -142,8 +139,7 @@ The special:
     special_poison = 0..20          venom: the hit car's health lost each second meanwhile (3)
     special_fire_radius = 100..200  molotov: its ground fire's size, percent of napalm's (200)
     special_fire_time = 100..600    molotov: how long it burns on the ground, in frames (200, 10 seconds; napalm's: 100)
-    special_push = 0..1000          molotov: its blast's push on cars near it (600; a 25-damage missile's: 280);
-                                    primeval: each hit's push (700)
+    special_push = 0..1000          molotov: its blast's push on cars near it (600; a 25-damage missile's: 280)
     special_trail = r, g, b         its missile's trail color, 0..255 each (a missile's own; venom's green)
     special_steps = 1..8            its shots move this many times a frame, past the game's top shot speed (1);
                                     special_life counts that many a frame
