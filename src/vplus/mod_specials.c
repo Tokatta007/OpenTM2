@@ -670,78 +670,110 @@ static uint32_t shot_model(int s) /* a character's own shot model (tools/tm1: TM
 /* A trail in other colors (the skin editor's requests, 2026-12-24): a skin's shot_trail (and shot_trail_sparkle) outside
  * team games (Crash's gold Aku Aku), and in a team game Mr. Grimm's trail in his team's color (VP_TEAM_TRAILS; online
  * always), a skin on him too. The sheets are copied with their tint bytes (+16; Mr. Grimm's red C9 00 00) set to the
- * color, and their palette (16 colors of reds and oranges) a gray copy of it, its brightest at the tint's full strength
- * (0x80), so the color reads as itself, not over red: put in the car's own texture bank at 1008, 511 (x 960 and on is
- * the fonts' in the PS1's VRAM, never a car's texture in a bank; without banks, the sheets keep their palette). With a
+ * color, and their palettes (reds and oranges) gray copies (gray_cluts), so the color reads as itself, not over red;
+ * the skull's face (solid, its own colors) stays as it is. With a
  * sparkle the two colors take turns, sheet by sheet, a step further each frame, so the trail twinkles as it animates.
  * 0x800 a car slot, in free high RAM after interp.c's HI_OT (0x80C00000..0x80C14000); built at each launch, the same
  * bytes each time (the bank's palette too: the match's state, the same on every machine) */
 #define SKIN_TRAIL_RAM 0x80C20000u
-#define GRAY_CLUT_X 1008
-#define GRAY_CLUT_Y 511
 static const unsigned char (*trail_colors)[3];
 static int trail_n;
 void vp_car_clut_put(const uint16_t *pal, int x, int y, int bank, int n); /* vplus/fixes.c */
-/* the sheets' picture with its color taken out: a gray copy of its 16-color palette, its brightest the tint's full
- * strength. In a car's texture bank (a skin's, or any car's when banks are live) at 1008, 511; in the PS1's VRAM itself
- * (few cars: no banks) a 16-texel spot the load's VRAM-usage bitmap (80181038) leaves free, marked used there so no
- * later load takes it; a match keeps its spot (its texels still the gray copy: TRAIL_SPOT). Its CLUT word, else 0 */
-#define TRAIL_SPOT 0x80C30000u /* (free high RAM: the spot's x, y, the bitmap's address; guest RAM, so rollback-safe) */
-static uint16_t gray_clut(uint32_t prim)
+/* the sheets' pictures with their color taken out: a gray copy of each of their 16-color palettes (Mr. Grimm's eight,
+ * one a sheet, darker toward the tail), on one brightness scale (the brightest of them all at full), so the fade stays.
+ * In a car's texture bank (a skin's, or any car's when banks are live) at 960.., 511 up (four a row: x 960 on is the
+ * fonts' in the PS1's VRAM, never a car's texture in a bank); in the PS1's VRAM itself (few cars: no banks) a run of
+ * them in one row the load's VRAM-usage bitmap (80181038) leaves free, marked used there so no later load takes it; a
+ * match keeps its run while its texels are still the gray copies (TRAIL_SPOT). gray_from / gray_to: each palette's
+ * CLUT word and its copy's; gray_n 0: none made (the sheets keep their palettes) */
+#define TRAIL_SPOT 0x80C30000u /* (free high RAM: the run's x, y, the bitmap's address, its count; guest RAM, so rollback-safe) */
+#define GRAYS 12
+static uint16_t gray_from[GRAYS], gray_to[GRAYS];
+static int gray_n;
+static int luma(uint16_t e) { return (77 * (e & 31) + 150 * (e >> 5 & 31) + 29 * (e >> 10 & 31)) >> 8; }
+static void gray_cluts(uint32_t stock, uint32_t frames)
 {
     CPU *c = &M.cpu;
-    const uint16_t cl = (uint16_t)mem_r16(c, prim + 0x16), tp = (uint16_t)mem_r16(c, prim + 0x1A);
-    const int bank = tp >> 9 & 0x7F;
-    static int off = -1; /* (tests: TM2PC_TRAIL_NO_GRAY, the tint over the sheets' own palette, as before) */
+    static int off = -1; /* (tests: TM2PC_TRAIL_NO_GRAY, the tint over the sheets' own palettes, as before) */
     if (off < 0) off = getenv("TM2PC_TRAIL_NO_GRAY") != NULL;
-    if (off || (tp >> 7 & 3) != 0) return 0; /* (4-bit sheets only) */
-    uint16_t e[16], g[16];
-    gpu_vram_read_bank(bank, (cl & 0x3F) * 16, cl >> 6 & 0x1FF, 16, 1, e);
-    int y[16], top = 1;
-    for (int i = 0; i < 16; i++) {
-        y[i] = (77 * (e[i] & 31) + 150 * (e[i] >> 5 & 31) + 29 * (e[i] >> 10 & 31)) >> 8;
-        if (y[i] > top) top = y[i];
-    }
-    for (int i = 0; i < 16; i++) {
-        int v = y[i] * 31 / top; /* (the sheets blend half with what is behind them: the full brightness) */
-        if (v < 1) v = 1;
-        g[i] = e[i] & 0x7FFF ? (uint16_t)(v | v << 5 | v << 10 | (e[i] & 0x8000)) : e[i]; /* (see-through stays) */
-    }
-    int x = GRAY_CLUT_X, yy = GRAY_CLUT_Y;
-    if (!bank) {
-        const uint32_t words = mem_r32(c, GA(0x80181038u));
-        if (!in_ram(words)) return 0;
-        x = (int)mem_r16(c, TRAIL_SPOT), yy = (int)mem_r16(c, TRAIL_SPOT + 2);
-        uint16_t now[16];
-        int kept = mem_r32(c, TRAIL_SPOT + 4) == words && x >= 0 && x <= 1008 && yy >= 0 && yy < 512;
-        if (kept) {
-            gpu_vram_read_bank(0, x, yy, 16, 1, now);
-            kept = !memcmp(now, g, sizeof g);
-        }
-        if (!kept) { /* (the first free spot, rows 256 on first: car textures' CLUTs fill the upper rows) */
-            int found = 0;
-            for (int pass = 0; pass < 2 && !found; pass++)
-                for (yy = pass ? 0 : 256; yy < (pass ? 256 : 512) && !found; yy++)
-                    for (x = 0; x <= 1008 && !found; x += 16) {
-                        int fr = 1;
-                        for (int k = 0; k < 16 && fr; k++) {
-                            const int b = (yy << 10) + x + k;
-                            fr = !(mem_r32(c, words + 4u * (uint32_t)(b >> 5)) >> (b & 31) & 1);
-                        }
-                        if (fr) found = 1;
-                    }
-            if (!found) return 0;
-            x -= 16, yy--; /* (the loops stepped past it) */
-            for (int k = 0; k < 16; k++) { /* (marked used: bitmapMarkUsed) */
-                const int b = (yy << 10) + x + k;
-                const uint32_t a = words + 4u * (uint32_t)(b >> 5);
-                mem_w32(c, a, mem_r32(c, a) | 1u << (b & 31));
+    gray_n = 0;
+    if (off) return;
+    int n = 0, bank = -1;
+    for (uint32_t f = 0; f < frames; f++) { /* (every frame's see-through sheets: their palettes) */
+        const uint32_t m = mem_r32(c, stock + 0x20 + 4 * f);
+        uint32_t pr = mem_r32(c, m + 0x0C), cnt = mem_r32(c, m + 0x10);
+        for (uint32_t i = 0; i < cnt && i < 64 && (mem_r8(c, pr + 0x13) & 2); i++, pr += 4u * mem_r8(c, pr + 2)) {
+            const uint16_t cl = (uint16_t)mem_r16(c, pr + 0x16), tp = (uint16_t)mem_r16(c, pr + 0x1A);
+            if ((tp >> 7 & 3) != 0) return; /* (4-bit sheets only) */
+            if (bank < 0) bank = tp >> 9 & 0x7F;
+            else if (bank != (tp >> 9 & 0x7F)) return; /* (all in one bank) */
+            int k = 0;
+            while (k < n && gray_from[k] != cl) k++;
+            if (k == n) {
+                if (n == GRAYS) return;
+                gray_from[n++] = cl;
             }
-            mem_w16(c, TRAIL_SPOT, (uint16_t)x), mem_w16(c, TRAIL_SPOT + 2, (uint16_t)yy), mem_w32(c, TRAIL_SPOT + 4, words);
         }
     }
-    vp_car_clut_put(g, x, yy, bank, 16);
-    return (uint16_t)(yy << 6 | x / 16);
+    if (!n) return;
+    uint16_t e[GRAYS][16], g[GRAYS][16];
+    int top = 1;
+    for (int k = 0; k < n; k++) {
+        gpu_vram_read_bank(bank, (gray_from[k] & 0x3F) * 16, gray_from[k] >> 6 & 0x1FF, 16, 1, e[k]);
+        for (int i = 0; i < 16; i++)
+            if (e[k][i] & 0x7FFF && luma(e[k][i]) > top) top = luma(e[k][i]);
+    }
+    for (int k = 0; k < n; k++)
+        for (int i = 0; i < 16; i++) {
+            int v = luma(e[k][i]) * 31 / top;
+            if (v < 1) v = 1; /* (never 0: black is the see-through one) */
+            g[k][i] = e[k][i] & 0x7FFF ? (uint16_t)(v | v << 5 | v << 10 | (e[k][i] & 0x8000)) : e[k][i];
+        }
+    if (bank) {
+        for (int k = 0; k < n; k++) {
+            const int x = 960 + 16 * (k & 3), y = 511 - k / 4;
+            vp_car_clut_put(g[k], x, y, bank, 16);
+            gray_to[k] = (uint16_t)(y << 6 | x / 16);
+        }
+        gray_n = n;
+        return;
+    }
+    const uint32_t words = mem_r32(c, GA(0x80181038u));
+    if (!in_ram(words)) return;
+    const int w = 16 * n;
+    int x0 = (int)mem_r16(c, TRAIL_SPOT), y0 = (int)mem_r16(c, TRAIL_SPOT + 2);
+    int kept = mem_r32(c, TRAIL_SPOT + 4) == words && (int)mem_r16(c, TRAIL_SPOT + 8) == n && x0 + w <= 1024 && y0 < 512;
+    for (int k = 0; k < n && kept; k++) {
+        uint16_t now[16];
+        gpu_vram_read_bank(0, x0 + 16 * k, y0, 16, 1, now);
+        kept = !memcmp(now, g[k], sizeof now);
+    }
+    if (!kept) { /* (the first free run, rows 256 on first: car textures' CLUTs fill the upper rows) */
+        int found = 0;
+        for (int pass = 0; pass < 2 && !found; pass++)
+            for (int y = pass ? 0 : 256; y < (pass ? 256 : 512) && !found; y++)
+                for (int x = 0; x + w <= 1024 && !found; x += 16) {
+                    int fr = 1;
+                    for (int t = 0; t < w && fr; t++) {
+                        const int b = (y << 10) + x + t;
+                        fr = !(mem_r32(c, words + 4u * (uint32_t)(b >> 5)) >> (b & 31) & 1);
+                    }
+                    if (fr) found = 1, x0 = x, y0 = y;
+                }
+        if (!found) return;
+        for (int t = 0; t < w; t++) { /* (marked used: bitmapMarkUsed) */
+            const int b = (y0 << 10) + x0 + t;
+            const uint32_t a = words + 4u * (uint32_t)(b >> 5);
+            mem_w32(c, a, mem_r32(c, a) | 1u << (b & 31));
+        }
+        mem_w16(c, TRAIL_SPOT, (uint16_t)x0), mem_w16(c, TRAIL_SPOT + 2, (uint16_t)y0), mem_w32(c, TRAIL_SPOT + 4, words);
+        mem_w16(c, TRAIL_SPOT + 8, (uint16_t)n);
+    }
+    for (int k = 0; k < n; k++) {
+        vp_car_clut_put(g[k], x0 + 16 * k, y0, 0, 16);
+        gray_to[k] = (uint16_t)(y0 << 6 | (x0 + 16 * k) / 16);
+    }
+    gray_n = n;
 }
 /* the stock shot's frames, each in high RAM: with a model (a skin's), a group of the frame's sheets without the solid
  * face and the model; without one, the frame's whole mesh (its face too). The sheets in trail_colors when trail_n */
@@ -755,8 +787,8 @@ static uint32_t skin_shot_with_trail(int slot, uint32_t stock, uint32_t model)
     const uint32_t room = SKIN_TRAIL_RAM + 0x800u * (uint32_t)slot, room_end = room + 0x800u;
     uint32_t to = room;
     int fits = 1;
-    uint16_t gray = 0xFFFF; /* (not yet made) */
     if (mesh + 0x2C * frames > base + 0x500) return 0;
+    gray_n = 0;
     for (uint32_t f = 0; f < frames; f++) {
         uint32_t m = mem_r32(c, stock + 0x20 + 4 * f);
         if (!in_ram(m) || mem_r8(c, m) != 0) return 0;
@@ -774,6 +806,7 @@ static uint32_t skin_shot_with_trail(int slot, uint32_t stock, uint32_t model)
         uint32_t me = mesh + 0x2C * f, g = grp + 0x20 * f;
         for (uint32_t k = 0; k < 0x2C; k += 4) mem_w32(c, me + k, mem_r32(c, m + k));
         mem_w32(c, me + 0x10, copied);
+        if (trail_n && fits && f == 0) gray_cluts(stock, frames); /* (once the shot is known to be of that form) */
         if (trail_n && fits) { /* (the sheets in the new colors) */
             uint32_t from = mem_r32(c, m + 0x0C), start = to;
             for (uint32_t i = 0; i < copied && fits; i++) {
@@ -783,8 +816,9 @@ static uint32_t skin_shot_with_trail(int slot, uint32_t stock, uint32_t model)
                 if (i < keep_n) {
                     const unsigned char *rgb = trail_colors[(i + f) % (uint32_t)trail_n];
                     for (int k = 0; k < 3; k++) mem_w8(c, to + 16 + (uint32_t)k, rgb[k]);
-                    if (gray == 0xFFFF) gray = gray_clut(from);
-                    if (gray) mem_w16(c, to + 0x16, gray);
+                    const uint16_t cl = (uint16_t)mem_r16(c, from + 0x16);
+                    for (int k = 0; k < gray_n; k++)
+                        if (gray_from[k] == cl) { mem_w16(c, to + 0x16, gray_to[k]); break; }
                 }
                 from += len, to += len;
             }
