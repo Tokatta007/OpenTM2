@@ -766,7 +766,7 @@ void cd_audio_skip_vblank(void)
 static SDL_AtomicInt intro_gen, intro_state; /* (state: 0 none, 1 decoding, 2 ready) */
 static short *intro_ready;
 static size_t intro_ready_frames;
-typedef struct { int gen, bio; char path[700]; } IntroJob;
+typedef struct { int gen, bio, delay_ms; uint64_t asked; char path[700]; } IntroJob;
 static void intro_begin(short *pcm, size_t frames, int bio);
 static int SDLCALL intro_thread(void *data)
 {
@@ -776,7 +776,15 @@ static int SDLCALL intro_thread(void *data)
     short *pcm = SDL_GetAtomicInt(&intro_gen) == j->gen ? music_load_file(j->path, &frames) : NULL;
     if (load_mutex) SDL_UnlockMutex(load_mutex);
     SDL_LockMutex(job_mutex);
-    if (SDL_GetAtomicInt(&intro_gen) == j->gen && j->bio) { /* (a bio: playing as soon as it is decoded) */
+    if (SDL_GetAtomicInt(&intro_gen) == j->gen && j->bio) { /* (a bio: playing as soon as it is decoded, after its quiet) */
+        uint64_t took = SDL_GetTicks() - j->asked;
+        size_t quiet = pcm && (uint64_t)j->delay_ms > took ? (size_t)(((uint64_t)j->delay_ms - took) * 44100 / 1000) : 0;
+        short *padded = quiet ? calloc((frames + quiet) * 2, sizeof *padded) : NULL; /* (the quiet left: silence before it) */
+        if (padded) {
+            memcpy(padded + quiet * 2, pcm, frames * 2 * sizeof *pcm);
+            free(pcm);
+            pcm = padded, frames += quiet;
+        }
         if (pcm) intro_begin(pcm, frames, 1), pcm = NULL;
         SDL_SetAtomicInt(&intro_state, 0);
     } else if (SDL_GetAtomicInt(&intro_gen) == j->gen) {
@@ -789,12 +797,12 @@ static int SDLCALL intro_thread(void *data)
     free(j);
     return 0;
 }
-static void intro_job(const char *path, int bio);
-void cd_audio_intro_load(const char *path) { intro_job(path, 0); }
+static void intro_job(const char *path, int bio, int delay_ms);
+void cd_audio_intro_load(const char *path) { intro_job(path, 0, 0); }
 /* a character's bio on CAR INFO (ui/options.c): decoded on a thread and played once at the music's volume as soon as
  * it is (the menus' song stopped first, by the caller); cd_audio_intro_stop as CAR INFO is put away */
-void cd_audio_bio_play(const char *path) { intro_job(path, 1); }
-static void intro_job(const char *path, int bio)
+void cd_audio_bio_play(const char *path, int delay_ms) { intro_job(path, 1, delay_ms); } /* (delay_ms of quiet first, from now) */
+static void intro_job(const char *path, int bio, int delay_ms)
 {
     make_mutexes();
     int gen = SDL_AddAtomicInt(&intro_gen, 1) + 1;
@@ -808,6 +816,7 @@ static void intro_job(const char *path, int bio)
     if (!j) return;
     j->gen = gen;
     j->bio = bio;
+    j->delay_ms = delay_ms, j->asked = SDL_GetTicks();
     snprintf(j->path, sizeof j->path, "%s", path);
     SDL_SetAtomicInt(&intro_state, 1);
     SDL_Thread *th = SDL_CreateThread(intro_thread, "arena intro", j);

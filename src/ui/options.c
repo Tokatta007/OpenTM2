@@ -13618,6 +13618,8 @@ static void menu_loop_stop_all(int wait) /* every copy of the menus' loop: a mat
  * Metal 3's and 4's): the menus' song stops, the bio plays once, then quiet until CAR INFO is put away, when the song
  * starts again. Each PC's own (no match state). */
 static int bio_on, bio_player = -1, bio_cd; /* (split screen: the player whose CAR INFO reads; the CD playing before) */
+enum { BIO_DELAY_MS = 500 }; /* the quiet between CAR INFO opening (the song stopped) and its bio (the skin editor's
+                              * request for the user, 2026-12-23; left sooner: no bio) */
 static int32_t bio_serial;
 int cd_audio_stop(void); void cd_audio_resume(void); /* runtime/cd_audio.c */
 static void set_serial_volume(int32_t v);
@@ -13633,7 +13635,7 @@ static void bio_begin(int number)
     bio_cd = cd_audio_stop();
     set_serial_volume((int32_t)guest_call(GA(0x800D362Cu), 0, 0, 0, 0));
     if (getenv("TM2PC_MUSIC_DEBUG")) fprintf(stderr, "bio: CD volume was %d, the CD %s\n", (int)bio_serial, bio_cd ? "playing" : "stopped");
-    cd_audio_bio_play(path);
+    cd_audio_bio_play(path, BIO_DELAY_MS);
     bio_on = 1;
 }
 static void bio_end(void)
