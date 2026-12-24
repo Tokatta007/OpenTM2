@@ -661,7 +661,28 @@ void mod_specials_shot(uint32_t car, int human, int idx)
 {
     int s = slot_of(car, human);
     const ModStats *st = s >= 0 ? stats_of(s) : NULL;
-    if (!st) return;
+    if (log_on && idx >= 0) { /* (which specials' shots have a model: a skin's can replace it) */
+        uint32_t r = GA(0x801A5B08u) + 980u * (uint32_t)idx, o = mem_r32(&M.cpu, r + 0x34);
+        fprintf(stderr, "specials: shot %d type %d, its model %08X (slot %d)\n", idx, r16(r + 2), in_ram(o) ? mem_r32(&M.cpu, o + 0x11C) : 0, s);
+    }
+    if (!st) { /* a skin (the skin editor's request, 2026-12-23): only its shot's look, its car file's turbo switch's third
+                * step in place of the shot's model; the special itself stays its car's */
+        /* (its record's slot is the one whose model it shares, another car of its type's when there is one: its own,
+         * the mods' slot, is its order, the humans first) */
+        uint32_t base = human ? RB_humanCars : AI_REC(0), size = human ? HUMAN_REC_SIZE : AI_REC_SIZE, d = car - base;
+        int own = car >= base && d % size == 0 ? (int)(d / size) + (human ? 0 : humans_now()) : s;
+        int i = own >= 0 ? mod_of_slot(own) : -1;
+        const Mod *m = i >= 0 ? mods_get(i) : NULL;
+        uint32_t model = m && m->kind == MOD_SKIN ? turbo_child(own, 2) : 0;
+        uint32_t obj = idx >= 0 && idx < SHOTS_MAX ? mem_r32(&M.cpu, GA(0x801A5B08u) + 980u * (uint32_t)idx + 0x34) : 0;
+        static int keep = -1; /* (tests: TM2PC_SHOT_MODEL_OFF, the shot's own) */
+        if (keep < 0) keep = getenv("TM2PC_SHOT_MODEL_OFF") != NULL;
+        if (model && !keep && in_ram(obj) && mem_r32(&M.cpu, obj + 0x11C)) {
+            mem_w32(&M.cpu, obj + 0x11C, model);
+            if (log_on) fprintf(stderr, "specials: skin %s's shot %d drawn with its own model %08X (slot %d)\n", m->id, idx, model, own);
+        }
+        return;
+    }
     uint32_t rec = GA(0x801A5B08u) + 980u * (uint32_t)idx, obj = mem_r32(&M.cpu, rec + 0x34), model = shot_model(s);
     int type = r16(rec + 2);
     if (log_on) fprintf(stderr, "specials: slot %d shot %d type %d model %08X\n", s, idx, type, model);
