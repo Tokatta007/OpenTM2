@@ -1794,7 +1794,47 @@ static void belt_quad(const WmView *v, const double p[4][3], const int uv[4][2],
 }
 /* a mod arena's cranes (mods/crane.c): the cable from the jib to the magnet, a magnet when the model has none, the cab's
  * spot as a yellow ring on the ground (while the crane is free), and its controls for its driver */
-static int wm_view_no = -1; /* (the view whose marks these are) */
+/* An energy beam pulling down from `top` to `bottom` (a crane's magnet, a transport's craft; the level editor's request
+ * 21): a pale blue core in a wide blue glow, rings of light running down it, and a glow where it ends. f 0..1 fades it,
+ * r its width at the bottom (narrower at the top) */
+static void energy_beam(const WmView *v, const double top[3], const double bottom[3], double r, double f, double T)
+{
+    const double len = top[2] - bottom[2];
+    if (f <= 0 || len < 10) return;
+    const double mx = (top[0] + bottom[0]) / 2 + v->eye[0], my = (top[1] + bottom[1]) / 2 + v->eye[1], mz = (top[2] + bottom[2]) / 2 + v->eye[2];
+    const double dist = sqrt(mx * mx + my * my + mz * mz);
+    if (dist > 12000 + len) return;
+    f *= dist < 7000 ? 1 : 1 - (dist - 7000) / (5000 + len);
+    if (f <= 0) return;
+    const int near_by = dist < 4000 + len, cuts = len < 300 ? 1 : len > 6000 ? 16 : (int)(len / 300);
+    /* (its rings and end glow faded for an eye close by: a held car's own camera, just behind it) */
+    const double ex = bottom[0] + v->eye[0], ey = bottom[1] + v->eye[1], ez = bottom[2] + v->eye[2], close_d = sqrt(ex * ex + ey * ey + ez * ez);
+    const double ring_f = close_d < 400 ? 0 : close_d > 1000 ? 1 : (close_d - 400) / 600;
+    int c[3];
+    static const struct { double wide; int r, g, b; double a; } layer[3] = {{1.0, 40, 120, 255, 0.35}, {0.45, 90, 190, 255, 0.6}, {0.12, 210, 245, 255, 0.9}};
+    for (int l = 0; l < 3; l++) { /* the column: pieces (each sorted at its own depth), wider at the bottom */
+        const double flick = 0.85 + 0.15 * sin(T * 11 + l * 1.7);
+        pad_color(c, layer[l].r, layer[l].g, layer[l].b, f * layer[l].a * flick * (0.3 + 0.7 * ring_f));
+        for (int i = 0; i < cuts; i++) {
+            double p0[3], p1[3];
+            for (int e = 0; e < 3; e++) p0[e] = top[e] + (bottom[e] - top[e]) * i / cuts, p1[e] = top[e] + (bottom[e] - top[e]) * (i + 1) / cuts;
+            pad_streak(v, p0, p1, r * layer[l].wide * (0.55 + 0.45 * (i + 0.5) / cuts), c);
+        }
+    }
+    const double u[3] = {1, 0, 0}, w[3] = {0, 1, 0};
+    for (int i = 0; near_by && i < 4; i++) { /* rings running down */
+        double g = T * 0.9 + i * 0.25;
+        g -= floor(g);
+        const double at[3] = {top[0] + (bottom[0] - top[0]) * g, top[1] + (bottom[1] - top[1]) * g, top[2] - len * g};
+        pad_color(c, 150, 220, 255, ring_f * f * 0.7 * (g < 0.15 ? g / 0.15 : g > 0.85 ? (1 - g) / 0.15 : 1));
+        tele_circle(v, at, r * (0.6 + 0.4 * g), u, w, r * 0.06, c, 16);
+    }
+    { /* where it ends: a glow, breathing */
+        const double g[3] = {bottom[0], bottom[1], bottom[2] + 4.0};
+        pad_color(c, 110, 200, 255, ring_f * f * (0.45 + 0.15 * sin(T * 4)));
+        tele_circle(v, g, r * 0.9, u, w, r * 0.18, c, near_by ? 24 : 10);
+    }
+}
 static void wm_cranes(const WmView *v)
 {
     double interp_redraw_t(void);
@@ -1804,24 +1844,28 @@ static void wm_cranes(const WmView *v)
     const double T = ((double)vp_gv() + (interp_redraw_t() - 1) * 2) / 60;
     pad_pieces = 400;
     for (int k = 0; k < n && k < MOD_ARENA_CRANES; k++, p++) {
-        int32_t mag[3], tip[3];
+        int32_t mag[3], tip[3], hang[3];
         int yaw, driver, has_magnet;
-        if (!crane_draw(k, mag, tip, &yaw, &driver, &has_magnet)) continue;
-        const int holding = (has_magnet & 2) != 0;
+        if (!crane_draw(k, mag, tip, hang, &yaw, &driver, &has_magnet)) continue;
         has_magnet &= 1;
         const double dx = mag[0] + v->eye[0], dy = mag[1] + v->eye[1], dz = mag[2] + v->eye[2];
         const double dist = sqrt(dx * dx + dy * dy + dz * dz);
         int c[3];
         if (dist < 12000) {
             const double top = has_magnet ? 60 : 50; /* (the cable down to the magnet's top) */
-            const double a[3] = {tip[0], tip[1], tip[2]}, b[3] = {mag[0], mag[1], mag[2] + top};
+            const double a[3] = {tip[0], tip[1], tip[2]}, b[3] = {hang[0], hang[1], hang[2] + top};
             pad_color(c, 40, 40, 40, 1);
             if (b[2] < a[2]) pad_streak(v, a, b, 5, c);
+            if (hang[2] > mag[2]) { /* the beam: from under the magnet down to the grab (a held car's roof, or the ground) */
+                const double bt[3] = {hang[0], hang[1], hang[2] + 5.0}, bb[3] = {mag[0], mag[1], mag[2]};
+                const double grow = (hang[2] - mag[2]) / 60.0;
+                energy_beam(v, bt, bb, p->pull * 0.6, grow > 1 ? 1 : grow, T);
+            }
             if (!has_magnet) { /* a dark round magnet, 50 high */
-                const double r = 70, mid[3] = {mag[0], mag[1], mag[2] + 25.0}, u[3] = {1, 0, 0}, w[3] = {0, 1, 0};
+                const double r = 70, mid[3] = {hang[0], hang[1], hang[2] + 25.0}, u[3] = {1, 0, 0}, w[3] = {0, 1, 0};
                 pad_color(c, 70, 70, 80, 1);
                 for (int i = 0; i < 5; i++) {
-                    const double at[3] = {mid[0], mid[1], mag[2] + 5.0 + 10 * i};
+                    const double at[3] = {mid[0], mid[1], hang[2] + 5.0 + 10 * i};
                     tele_circle(v, at, r, u, w, 6, c, 16);
                 }
                 tele_circle(v, mid, r * 0.5, u, w, r * 0.5, c, 12);
@@ -1835,11 +1879,6 @@ static void wm_cranes(const WmView *v)
                 pad_color(c, 255, 200, 30, (sd < 5000 ? 1 : 1 - (sd - 5000) / 4000) * (0.45 + 0.15 * sin(T * 3)));
                 tele_circle(v, g, p->spot[3], u, w, p->spot[3] * 0.06, c, sd < 3500 ? 32 : 12);
             }
-        }
-        if (driver >= 0 && wm_view_no >= 0 && humans_view_human(wm_view_no) == driver) { /* its driver's view: the controls */
-            static const int white[3] = {255, 230, 120};
-            float k2 = (float)(v->cx * 2 / 320.0 < v->cy * 2 / 240.0 ? v->cx * 2 / 320.0 : v->cy * 2 / 240.0);
-            wm_name(holding ? "FIRE DROP  TURBO LEAVE" : "FIRE GRAB  TURBO LEAVE", (float)v->cx * sq, (float)(v->cy * 1.55), k2 * 0.6f, white);
         }
     }
 }
@@ -2012,9 +2051,7 @@ void hudstyle_world_marks(int view, uint32_t rec)
     wm_pads(&v);
     wm_teles(&v);
     wm_belts(&v);
-    wm_view_no = view;
     wm_cranes(&v);
-    wm_view_no = -1;
     wm_lights(&v);
     wm_weapon_beams(&v);
     hudstyle_podium(&v);
@@ -2219,6 +2256,16 @@ void hudstyle_marks(int player, int vw, int vh)
             }
         }
         wm_flush();
+    }
+    { /* a crane's driver: its controls (here in the HUD's pass, each view in its own place; mods/crane.c) */
+        int k = crane_driver(HUMAN_REC(humans_view_human(player)));
+        int32_t mag[3], tip[3], hang[3];
+        int yaw, driver, has_magnet;
+        if (k >= 0 && crane_draw(k, mag, tip, hang, &yaw, &driver, &has_magnet)) {
+            static const int gold[3] = {255, 230, 120};
+            const float k2 = (float)(v.cx * 2 / 320.0 < v.cy * 2 / 240.0 ? v.cx * 2 / 320.0 : v.cy * 2 / 240.0);
+            wm_name(has_magnet & 2 ? "FIRE DROP  TURBO LEAVE" : "FIRE GRAB  TURBO LEAVE", (float)v.cx * sq, (float)(v.cy * 1.55), k2 * 0.6f / view_k, gold);
+        }
     }
     hudstyle_raw = 0;
     sq = 1;

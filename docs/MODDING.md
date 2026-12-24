@@ -583,6 +583,7 @@ crane1 = 0, -1800, 0, 900, 200, 1400, 90 ; its pivot (x, y, z: the tower's foot)
 crane1_spot = -600, -1800, 0, 200         ; the cab: x, y, z and how far from it a car may park (40 to 2,000)
 crane1_magnet = 160, 20, 8                ; how near the magnet's middle a car must be, the damage a dropped car takes
                                           ; when it lands, and the most seconds the magnet holds a car (1 to 60)
+crane1_look = beam                        ; beam (the default) or cable
 ```
 
 - **Taking it**: a player's car stopped in the spot for half a second has the crane. It stays parked there (and can be
@@ -599,6 +600,10 @@ crane1_magnet = 160, 20, 8                ; how near the magnet's middle a car m
   Crane 2's are 4142 and 4143, and so on. Model the jib as it points at the start heading. The game draws the cable from
   the jib's tip to the magnet, a round magnet when the model has none, and the cab spot as a yellow ring while the
   crane is free.
+- **The look** (`crane1_look`): with `beam` (the default) the magnet stays hanging under the jib, and an energy beam
+  (pale blue, with rings of light running down it) reaches from it down to the ground as it lowers. A held car hangs
+  260 under the magnet, in the beam. With `cable`, the magnet itself comes down on its cable and holds the car against
+  it. The grab works the same either way.
 
 Older versions of the game leave these lines alone.
 

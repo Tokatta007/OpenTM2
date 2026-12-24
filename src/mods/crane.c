@@ -32,6 +32,7 @@ enum { TURN = 512 * SUB / 60 };            /* a tick: 45 degrees a second */
 enum { RUN = 500 * SUB / 60 };             /* along the jib: 500 units a second */
 enum { LOWER = 900 * SUB / 60, RAISE = 600 * SUB / 60 };
 enum { REST = 220 };                       /* the cable's length at rest, units under the jib */
+enum { BEAM_HANG = 260 };                  /* the beam: a held car's roof this much under the magnet */
 enum { FLOOR = 40 };                       /* the magnet's lowest: this far over the pivot's height */
 enum { SIT = 30 };                         /* ticks stopped in the spot before the crane is the car's */
 enum { FALL_HURT = 300 };                  /* a drop hurts only from this high */
@@ -90,12 +91,20 @@ static void magnet_at(int k, const MaCrane *q, int32_t mag[3], int32_t tip[3])
     tip[0] = q->at[0] + (int32_t)((int64_t)r * s / 4096), tip[1] = q->at[1] + (int32_t)((int64_t)r * co / 4096), tip[2] = q->at[2] + q->height;
     mag[0] = tip[0], mag[1] = tip[1], mag[2] = tip[2] - cr.c[k].drop / SUB;
 }
-int crane_draw(int k, int32_t mag[3], int32_t tip[3], int *yaw, int *driver, int *has_magnet) /* (the drawing, hud_styles.c; has_magnet: 1 the model's, 2 holding a car) */
+/* where the magnet is drawn: at the grab (a cable), or (the beam, the level editor's request 21) no lower than its rest
+ * under the jib, its light reaching down to the grab */
+static void hang_at(const MaCrane *q, const int32_t mag[3], const int32_t tip[3], int32_t hang[3])
+{
+    const int rest = REST < q->height - FLOOR ? REST : q->height - FLOOR;
+    hang[0] = mag[0], hang[1] = mag[1], hang[2] = !q->cable && mag[2] < tip[2] - rest ? tip[2] - rest : mag[2];
+}
+int crane_draw(int k, int32_t mag[3], int32_t tip[3], int32_t hang[3], int *yaw, int *driver, int *has_magnet) /* (the drawing, hud_styles.c; has_magnet: 1 the model's, 2 holding a car) */
 {
     int n;
     const MaCrane *q = cranes(&n);
     if (k < 0 || k >= n || !q[k].height) return 0;
     magnet_at(k, &q[k], mag, tip);
+    hang_at(&q[k], mag, tip, hang);
     *yaw = cr.c[k].yaw / SUB, *driver = cr.c[k].op - 1, *has_magnet = (nd.node[k][1] != 0) | (cr.c[k].held ? 2 : 0);
     return 1;
 }
@@ -128,11 +137,12 @@ static void put(int k, int j, int yaw, const int32_t pos[3])
 }
 static void put_all(int k, const MaCrane *q)
 {
-    int32_t mag[3], tip[3];
+    int32_t mag[3], tip[3], hang[3];
     magnet_at(k, q, mag, tip);
+    hang_at(q, mag, tip, hang);
     int yaw = (cr.c[k].yaw / SUB - q->heading * 4096 / 360) & 4095; /* (the model as built points the start heading) */
     put(k, 0, yaw, q->at);
-    put(k, 1, yaw, mag);
+    put(k, 1, yaw, hang);
 }
 
 /* ---- the cars ---- */
@@ -248,7 +258,9 @@ void crane_step(void)
         if (in & IN_IN) cr.c[k].reach -= RUN * ticks;
         if (cr.c[k].reach < p->reach[0] * SUB) cr.c[k].reach = p->reach[0] * SUB;
         if (cr.c[k].reach > p->reach[1] * SUB) cr.c[k].reach = p->reach[1] * SUB;
-        const int32_t lowest = (p->height - FLOOR) * SUB, rest = (REST < p->height - FLOOR ? REST : p->height - FLOOR) * SUB;
+        int32_t lowest = (p->height - FLOOR) * SUB, rest = (REST < p->height - FLOOR ? REST : p->height - FLOOR) * SUB;
+        if (!p->cable && cr.c[k].held) /* (the beam: a held car hangs a beam's length under the magnet, the light between) */
+            rest = (REST + BEAM_HANG < p->height - FLOOR ? REST + BEAM_HANG : p->height - FLOOR) * SUB;
         if (cr.c[k].held) cr.c[k].held_t += (int16_t)ticks;
         if (cr.c[k].held && (fire || cr.c[k].held_t > p->hold * 60)) let_go(k, fire ? "fire" : "held long enough");
         else if (fire && cr.c[k].state == C_UP) cr.c[k].state = C_DOWN;
@@ -283,10 +295,14 @@ void crane_step(void)
                 jump_pads_cancel(best);
                 if (debug()) fprintf(stderr, "crane %d: car %d picked up at %d, %d, %d, VBlank %llu\n", k + 1, best, mag[0], mag[1], mag[2], (unsigned long long)M.vblanks);
             } else if (cr.c[k].drop >= lowest) cr.c[k].drop = lowest, cr.c[k].state = C_RISE;
-        } else if (cr.c[k].state == C_RISE) {
+        } else if (cr.c[k].state == C_RISE && cr.c[k].drop > rest) {
             cr.c[k].drop -= RAISE * ticks;
             if (cr.c[k].drop <= rest) cr.c[k].drop = rest, cr.c[k].state = C_UP;
-        } else cr.c[k].drop = rest;
+        } else { /* up (or risen past where it rests: a beam's car taken high): eased to its rest, as fast as it rises */
+            cr.c[k].state = C_UP;
+            if (cr.c[k].drop > rest) cr.c[k].drop = cr.c[k].drop - RAISE * ticks < rest ? rest : cr.c[k].drop - RAISE * ticks;
+            else if (cr.c[k].drop < rest) cr.c[k].drop = cr.c[k].drop + RAISE * ticks > rest ? rest : cr.c[k].drop + RAISE * ticks;
+        }
         put_all(k, p);
         if (debug() && M.vblanks / 120 != (M.vblanks - (uint64_t)ticks) / 120) {
             int32_t mag[3], tip[3];

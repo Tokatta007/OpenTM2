@@ -114,7 +114,7 @@ void map_weapons_bomb(const int32_t at[3]); /* a remote bomb going off there (ma
 void sound_loops_once(const char *file, const int32_t at[3], int range); /* sound_loops.c: the arena's WAV, once, there */
 void jump_pads_throw(int key, int px, int py, int vz); /* jump_pads.c: a car thrown (units a second), as by a push pad */
 #define MOD_ARENA_CRANES 4
-typedef struct { int at[3], height, reach[2], heading, spot[4], pull, damage, hold, magnet; } MaCrane;
+typedef struct { int at[3], height, reach[2], heading, spot[4], pull, damage, hold, magnet, cable; } MaCrane; /* (cable: craneN_look = cable, else the beam) */
 int mod_arena_cranes(const MaCrane **out); /* how many (the highest N with a line), 0 none */
 void crane_node(int k, int j, uint32_t node, const int32_t place[3], int fine);
 void crane_step(void);
@@ -125,7 +125,7 @@ void crane_input(uint32_t rec);
 void crane_tick(uint32_t rec, int human, int key);
 int crane_driver(uint32_t rec);
 int crane_eye(uint32_t rec, int32_t eye[3], int16_t rot[3]);
-int crane_draw(int k, int32_t mag[3], int32_t tip[3], int *yaw, int *driver, int *has_magnet); /* (has_magnet: 1 the model's, +2 holding a car) */
+int crane_draw(int k, int32_t mag[3], int32_t tip[3], int32_t hang[3], int *yaw, int *driver, int *has_magnet); /* (has_magnet: 1 the model's, +2 holding a car; hang: the magnet drawn, mag the grab) */
 /* eventN and its lines: set pieces (set_pieces.c) */
 #define MOD_ARENA_EVENTS 4
 enum { MA_EVENT_NONE, MA_EVENT_BREAK, MA_EVENT_BOMB, MA_EVENT_TIME };
