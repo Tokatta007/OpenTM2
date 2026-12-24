@@ -12,6 +12,12 @@
  * always get off. Its last step's movement is where it really went (walls, hits, and pushes count), so a car stopped by
  * a wall isn't pushed on into it. Computer cars slide the same.
  *
+ * ice_slow (0..100, 0 if not set; the level editor's request 26: TM3's rink, its surface kinds 3 and 4 a drag of 48/4096
+ * of each touching wheel's velocity a step): the car's own speed (motion.speed) is cut each step on ice so that, with
+ * nothing else changing it, it loses that percent of it each second (the game's 20 steps a second; the cut a step found
+ * by whole numbers, its fraction carried in the car's state: the same on every PC). So it coasts to a stop sooner, has
+ * a lower top speed on the gas, and leaves the ice at the speed it had there, as TM3's rink's drag slows the car itself.
+ *
  * Whole numbers (1/256 units), its state kept for rollback and replays. */
 #include <stdint.h>
 #include <stdio.h>
@@ -33,10 +39,28 @@ static struct {
         int32_t start[2];                  /* where its last step began (1/256 units) */
         int32_t end[2];                    /* where it put it (1/256 units) */
         int32_t frame;                     /* the round's frame of its last step, + 1 (0: none) */
+        int32_t frac;                      /* ice_slow: the speed's fraction carried (1/65536) */
     } c[KEYS];
 } ice;
 void ice_keep(void) { killcam_keep(&ice, sizeof ice); } /* (rollback, replays, the kill cam) */
 void ice_reset(void) { memset(&ice, 0, sizeof ice); }   /* each round */
+
+/* the cut a step for ice_slow p: m / 65536 with m^20 about (100 - p) / 100 (bisection, whole numbers) */
+static int64_t slow_step(int p)
+{
+    static int had = -1;
+    static int64_t m = 65536;
+    if (p == had) return m;
+    had = p;
+    const int64_t want = (int64_t)(100 - p) * 65536 / 100;
+    int64_t lo = 0, hi = 65536;
+    while (lo < hi) {
+        int64_t mid = (lo + hi + 1) / 2, v = 65536;
+        for (int i = 0; i < 20; i++) v = v * mid >> 16;
+        if (v <= want) lo = mid; else hi = mid - 1;
+    }
+    return m = lo;
+}
 
 static int key_of(uint32_t rec, int human)
 {
@@ -74,6 +98,13 @@ void vp_CarMoveByVelocity(CPU *c) /* carMoveByVelocity(car, human) */
     if (key < 0) { F_800DF594_orig(c); return; }
     const uint32_t pos = rec + (human ? 0x6FCu : 0x73Cu);
     const int32_t x0 = (int32_t)mem_r32(&M.cpu, pos), y0 = (int32_t)mem_r32(&M.cpu, pos + 4);
+    const int slow = mod_arena_ice_slow();
+    if (slow && on_ice(rec, human)) { /* (the car's own speed: TM3's drag) */
+        const uint32_t sp = rec + (human ? 0x6E6u : 0x726u); /* motion.speed (s16) */
+        int64_t v = (int16_t)mem_r16(&M.cpu, sp), a = (v < 0 ? -v : v) * slow_step(slow) + ice.c[key].frac;
+        ice.c[key].frac = (int32_t)(a & 0xFFFF);
+        mem_w16(&M.cpu, sp, (uint16_t)(int16_t)(v < 0 ? -(a >> 16) : a >> 16));
+    } else ice.c[key].frac = 0;
     F_800DF594_orig(c);
     const int32_t x1 = (int32_t)mem_r32(&M.cpu, pos), y1 = (int32_t)mem_r32(&M.cpu, pos + 4);
     const int frame = vp_round_frames() + 1;

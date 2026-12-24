@@ -654,6 +654,7 @@ turns its way slowly. A little grip stays, so a car can always drive off it. Com
 
 ```
 ice_grip = 25      ; optional: how much the ice grips, 5 (glassy) to 100 (a little slide); 25 if not set
+ice_slow = 0       ; optional: the percent of its speed a car coasting on ice loses each second, 0 (none) to 100; 0 if not set
 ```
 
 - A car is on ice with two or more wheels over an ice section. Walls and hits stop it as on any ground.

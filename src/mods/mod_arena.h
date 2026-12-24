@@ -127,6 +127,7 @@ void crane_input(uint32_t rec);
 void crane_tick(uint32_t rec, int human, int key);
 int crane_driver(uint32_t rec);
 int mod_arena_ice_grip(void); /* ice_grip (percent), 0 off a mod arena */
+int mod_arena_ice_slow(void); /* ice_slow (percent of speed a second), 0 off a mod arena */
 void ice_keep(void), ice_reset(void); /* ice.c: ground class 5 */
 int crane_let_go_of(int key);
 int crane_spot_open(int k); /* crane.c: 1 while no breakable still stands over crane k's cab spot (its ring shown) */ /* a car on a magnet let go: 1 it was */
