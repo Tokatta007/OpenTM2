@@ -124,6 +124,8 @@ void crane_keep(void);
 void crane_input(uint32_t rec);
 void crane_tick(uint32_t rec, int human, int key);
 int crane_driver(uint32_t rec);
+int mod_arena_ice_grip(void); /* ice_grip (percent), 0 off a mod arena */
+void ice_keep(void), ice_reset(void); /* ice.c: ground class 5 */
 int crane_let_go_of(int key); /* a car on a magnet let go: 1 it was */
 int crane_eye(uint32_t rec, int32_t eye[3], int16_t rot[3]);
 int crane_draw(int k, int32_t mag[3], int32_t tip[3], int32_t hang[3], int *yaw, int *driver, int *has_magnet); /* (has_magnet: 1 the model's, +2 holding a car; hang: the magnet drawn, mag the grab) */

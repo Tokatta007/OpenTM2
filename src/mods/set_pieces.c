@@ -31,7 +31,7 @@ static struct {
     struct { uint8_t state; int32_t t; } ev[MOD_ARENA_EVENTS]; /* 0 waiting, 1 under way, 2 over */
     int32_t clock;                       /* ticks of battle since the arena's loading */
 } sp;
-void set_pieces_keep(void) { killcam_keep(&sp, sizeof sp); movers_keep(); crane_keep(); transports_keep(); death_spots_keep(); spinners_keep(); map_weapons_keep(); }
+void set_pieces_keep(void) { killcam_keep(&sp, sizeof sp); movers_keep(); crane_keep(); transports_keep(); ice_keep(); death_spots_keep(); spinners_keep(); map_weapons_keep(); }
 
 static int debug(void)
 {
@@ -96,6 +96,7 @@ void set_pieces_reset(void)                                  /* the arena's grou
     map_weapons_reset(); /* (map_weapons.c) */
     crane_round(); /* (crane.c) */
     transports_reset(); /* (transports.c) */
+    ice_reset(); /* (ice.c) */
 }
 /* worldLoadObject(id, node, place, parent): the arena's nodes with ids */
 void F_800D1DB0_orig(CPU *c);

@@ -633,6 +633,18 @@ transport1_beam = 300                     ; optional: how far under the craft a 
 
 Older versions of the game leave these lines alone.
 
+**Ice** (since v1.1.32; TM3's North Pole rinks, the level editor's request): slippery ground. A section of `arena.grp`
+whose ground class (its byte at +0x125E + the section's number) is **5** is ice; the game's own classes are 1 (covered),
+2 (lava), 3 (water), and 4 (deep water). On ice a car keeps sliding the way it was going: it speeds up, brakes, and
+turns its way slowly. A little grip stays, so a car can always drive off it. Computer cars slide on it the same.
+
+```
+ice_grip = 25      ; optional: how much the ice grips, 5 (glassy) to 100 (a little slide); 25 if not set
+```
+
+- A car is on ice with two or more wheels over an ice section. Walls and hits stop it as on any ground.
+- Older versions of the game treat class 5 as plain ground, so the arena still plays there, without the slide.
+
 **Moving pictures** (since v1.1.32): screens, signs, water, or lights whose picture changes as the match runs, as in
 Twisted Metal III and 4. The frames are in the arena's `anim.tms`, a texture file in the game's format (as `arena.tms`),
 at most 8 MB and 1024 frames. Each frame is a TIM at the VRAM place of the `arena.tms` picture it stands in for: the

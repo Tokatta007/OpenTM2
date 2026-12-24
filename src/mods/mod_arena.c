@@ -93,6 +93,7 @@ static struct {
     MaWeapon weapon[MOD_ARENA_WEAPONS];
     int cranes;                        /* craneN (MaCrane): the highest N */
     MaCrane crane[MOD_ARENA_CRANES];
+    int ice_grip;                      /* ice_grip: ice's grip, percent (5..100; 25 if not set): ice.c */
     int transports;                    /* transportN (MaTransport): the highest N */
     MaTransport transport[MOD_ARENA_TRANSPORTS];
     int belts;                         /* beltN (MaBelt) */
@@ -224,6 +225,7 @@ static int read_ini(const char *path)
         }
         else if (!SDL_strcasecmp(key, "surfaces_extra") && numbers(val, one, 1)) ma.extra = one[0];
         else if (!SDL_strcasecmp(key, "short_chase") && numbers(val, one, 1)) ma.chase = one[0] != 0;
+        else if (!SDL_strcasecmp(key, "ice_grip") && numbers(val, one, 1)) ma.ice_grip = one[0] < 5 ? 5 : one[0] > 100 ? 100 : one[0];
         else if (!SDL_strcasecmp(key, "fall_limit") && numbers(val, one, 1)) ma.fall_limit = one[0], ma.has_fall_limit = 1;
         else if (!SDL_strcasecmp(key, "fall_death") && numbers(val, one, 1)) ma.fall_death = one[0], ma.has_fall_death = 1;
         else if (!SDL_strncasecmp(key, "death", 5) && key[5] >= '1' && key[5] <= '9') {
@@ -509,6 +511,7 @@ int mod_arena_choose(const char *id)
         snprintf(path, sizeof path, "%sarena.ini", m->dir);
         if (!read_ini(path)) { fprintf(stderr, "mod arena: %s has no arena.ini\n", id); return 0; }
         for (int k = 0; k < ma.transports; k++) if (!ma.transport[k].beam) ma.transport[k].beam = 300; /* (its default) */
+        if (!ma.ice_grip) ma.ice_grip = 25;
         for (int k = 0; k < ma.cranes; k++) /* (a crane without its _magnet line: the defaults) */
             if (!ma.crane[k].magnet) ma.crane[k].pull = 160, ma.crane[k].damage = 20, ma.crane[k].hold = 8;
         /* its own music and intro: music.<ext> and intro.<ext> in its folder (wav, mp3, flac, ogg; a label before the name
@@ -575,6 +578,7 @@ int mod_arena_weapons(const MaWeapon **out)
     *out = ma.weapon;
     return ma.weapons && mod_arena_on() ? ma.weapons : 0;
 }
+int mod_arena_ice_grip(void) { return mod_arena_on() ? ma.ice_grip : 0; } /* (0: not a mod arena) */
 int mod_arena_transports(const MaTransport **out)
 {
     *out = ma.transport;

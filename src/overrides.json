@@ -163,6 +163,7 @@
   "800D1C70": "wrap:vp_WorldLoadStartObjects",
   "801378A4": "wrap:vp_SettingsSetHumanCar",
   "80115310": "wrap:ma_WorldWarpsSetup",
+  "800DF594": "wrap:vp_CarMoveByVelocity",
   "800E06CC": "wrap:vp_CarContactApplyObject",
   "800EDBA8": "wrap:vp_CarWheelProbe",
   "8011EC0C": "wrap:ma_WorldFallLimitZ",
