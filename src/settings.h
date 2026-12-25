@@ -61,6 +61,7 @@ typedef struct {
     int frame_rate;       /* 0 the game's (each 20 Hz step shown 3 VBlanks), 1 60 fps (in-between frames, vplus/interp.c; default),
                            * 2 uncapped (more in-between frames, up to the display's refresh rate) */
     int wobble;           /* 0 the PS1's (whole pixels, affine textures), 1 smooth (subpixel vertices), 2 none (also perspective textures, default) */
+    int smooth_textures;  /* the 3D's textures blended between texels (bilinear), not the PS1's sharp texels; 0 off (default) */
     int depth;            /* hidden surfaces: 1 a depth buffer (default; with wobble none: runtime/gpu.c), 0 the PS1's order only */
     int window_mode;      /* 0 a window, 1 borderless fullscreen (default), 2 exclusive fullscreen; F4 switches */
     int display_w, display_h; /* exclusive fullscreen's display mode (0: the desktop's) */

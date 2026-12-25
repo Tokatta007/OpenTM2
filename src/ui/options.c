@@ -1023,6 +1023,9 @@ static void set_window(int a, int v)
     rebuild_page = 1; /* (Display Mode shows with Fullscreen only) */
 }
 static const char *const wobble_values[] = {"PS1", "SMOOTH", "NONE"};
+static const char *const tex_filter_values[] = {"SHARP", "SMOOTH"};
+static int get_tex_filter(int a) { (void)a; return settings_video.smooth_textures; }
+static void set_tex_filter(int a, int v) { (void)a; settings_video.smooth_textures = v; changed |= SAVE_VIDEO; }
 static int get_wobble(int a) { (void)a; return settings_video.wobble; }
 static void set_wobble(int a, int v) { (void)a; settings_video.wobble = v; changed |= SAVE_VIDEO; }
 static const char *const depth_values[] = {"PS1", "DEPTH"};
@@ -7599,6 +7602,8 @@ static void build(PageId page)
         add_choice("Wobble", "The PlayStation's shaky 3D. Smooth: steady corners. None (the default, recommended): "
                    "steady corners and straight textures, the best look.",
                    get_wobble, set_wobble, 0, wobble_values, 3);
+        add_choice("Texture filter", "Sharp: the PlayStation's texture pixels. Smooth: 3D textures blended between "
+                   "their pixels. The HUD stays sharp.", get_tex_filter, set_tex_filter, 0, tex_filter_values, 2);
         add_choice("Hidden surfaces", "Depth: what is in front hides what is behind it (needs Wobble None). PS1: drawn "
                    "back to front, so walls sometimes show what is behind them.",
                    get_depth, set_depth, 0, depth_values, 2);

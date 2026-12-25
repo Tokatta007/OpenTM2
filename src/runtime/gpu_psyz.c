@@ -413,6 +413,7 @@ static void resolution_vblank(void)
     void gte_precise_vblank(void);
     gte_precise_on = settings_video.wobble % 3; /* (gte.c, gpu.c: between frames, the GP0 queue just flushed) */
     gpu_depth_on = settings_video.depth;
+    Psyz_VideoSetSmoothTextures(settings_video.smooth_textures); /* (psx.frag.glsl: a bit of the HD block, each draw) */
     gte_precise_vblank();
     if (getenv("TM2PC_PRECISE_DEBUG") && count % 120 == 0) {
         extern unsigned gte_precise_stats[6];

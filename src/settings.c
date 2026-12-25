@@ -145,6 +145,8 @@ static void video_key(const char *key, const char *val)
         settings_video.frame_rate = !strcmp(val, "original") ? 0 : !strcmp(val, "uncapped") ? 2 : 1;
     } else if (!strcmp(key, "wobble")) {
         settings_video.wobble = !strcmp(val, "ps1") ? 0 : !strcmp(val, "smooth") ? 1 : 2;
+    } else if (!strcmp(key, "texture_filter")) {
+        settings_video.smooth_textures = !strcmp(val, "smooth");
     } else if (!strcmp(key, "hidden_surfaces")) {
         settings_video.depth = strcmp(val, "ps1") != 0;
     } else if (!strcmp(key, "renderer")) {
@@ -290,6 +292,8 @@ static void video_write(FILE *f)
     static const char *const wobble[] = {"ps1", "smooth", "none"};
     fprintf(f, "; wobble: ps1 (whole pixels, affine textures), smooth (subpixel vertices) or none (also perspective textures).\n");
     fprintf(f, "wobble = %s\n", wobble[settings_video.wobble % 3]);
+    fprintf(f, "; texture_filter: sharp (the PlayStation's texels) or smooth (the 3D's textures blended between texels).\n");
+    fprintf(f, "texture_filter = %s\n", settings_video.smooth_textures ? "smooth" : "sharp");
     fprintf(f, "; hidden_surfaces: depth (what is in front hides what is behind it; needs wobble none) or ps1 (drawn back to\n"
                ";   front as the PlayStation: walls and ground sometimes show what is behind them).\n");
     fprintf(f, "hidden_surfaces = %s\n", settings_video.depth ? "depth" : "ps1");
