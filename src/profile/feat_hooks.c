@@ -855,12 +855,16 @@ void feats_frame(void)
             int16_t dmg = r16s(r + 2) == 51 && r16s(r + 4) > 0 ? r16s(r + 0x0A) : 0;
             if (dmg != seen[i]) fprintf(stderr, "boomerang: frame %d record %d damage %d (target %08x)\n", n, i, dmg, mem_r32(&M.cpu, r + 0x38)), seen[i] = dmg;
         }
-        static long long tour = -2; /* tests: TM2PC_TEST_PICKUP_TOUR=vblank: that player put on each pickup slot in turn,
+        static long long tour = -2, tour_from; /* tests: TM2PC_TEST_PICKUP_TOUR=vblank[,first slot]: that player put on each pickup slot in turn,
                                      * 120 gameplay VBlanks each (its position, pickupSlots +4), from that VBlank (the
                                      * gameplay clock: the same step on every machine online) */
-        if (tour == -2) tour = getenv("TM2PC_TEST_PICKUP_TOUR") ? atoll(getenv("TM2PC_TEST_PICKUP_TOUR")) : -1;
-        long long g = (long long)vp_gv() - tour;
-        if (tour >= 0 && g >= 0 && g / 120 < 50) {
+        if (tour == -2) {
+            const char *t = getenv("TM2PC_TEST_PICKUP_TOUR");
+            tour = t ? atoll(t) : -1;
+            tour_from = t && strchr(t, ',') ? atoll(strchr(t, ',') + 1) : 0;
+        }
+        long long g = (long long)vp_gv() - tour + 120 * tour_from;
+        if (tour >= 0 && g >= 120 * tour_from && g / 120 < pickups_max()) { /* (the build's slots: 50, or 128) */
             uint32_t s = GA(0x80183F7Cu) + 16u * (uint32_t)(g / 120);
             if (mem_r16(&M.cpu, s)) {
                 static long long told = -1;

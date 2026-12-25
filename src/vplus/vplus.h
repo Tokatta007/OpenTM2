@@ -134,6 +134,7 @@ void vp_carousel_forget(void);
 void vp_carsel_sound(int car);
 void vp_team_palette(int car, int team, const unsigned short *in, unsigned short *out); /* car select: a team's body palette */ /* VP_CARSEL_SOUNDS: car select is on this car now (-1: none, stop) */
 
+int pickups_max(void); /* map pickup slots an arena: 128 with decomp request 144 (both tables in the port's memory), else 50 */
 void vp_ini_begin(void);
 void vp_ini_key(const char *key, const char *val);
 void vp_ini_end(void);
