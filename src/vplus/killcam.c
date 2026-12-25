@@ -1187,7 +1187,12 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
     for (int tries = 0; tries < 4; tries++) {
         double x = look[0] + (p0[0] - look[0]) * pull, y = look[1] + (p0[1] - look[1]) * pull;
         double g = ground_at(x, y, e[2] + 400);
-        const double clear = shot == SHOT_SIDE_FRONT || shot == SHOT_SIDE_BACK ? 22 : 70; /* (the side shots low by the ground) */
+        /* the side shots' least height over the ground: as low as keeps the floor drawn (lower, at Wobble Smooth the
+         * ground near the eye is culled and shows as a flat gray band: on Los Angeles's flat plaza, in front and behind
+         * alike, from 50 down; the user's ask, 2026-12-25). Tests: TM2PC_SIDE_CLEAR=n */
+        static double side_clear = -1;
+        if (side_clear < 0) side_clear = getenv("TM2PC_SIDE_CLEAR") ? atof(getenv("TM2PC_SIDE_CLEAR")) : 55;
+        const double clear = shot == SHOT_SIDE_FRONT || shot == SHOT_SIDE_BACK ? side_clear : 70;
         if (g > v[2] - 250) { if (e[2] < g + clear) lift = g + clear - e[2]; break; } /* (lower: the view's bottom in the ground) */
         pull *= 0.5;
     }
