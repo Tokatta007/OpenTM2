@@ -57,6 +57,20 @@ extern int killcam_replaying;
 /* voices 0..47 with the decomp's 48 (TM2_PORT_SPU48: portSpuExt in the build), its driver on 0..43 and 44..47 the
  * port's own; else the PS1's 24 */
 static int spu_voices(void) { static int n = -1; if (n < 0) n = port_sym("portSpuExt") ? 48 : 24; return n; }
+/* an arena's map pickups at most: 128 with the decomp's TM2_PORT_MANY_PICKUPS (request 144: pickupSlots and pickupObjects
+ * moved to the port's memory, 128 each; the level editor's request 30), else the game's 50 */
+#define PICKUPS_CAP 128
+int pickups_max(void)
+{
+    static int n;
+    if (!n) {
+        n = GA(0x80183F7Cu) >= 0x80200000u && GA(0x8018F6BCu) >= 0x80200000u ? PICKUPS_CAP : 50; /* (raised: both in the
+                                                                                               * port's own memory, its .port_bss at 80200000 and up; a
+                                                                                               * new layout moves the retail ones too, below it) */
+        fprintf(stderr, "pickups: %d slots an arena\n", n); /* (once: the build's) */
+    }
+    return n;
+}
 
 static uint64_t boom_at; /* VBlank to add the low explosion at; 0: none */
 
@@ -443,7 +457,7 @@ static void heart_model_build(void)
     CPU *c = &M.cpu;
     uint32_t group = 0;
     int again = 0;
-    for (int n = 0; n < 50 && !group; n++) { /* the health model: a 417's or a 418's child */
+    for (int n = 0; n < pickups_max() && !group; n++) { /* the health model: a 417's or a 418's child */
         uint32_t node = mem_r32(c, PICKUP_OBJECTS + 4u * (uint32_t)n);
         if (!node || (mem_r8(c, node) != 1 && mem_r8(c, node) != 4)) continue;
         int id = mem_r16(c, node + 2);
@@ -515,7 +529,7 @@ static void heart_model_build(void)
     }
     heart_copy = g2, heart_orig = group;
     int pointed = 0;
-    for (int n = 0; n < 50; n++) { /* the full health pickups: the copy */
+    for (int n = 0; n < pickups_max(); n++) { /* the full health pickups: the copy */
         uint32_t node = mem_r32(c, PICKUP_OBJECTS + 4u * (uint32_t)n);
         if (!node || (mem_r8(c, node) != 1 && mem_r8(c, node) != 4)) continue;
         int id = mem_r16(c, node + 2);
@@ -5580,9 +5594,9 @@ void vp_AiCarShouldUpdate(CPU *c)
 #define PICKUP_OBJECTS GA(0x8018F6BCu)
 #define PICKUP_SLOTS GA(0x80183F7Cu)
 static uint32_t pickup_model[32];   /* by kind - 400 (401..430), from the level */
-static int16_t pickup_kind0[50];    /* each slot's kind as the level has it */
-static uint32_t pickup_step, pickup_taken_step[50]; /* respawn steps counted; when each slot was taken (0: not) */
-static uint32_t pickup_node[50];    /* its node (a new one: a new level) */
+static int16_t pickup_kind0[PICKUPS_CAP];    /* each slot's kind as the level has it */
+static uint32_t pickup_step, pickup_taken_step[PICKUPS_CAP]; /* respawn steps counted; when each slot was taken (0: not) */
+static uint32_t pickup_node[PICKUPS_CAP];    /* its node (a new one: a new level) */
 static int pickup_models_ready;
 static int pickup_debug(void) /* tests: TM2PC_PICKUP_DEBUG (cached: per-step paths) */
 {
@@ -5602,8 +5616,8 @@ static uint32_t pickup_special_look(void) /* the special's look on this level (0
  * rollback over a pickup taken left the slot re-rolled: the step run again gave the new kind (Boxes's Moscow, v1.0.15:
  * a napalm grabbed, a remote bomb after the rollback, the host's napalm), and a re-sync never put it back (the host's
  * state has no such field): one desync after another. Written back after every state load (vp_pickups_restore) */
-static uint16_t pk_id[50];
-static uint32_t pk_child[50];
+static uint16_t pk_id[PICKUPS_CAP];
+static uint32_t pk_child[PICKUPS_CAP];
 static void pk_note(int n)
 {
     uint32_t node = mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n);
@@ -5613,7 +5627,7 @@ static void pk_note(int n)
 void vp_pickups_restore(void) /* net/rb_state.c: after a state is put in place */
 {
     if (!pickup_models_ready) return;
-    for (int n = 0; n < 50; n++) {
+    for (int n = 0; n < pickups_max(); n++) {
         uint32_t node = mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n);
         if (!node || node != pickup_node[n] || !pk_id[n]) continue;
         if (mem_r16(&M.cpu, node + 2) != pk_id[n]) mem_w16(&M.cpu, node + 2, pk_id[n]);
@@ -5625,7 +5639,7 @@ static void pickup_reroll_do(int n);
  * start, is another kind at the start and each time it is taken: the weapons the game type has on, with "any" health and
  * turbo too where they are on, or just the kinds named. Only kinds with a look in the arena; never the same twice in a row
  * while there is another. The draw is vp_rand's: every machine the same */
-static uint8_t pickup_random[50]; /* 1 + its mod_arena_random */
+static uint8_t pickup_random[PICKUPS_CAP]; /* 1 + its mod_arena_random */
 static void pickup_randoms_find(void)
 {
     memset(pickup_random, 0, sizeof pickup_random);
@@ -5634,7 +5648,7 @@ static void pickup_randoms_find(void)
     for (int i = 0; (at = mod_arena_random(i, &mix)) != NULL; i++) {
         int best = -1;
         int64_t best_d = 600 * 600; /* (a place with no pickup near: none) */
-        for (int n = 0; n < 50; n++) {
+        for (int n = 0; n < pickups_max(); n++) {
             if (!mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n) || pickup_random[n]) continue;
             int64_t d = 0;
             for (int k = 0; k < 3; k++) {
@@ -5756,7 +5770,7 @@ static void pickups_round(void)
         if (rules) mem_w32(&M.cpu, rules, 2u);
     }
     memset(pickup_model, 0, sizeof pickup_model);
-    for (int n = 0; n < 50; n++) { /* the level's models, and each slot's own kind */
+    for (int n = 0; n < pickups_max(); n++) { /* the level's models, and each slot's own kind */
         uint32_t node = mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n);
         if (!node) { pickup_kind0[n] = 0; pickup_node[n] = 0; continue; }
         int id = mem_r16(&M.cpu, node + 2), base = id >= 441 && id <= 470 ? id - 40 : id;
@@ -5775,8 +5789,8 @@ static void pickups_round(void)
     if (vp_super_on()) super_looks(&pickup_model[SUPER_PICKUP - 400]); /* (the port's own, on any level) */
     pickup_models_ready = 1;
     pickup_randoms_find();
-    for (int n = 0; n < 50; n++) pickup_reroll(n); /* (each slot noted: pk_note, rolled or not) */
-    for (int n = 0; n < 50 && heart_debug(); n++) { /* (tests: where the health pickups are) */
+    for (int n = 0; n < pickups_max(); n++) pickup_reroll(n); /* (each slot noted: pk_note, rolled or not) */
+    for (int n = 0; n < pickups_max() && heart_debug(); n++) { /* (tests: where the health pickups are) */
         uint32_t s = GA(0x80183F7Cu) + 16u * (uint32_t)n;
         int kind = (int16_t)mem_r16(&M.cpu, s);
         if (kind == 417 || kind == 418 || kind == 457 || kind == 458)
@@ -5784,7 +5798,7 @@ static void pickups_round(void)
                     (int32_t)mem_r32(&M.cpu, s + 8), (int32_t)mem_r32(&M.cpu, s + 12));
     }
     if (pickup_debug())
-        for (int n = 0; n < 50; n++) {
+        for (int n = 0; n < pickups_max(); n++) {
             uint32_t node = mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n);
             if (node) fprintf(stderr, "pickups: slot %d at %d, %d, %d\n", n, (int32_t)mem_r32(&M.cpu, PICKUP_SLOTS + 16u * (uint32_t)n + 4u),
                               (int32_t)mem_r32(&M.cpu, PICKUP_SLOTS + 16u * (uint32_t)n + 8u), (int32_t)mem_r32(&M.cpu, PICKUP_SLOTS + 16u * (uint32_t)n + 12u));
@@ -5796,7 +5810,7 @@ static void pickups_round(void)
 /* feat_Pickup (pickupApply's wrap) after the original: a pickup taken (its node hidden) is re-rolled */
 void vp_pickup_taken(int slot)
 {
-    if (!battle_rules() || !pickup_models_ready || slot < 0 || slot >= 50) return;
+    if (!battle_rules() || !pickup_models_ready || slot < 0 || slot >= pickups_max()) return;
     uint32_t node = mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)slot);
     if (node && !mem_r8(&M.cpu, node + (mem_r8(&M.cpu, node) == 1 ? 0x14u : 0x12u))) pickup_reroll(slot);
     pickup_taken_step[slot] = pickup_step ? pickup_step : 1; /* (its wait for the respawn starts) */
@@ -5814,21 +5828,19 @@ void vp_pickup_taken(int slot)
 #define PICKUP_RESPAWN_TIMER GA(0x80180B40u) /* gp+364 */
 #define PICKUP_COUNT GA(0x80180AECu)         /* gp+280 */
 void F_8010AED0_orig(CPU *c);
-static uint64_t pickup_seen; /* (tests) the slots active after the last draw */
+static uint8_t pickup_seen[PICKUPS_CAP]; /* (tests) the slots active after the last draw */
 static void pickup_seen_now(CPU *c, int count)
 {
-    pickup_seen = 0;
-    for (int n = 0; n < count && n < 50; n++) pickup_seen |= (uint64_t)(mem_r16(c, PICKUP_SLOTS + 16u * (uint32_t)n + 2u) != 0) << n;
+    memset(pickup_seen, 0, sizeof pickup_seen);
+    for (int n = 0; n < count && n < pickups_max(); n++) pickup_seen[n] = mem_r16(c, PICKUP_SLOTS + 16u * (uint32_t)n + 2u) != 0;
 }
 void vp_PickupRespawnTick(CPU *c)
 {
     pickup_step++;
     int32_t period = (int32_t)mem_r32(c, PICKUP_RESPAWN_PERIOD), count = (int32_t)mem_r32(c, PICKUP_COUNT);
     if (pickup_debug()) { /* tests: a slot back by any other way than this draw */
-        uint64_t now = 0, seen = pickup_seen;
-        for (int n = 0; n < count && n < 50; n++) now |= (uint64_t)(mem_r16(c, PICKUP_SLOTS + 16u * (uint32_t)n + 2u) != 0) << n;
-        for (int n = 0; n < count && n < 50; n++)
-            if (((now & ~seen) >> n) & 1 && pickup_step > 2)
+        for (int n = 0; n < count && n < pickups_max(); n++)
+            if (mem_r16(c, PICKUP_SLOTS + 16u * (uint32_t)n + 2u) && !pickup_seen[n] && pickup_step > 2)
                 fprintf(stderr, "pickups: step %u slot %d active again outside the draw (taken at %u)\n", pickup_step, n, pickup_taken_step[n]);
     }
     if (!(vp_balance_word() & 0x800000u) || (int32_t)mem_r32(c, PICKUP_RESPAWN_TIMER) < period || count <= 0) {
@@ -5836,24 +5848,24 @@ void vp_PickupRespawnTick(CPU *c)
         pickup_seen_now(c, count);
         return;
     }
-    if (count > 50) count = 50;
-    uint64_t held = 0; /* the slots made to look still there */
+    if (count > pickups_max()) count = pickups_max();
+    uint8_t held[PICKUPS_CAP] = {0}; /* the slots made to look still there */
     int waiting = 0;
     for (int n = 0; n < count; n++) {
         uint32_t a = PICKUP_SLOTS + 16u * (uint32_t)n + 2u;
         if (mem_r16(c, a) || !pickup_taken_step[n] || pickup_step - pickup_taken_step[n] >= (uint32_t)period) continue;
         mem_w16(c, a, 1);
-        held |= 1ull << n;
+        held[n] = 1;
         waiting = 1;
     }
-    uint64_t before = 0;
-    for (int n = 0; n < count; n++) before |= (uint64_t)(mem_r16(c, PICKUP_SLOTS + 16u * (uint32_t)n + 2u) != 0) << n;
+    uint8_t before[PICKUPS_CAP];
+    for (int n = 0; n < count; n++) before[n] = mem_r16(c, PICKUP_SLOTS + 16u * (uint32_t)n + 2u) != 0;
     F_8010AED0_orig(c);
     int brought = 0;
     for (int n = 0; n < count; n++) {
         uint32_t a = PICKUP_SLOTS + 16u * (uint32_t)n + 2u;
-        if ((held >> n) & 1) mem_w16(c, a, 0);
-        else if (!((before >> n) & 1) && mem_r16(c, a)) brought = 1 + n;
+        if (held[n]) mem_w16(c, a, 0);
+        else if (!before[n] && mem_r16(c, a)) brought = 1 + n;
     }
     if (!brought && waiting) mem_w32(c, PICKUP_RESPAWN_TIMER, (uint32_t)period); /* (again at the next step) */
     pickup_seen_now(c, count);
@@ -6856,13 +6868,13 @@ void vp_gun_resupply(uint32_t rec, int human)
 /* Gun Game: a weapon pickup refills its taker's level weapon, so each view sees them as its player's (a weapon's
  * look, the special's globe; the machine gun and rams: as they are). Drawing only: round each view's renderScene
  * (four.c), the level's own models back after it (what is hit is the same on every machine). */
-static uint32_t pickup_view_saved[50];
+static uint32_t pickup_view_saved[PICKUPS_CAP];
 void vp_pickup_view(int view, int before)
 {
     if (!mode_is(MODE_GUN_GAME) || gun_count <= 0 || !pickup_models_ready) return;
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u));
     if (view < 0 || view >= humans || view >= CARS_HUMANS_MAX) return;
-    for (int n = 0; n < 50; n++) {
+    for (int n = 0; n < pickups_max(); n++) {
         uint32_t node = mem_r32(&M.cpu, PICKUP_OBJECTS + 4u * (uint32_t)n);
         if (!node || node != pickup_node[n]) continue;
         int weapon = 0;

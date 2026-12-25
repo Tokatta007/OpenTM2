@@ -33,7 +33,7 @@ What the level files hold
   level's DMD has (explosions and effects, the dashboard icons, the radar arrows, car and weapon parts): start from
   a disc level's DMD and keep those objects. Its pointers are for the address the game loads levels at, as the
   disc's are.
-- Objects in the DMD the game treats by number: pickups (401-430, at most 50 in a level), breakables (500-520),
+- Objects in the DMD the game treats by number: pickups (401-430, at most 128 in a level; 50 before the update after v1.1.31), breakables (500-520),
   teleporter pads (693-697, at most 3: below). Don't use target 510: it is Holland's barn, and destroying one switches
   off parts of the map (Holland's sections), whatever arena it is in.
 - Room: the level's DMD shares the game's level memory (about 720 KB) with the cars' models; the disc's levels are

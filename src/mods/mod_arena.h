@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define MOD_ARENA_LEVEL 13   /* the session's level for a mod arena (retail's are 1..12) */
-#define MOD_ARENA_RANDOMS 50 /* randomN lines, at most (the game's pickup slots) */
+#define MOD_ARENA_RANDOMS 128 /* randomN lines, at most (the pickup slots: 128 with decomp request 144) */
 #define MOD_ARENA_PLAYS_AS 7 /* gameGetLevel's answer meanwhile: Holland, which no per-level rule singles out */
 
 struct CPU;
