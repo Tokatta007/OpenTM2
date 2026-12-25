@@ -36,7 +36,7 @@ void battle_type_defaults(GameType *t, int mode)
     t->specials = 1;
     t->special_recharge = SPECIAL_NORMAL;
     t->special_ammo = 1;
-    t->super_rarity = 10;
+    t->super_rarity = 0; /* (the user's 2026-12-25: 0%, raised by hand) */
     t->hazards = ALL_HAZARDS;
     t->destructibles = ALL_DEST;
     t->spawn_shield = 2;
