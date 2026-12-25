@@ -6480,6 +6480,31 @@ static void jc_frame(void) /* the battle frame: a new Juggernaut in the car */
 }
 static void hill_round_start(void);
 static void hill_frame(void);
+/* The Juggernaut's timed weapons (the game type's jugg_weapon_every, with infinite ammo off; the user's 2026-12-25): every N
+ * seconds as the Juggernaut, alive, a random weapon of the game type's on is added to its bay, the game type's ammo of it
+ * per pickup (as far as the bay holds). A new Juggernaut starts its own N seconds. */
+static int jw_slot = -1;
+static uint64_t jw_at;
+static void jugg_weapons_frame(void)
+{
+    const GameType *t = battle_rules();
+    if (!t || t->jugg_infinite || t->jugg_weapon_every <= 0) return;
+    uint64_t every = 60ull * (uint64_t)t->jugg_weapon_every, now = vp_gv();
+    if (special_slot != jw_slot || jw_at > now + every) { jw_slot = special_slot; jw_at = now + every; return; }
+    if (jw_slot < 0 || now < jw_at) return;
+    jw_at = now + every;
+    int h = slot_human(jw_slot), k = slot_ai(jw_slot);
+    if ((h < 0 && k < 0) || !slot_alive(jw_slot)) return;
+    int on[BATTLE_WEAPONS], nw = 0;
+    for (int w = 0; w < BATTLE_WEAPONS; w++) if ((t->weapons >> w) & 1) on[nw++] = w;
+    if (!nw) return;
+    int w = on[(int)(vp_rand() % (unsigned)nw)];
+    uint32_t weap = h >= 0 ? HUMAN_REC(h) + 0x7C8u : AI_REC(k) + 0x808u;
+    for (int i = 0; i < (t->ammo[w] > 0 ? t->ammo[w] : 1); i++) give_one(weap, WEAPON_ID[w]);
+    static int log = -1;
+    if (log < 0) log = getenv("TM2PC_JUGG_LOG") != NULL;
+    if (log) fprintf(stderr, "jugg: weapon %d (x%d) to slot %d at %llu\n", w, t->ammo[w], jw_slot, (unsigned long long)now);
+}
 static void special_became(int slot);
 static void hunted_team_became(int team, int killer);
 static void special_fill(void) /* each missing target (or the Juggernaut): a car in play at random */
@@ -6868,6 +6893,7 @@ static void mode_frame(void)
     if (!mode_is(MODE_JUGGERNAUT) && !mode_is(MODE_ODDBALL)) return;
     if (mode_is(MODE_JUGGERNAUT)) jc_frame();
     if (mode_is(MODE_JUGGERNAUT)) jugg_shimmer_frame();
+    if (mode_is(MODE_JUGGERNAUT)) jugg_weapons_frame();
     special_fill(); /* none (it went without a killer): a new one */
     if (mode_is(MODE_ODDBALL) && vp_gv() >= hunted_tick + 60) { /* the targets: a point a second alive */
         hunted_tick += 60;
@@ -7971,11 +7997,38 @@ static void hill_frame(void)
         hill_holder[h] = contested ? -1 : holder;
         hill_contested[h] = contested;
     }
-    if (vp_gv() >= hill_tick + 60) { /* a point a second for each hill held (two held: two), to its holder: with teams the
-                                       * team's point however many of it are on the hill (its score the sum) */
+    if (vp_gv() >= hill_tick + 60) { /* each second, each hill: held alone, 2 points to its side; contested, 1 to each side on it
+                                       * (the game type's koth_contested KOTH_SHARED, the user's 2026-12-25: contested hills had
+                                       * stalled matches); KOTH_ALONE: 1 held alone, none contested. A side's points go to its
+                                       * first car on the hill (with teams the team's score is the sum), or with koth_per_player
+                                       * to each of its cars there */
         hill_tick += 60;
-        for (int h = 0; h < hill_count; h++)
-            if (hill_holder[h] >= 0) match_add_points(hill_holder[h], 1);
+        const GameType *t = battle_rules();
+        int alone_only = t->koth_contested == KOTH_ALONE, each = t->koth_per_player;
+        for (int h = 0; h < hill_count; h++) {
+            int side[CARS_HUMANS_MAX + CARS_MAX], first[CARS_HUMANS_MAX + CARS_MAX], sides = 0;
+            for (int i = 0; i < n; i++) {
+                if (!slot_alive(slots[i]) || !on_hill(h, slots[i])) continue;
+                int sd = slot_side(slots[i]), j = 0;
+                while (j < sides && side[j] != sd) j++;
+                if (j == sides) side[sides] = sd, first[sides++] = slots[i];
+            }
+            int pts = sides == 1 ? (alone_only ? 1 : 2) : alone_only ? 0 : 1;
+            static int plog = -1; /* tests: TM2PC_HILL_POINTS=1, each hill's sides on it and points each second */
+            if (plog < 0) plog = getenv("TM2PC_HILL_POINTS") != NULL;
+            if (plog && sides) {
+                fprintf(stderr, "hill %d: %d side%s, %d point%s each%s:", h + 1, sides, sides > 1 ? "s" : "", pts, pts == 1 ? "" : "s",
+                        each ? " car" : "");
+                for (int j = 0; j < sides; j++) fprintf(stderr, " side %d (first %d)", side[j], first[j]);
+                fprintf(stderr, " at %llu\n", (unsigned long long)vp_gv());
+            }
+            if (!sides || !pts) continue;
+            for (int j = 0; j < sides; j++) {
+                if (!each) { match_add_points(first[j], pts); continue; }
+                for (int i = 0; i < n; i++)
+                    if (slot_alive(slots[i]) && on_hill(h, slots[i]) && slot_side(slots[i]) == side[j]) match_add_points(slots[i], pts);
+            }
+        }
     }
     if (vp_gv() < hill_retarget) return;
     hill_retarget = vp_gv() + 30;
@@ -9549,7 +9602,7 @@ void vp_keep_register(void)
     KEEP(surv_clock_start); KEEP(surv_clock_end);
     KEEP(surv_round); KEEP(surv_state); KEEP(surv_until); KEEP(surv_down); KEEP(dm_start); KEEP(dm_ended);
     KEEP(gun_seq); KEEP(gun_count); KEEP(specials); KEEP(special_n); KEEP(hunted_team); KEEP(hunted_tick); KEEP(mode_retarget);
-    KEEP(watch_at); KEEP(spectate_at); KEEP(gun_level_given); KEEP(hill_x); KEEP(hill_y); KEEP(hill_z); KEEP(hill_holder); KEEP(hill_contested);
+    KEEP(watch_at); KEEP(spectate_at); KEEP(gun_level_given); KEEP(hill_x); KEEP(hill_y); KEEP(hill_z); KEEP(hill_holder); KEEP(hill_contested); KEEP(jw_slot); KEEP(jw_at);
     KEEP(hill_moved); KEEP(hill_tick); KEEP(hill_count); KEEP(hill_spot_of); KEEP(duo_ended); KEEP(duo_win_human); KEEP(duo_win_ai);
     KEEP(duo_win_team); KEEP(prev_easy); KEEP(prev_pad); KEEP(prev_trade); KEEP(hill_goal); KEEP(jugg_damage); KEEP(jugg_frac); KEEP(jc_pending); KEEP(jc_driver);
     void feats_keep_register(void); /* profile/feat_hooks.c: the last hits */

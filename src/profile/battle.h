@@ -74,7 +74,13 @@ typedef struct {
                                         * spot comes up as one (0: only random weapon spots) */
     int infinite_energy, infinite_turbo; /* the players' energy and turbo stay full (the user's 2026-12-16: apart from
                                         * `infinite`, the weapons, which had filled all three) */
+    int jugg_weapon_every;             /* Juggernaut without infinite ammo: a random weapon (the game type's on, its ammo per
+                                        * pickup) added to the Juggernaut's bay every N seconds (0 off; the user's 2026-12-25) */
+    int koth_contested;                /* King of the Hill: KOTH_SHARED (alone 2 a second, contested 1 each side; the user's
+                                        * 2026-12-25) or KOTH_ALONE (the hill scores only held alone, 1 a second) */
+    int koth_per_player;               /* King of the Hill with teams: each car on the hill scores (else its team, once) */
 } GameType;
+enum { KOTH_SHARED, KOTH_ALONE, KOTH_CONTESTED_COUNT };
 enum { MINES_AFTER_DEATH, MINES_AFTER_LAID, MINES_NEVER, MINES_COUNT }; /* removed 15 s after its owner's car is destroyed (the
                                                             * default), 15 s after it was laid, or never (the user's
                                                             * 2026-11-27: back as a choice) */

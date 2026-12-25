@@ -1930,7 +1930,8 @@ enum { GT_INFINITE, GT_HEALTH, GT_TURBO, GT_TURBO_RANDOM, GT_RESPAWN, GT_SPECIAL
        GT_SPAWN_SHIELD, GT_JUGG_HEALTH, GT_JUGG_HEAL, GT_JUGG_WEAPON, GT_JUGG_RAM, GT_JUGG_INFINITE, GT_JUGG_FORCE, GT_JUGG_CAR,
        GT_GUN_ORDER, GT_GUN_INFINITE, GT_GUN_AMMO, GT_HUNTED_COUNT, GT_HUNTED_ATTACK, GT_KOTH_MOVE,
        GT_KOTH_HILLS, GT_KOTH_SPOTS, GT_HUNTED_TEAMS, GT_JUGG_INVISIBLE, GT_HAZARDS, GT_DESTRUCTIBLES, GT_SUDDEN,
-       GT_SUDDEN_END, GT_MINES, GT_SUDDEN_START, GT_TEAM_LIVES, GT_SUPER, GT_SUPER_RARITY, GT_INFINITE_ENERGY, GT_INFINITE_TURBO };
+       GT_SUDDEN_END, GT_MINES, GT_SUDDEN_START, GT_TEAM_LIVES, GT_SUPER, GT_SUPER_RARITY, GT_INFINITE_ENERGY, GT_INFINITE_TURBO,
+       GT_JUGG_WEAPON_EVERY, GT_KOTH_CONTESTED, GT_KOTH_PER_PLAYER };
 /* how long a mine stays (decomp request 127; MINES_x: never back as a choice, the user's 2026-11-27) */
 static const char *const mines_values[MINES_COUNT] = {"AFTER DEATH", "AFTER LAID", "NEVER"};
 /* Last Car Standing's sudden death: its countdown once two cars are left (the user's 2026-11-25) */
@@ -2034,6 +2035,8 @@ static int get_gt_flag(int a)
            : a == GT_HUNTED_ATTACK ? edit_gt.hunted_attack : a == GT_KOTH_MOVE ? edit_gt.koth_move
            : a == GT_KOTH_HILLS ? (edit_gt.koth_hills < 1 ? 0 : edit_gt.koth_hills - 1) : a == GT_KOTH_SPOTS ? edit_gt.koth_spots
            : a == GT_HUNTED_TEAMS ? edit_gt.hunted_teams : a == GT_JUGG_INVISIBLE ? edit_gt.jugg_invisible
+           : a == GT_JUGG_WEAPON_EVERY ? secs_index(edit_gt.jugg_weapon_every) : a == GT_KOTH_CONTESTED ? edit_gt.koth_contested
+           : a == GT_KOTH_PER_PLAYER ? edit_gt.koth_per_player
            : a == GT_HAZARDS ? edit_gt.hazards != 0 : a == GT_DESTRUCTIBLES ? edit_gt.destructibles != 0 : edit_gt.pickup_respawn;
 }
 static void set_gt_flag(int a, int v)
@@ -2067,7 +2070,7 @@ static void set_gt_flag(int a, int v)
     else if (a == GT_JUGG_HEAL) edit_gt.jugg_full_heal = v;
     else if (a == GT_JUGG_WEAPON) edit_gt.jugg_weapon = pct_steps[v % PCT_STEPS];
     else if (a == GT_JUGG_RAM) edit_gt.jugg_ram = pct_steps[v % PCT_STEPS];
-    else if (a == GT_JUGG_INFINITE) edit_gt.jugg_infinite = v;
+    else if (a == GT_JUGG_INFINITE) { edit_gt.jugg_infinite = v; rebuild_page = 1; } /* (Weapon every: locked with it on) */
     else if (a == GT_JUGG_FORCE) { edit_gt.jugg_force = v; rebuild_page = 1; }
     else if (a == GT_JUGG_CAR) edit_gt.jugg_car = v;
     else if (a == GT_GUN_ORDER) edit_gt.gun_order = v;
@@ -2080,6 +2083,9 @@ static void set_gt_flag(int a, int v)
     else if (a == GT_KOTH_SPOTS) edit_gt.koth_spots = v;
     else if (a == GT_HUNTED_TEAMS) edit_gt.hunted_teams = v;
     else if (a == GT_JUGG_INVISIBLE) edit_gt.jugg_invisible = v;
+    else if (a == GT_JUGG_WEAPON_EVERY) edit_gt.jugg_weapon_every = secs_steps[v % 8];
+    else if (a == GT_KOTH_CONTESTED) edit_gt.koth_contested = v;
+    else if (a == GT_KOTH_PER_PLAYER) edit_gt.koth_per_player = v;
     else if (a == GT_HAZARDS) edit_gt.hazards = v ? (1u << HAZARD_COUNT) - 1 : 0; /* (all together for now; per arena later) */
     else if (a == GT_DESTRUCTIBLES) edit_gt.destructibles = v ? (1u << DEST_COUNT) - 1 : 0;
     else edit_gt.pickup_respawn = v;
@@ -2224,6 +2230,7 @@ static int rules_lines(const GameType *t, char lines[][48], int max)
         LINE("Full health on switch: %s", t->jugg_full_heal ? "on" : "off");
         if (t->jugg_infinite) LINE("Juggernaut infinite ammo");
         if (t->jugg_invisible) LINE("Juggernaut invisible");
+        if (!t->jugg_infinite && t->jugg_weapon_every) LINE("Juggernaut weapon every %d s", t->jugg_weapon_every);
         if (t->jugg_force) LINE("Juggernaut car: %s", profile_character_name(t->jugg_car));
     }
     if (t->mode == MODE_ODDBALL) {
@@ -2234,6 +2241,8 @@ static int rules_lines(const GameType *t, char lines[][48], int max)
         LINE("Hills: %d", t->koth_hills < 1 ? 1 : t->koth_hills);
         if (t->koth_move) LINE("Hill moves every %d min", t->koth_move);
         else LINE("Hill never moves");
+        if (t->koth_contested == KOTH_ALONE) LINE("Contested hill: nobody scores");
+        if (t->koth_per_player) LINE("Hill points per player");
     }
     if (t->teams) LINE("%d teams%s", t->teams, t->friendly_fire ? ", friendly fire" : "");
     weapons_word(t, w, sizeof w);
@@ -3990,7 +3999,9 @@ static void ranked_rules_type(RankedRules *r, const GameType *t)
     GameType d;
     battle_type_defaults(&d, t->mode);
     r->mode_custom = t->hunted_count != d.hunted_count || t->hunted_attack != d.hunted_attack || t->hunted_teams != d.hunted_teams ||
-                     t->super_weapons || t->koth_move != d.koth_move || t->koth_hills != d.koth_hills || t->koth_spots != d.koth_spots;
+                     t->super_weapons || t->koth_move != d.koth_move || t->koth_hills != d.koth_hills || t->koth_spots != d.koth_spots ||
+                     t->koth_contested != d.koth_contested || t->koth_per_player != d.koth_per_player ||
+                     (t->mode == MODE_JUGGERNAUT && !t->jugg_infinite && t->jugg_weapon_every);
 }
 /* a game type alone Unranked online: as a public internet server's with 3 machines and no computer cars would have it */
 static int gt_unranked(const GameType *t)
@@ -7699,8 +7710,14 @@ static void build(PageId page)
         add_choice("Hill moves", "How long the hill stays before it moves to another spot.", get_gt_flag, set_gt_flag,
                    GT_KOTH_MOVE, koth_move_values, 6);
         static const char *const hills_values[3] = {"1", "2", "3"};
-        add_choice("Hills", "How many hills at once. Each scores for whoever holds it alone. They stand on the arena's "
+        add_choice("Hills", "How many hills at once. Each scores on its own. They stand on the arena's "
                    "landmarks and best battlegrounds.", get_gt_flag, set_gt_flag, GT_KOTH_HILLS, hills_values, 3);
+        static const char *const contested_values[KOTH_CONTESTED_COUNT] = {"SHARED", "NOBODY SCORES"};
+        add_choice("Contested hill", "Shared: held alone, 2 points a second; contested, 1 to each side on it. Nobody "
+                   "scores: only held alone, 1 a second.", get_gt_flag, set_gt_flag, GT_KOTH_CONTESTED, contested_values, 2);
+        static const char *const per_values[2] = {"PER TEAM", "PER PLAYER"};
+        add_choice("Team points", "With teams: a hill scores once for the team, or for each of its cars on it.",
+                   get_gt_flag, set_gt_flag, GT_KOTH_PER_PLAYER, per_values, 2);
         break;
     case PAGE_BATTLE_HUNTED:
         add_choice("Targets", "How many cars are targets at once.", get_gt_flag, set_gt_flag, GT_HUNTED_COUNT, one_to_20, 4);
@@ -7746,6 +7763,8 @@ static void build(PageId page)
         add_choice("Ram damage", "The Juggernaut's ramming damage.", get_gt_flag, set_gt_flag, GT_JUGG_RAM, pct_values, PCT_STEPS);
         add_choice("Infinite ammo", "The Juggernaut's weapons never run out.", get_gt_flag, set_gt_flag, GT_JUGG_INFINITE,
                    onoff_values, 2);
+        add_choice("Random weapon every", "A random weapon added to the Juggernaut's bay this often (with infinite ammo off).",
+                   get_gt_flag, set_gt_flag, GT_JUGG_WEAPON_EVERY, secs_values, 8)->locked = edit_gt.jugg_infinite;
         add_choice("Invisibility", "The Juggernaut shimmers, barely seen (the invisibility pickup's look, all the time).",
                    get_gt_flag, set_gt_flag, GT_JUGG_INVISIBLE, onoff_values, 2);
         if (vp_jugg_car_swap()) { /* (the decomp's car swap in the build: request 32 step 3) */

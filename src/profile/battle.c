@@ -117,6 +117,9 @@ int battle_type_playable(const GameType *t)
     a.hazards = b.hazards;             /* made: decomp request 38 (ARENA_SWITCHES.md; the hybrid's portArenaOptions) */
     a.destructibles = b.destructibles;
     a.jugg_invisible = b.jugg_invisible;
+    a.jugg_weapon_every = b.jugg_weapon_every;
+    a.koth_contested = b.koth_contested;
+    a.koth_per_player = b.koth_per_player;
     a.sudden_death = b.sudden_death;   /* made: sudden death (the user's 2026-11-25) */
     a.sudden_death_end = b.sudden_death_end;
     a.sudden_death_start = b.sudden_death_start;
@@ -495,6 +498,9 @@ static void type_key(GameType *t, const char *key, const char *val)
         {"super_rarity", offsetof(GameType, super_rarity), 0, 100},
         {"infinite_energy", offsetof(GameType, infinite_energy), 0, 1},
         {"infinite_turbo", offsetof(GameType, infinite_turbo), 0, 1},
+        {"jugg_weapon_every", offsetof(GameType, jugg_weapon_every), 0, 999},
+        {"koth_contested", offsetof(GameType, koth_contested), 0, KOTH_CONTESTED_COUNT - 1},
+        {"koth_per_player", offsetof(GameType, koth_per_player), 0, 1},
     };
     static const struct { const char *key; size_t at; unsigned all; } masks[] = {
         {"drivers", offsetof(GameType, drivers), ALL_DRIVERS},
@@ -708,6 +714,8 @@ static void type_write(FILE *f, const GameType *t)
         fprintf(f, "turbo_random = %d\n", t->turbo_random);
         fprintf(f, "super_weapons = %d\nsuper_rarity = %d\n", t->super_weapons, t->super_rarity);
         fprintf(f, "infinite_energy = %d\ninfinite_turbo = %d\n", t->infinite_energy, t->infinite_turbo);
+        fprintf(f, "jugg_weapon_every = %d\nkoth_contested = %d\nkoth_per_player = %d\n", t->jugg_weapon_every,
+                t->koth_contested, t->koth_per_player);
     }
 }
 

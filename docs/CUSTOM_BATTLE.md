@@ -180,6 +180,9 @@ kill the next). The plan for each:
   duplicate cars, `SURVIVAL.md` 2); an indicator (gold or platinum paint: decomp request 19;
   a glow from the game's effects); a sound and "NEW JUGGERNAUT" when it changes. The others
   hunt only the Juggernaut but still hurt each other.
+  Random weapon every (made 2026-12-25, the user's): with infinite ammo off, every 5-60 seconds a random weapon of
+  the game type's (its ammo per pickup) goes into the Juggernaut's bay; a new Juggernaut starts its own wait
+  (`jugg_weapon_every`, test `jugg_weapons`, `TM2PC_JUGG_LOG`).
 - **Suicides (made 2026-10-11, the user's rule):** Deathmatch: a car destroyed by its own weapons or
   with no killer (a fall, the arena) loses a kill (`match_destroyed`, the count may go below 0), so
   dying on purpose keeps no kill from the others. Juggernaut: the Juggernaut killing itself passes it
@@ -211,7 +214,12 @@ kill the next). The plan for each:
   Roadkill, Axel, Shadow), with the raised pools (bit 3) and texture banks. Test: `gun_specials` (the 10 specials
   as the only levels, infinite ammo).
 - **King of the Hill, several hills and chosen spots** (made 2026-10-14): the following settings.
-  - Hills: 1-3 at once, each scoring for whoever holds it alone.
+  - Hills: 1-3 at once, each scoring on its own.
+  - Contested hill (made 2026-12-25, the user's: contested hills stalled matches): SHARED (the default) scores 2 a
+    second held alone, 1 to each side while contested; NOBODY SCORES is the old rule (1 a second held alone, none
+    contested). `koth_contested`, test log `TM2PC_HILL_POINTS`.
+  - Team points: PER TEAM (the side's points once, to its first car on the hill) or PER PLAYER (to each of its cars
+    on the hill: 4 of a team alone score 8 a second). `koth_per_player`, test `koth_each`.
   - Hill spots: CHOSEN or RANDOM. CHOSEN uses `vplus/hill_spots.c`: 8 per arena (6 in Moscow's small bowl), one per
     area of the arena. The areas are the route's sections in its PTS file, biggest first, spread at least 2500 apart.
     Each spot was checked in the game, the hill seen from 2400 away (the `tourlook` scenario, `TM2PC_TOUR` +
