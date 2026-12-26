@@ -117,7 +117,8 @@ static int read_list(const uint8_t *d, int len, LobbyMod *out) /* an LM_LIST / L
         r += 8;
         m->bytes = get32(r);
         r += 4;
-        if (!(r = get_str(r, end, m->id, sizeof m->id)) || !(r = get_str(r, end, m->name, sizeof m->name))) break;
+        if (!(r = get_str(r, end, m->id, sizeof m->id)) || !(r = get_str(r, end, m->name, sizeof m->name)) ||
+            !(r = get_str(r, end, m->version, sizeof m->version))) break;
         got++;
     }
     return got;
@@ -206,6 +207,7 @@ static void send_list_of(int to, int kind, const LobbyMod *L, int n)
         w = put32(w, L[i].bytes);
         w = put_str(w, L[i].id, 47);
         w = put_str(w, L[i].name, 63);
+        w = put_str(w, L[i].version, 15);
     }
     lobby_ext_send(bound, to, m, (int)(w - m));
 }
@@ -547,6 +549,7 @@ static int mods_on_list(LobbyMod *out) /* this PC's skins, characters, tournamen
         snprintf(e->id, sizeof e->id, "%s", m->id);
         snprintf(e->uid, sizeof e->uid, "%s", m->uid);
         snprintf(e->name, sizeof e->name, "%s", m->name);
+        snprintf(e->version, sizeof e->version, "%s", m->version);
         e->fingerprint = m->fingerprint;
         e->bytes = (uint32_t)m->bytes;
     }
@@ -671,7 +674,10 @@ void lobby_mods_download(long limit)
     limit_bytes = limit;
     if (limit > 0 && total_bytes > limit) {
         char t[160];
-        snprintf(t, sizeof t, "%.1f MB, over your download limit (Online Settings)", total_bytes / 1048576.0);
+        int big = -1;
+        for (int i = 0; i < list_n; i++) if (!have(i) && (big < 0 || list[i].bytes > list[big].bytes)) big = i;
+        snprintf(t, sizeof t, "%.1f MB, over your download limit of %ld MB (Online Settings). The biggest: %.40s, %.1f MB",
+                 total_bytes / 1048576.0, limit / 1048576, big >= 0 ? list[big].name : "", big >= 0 ? list[big].bytes / 1048576.0 : 0.0);
         fail(t);
         return;
     }

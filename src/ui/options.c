@@ -6994,7 +6994,7 @@ static void build(PageId page)
         rows[row_count - 1].act = ACT_SETUP;
         break;
     case PAGE_NET_MODS: { /* joining a server with mods this PC lacks: download them, or leave */
-        static char sizes[LOBBY_MODS_MAX][16], total_text[24], progress[24], ask[200];
+        static char sizes[LOBBY_MODS_MAX][16], total_text[24], progress[24], ask[200], other_desc[LOBBY_MODS_MAX][240];
         long done = 0, total = 0, missing = 0;
         const char *why = "";
         int st = lobby_mods_state(&done, &total, &why), n = lobby_mods_missing(&missing);
@@ -7009,11 +7009,25 @@ static void build(PageId page)
             for (int i = 0, k = 0; i < lobby_mods_count() && k < LOBBY_MODS_MAX; i++) {
                 const LobbyMod *m = lobby_mods_get(i);
                 if (mods_find(m->uid, m->fingerprint) >= 0) continue;
-                snprintf(sizes[k], sizeof sizes[k], "%u KB", (unsigned)((m->bytes + 1023) / 1024));
-                add_locked(m->name[0] ? m->name : m->id, ask, sizes[k])->small = 1;
+                const Mod *mine = NULL; /* (this PC's other version of it: the same uid, other files; the user's 2026-12-26:
+                                         * which mod differs from the server's, said by name) */
+                for (int j = 0; j < mods_count(); j++)
+                    if (!strcmp(mods_get(j)->uid, m->uid) && (!mine || mine->alt)) mine = mods_get(j);
+                const char *desc = ask;
+                if (mine) {
+                    char theirs[40] = "", yours[40] = "";
+                    if (m->version[0]) snprintf(theirs, sizeof theirs, " (version %s)", m->version);
+                    if (mine->version[0]) snprintf(yours, sizeof yours, " (version %s)", mine->version);
+                    snprintf(other_desc[k], sizeof other_desc[k], "You have another version of %.40s%s. The server's%s is downloaded "
+                             "beside it: yours stays, for offline.", m->name[0] ? m->name : m->id, yours, theirs);
+                    desc = other_desc[k];
+                    snprintf(sizes[k], sizeof sizes[k], "OTHER VERSION");
+                } else snprintf(sizes[k], sizeof sizes[k], "%u KB", (unsigned)((m->bytes + 1023) / 1024));
+                add_locked(m->name[0] ? m->name : m->id, desc, sizes[k])->small = 1;
                 k++;
             }
-            snprintf(total_text, sizeof total_text, "%.1f MB", missing / 1048576.0);
+            if (missing < 1048576) snprintf(total_text, sizeof total_text, "%ld KB", (missing + 1023) / 1024); /* (0.0 MB: a skin's 41 KB) */
+            else snprintf(total_text, sizeof total_text, "%.1f MB", missing / 1048576.0);
             add_page("Download", PAGE_ACTION, ask);
             rows[row_count - 1].act = ACT_NET_MODS_GET;
             rows[row_count - 1].text = total_text;
