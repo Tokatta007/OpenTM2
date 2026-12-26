@@ -1982,6 +1982,17 @@ static int secs_index(int v)
     for (int i = 0; i < 8; i++) if (secs_steps[i] == v) return i;
     return 0;
 }
+/* the Juggernaut's random weapon: 1-5 seconds too (the user's 2026-12-25) */
+#define JW_STEPS 13
+static const int jw_steps[JW_STEPS - 1] = {0, 1, 2, 3, 4, 5, 10, 15, 20, 30, 45, 60};
+static const char *const jw_values[JW_STEPS] = {"OFF", "1 SECOND", "2 SECONDS", "3 SECONDS", "4 SECONDS", "5 SECONDS",
+                                               "10 SECONDS", "15 SECONDS", "20 SECONDS", "30 SECONDS", "45 SECONDS",
+                                               "60 SECONDS", "CUSTOM"};
+static int jw_index(int v)
+{
+    for (int i = 0; i < JW_STEPS - 1; i++) if (jw_steps[i] == v) return i;
+    return v ? JW_STEPS - 1 : 0;
+}
 static int get_gt_refill(int a)
 {
     if (a != -1) return secs_index(edit_gt.refill[a]);
@@ -2035,7 +2046,7 @@ static int get_gt_flag(int a)
            : a == GT_HUNTED_ATTACK ? edit_gt.hunted_attack : a == GT_KOTH_MOVE ? edit_gt.koth_move
            : a == GT_KOTH_HILLS ? (edit_gt.koth_hills < 1 ? 0 : edit_gt.koth_hills - 1) : a == GT_KOTH_SPOTS ? edit_gt.koth_spots
            : a == GT_HUNTED_TEAMS ? edit_gt.hunted_teams : a == GT_JUGG_INVISIBLE ? edit_gt.jugg_invisible
-           : a == GT_JUGG_WEAPON_EVERY ? secs_index(edit_gt.jugg_weapon_every) : a == GT_KOTH_CONTESTED ? edit_gt.koth_contested
+           : a == GT_JUGG_WEAPON_EVERY ? jw_index(edit_gt.jugg_weapon_every) : a == GT_KOTH_CONTESTED ? edit_gt.koth_contested
            : a == GT_KOTH_PER_PLAYER ? edit_gt.koth_per_player
            : a == GT_HAZARDS ? edit_gt.hazards != 0 : a == GT_DESTRUCTIBLES ? edit_gt.destructibles != 0 : edit_gt.pickup_respawn;
 }
@@ -2083,7 +2094,7 @@ static void set_gt_flag(int a, int v)
     else if (a == GT_KOTH_SPOTS) edit_gt.koth_spots = v;
     else if (a == GT_HUNTED_TEAMS) edit_gt.hunted_teams = v;
     else if (a == GT_JUGG_INVISIBLE) edit_gt.jugg_invisible = v;
-    else if (a == GT_JUGG_WEAPON_EVERY) edit_gt.jugg_weapon_every = secs_steps[v % 8];
+    else if (a == GT_JUGG_WEAPON_EVERY) { if (v < JW_STEPS - 1) edit_gt.jugg_weapon_every = jw_steps[v]; }
     else if (a == GT_KOTH_CONTESTED) edit_gt.koth_contested = v;
     else if (a == GT_KOTH_PER_PLAYER) edit_gt.koth_per_player = v;
     else if (a == GT_HAZARDS) edit_gt.hazards = v ? (1u << HAZARD_COUNT) - 1 : 0; /* (all together for now; per arena later) */
@@ -7764,7 +7775,7 @@ static void build(PageId page)
         add_choice("Infinite ammo", "The Juggernaut's weapons never run out.", get_gt_flag, set_gt_flag, GT_JUGG_INFINITE,
                    onoff_values, 2);
         add_choice("Random weapon every", "A random weapon added to the Juggernaut's bay this often (with infinite ammo off).",
-                   get_gt_flag, set_gt_flag, GT_JUGG_WEAPON_EVERY, secs_values, 8)->locked = edit_gt.jugg_infinite;
+                   get_gt_flag, set_gt_flag, GT_JUGG_WEAPON_EVERY, jw_values, JW_STEPS - 1)->locked = edit_gt.jugg_infinite;
         add_choice("Invisibility", "The Juggernaut shimmers, barely seen (the invisibility pickup's look, all the time).",
                    get_gt_flag, set_gt_flag, GT_JUGG_INVISIBLE, onoff_values, 2);
         if (vp_jugg_car_swap()) { /* (the decomp's car swap in the build: request 32 step 3) */
