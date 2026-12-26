@@ -36,6 +36,14 @@ Optional pictures (BMP; without them the car's own are shown):
                      magenta (255, 0, 255). The wheel turns about its picture's middle; wheel_at = x, y in [skin]
                      says where that is in the cockpit (160, 230 unless set).
 
+Optional, sharper textures (hd_0123abcd.bmp):
+    A sharper picture of one of car.tms's textures, drawn in its place. To get them: make an empty folder named
+    mods/textures/_EXPORT and play a match with this skin. Its textures are saved in mods/textures/_EXPORT/cars/<its id>,
+    each as 0123abcd.bmp. Paint over a copy at twice or four times its size, and put it in this folder named hd_ and
+    the same name: hd_0123abcd.bmp. BMP, 24-bit, up to 512 x 512, 100 at most. Only the colors change: see-through
+    places (magenta in the exported pictures) stay where they are. They download with the skin online, so keep them small.
+    On a team its repainted body keeps car.tms's colors. Delete the _EXPORT folder when you are done.
+
 Optional, its own ending (without one, its car's plays):
     ending.mpg       a video; ending.bmp, a picture; ending.txt, the text over it. The character guide's "The ending"
                      and "The video" say how to make them (../../characters/_TEMPLATE/GUIDE.txt)

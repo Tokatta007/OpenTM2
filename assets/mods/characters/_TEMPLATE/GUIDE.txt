@@ -42,6 +42,7 @@ Files
                      says where that is in the cockpit (160, 230 unless set).
 
 Optional:
+    hd_0123abcd.bmp  sharper pictures of car.tms's textures (see "Sharper textures" below)
     carselect.dmd, carselect.tms     the car turning in car select, as a pair; without them car select turns
                      car.dmd / car.tms (the DMD at most 128 KB, the TMS at most 32 pictures)
     engine.wav       its engine (see "Sounds")
@@ -152,6 +153,18 @@ And:
     radar_color = r, g, b       its dot on the radar, 0..255 each (else the base car's)
 
 The name over a targeted car is the character's name in capital letters (letters, digits and spaces).
+
+
+Sharper textures
+----------------
+
+hd_0123abcd.bmp (optional): a sharper picture of one of car.tms's textures, drawn in its place. To get them: make an
+empty folder named mods/textures/_EXPORT and play a match with this character. Its textures are saved in
+mods/textures/_EXPORT/cars/<its id>, each as 0123abcd.bmp. Paint over a copy at twice or four times its size, and put
+it in this folder named hd_ and the same name: hd_0123abcd.bmp. BMP, 24-bit, up to 512 x 512, 100 at most. Only the
+colors change: see-through places (magenta in the exported pictures) stay where they are. They download with the
+character online, so keep them small. On a team its repainted body keeps car.tms's colors. Delete the _EXPORT folder
+when you are done.
 
 
 Team colors

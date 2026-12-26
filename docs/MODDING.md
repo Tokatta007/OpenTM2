@@ -181,6 +181,7 @@ character's target panel name: its first 15). Keep the start of a long name mean
 |---|---|---|
 | `mod.ini` | manifest (section 2) and `[character]`: name, base car, special template, stats, colors | section 4.2 |
 | `car.dmd`, `car.tms` | the car's model and textures, the game's own formats (as on the disc) | a converter from common 3D formats is a tool to write (section 10) |
+| `hd_0123abcd.bmp` (optional, skins too, since v1.1.34) | sharper pictures of the car's textures: each named `hd_` and the key of the texture it is for, as a texture pack's (section 8.3; `mods/textures/_EXPORT` writes each car's into `cars/<id>`). BMP, 24-bit, up to 512 x 512; twice or four times the original is best. 100 at most | only the colors change: see-through places stay the original's. They travel with the mod online (each player then sees them), and count toward its size. A team car's repainted body keeps the original's colors; while a car fades (invisibility) its original shows. Before a texture pack's picture for the same texture (`vplus/hd_textures.c`) |
 | `carselect.dmd`, `carselect.tms` | the turning car in car select (optional: the in-game model is used) | the port draws mod cars turning in car select, loading only the one shown, so any number of mods can be on |
 | `portrait_1.bmp`, `portrait_2.bmp` | the two car-select portraits, 64 x 128 | as `ui/cars/<car>_<n>.bmp` (Dark Tooth's are the first) |
 | `carinfo.bmp` | the CAR INFO screen, 640 x 480: a picture the modder draws (ratings and story) | required for a character (the user, 2026-10-27); a skin may keep its car's |
@@ -287,7 +288,8 @@ games (Mr. Grimm without his sidecar, TM1's Sweet Tooth...) is a skin (section 5
 ## 5. Skins
 
 - A skin replaces only the **look** of an existing car: the in-game model and textures, and optionally the car-select
-  model, portraits, Car Info art and its name ("Mr. Grimm (TM1)").
+  model, portraits, Car Info art and its name ("Mr. Grimm (TM1)"). Since v1.1.34 it may also carry sharper pictures of
+  its textures (`hd_0123abcd.bmp`, as a character's: section 4.1).
 - **Everything else stays the car's**: stats, special, sounds, and the **hit box** (built from the stats, not the
   model), so a skin never changes balance and is allowed online like any mod.
 - **Size:** a skin's model may be somewhat bigger or smaller than the original (the guide will say about 15%). The hit
@@ -800,11 +802,12 @@ route walk our generators' validators run, so a modder sees "section 12 cannot r
 ## 8.3 Texture packs
 
 `mods/textures/<pack>/` (guide: `assets/mods/textures/_TEMPLATE/GUIDE.txt`; code: `src/vplus/hd_textures.c`): pictures for
-the arenas' textures, each named by its key (the CRC-32 of the texture's palette and pixels: `0123abcd.bmp`), and
+the arenas' and (since v1.1.34) the cars' textures, each named by its key (the CRC-32 of the texture's palette and pixels: `0123abcd.bmp`), and
 `hole.bmp`, the windshield's bullet holes. Only on the player's own screen: a server's mods never turn one on or off, and
 none travels. See-through places stay the original's. With a folder `mods/textures/_EXPORT`, each arena that loads writes
-its textures there. `start = off` in a mod's `[mod]` keeps it off until the player turns it on. Later: the cars' and the
-HUD's pictures.
+its textures there, and each car its own into `cars/<car>` (a skin's or character's into `cars/<its id>`). A skin's own
+`hd_` pictures (section 4.1) come before a pack's. `start = off` in a mod's `[mod]` keeps it off until the player turns it
+on. Later: the HUD's pictures.
 
 ## 9. Checks the game makes (and a modder's tool)
 

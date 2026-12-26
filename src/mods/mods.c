@@ -530,6 +530,19 @@ static void check_kind(Mod *m, const Ini *ini)
     switch (m->kind) {
     case MOD_SKIN:
     case MOD_CHARACTER: {
+        { /* its sharper textures (optional): hd_0123abcd.bmp, by the key of the car texture each is for (vplus/hd_textures.c) */
+            int n = 0, w, h;
+            char **list = SDL_GlobDirectory(m->dir, "hd_*.bmp", 0, &n);
+            for (int i = 0; list && i < n; i++) {
+                const char *name = list[i];
+                if (!mod_texture_name(name + 3, NULL)) { problem(m, "%s is not a texture's name (hd_0123abcd.bmp)", name); continue; }
+                if (bmp_size(m, name, &w, &h) > 0 && (w > MOD_TEXTURE_SIZE || h > MOD_TEXTURE_SIZE))
+                    problem(m, "%s is %d x %d: at most %d x %d", name, w, h, MOD_TEXTURE_SIZE, MOD_TEXTURE_SIZE);
+            }
+            if (n > 100) problem(m, "%d sharper textures (hd_0123abcd.bmp): at most 100", n);
+            if (n && verbose) printf("  hd pictures: %d\n", n); /* (--check-mod: words the skin maker looks for) */
+            SDL_free(list);
+        }
         const char *sec = m->kind == MOD_SKIN ? "skin" : "character", *key = m->kind == MOD_SKIN ? "car" : "base";
         const char *car = ini_get(ini, sec, key);
         m->base = car_number(car);

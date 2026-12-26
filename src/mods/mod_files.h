@@ -3,7 +3,7 @@
 #define TM2PC_MOD_FILES_H
 #include <stdint.h>
 
-enum { MOD_FILE_NAME = 32, MOD_FILES_MAX = 64 };
+enum { MOD_FILE_NAME = 32, MOD_FILES_MAX = 160 }; /* (a skin's sharper textures among them: hd_0123abcd.bmp, 100 at most) */
 #define MOD_FILE_MAX (40L * 1024 * 1024)   /* bytes a file: an ending's video; every other file 16 MB at most (mod_files.c) */
 #define MOD_TOTAL_MAX (512L * 1024 * 1024) /* bytes a mod, whatever the player's limit */
 
