@@ -79,6 +79,8 @@ typedef struct {
     int koth_contested;                /* King of the Hill: KOTH_SHARED (alone 2 a second, contested 1 each side; the user's
                                         * 2026-12-25) or KOTH_ALONE (the hill scores only held alone, 1 a second) */
     int koth_per_player;               /* King of the Hill with teams: each car on the hill scores (else its team, once) */
+    int energy_shield;                 /* the energy shield's time: 0 the PlayStation's 3 s, 1 the PC version's 9 s (decomp
+                                        * request 148's portPhysicsPC bit 1; the user's 2026-12-26: on the Energy page) */
 } GameType;
 enum { KOTH_SHARED, KOTH_ALONE, KOTH_CONTESTED_COUNT };
 enum { MINES_AFTER_DEATH, MINES_AFTER_LAID, MINES_NEVER, MINES_COUNT }; /* removed 15 s after its owner's car is destroyed (the
@@ -129,6 +131,9 @@ typedef struct {
     /* King of the Hill's own points to win (the user's 2026-12-25: with the shared hill, 2 a second held alone), 0 off;
      * last, so a replay from before it reads (vplus/replay.c) */
     int hill_points;
+    /* Physics: 0 the PlayStation's, 1 the PC version's (its faster smoothing and ground fires: decomp request 148's
+     * portPhysicsPC bits 0 and 2; the user's 2026-12-26: a match setting, Unranked); last, so a replay from before reads */
+    int physics;
 } MatchSetup;
 enum { BATTLE_TEAM_COLORS = 4 };
 extern const char *const battle_team_names[BATTLE_TEAM_COLORS]; /* "RED", "BLUE", "GREEN", "YELLOW" */

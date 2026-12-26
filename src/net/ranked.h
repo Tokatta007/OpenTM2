@@ -51,6 +51,9 @@ typedef struct {
     uint8_t jugg_health, jugg_full_heal, jugg_weapon, jugg_ram, jugg_infinite, jugg_force, jugg_invisible;
     uint8_t mode_custom;       /* Hunted's or King of the Hill's own settings changed from the game's */
     uint8_t coop_ranked;       /* Co-op Tournament and Survival: the host's Ranked (off: not recorded, nothing said) */
+    uint8_t pc_rules;          /* (v1.1.35) the PC version's rules: bit 0 its physics, bit 1 its 9 s energy shield: Unranked
+                                * (the user's 2026-12-26). A master from before reads 0 here, but the game never reports an
+                                * Unranked match */
 } RankedRules;
 
 typedef struct {
@@ -80,6 +83,8 @@ static inline RankedVerdict ranked_judge(const RankedRules *r)
         return v;
     }
     if (r->mode == RK_MODE_GUN_GAME) RK_NO("GUN GAME");
+    if (r->pc_rules & 1) RK_NO("PC PHYSICS");
+    if (r->pc_rules & 2) RK_NO("PC SHIELD TIME");
     if (r->private_server) RK_NO("PRIVATE SERVER");
     if (r->lan) RK_NO("LAN GAME");
     if (r->machines < 3) RK_NO("FEWER THAN 3 MACHINES");
@@ -142,7 +147,8 @@ static inline int ranked_pack(const RankedRules *r, uint8_t out[48])
     *w++ = (uint8_t)r->drivers; *w++ = (uint8_t)(r->drivers >> 8); *w++ = r->teams;
     *w++ = r->jugg_health; *w++ = r->jugg_full_heal; *w++ = r->jugg_weapon; *w++ = r->jugg_ram; *w++ = r->jugg_infinite;
     *w++ = r->jugg_force; *w++ = r->jugg_invisible; *w++ = r->mode_custom; *w++ = r->coop_ranked;
-    return (int)(w - out); /* (44) */
+    *w++ = r->pc_rules;
+    return (int)(w - out); /* (45) */
 }
 static inline void ranked_unpack(RankedRules *r, const uint8_t in[48])
 {
@@ -157,6 +163,7 @@ static inline void ranked_unpack(RankedRules *r, const uint8_t in[48])
     r->drivers = (uint16_t)(p[0] | p[1] << 8); p += 2; r->teams = *p++;
     r->jugg_health = *p++; r->jugg_full_heal = *p++; r->jugg_weapon = *p++; r->jugg_ram = *p++; r->jugg_infinite = *p++;
     r->jugg_force = *p++; r->jugg_invisible = *p++; r->mode_custom = *p++; r->coop_ranked = *p++;
+    r->pc_rules = *p++;
 }
 
 /* the tags' names (the website's and the log's), by bit */

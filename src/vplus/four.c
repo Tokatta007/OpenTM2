@@ -214,6 +214,11 @@ void vp_SessionLoad(CPU *c)
         if (vp_arena_options()) fprintf(stderr, "arena: hazards %s, destructibles %s\n", vp_arena_options() & 1 ? "off" : "on",
                                         vp_arena_options() & 2 ? "off" : "on");
     }
+    unsigned vp_physics_word(void); /* fixes.c: the PC version's physics and shield time (decomp request 148) */
+    uint32_t physics = port_sym("portPhysicsPC");
+    if (physics) mem_w32(c, physics, vp_physics_word());
+    if (vp_physics_word()) fprintf(stderr, "physics: %X (%s)%s\n", vp_physics_word(), vp_physics_word() & 1 ? "the PC's" : "the PlayStation's",
+                                   physics ? "" : ", not in this build: the PlayStation's");
     uint32_t balance = port_sym("portBalance"); /* decomp requests 40-41: the balancing rules (latched by roundStart) */
     if (balance) {
         mem_w32(c, balance, vp_balance_word());

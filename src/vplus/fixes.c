@@ -6297,6 +6297,16 @@ unsigned vp_arena_options(void) /* four.c, at the load: decomp request 38 (ARENA
     if (!t || ui_survival()) return 0;
     return (t->hazards ? 0u : 1u) | (t->destructibles ? 0u : 2u);
 }
+/* four.c, at the load: decomp request 148's portPhysicsPC (bit 0 the PC version's smoothing, bit 1 its 9 s energy shield,
+ * bit 2 its ground fires): a Challenge Match's (local or online), from its Physics (the match's) and Shield time (the game
+ * type's Energy page); a tournament or Survival: 0, the PlayStation's */
+unsigned vp_physics_word(void)
+{
+    const GameType *t = battle_rules();
+    int ui_any_tour_on(void);
+    if (!t || ui_survival() || ui_any_tour_on()) return 0;
+    return (battle_match()->physics ? 5u : 0u) | (t->energy_shield ? 2u : 0u);
+}
 unsigned vp_gun_specials(void) /* four.c, at the load: the special levels (bits type >> 4), 0 when not Gun Game */
 {
     const GameType *t = battle_rules();
