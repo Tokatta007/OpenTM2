@@ -111,7 +111,7 @@ typedef struct {
     int opponent[BATTLE_OPPONENT_SLOTS];/* -1 random, else the car */
     int difficulty;                    /* 0..2 */
     int lives, kills, time_limit;      /* kills: 0 off; minutes: 0 off */
-    int points;                        /* King of the Hill's and Hunted's points to win (a point a second): 0 off */
+    int points;                        /* Hunted's points to win (a point a second): 0 off (King of the Hill's: hill_points) */
     int teams;                         /* 0 off, else 2..4 (Last Car Standing) */
     int team[BATTLE_OPPONENT_SLOTS];    /* each opponent's team (0 red, 1 blue, 2 green, 3 gold) */
     int player_team[16];               /* the players' teams, by human (the profile keeps the 4 of this PC's players) */
@@ -126,10 +126,13 @@ typedef struct {
     /* the match's own, never online (on the Arena hazards page since the user's 2026-12-18; were Vanilla Plus's Optional
      * Settings): a car on fire can burn to death (Twisted Metal 3 and 4), walls do no damage */
     int fire_kills, no_wall_damage;
+    /* King of the Hill's own points to win (the user's 2026-12-25: with the shared hill, 2 a second held alone), 0 off;
+     * last, so a replay from before it reads (vplus/replay.c) */
+    int hill_points;
 } MatchSetup;
 enum { BATTLE_TEAM_COLORS = 4 };
 extern const char *const battle_team_names[BATTLE_TEAM_COLORS]; /* "RED", "BLUE", "GREEN", "YELLOW" */
-int battle_goal(const MatchSetup *m, int mode); /* what wins: the kills, or King of the Hill's and Hunted's points (0 off) */
+int battle_goal(const MatchSetup *m, int mode); /* what wins: the kills, or King of the Hill's or Hunted's points (0 off) */
 int battle_match_teams(void); /* the match's teams (0 off; only Last Car Standing and Deathmatch have them) */
 
 extern const char *const battle_mode_names[MODE_COUNT];

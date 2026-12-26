@@ -1767,13 +1767,17 @@ static int number_base(void) { return play_players > 1; } /* 2+ players: NONE fi
  * also FULL (each arena full). */
 static const char *number_shown[BATTLE_OPPONENT_SLOTS + 3];
 
-enum { BF_ARENA, BF_DIFFICULTY, BF_OPPONENTS, BF_LIVES, BF_TEAMS, BF_KILLS, BF_TIME, BF_POINTS };
+enum { BF_ARENA, BF_DIFFICULTY, BF_OPPONENTS, BF_LIVES, BF_TEAMS, BF_KILLS, BF_TIME, BF_POINTS, BF_HILL_POINTS };
 enum { KILLS_STEPS = 8, TIME_STEPS = 7 };
 static const int kills_steps[KILLS_STEPS] = {0, 5, 10, 15, 20, 25, 30, 50}, time_steps[TIME_STEPS] = {0, 3, 5, 10, 15, 20, 30};
 static const char *const kills_values[KILLS_STEPS] = {"OFF", "5", "10", "15", "20", "25", "30", "50"};
 enum { POINTS_STEPS = 9 }; /* King of the Hill's and Hunted's points to win: a point a second (60: the user's 2026-11-29) */
 static const int points_steps[POINTS_STEPS] = {0, 50, 60, 100, 150, 200, 300, 500, 1000};
 static const char *const points_values[POINTS_STEPS] = {"OFF", "50", "60", "100", "150", "200", "300", "500", "1000"};
+/* King of the Hill's own (the user's 2026-12-25: held alone 2 a second, so 200 the default and no 50 or 60) */
+enum { HILL_POINTS_STEPS = 7 };
+static const int hill_points_steps[HILL_POINTS_STEPS] = {0, 100, 150, 200, 300, 500, 1000};
+static const char *const hill_points_values[HILL_POINTS_STEPS] = {"OFF", "100", "150", "200", "300", "500", "1000"};
 static const char *const time_values[TIME_STEPS] = {"OFF", "3 MINUTES", "5 MINUTES", "10 MINUTES", "15 MINUTES", "20 MINUTES",
                                                     "30 MINUTES"};
 static int step_of(const int *steps, int n, int v) { for (int i = 0; i < n; i++) if (steps[i] == v) return i; return 0; }
@@ -1802,6 +1806,7 @@ static int get_battle(int a)
     if (a == BF_TEAMS) return m->teams ? m->teams - 1 : 0;
     if (a == BF_KILLS) return step_of(kills_steps, KILLS_STEPS, m->kills);
     if (a == BF_POINTS) return step_of(points_steps, POINTS_STEPS, m->points);
+    if (a == BF_HILL_POINTS) return step_of(hill_points_steps, HILL_POINTS_STEPS, m->hill_points);
     if (a == BF_TIME) return step_of(time_steps, TIME_STEPS, m->time_limit);
     return a == BF_ARENA ? arena_list_index(m->arena) : a == BF_DIFFICULTY ? m->difficulty : a == BF_LIVES ? m->lives - 1
            : battle_opponents_shown() - 1 + number_base() < 0 ? 0 : battle_opponents_shown() - 1 + number_base();
@@ -1811,6 +1816,7 @@ static void set_battle(int a, int v)
     MatchSetup *m = battle_match();
     if (a == BF_KILLS) m->kills = kills_steps[v % KILLS_STEPS];
     else if (a == BF_POINTS) m->points = points_steps[v % POINTS_STEPS];
+    else if (a == BF_HILL_POINTS) m->hill_points = hill_points_steps[v % HILL_POINTS_STEPS];
     else if (a == BF_TIME) m->time_limit = time_steps[v % TIME_STEPS];
     else if (a == BF_TEAMS) { /* the cars split evenly, the players red and red the smaller (the user's 2026-10-29: 15 cars
                                * 7/8, 5/5/5, 3/4/4/4) */
@@ -2367,10 +2373,12 @@ static void build_battle(PageId page)
             else if (gt->mode == MODE_JUGGERNAUT)
                 add_choice("Points to win", "The first to this many points wins: a point a kill as the Juggernaut.", get_battle,
                            set_battle, BF_KILLS, kills_values, KILLS_STEPS);
+            else if (gt->mode == MODE_KING_OF_THE_HILL)
+                add_choice("Points to win", "The first to this many points wins: points each second on the hill.", get_battle,
+                           set_battle, BF_HILL_POINTS, hill_points_values, HILL_POINTS_STEPS);
             else if (gt->mode != MODE_GUN_GAME)
-                add_choice("Points to win", gt->mode == MODE_KING_OF_THE_HILL ? "The first to this many points wins: a point a "
-                           "second on the hill." : "The first to this many points wins: a point a second as the target.",
-                           get_battle, set_battle, BF_POINTS, points_values, POINTS_STEPS);
+                add_choice("Points to win", "The first to this many points wins: a point a second as the target.", get_battle,
+                           set_battle, BF_POINTS, points_values, POINTS_STEPS);
             add_choice("Time limit", "When the time runs out, the most kills wins.", get_battle, set_battle, BF_TIME,
                        time_values, TIME_STEPS);
         } else {

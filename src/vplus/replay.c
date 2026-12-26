@@ -15,6 +15,7 @@
  *   'E' a battle's end: "key = value" lines (the result)
  * Settings ([replays]): record (on / off), keep (how many unnamed ones are kept: the oldest goes first). A replay's file
  * named "auto_*" is the recorder's; renamed, it is the player's and never removed. */
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -647,6 +648,9 @@ static int play_chunk(char tag, const uint8_t *b, uint32_t n)
     if (!bt) return 1;
     if (tag == 'S' && n == LIVE_SET_BYTES) { memcpy(bt->set, b, n); bt->have_set = 1; return 1; }
     if (tag == 'M' && n == sizeof(MatchSetup)) { memcpy(&bt->match, b, n); bt->have_match = 1; return 1; }
+    if (tag == 'M' && n == offsetof(MatchSetup, hill_points)) { /* (from before King of the Hill's own points: they were points) */
+        memcpy(&bt->match, b, n); bt->match.hill_points = bt->match.points; bt->have_match = 1; return 1;
+    }
     if (tag == 'T' && n == sizeof(GameType)) { memcpy(&bt->type, b, n); bt->have_type = 1; return 1; }
     if (tag == 'K' && frames_seen && n > 4 && bt->nrk < 16) { /* (a resync's: its state at its frame) */
         uint32_t fr;

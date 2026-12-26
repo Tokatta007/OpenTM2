@@ -6199,8 +6199,8 @@ static void dm_frame(void)
     mem_w8(&M.cpu, DM_TEXT + 6, (uint8_t)(k < 0 ? '-' : k >= 10 ? '0' + k / 10 : ' '));
     mem_w8(&M.cpu, GA(0x8016475Cu) + 20, (uint8_t)((k < 0 ? -k : k) % 10 + 1));
     if (dm_ended) return;
-    int goal = battle_goal(m, battle_rules()->mode), off = mode_is(MODE_KING_OF_THE_HILL) || mode_is(MODE_ODDBALL) ? 100 : 10;
-    goal = goal ? goal : m->time_limit ? 0 : off; /* both off: 10 (points: 100) */
+    int goal = battle_goal(m, battle_rules()->mode), off = mode_is(MODE_KING_OF_THE_HILL) ? 200 : mode_is(MODE_ODDBALL) ? 100 : 10;
+    goal = goal ? goal : m->time_limit ? 0 : off; /* both off: 10 (points: 100, King of the Hill 200) */
     if (battle_rules()->mode == MODE_GUN_GAME) goal = GUN_LEVELS; /* through every weapon */
     int lead = 0, my_team = m->player_team[0] % BATTLE_TEAM_COLORS, reached = 0;
     if (teams) {
@@ -9526,7 +9526,7 @@ static void showdown_frame(void)
     if (vp_dm()) {
         const MatchSetup *m = battle_match();
         int goal = battle_goal(m, t->mode), best = 0;
-        goal = goal ? goal : m->time_limit ? 0 : mode_is(MODE_KING_OF_THE_HILL) || mode_is(MODE_ODDBALL) ? 100 : 10;
+        goal = goal ? goal : m->time_limit ? 0 : mode_is(MODE_KING_OF_THE_HILL) ? 200 : mode_is(MODE_ODDBALL) ? 100 : 10;
         if (mode_is(MODE_GUN_GAME)) goal = GUN_LEVELS;
         if (battle_match_teams() >= 2) best = car_kills_team(vp_dm_team_winner(), NULL, NULL);
         else car_kills_team(-1, &best, NULL);

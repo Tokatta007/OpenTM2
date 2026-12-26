@@ -288,7 +288,8 @@ static void match_defaults(MatchSetup *m)
     m->difficulty = 1;
     m->lives = 1;
     m->kills = 10; /* Deathmatch */
-    m->points = 100; /* King of the Hill, Hunted: a point a second */
+    m->points = 100; /* Hunted: a point a second */
+    m->hill_points = 200; /* King of the Hill (held alone: 2 a second) */
     for (int i = 0; i < BATTLE_OPPONENT_SLOTS; i++) m->team[i] = 1; /* the player red, the others blue */
     m->no_friendly_fire = 1; /* teams: teammates' weapons (specials' blasts too) do not hurt (the setting: on) */
 }
@@ -297,7 +298,7 @@ const char *const battle_team_names[BATTLE_TEAM_COLORS] = {"RED", "BLUE", "GREEN
 
 int battle_goal(const MatchSetup *m, int mode)
 {
-    return mode == MODE_KING_OF_THE_HILL || mode == MODE_ODDBALL ? m->points : m->kills;
+    return mode == MODE_KING_OF_THE_HILL ? m->hill_points : mode == MODE_ODDBALL ? m->points : m->kills;
 }
 int battle_match_teams(void)
 {
@@ -585,6 +586,7 @@ void battle_key(const char *section, const char *key, const char *val)
         else if (!strcmp(key, "lives")) match.lives = clamp(atoi(val), 1, 10);
         else if (!strcmp(key, "kills")) match.kills = clamp(atoi(val), 0, 99);
         else if (!strcmp(key, "points")) match.points = clamp(atoi(val), 0, 1000);
+        else if (!strcmp(key, "hill_points")) match.hill_points = clamp(atoi(val), 0, 1000);
         else if (!strcmp(key, "time_limit")) match.time_limit = clamp(atoi(val), 0, 99);
         else if (!strcmp(key, "teams")) match.teams = atoi(val) >= 2 ? clamp(atoi(val), 2, BATTLE_TEAM_COLORS) : 0;
         else if (!strcmp(key, "opponent_teams")) ints(match.team, BATTLE_OPPONENT_SLOTS, val, 0, BATTLE_TEAM_COLORS - 1, 1);
@@ -638,8 +640,8 @@ void battle_write(FILE *f)
                "; (an arena with less room: fewer); cars by car-select order, -1 random)\n"
                "game_type = %s\narena = %d\nopponents = %d\n", match.game_type, match.arena, match.opponents);
     write_ints(f, "opponent_cars", match.opponent, BATTLE_OPPONENT_SLOTS);
-    fprintf(f, "difficulty = %d\nlives = %d\nkills = %d\npoints = %d\ntime_limit = %d\n", match.difficulty, match.lives, match.kills,
-            match.points, match.time_limit);
+    fprintf(f, "difficulty = %d\nlives = %d\nkills = %d\npoints = %d\nhill_points = %d\ntime_limit = %d\n", match.difficulty,
+            match.lives, match.kills, match.points, match.hill_points, match.time_limit);
     fprintf(f, "; teams: 0 off or 2..4; each opponent's and player's team: 0 red, 1 blue, 2 green, 3 gold\n"
                "teams = %d\n", match.teams);
     write_ints(f, "opponent_teams", match.team, BATTLE_OPPONENT_SLOTS);
@@ -739,6 +741,7 @@ static void playlist_match_key(MatchSetup *m, const char *key, const char *val)
     else if (!strcmp(key, "lives")) m->lives = clamp(atoi(val), 1, 10);
     else if (!strcmp(key, "kills")) m->kills = clamp(atoi(val), 0, 99);
     else if (!strcmp(key, "points")) m->points = clamp(atoi(val), 0, 1000);
+    else if (!strcmp(key, "hill_points")) m->hill_points = clamp(atoi(val), 0, 1000);
     else if (!strcmp(key, "time_limit")) m->time_limit = clamp(atoi(val), 0, 99);
     else if (!strcmp(key, "teams")) m->teams = atoi(val) >= 2 ? clamp(atoi(val), 2, BATTLE_TEAM_COLORS) : 0;
     else if (!strcmp(key, "opponent_teams")) ints(m->team, BATTLE_OPPONENT_SLOTS, val, 0, BATTLE_TEAM_COLORS - 1, 1);
@@ -783,8 +786,8 @@ static void playlist_write(FILE *f)
         const MatchSetup *m = &playlist.match[i];
         fprintf(f, "\n[playlist_match%d]\ngame_type = %s\narena = %d\nopponents = %d\n", i + 1, m->game_type, m->arena, m->opponents);
         write_ints(f, "opponent_cars", m->opponent, BATTLE_OPPONENT_SLOTS);
-        fprintf(f, "difficulty = %d\nlives = %d\nkills = %d\npoints = %d\ntime_limit = %d\nteams = %d\n", m->difficulty, m->lives,
-                m->kills, m->points, m->time_limit, m->teams);
+        fprintf(f, "difficulty = %d\nlives = %d\nkills = %d\npoints = %d\nhill_points = %d\ntime_limit = %d\nteams = %d\n",
+                m->difficulty, m->lives, m->kills, m->points, m->hill_points, m->time_limit, m->teams);
         write_ints(f, "opponent_teams", m->team, BATTLE_OPPONENT_SLOTS);
         write_ints(f, "player_teams", m->player_team, 16);
         fprintf(f, "friendly_fire = %s\nrules_set = %d\ndrivers = %04x\ndark_tooth = %d\nminion_random = %d\nai_targets = %d\n"

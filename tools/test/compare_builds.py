@@ -225,7 +225,7 @@ SCENARIOS = {
     'jugg_weapons': (100, '2400v,3600v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_JUGG_LOG='1', **TWO),
                      {'CBTest': {'battle': ['game_type = Armed Jugg'], 'game_type1': JUGG_WEAPONS}}),  # (a weapon every 5 s)
     'koth_each': (100, '2400v,3600v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_HILL_POINTS='1', **TWO),
-                  {'CBTest': {'battle': ['game_type = Team Hill', 'teams = 2', 'kills = 100'], 'game_type1': KOTH_EACH}}),  # (points per car)
+                  {'CBTest': {'battle': ['game_type = Team Hill', 'teams = 2', 'kills = 100', 'hill_points = 100'], 'game_type1': KOTH_EACH}}),  # (points per car)
     'jugg_invis': (100, '2400v,2403v,2406v,2409v,2412v,3000v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, **TWO),
                    {'CBTest': {'battle': ['game_type = Ghost Jugg'], 'game_type1': JUGG_INVIS}}),  # (the Juggernaut shimmers)
     'jugg_invis_me': (100, '2400v,2403v,2406v,2409v,2412v,3000v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_SPECIAL_SLOT='0', **TWO),
