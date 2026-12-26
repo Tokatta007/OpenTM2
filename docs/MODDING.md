@@ -14,7 +14,7 @@
 - The user's decisions (2026-10-25): Select cycles a car's looks in every car select (skins out of Left/Right; mod cars
   at the end of Left/Right); a skin's own name, portraits (`portrait_1/2.bmp`) and CAR INFO (`carinfo.bmp`, 640 x 480);
   Options > Mods split by kind with On/Off (`[mods]` in tm2pc.ini by uid) and a grayed mod's reason; online: the
-  server's mods downloaded on joining after a pop-up, a size limit (default 50 MB) in Online Settings. (Built on branch
+  server's mods downloaded on joining after a pop-up, a size limit (default 100 MB; 50 before v1.1.33) in Online Settings. (Built on branch
   mods-select-and-page: untested until the user's playtest ends.)
 - Online (branch mods-select-and-page): `src/mods/mod_files.c` (each kind's allowed file names, content checks: DXSP /
   TXSP / BMP / WAV / text, size limits, FNV-1a fingerprints, the receiver's staging folder; `tm2pc --test-mod-download
@@ -161,7 +161,7 @@ character's target panel name: its first 15). Keep the start of a long name mean
 ## 3. Turning mods on: Options > Mods
 
 - The page lists every mod found in `mods/`, a page per kind (characters, skins, arenas, tournaments), with an on/off
-  switch each, its author and version. A page shows up to 127 mods; past that its last row says more did not fit.
+  switch each, its author and version. A page shows up to 519 mods (127 before v1.1.33); past that its last row says more did not fit.
 - A mod with a problem is listed grayed with the reason ("missing car model", "stats out of range", "needs
   tm1-suburbs"), and cannot be turned on. The game checks every file when it starts (section 9).
 - **On** means it shows up everywhere its kind does:
@@ -837,6 +837,12 @@ A failed mod is listed with the reason and stays off. The same checks as a comma
 
 - **The host's mods:** a server lists the mods it runs (ids, versions, and a hash of every file). The server browser
   shows them.
+- **How many:** a server takes 256 mods (skins, vehicles, arenas, and tournaments that are on; 96 before v1.1.33, and
+  the ones past it were left out without a word), and of them 128 skins and vehicles (the decomp's
+  `TM2_PORT_MOD_CARS`: car select's most). Options > Mods' Online Mods row shows the count ("84/256"; "CARS 130/128"
+  when only the cars are over), red past the limit. Host Server has a Mods row with the same count that opens Options >
+  Mods; over the limit, Create server is gray (the user's 2026-12-25), and from there no more can be turned on past
+  it. Offline any number can be on.
 - **Joining:** missing or different mods are downloaded into `mods/` (only what the server lists, nothing else),
   checked, and turned on for that match. Everyone in a match runs exactly the same mods and version.
 - **Safe downloads:**

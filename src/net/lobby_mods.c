@@ -19,7 +19,7 @@
 
 /* A dedicated server's mods (the user's 2026-12-10): the player hosting it sends theirs up (LM_OFFER: the list, as LM_LIST;
  * the server asks for the ones it lacks with LM_ASK and they come as LM_FILES / LM_PART, the other way round), up to the
- * server's limit (dedicated.ini mods_mb, 50 MB); once in, they are the server's list for everyone. LM_NOTE: the server's
+ * server's limit (dedicated.ini mods_mb, 100 MB); once in, they are the server's list for everyone. LM_NOTE: the server's
  * word to its host (chat). The mods that came up are deleted when nobody is left (lobby_mods_uploads_clear). */
 enum { LM_LIST = LOBBY_EXT_FIRST, LM_ASK, LM_FILES, LM_PART, LM_FAIL, LM_OFFER, LM_NOTE };
 enum { PART_BYTES = 8192 };
@@ -104,8 +104,8 @@ static void fail(const char *text)
 }
 static int read_list(const uint8_t *d, int len, LobbyMod *out) /* an LM_LIST / LM_OFFER: its mods; how many */
 {
-    const uint8_t *r = d + 2, *end = d + len;
-    int n = len >= 2 ? d[1] : 0, got = 0;
+    const uint8_t *r = d + 3, *end = d + len;
+    int n = len >= 3 ? d[1] | d[2] << 8 : 0, got = 0; /* (the count: 2 bytes since v1.1.33) */
     for (int i = 0; i < n && i < LOBBY_MODS_MAX; i++) {
         LobbyMod *m = &out[got];
         if (end - r < 1 + 32 + 8 + 4) break;
@@ -197,6 +197,7 @@ static void send_list_of(int to, int kind, const LobbyMod *L, int n)
     uint8_t *w = m;
     *w++ = (uint8_t)kind;
     *w++ = (uint8_t)n;
+    *w++ = (uint8_t)(n >> 8);
     for (int i = 0; i < n; i++) {
         *w++ = L[i].kind;
         memcpy(w, L[i].uid, 32);
@@ -551,6 +552,24 @@ static int mods_on_list(LobbyMod *out) /* this PC's skins, characters, tournamen
     }
     return n;
 }
+int lobby_mods_cars_on_count(void)
+{
+    int on = 0;
+    for (int i = 0; i < mods_count(); i++) {
+        const Mod *m = mods_get(i);
+        on += (m->kind == MOD_SKIN || m->kind == MOD_CHARACTER) && mod_on(m);
+    }
+    return on;
+}
+int lobby_mods_on_count(void)
+{
+    int on = 0;
+    for (int i = 0; i < mods_count(); i++) {
+        const Mod *m = mods_get(i);
+        on += (m->kind == MOD_SKIN || m->kind == MOD_CHARACTER || m->kind == MOD_ARENA || m->kind == MOD_TOURNAMENT) && mod_on(m);
+    }
+    return on;
+}
 void lobby_mods_attach(Lobby *l)
 {
     lobby_mods_detach();
@@ -569,11 +588,8 @@ void lobby_mods_attach(Lobby *l)
     set_online();
     state = LOBBY_MODS_READY;
     if (list_n) fprintf(stderr, "mods: this server uses %d mod%s\n", list_n, list_n == 1 ? "" : "s");
-    int on = 0; /* (more on than a server lists: said, not left out silently) */
-    for (int i = 0; i < mods_count(); i++) {
-        const Mod *m = mods_get(i);
-        on += (m->kind == MOD_SKIN || m->kind == MOD_CHARACTER || m->kind == MOD_ARENA || m->kind == MOD_TOURNAMENT) && mod_on(m);
-    }
+    int on = lobby_mods_on_count(); /* (more on than a server lists: said, not left out silently; the menus keep it from
+                                     * hosting: Create server grayed) */
     if (on > list_n) fprintf(stderr, "mods: %d mods on, a server takes %d: the last %d left out\n", on, LOBBY_MODS_MAX, on - list_n);
 }
 void lobby_mods_detach(void)
