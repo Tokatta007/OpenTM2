@@ -48,6 +48,8 @@ void profile_mod_tournament_won(const char *uid, const char *who, int difficulty
 void profile_p2_mod_tournament_won(const char *uid, const char *who, int difficulty);
 void profile_extra_mod_tournament_won(int p, const char *uid, const char *who, int difficulty);
 int profile_mod_ending_earned(const char *uid);
+void profile_mod_ending_earn(const char *key, const char *who); /* a tournament pack's, by its key */
+void profile_mod_ending_earn_all(int players, const char *key, const char *who); /* (and the other local players') */
 
 /* ---- the profile screen (ui/options.c) ---- */
 
@@ -115,6 +117,8 @@ int profile_picture_hidden(int picture);    /* not shown while locked (an ending
  * the difficulty; Sweet Tooth and Minion can be saved too. A save loads
  * with as many players as it was made with. */
 #define PROFILE_SAVES 5
+#define PROFILE_PACK_SAVES 5 /* a Mod Tournament's own five, the slots past the game's tournament's ([mod_save1] .. 5) */
+#define PROFILE_SAVES_ALL (PROFILE_SAVES + PROFILE_PACK_SAVES)
 #define PROFILE_SAVE_PLAYERS 4
 typedef struct {
     int used;
@@ -133,6 +137,10 @@ typedef struct {
     /* each player's mod car (a skin, or a mod character): its mod's uid, "" the plain car (Dreaming Oni's 2026-11-29: a
      * reloaded run came back on the plain car). Not in the save's check: a look only, and older saves load as before */
     char skin[PROFILE_SAVE_PLAYERS][40];
+    /* a Mod Tournament's: its mod's uid ("" the game's tournament), `level` its stage (from 1), and whose cars may be
+     * driven (bit 0: the players any, bit 1: the computer cars any) */
+    char pack[40];
+    int pack_cars;
     /* its Tournament Rules (the user's 2026-12-18): 8 | bit 0 lives per level, bit 1 modern lives, bit 2 no round restarts;
      * 0 a save from before them (the player's own settings), bit 4 lives per tournament. Not in the save's check either */
     int rules;
@@ -144,6 +152,7 @@ void profile_set_tournament_save(int slot, int level, int players, const int *ca
 void profile_set_tournament_save_who(int slot, int level, int players, const int *cars, int difficulty, int online,
                                      const char (*who)[32], const unsigned char (*ids)[8]);
 void profile_clear_tournament_save(int slot);
+void profile_set_tournament_save_pack(int slot, const char *uid, int cars); /* (after the save: a Mod Tournament's) */
 void profile_set_tournament_save_skins(int slot, const char (*skins)[40]); /* (after the save: each player's mod car's uid) */
 void profile_set_tournament_save_rules(int slot, int rules, int lives);  /* (after the save: its Tournament Rules, 8 | bits, and the lives left) */
 void profile_preview_save(int slot, int level, int players, const int *cars, int difficulty); /* tests */

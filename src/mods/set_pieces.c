@@ -31,7 +31,7 @@ static struct {
     struct { uint8_t state; int32_t t; } ev[MOD_ARENA_EVENTS]; /* 0 waiting, 1 under way, 2 over */
     int32_t clock;                       /* ticks of battle since the arena's loading */
 } sp;
-void set_pieces_keep(void) { killcam_keep(&sp, sizeof sp); }
+void set_pieces_keep(void) { killcam_keep(&sp, sizeof sp); movers_keep(); crane_keep(); transports_keep(); ice_keep(); death_spots_keep(); spinners_keep(); map_weapons_keep(); }
 
 static int debug(void)
 {
@@ -83,13 +83,20 @@ static void part_put(int k, const int16_t r[9], const int32_t at[3])
     for (uint32_t i = 0; i < 9; i++) mem_w16(&M.cpu, sp.part[k] + 4 + 2 * i, (uint16_t)r[i]);
     for (uint32_t i = 0; i < 3; i++) mem_w32(&M.cpu, sp.part[k] + 0x18 + 4 * i, (uint32_t)at[i]);
 }
-void set_pieces_forget(void) { memset(&sp, 0, sizeof sp); } /* arena.dmd is read anew: its nodes come after */
+void set_pieces_forget(void) { memset(&sp, 0, sizeof sp); movers_forget(); crane_forget(); transports_forget(); spinners_forget(); map_weapons_forget(); } /* arena.dmd is read anew: its nodes come after */
 void set_pieces_reset(void)                                  /* the arena's ground and routes are read anew */
 {
     for (int k = 0; k < PARTS; k++) part_put(k, sp.r[k], sp.at[k]);
     for (int k = 0; k < MODELS; k++) if (sp.model[k]) guest_call(GA(0x80151F14u), sp.model[k], 0, 0, 0); /* animSetStep */
     memset(sp.ev, 0, sizeof sp.ev);
     sp.clock = 0;
+    movers_reset(); /* (movers.c) */
+    death_spots_reset(); /* (mod_arena.c) */
+    spinners_reset(); /* (spinners.c) */
+    map_weapons_reset(); /* (map_weapons.c) */
+    crane_round(); /* (crane.c) */
+    transports_reset(); /* (transports.c) */
+    ice_reset(); /* (ice.c) */
 }
 /* worldLoadObject(id, node, place, parent): the arena's nodes with ids */
 void F_800D1DB0_orig(CPU *c);
@@ -97,6 +104,41 @@ void ma_WorldLoadObject(CPU *c)
 {
     int id = (int)c->r[4];
     uint32_t node = c->r[5];
+    if (id >= 4120 && id < 4120 + MOD_ARENA_MOVERS && mod_arena_on()) { /* a mover's model (movers.c) */
+        if (mem_r8(&M.cpu, node) != 5) { fprintf(stderr, "mod arena: mover %d is a node of type %d, not 5\n", id - 4119, mem_r8(&M.cpu, node)); return; }
+        int32_t place[3];
+        for (uint32_t i = 0; i < 3; i++) place[i] = (int32_t)mem_r32(&M.cpu, c->r[6] + 4 * i);
+        movers_node(id - 4120, node, place, part_fine(node));
+        return;
+    }
+    if (id >= 4150 && id < 4150 + MOD_ARENA_SPINNERS && mod_arena_on()) { /* a spinner's model (spinners.c) */
+        if (mem_r8(&M.cpu, node) != 5) { fprintf(stderr, "mod arena: spinner %d is a node of type %d, not 5\n", id - 4149, mem_r8(&M.cpu, node)); return; }
+        int32_t place[3];
+        for (uint32_t i = 0; i < 3; i++) place[i] = (int32_t)mem_r32(&M.cpu, c->r[6] + 4 * i);
+        spinners_node(id - 4150, node, place, part_fine(node));
+        return;
+    }
+    if (id >= 4170 && id < 4170 + MOD_ARENA_WEAPONS && mod_arena_on()) { /* a map weapon's model (map_weapons.c) */
+        if (mem_r8(&M.cpu, node) != 5) { fprintf(stderr, "mod arena: weapon %d is a node of type %d, not 5\n", id - 4169, mem_r8(&M.cpu, node)); return; }
+        int32_t place[3];
+        for (uint32_t i = 0; i < 3; i++) place[i] = (int32_t)mem_r32(&M.cpu, c->r[6] + 4 * i);
+        map_weapons_node(id - 4170, node, place, part_fine(node));
+        return;
+    }
+    if (id >= 4180 && id < 4180 + MOD_ARENA_TRANSPORTS && mod_arena_on()) { /* a transport's craft (transports.c) */
+        if (mem_r8(&M.cpu, node) != 5) { fprintf(stderr, "mod arena: transport %d is a node of type %d, not 5\n", id - 4179, mem_r8(&M.cpu, node)); return; }
+        int32_t place[3];
+        for (uint32_t i = 0; i < 3; i++) place[i] = (int32_t)mem_r32(&M.cpu, c->r[6] + 4 * i);
+        transports_node(id - 4180, node, place, part_fine(node));
+        return;
+    }
+    if (id >= 4140 && id < 4140 + 2 * MOD_ARENA_CRANES && mod_arena_on()) { /* a crane's jib or magnet (crane.c) */
+        if (mem_r8(&M.cpu, node) != 5) { fprintf(stderr, "mod arena: crane object %d is a node of type %d, not 5\n", id, mem_r8(&M.cpu, node)); return; }
+        int32_t place[3];
+        for (uint32_t i = 0; i < 3; i++) place[i] = (int32_t)mem_r32(&M.cpu, c->r[6] + 4 * i);
+        crane_node((id - 4140) / 2, (id - 4140) % 2, node, place, part_fine(node));
+        return;
+    }
     if (id < 4100 || id >= 4120 || !mod_arena_on()) { F_800D1DB0_orig(c); return; }
     int type = mem_r8(&M.cpu, node), k = id - (id < 4110 ? 4100 : 4110);
     if (type != (id < 4110 ? 5 : 9)) { fprintf(stderr, "mod arena: object %d is a node of type %d, not %d\n", id, type, id < 4110 ? 5 : 9); return; }
@@ -135,7 +177,7 @@ void F_80125118_orig(CPU *c);
 void ma_TargetDamage(CPU *c)
 {
     const MaEvent *e;
-    if (!mod_arena_events(&e)) { F_80125118_orig(c); return; }
+    if (!mod_arena_events(&e) && !mod_arena_deaths()) { F_80125118_orig(c); return; }
     static uint32_t pool = 1;
     if (pool == 1 && !(pool = port_sym("targetPool"))) pool = GA(0x801909D0u);
     int type = (int)c->r[4], instance = (int)c->r[5], found = 0;
@@ -147,8 +189,42 @@ void ma_TargetDamage(CPU *c)
         }
     F_80125118_orig(c);
     uint32_t r2 = c->r[2];
-    if (found && r2) started_at(MA_EVENT_BREAK, at);
+    if (found && r2) started_at(MA_EVENT_BREAK, at), death_spots_break(at); /* (and a death spot under it armed) */
     c->r[2] = r2;
+}
+/* A breakable lying flat (arena.ini floorN): a shot that lands on the arena over its area hurts it, as a hit on it would
+ * (weaponApplyHit, profile/feat_hooks.c: the shot's place) */
+void set_pieces_floor_hit(const int32_t at[3], int amount)
+{
+    const int (*f)[5];
+    int n = mod_arena_floors(&f);
+    if (!n || amount <= 0) return;
+    static uint32_t pool = 1;
+    if (pool == 1 && !(pool = port_sym("targetPool"))) pool = GA(0x801909D0u);
+    for (int k = 0; k < n; k++) {
+        if (f[k][3] <= 0 || abs(at[0] - f[k][0]) > f[k][3] || abs(at[1] - f[k][1]) > f[k][4] || at[2] < f[k][2] - 60 || at[2] > f[k][2] + 300) continue;
+        for (uint32_t r = pool; r < pool + 50 * 20; r += 20) {
+            if ((int16_t)mem_r16(&M.cpu, r + 4) <= 0) continue;
+            int near_ = 1;
+            for (uint32_t i = 0; i < 3; i++) if (abs((int32_t)mem_r32(&M.cpu, r + 8 + 4 * i) - f[k][i]) > 400) near_ = 0;
+            if (!near_) continue;
+            if (debug()) fprintf(stderr, "set piece: floor %d hit at %d, %d, %d for %d (its health %d)\n", k + 1, at[0], at[1], at[2], amount, (int16_t)mem_r16(&M.cpu, r + 4));
+            uint32_t done = guest_call(GA(0x80125118u), mem_r16(&M.cpu, r), mem_r16(&M.cpu, r + 2), (uint32_t)amount, 0); /* targetDamage (ma_TargetDamage) */
+            if (done && (int16_t)mem_r16(&M.cpu, r + 4) <= 0) { /* broken: what waits for it (as ma_TargetDamage; each once) */
+                int32_t place[3];
+                for (uint32_t i = 0; i < 3; i++) place[i] = (int32_t)mem_r32(&M.cpu, r + 8 + 4 * i);
+                started_at(MA_EVENT_BREAK, place), death_spots_break(place);
+                if (debug()) fprintf(stderr, "set piece: floor %d broken, VBlank %llu\n", k + 1, (unsigned long long)M.vblanks);
+            }
+            break;
+        }
+        static int listed;
+        if (debug() && !listed++) /* (tests: once, where the breakables are) */
+            for (uint32_t r = pool; r < pool + 50 * 20; r += 20)
+                if ((int16_t)mem_r16(&M.cpu, r + 4) > 0)
+                    fprintf(stderr, "set piece: floor %d: a breakable at %d, %d, %d (health %d)\n", k + 1, (int32_t)mem_r32(&M.cpu, r + 8),
+                            (int32_t)mem_r32(&M.cpu, r + 12), (int32_t)mem_r32(&M.cpu, r + 16), (int16_t)mem_r16(&M.cpu, r + 4));
+    }
 }
 /* eiffelTowerBombCheck(place): a remote bomb's explosion. The game asks it on Paris only: gameGetLevel answers Paris for
  * the two functions with those explosions (weaponDropWrite, weaponDropCheckHit; mod_arena.c) */
@@ -159,6 +235,7 @@ void ma_BombCheck(CPU *c)
     int32_t at[3];
     for (uint32_t i = 0; i < 3; i++) at[i] = (int32_t)mem_r32(&M.cpu, c->r[4] + 4 * i);
     started_at(MA_EVENT_BOMB, at);
+    map_weapons_bomb(at); /* (a sphinx's laser: map_weapons.c) */
 }
 
 static int32_t rsin(int a) { return (int32_t)guest_call(GA(0x8013F260u), (uint32_t)a, 0, 0, 0); }
@@ -215,8 +292,7 @@ static void sound(int id, const int at[3])
 static void end(int n, const MaEvent *e)
 {
     for (int i = 0; i + 2 < e->grounds; i += 3) {
-        mem_w8(&M.cpu, GA(0x801AAF92u) + (uint32_t)e->ground[i], (uint8_t)e->ground[i + 1]); /* worldSectionFirstSurface */
-        mem_w8(&M.cpu, GA(0x801AAFB5u) + (uint32_t)e->ground[i], (uint8_t)e->ground[i + 2]); /* worldSectionLastSurface */
+        mod_arena_section_set(e->ground[i], e->ground[i + 1], e->ground[i + 2]); /* (16 bits: past 255 too) */
     }
     int points = (int32_t)mem_r32(&M.cpu, GA(0x80180AD8u)); /* aiRouteNodeCount */
     for (int i = 0; i + 1 < e->links; i += 2) { /* aiRouteNodes[]: next[4] at +0x0A, count at +0x16 */
@@ -255,6 +331,11 @@ static void end(int n, const MaEvent *e)
 }
 void set_pieces_step(void) /* each step of a battle */
 {
+    movers_step(); /* (movers.c) */
+    crane_step(); /* (crane.c) */
+    transports_step(); /* (transports.c) */
+    spinners_step(); /* (spinners.c) */
+    map_weapons_step(); /* (map_weapons.c) */
     const MaEvent *e;
     int n = mod_arena_events(&e);
     if (!n) return;

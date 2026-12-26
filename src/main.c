@@ -728,6 +728,8 @@ int main(int argc, char **argv)
     { SDL_Thread *w = SDL_CreateThread(watchdog, "watchdog", NULL); if (w) SDL_DetachThread(w); }
     const char *disc = 0, *pc_arg = 0;
     int setup_forced = 0;
+    const char *test_arena_arg = 0, *test_car_arg = 0; /* --test-arena <folder> [--car <name>] [--enemies N] */
+    int test_enemies_arg = 3;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--prepare")) continue;
         else if (!strcmp(argv[i], "--game") && i + 1 < argc) disc = argv[++i]; /* (the disc, as the first argument) */
@@ -750,6 +752,17 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(argv[i], "--check-mod") && i + 1 < argc) /* (modders: one mod folder's checks, docs/MODDING.md 9) */
             return mods_check_one(argv[i + 1]) ? 0 : 1;
+        else if (!strcmp(argv[i], "--features")) { /* (the level editor: which of its buttons this game has) */
+            printf("features: test-arena\n");
+            return 0;
+        }
+        else if (!strcmp(argv[i], "--test-arena") && i + 1 < argc) test_arena_arg = argv[++i]; /* (the level editor's Test in game) */
+        else if (!strcmp(argv[i], "--car") && i + 1 < argc) test_car_arg = argv[++i];
+        else if (!strcmp(argv[i], "--enemies") && i + 1 < argc) test_enemies_arg = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--encode-music") && i + 2 < argc) { /* (tools/tm1/music.py) */
+            int music_encode(const char *in_path, const char *out_path); /* music/encode.c */
+            return music_encode(argv[i + 1], argv[i + 2]) ? 0 : 1;
+        }
         else if (!strcmp(argv[i], "--new-mod") && i + 2 < argc) /* (modders: a new mod folder with a fresh uid) */
             return mods_new(argv[i + 1], argv[i + 2]) ? 0 : 1;
         else if (!strcmp(argv[i], "--test-mod-sound") && i + 2 < argc) { /* tests: a character's sounds through the SPU */
@@ -800,6 +813,19 @@ int main(int argc, char **argv)
             }
         }
         else disc = argv[i];
+    }
+    if (test_arena_arg) { /* the arena's checks first: its problems printed, no window (the editor shows them) */
+        static char test_full[1024];
+#ifdef _WIN32
+        if (_fullpath(test_full, test_arena_arg, sizeof test_full)) test_arena_arg = test_full;
+#else
+        if (realpath(test_arena_arg, test_full)) test_arena_arg = test_full;
+#endif
+        if (!mods_check_one(test_arena_arg)) return 1;
+        if (mods_checked_kind() != MOD_ARENA) { printf("  problem: not an arena (mod.ini: kind = arena)\n"); return 1; }
+        mods_set_test_arena(test_arena_arg);
+        void ui_test_arena(const char *car, int enemies); /* ui/options.c */
+        ui_test_arena(test_car_arg, test_enemies_arg);
     }
     /* OpenTM2.ini and the music and profiles folders: next to the executable (Windows; elsewhere see below) */
     char base[1024] = "", path[1100], disc_full[1024];
@@ -903,6 +929,7 @@ int main(int argc, char **argv)
                     settings_video.resolution ? "" : " (auto)", settings_video.textures ? "playstation" : "sharpest",
                     settings_video.depth ? "depth" : "ps1", settings_video.widescreen ? "on" : "off");
             static const char *const dd[3] = {"game's", "far", "farthest"}, *const wm[3] = {"window", "borderless", "exclusive"};
+            fprintf(stderr, "video: texture filter %s\n", settings_video.smooth_textures ? "smooth" : "sharp");
             fprintf(stderr, "video: mirror %s, draw distance %s, window %s %dx%d, renderer %s, split %d, dithering %d\n",
                     settings_video.hud_mirror ? "on" : "off", dd[settings_video.draw_distance % 3], wm[settings_video.window_mode % 3],
                     settings_video.display_w, settings_video.display_h, settings_video.renderer ? "vulkan" : "d3d12",

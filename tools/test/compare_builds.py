@@ -58,6 +58,8 @@ KOTH3 = ['name = Three Hills', 'mode = 5', 'respawn = 3', 'koth_hills = 3', 'kot
 HUNTED_TEAMS = ['name = Team Hunt', 'mode = 4', 'respawn = 3', 'hunted_teams = 1', 'hunted_count = 2']
 HUNTED_ONE = ['name = Team Hunt', 'mode = 4', 'respawn = 3', 'hunted_teams = 0', 'hunted_count = 3']
 JUGG_INVIS = ['name = Ghost Jugg', 'mode = 2', 'respawn = 3', 'jugg_invisible = 1']
+JUGG_WEAPONS = ['name = Armed Jugg', 'mode = 2', 'respawn = 3', 'jugg_weapon_every = 5']
+KOTH_EACH = ['name = Team Hill', 'mode = 5', 'respawn = 3', 'koth_hills = 1', 'koth_per_player = 1']
 GUN_SPECIALS = ['name = Gun Specials', 'mode = 3', 'respawn = 3', 'gun_levels = 00', 'gun_specials = 6bba', 'gun_infinite = 1']
 
 # name: seconds, the shot's VBlank, env, profile additions {profile: {section: lines}}
@@ -122,7 +124,7 @@ SCENARIOS = {
                                **TWO), {}),  # (photo mode rewind: 600 frames back, a picture, played to the present, resumed)
     'pause': (100, 4300, dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 2100) + ',2800:start,2808:-',
                               TM2PC_PAUSE_SCRIPT='-,-,-,x', **TWO), {}),  # (rewind's reference: paused and resumed)
-    'koth': (100, 4300, dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_HILL_DEBUG='1', **TWO),
+    'koth': (100, 4300, dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_HILL_DEBUG='1', TM2PC_HILL_POINTS='1', **TWO),
              {'CBTest': {'battle': ['game_type = King of the Hill']}}),
     'koth_marks': (100, '2400v,3000v,3600v,4200v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_HILL_HERE='1', **TWO),
                    {'CBTest': {'battle': ['game_type = King of the Hill']}}),  # (the hill's box, the markers: shots)
@@ -220,6 +222,10 @@ SCENARIOS = {
                      {'CBTest': {'battle': ['game_type = Team Hunt', 'teams = 2', 'kills = 100'], 'game_type1': HUNTED_TEAMS}}),  # (Hunted, Swap team: 2 targets)
     'hunted_one': (100, '2400v,3000v,3600v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_TEST_KILL='2@2500,3@3100', **TWO),
                    {'CBTest': {'battle': ['game_type = Team Hunt', 'teams = 2', 'kills = 100'], 'game_type1': HUNTED_ONE}}),  # (One by one: 3)
+    'jugg_weapons': (100, '2400v,3600v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_JUGG_LOG='1', **TWO),
+                     {'CBTest': {'battle': ['game_type = Armed Jugg'], 'game_type1': JUGG_WEAPONS}}),  # (a weapon every 5 s)
+    'koth_each': (100, '2400v,3600v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_HILL_POINTS='1', **TWO),
+                  {'CBTest': {'battle': ['game_type = Team Hill', 'teams = 2', 'kills = 100', 'hill_points = 100'], 'game_type1': KOTH_EACH}}),  # (points per car)
     'jugg_invis': (100, '2400v,2403v,2406v,2409v,2412v,3000v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, **TWO),
                    {'CBTest': {'battle': ['game_type = Ghost Jugg'], 'game_type1': JUGG_INVIS}}),  # (the Juggernaut shimmers)
     'jugg_invis_me': (100, '2400v,2403v,2406v,2409v,2412v,3000v', dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_SPECIAL_SLOT='0', **TWO),

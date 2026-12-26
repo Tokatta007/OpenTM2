@@ -13,9 +13,11 @@
 #include <SDL3/SDL.h>
 #include "mods.h"
 #include "mod_files.h"
+#include "mod_arena.h" /* (MOD_ARENA_SURFACES) */
+#include "voice.h"
 
-const char *const mod_kind_folders[MOD_KINDS] = {"characters", "skins", "arenas", "tournaments"};
-static const char *const kind_names[MOD_KINDS] = {"character", "skin", "arena", "tournament"};
+const char *const mod_kind_folders[MOD_KINDS] = {"characters", "skins", "arenas", "tournaments", "textures", "voices"};
+static const char *const kind_names[MOD_KINDS] = {"character", "skin", "arena", "tournament", "textures", "voice"};
 static const char *const car_names[15] = { /* car-select numbers 0..14 (profile.c's characters, then Dark Tooth) */
     "Hammerhead", "Outlaw 2", "Warthog", "Mr. Grimm", "Grasshopper", "Thumper", "Spectre",
     "Roadkill", "Twister", "Axel", "Mr. Slam", "Shadow", "Sweet Tooth", "Minion", "Dark Tooth",
@@ -35,6 +37,11 @@ static void problem(Mod *m, const char *fmt, ...)
     if (!m->why[0]) snprintf(m->why, sizeof m->why, "%s", text);
     m->ok = 0;
     if (verbose) printf("  problem: %s\n", text);
+}
+static void voice_problem(void *m, int is_problem, const char *text) /* a voice pack's (mods/voice.c): a note only printed */
+{
+    if (is_problem) problem(m, "%s", text);
+    else if (verbose) printf("  note: %s\n", text);
 }
 
 /* ---- mod.ini ---- */
@@ -107,21 +114,26 @@ static void need_file(Mod *m, const char *name)
     else if (n > 16L * 1024 * 1024) problem(m, "%s is over 16 MB", name);
 }
 /* a picture: a BMP of this size (0: any; negative: at least -w x -h, the same shape), required or not */
-static void check_bmp(Mod *m, const char *name, int w, int h, int required)
+static int bmp_size(Mod *m, const char *name, int *w, int *h) /* 0: not a BMP (said), -1: no such file */
 {
     char path[700];
     snprintf(path, sizeof path, "%s%s", m->dir, name);
     FILE *f = fopen(path, "rb");
-    if (!f) {
-        if (required) problem(m, "missing %s", name);
-        return;
-    }
+    if (!f) return -1;
     unsigned char hd[26] = {0};
     size_t got = fread(hd, 1, sizeof hd, f);
     fclose(f);
-    if (got < sizeof hd || hd[0] != 'B' || hd[1] != 'M') { problem(m, "%s is not a BMP picture", name); return; }
-    int pw = hd[18] | hd[19] << 8 | hd[20] << 16 | hd[21] << 24, ph = hd[22] | hd[23] << 8 | hd[24] << 16 | hd[25] << 24;
-    if (ph < 0) ph = -ph; /* (top-down) */
+    if (got < sizeof hd || hd[0] != 'B' || hd[1] != 'M') { problem(m, "%s is not a BMP picture", name); return 0; }
+    *w = hd[18] | hd[19] << 8 | hd[20] << 16 | hd[21] << 24;
+    *h = hd[22] | hd[23] << 8 | hd[24] << 16 | hd[25] << 24;
+    if (*h < 0) *h = -*h; /* (top-down) */
+    return 1;
+}
+static void check_bmp(Mod *m, const char *name, int w, int h, int required)
+{
+    int pw, ph, got = bmp_size(m, name, &pw, &ph);
+    if (got < 0 && required) problem(m, "missing %s", name);
+    if (got <= 0) return;
     if (w > 0 && (pw != w || ph != h)) problem(m, "%s is %d x %d, not %d x %d", name, pw, ph, w, h);
     if (w < 0 && (pw < -w || ph < -h || (long)pw * -h != (long)ph * -w))
         problem(m, "%s is %d x %d: %d x %d or larger, the same shape", name, pw, ph, -w, -h);
@@ -218,6 +230,7 @@ static void check_stats(Mod *m, const Ini *ini)
         if (stat_keys[k].offset == 0x48 && m->base >= 0) add_stat(s, 0x3E, 2, v * base_roll[m->base] / base_track[m->base]);
     }
     if (stat_value(m, ini, "step_height", 40, 160, &v)) s->flags |= MOD_STAT_STEP, s->step = (short)v;
+    if (stat_value(m, ini, "ram_damage", 50, 200, &v)) s->ram = (short)v;
     int recharge = 0, most = 0;
     if (stat_value(m, ini, "special_recharge", 300, 2400, &recharge) | stat_value(m, ini, "special_max", 1, 6, &most)) {
         s->flags |= MOD_STAT_SPECIAL; /* (one without the other: the other the base's, 0 in the profile) */
@@ -231,13 +244,40 @@ static void check_stats(Mod *m, const Ini *ini)
         {"homing_missile", 0x102}, {"remote_bomb", 0x103}, {"power_missile", 0x104}, {"napalm", 0x105},
         {"ricochet", 0x106},   {"mega_napalm", 0x10A}, {"freeze_missile", 0x164}};
     const char *sp = ini_get(ini, "character", "special");
+    /* the port's own specials (vplus/mod_specials.c): overdrive (no shot: free turbo and a heavier car for a time, the
+     * base's special left unfired) and venom (a freeze missile whose hit slows the car and poisons it, no freeze)
+     * and molotov (a napalm with a wider, longer ground fire and a blast that pushes cars away) */
+    if (sp && !SDL_strcasecmp(sp, "overdrive")) s->port_special = MOD_PS_OVERDRIVE, sp = NULL;
+    else if (sp && !SDL_strcasecmp(sp, "venom")) s->port_special = MOD_PS_VENOM, sp = "freeze_missile";
+    else if (sp && !SDL_strcasecmp(sp, "molotov")) s->port_special = MOD_PS_MOLOTOV, sp = "napalm";
+    s->boost_time = 50, s->boost_mass = 200, s->boost_speed = 125, s->boost_accel = 100, s->slow = 60, s->slow_time = 100, s->poison = 3;
+    s->fire_radius = 200, s->fire_time = 200, s->push = s->port_special == MOD_PS_OVERDRIVE ? 0 : 600, s->blast_damage = 15;
+    if (stat_value(m, ini, "special_boost_ramp", 0, 100, &v)) s->boost_ramp = (short)v;
+    if (stat_value(m, ini, "special_boost_fade", 0, 60, &v)) s->boost_fade = (short)v;
+    if (stat_value(m, ini, "flame_left_damaged", 0, 200, &v)) s->flame_left_damaged = (short)v;
+    if (stat_value(m, ini, "special_boost_damage", 0, 50, &v)) s->boost_damage = (short)v;
+    if (stat_value(m, ini, "special_boost_ram", 100, 300, &v)) s->boost_ram = (short)v;
+    if (stat_value(m, ini, "special_boost_one_ram", 0, 1, &v)) s->boost_one_ram = v != 0;
+    if (stat_value(m, ini, "special_fire_radius", 100, 200, &v)) s->fire_radius = (short)v;
+    if (stat_value(m, ini, "special_fire_time", 100, 600, &v)) s->fire_time = (short)v;
+    if (stat_value(m, ini, "special_push", 0, 1000, &v)) s->push = (short)v;
+    if (s->port_special == MOD_PS_MOLOTOV && stat_value(m, ini, "special_blast_damage", 0, 8191, &v)) s->blast_damage = (short)v;
+    if (stat_value(m, ini, "special_boost_time", 10, 200, &v)) s->boost_time = (short)v;
+    if (stat_value(m, ini, "special_boost_mass", 100, 250, &v)) s->boost_mass = (short)v;
+    if (stat_value(m, ini, "special_boost_speed", 100, 250, &v)) s->boost_speed = (short)v;
+    if (stat_value(m, ini, "special_boost_accel", 100, 400, &v)) s->boost_accel = (short)v;
+    s->shot_steps = 1;
+    if (stat_value(m, ini, "special_steps", 1, 16, &v)) s->shot_steps = (unsigned char)v;
+    if (stat_value(m, ini, "special_slow", 0, 90, &v)) s->slow = (short)v;
+    if (stat_value(m, ini, "special_slow_time", 1, 400, &v)) s->slow_time = (short)v;
+    if (stat_value(m, ini, "special_poison", 0, 20, &v)) s->poison = (short)v;
     if (sp && SDL_strcasecmp(sp, "own")) {
         size_t k = 0;
         while (k < sizeof templates / sizeof templates[0] && SDL_strcasecmp(sp, templates[k].name)) k++;
         if (k == sizeof templates / sizeof templates[0])
             problem(m, "[character] special = %s: own, a car's (sweet_tooth, outlaw, warthog, mr_grimm, thumper, spectre, "
                        "roadkill, axel, shadow, minion) or a weapon's (fire_missile, homing_missile, remote_bomb, "
-                       "power_missile, napalm, ricochet, mega_napalm, freeze_missile)", sp);
+                       "power_missile, napalm, ricochet, mega_napalm, freeze_missile) or the port's (overdrive, venom, molotov)", sp);
         else s->special = templates[k].type;
     }
     static const struct { const char *key; unsigned char field; short lo, hi; } sp_keys[] = {
@@ -251,8 +291,20 @@ static void check_stats(Mod *m, const Ini *ini)
             s->sp_field[s->sp_n] = sp_keys[k].field;
             s->sp_value[s->sp_n++] = (short)v;
         }
+    if (s->port_special == MOD_PS_VENOM) { /* (no freeze: the slow is its hold; a freeze time of 1 tick, unless set) */
+        int set = 0;
+        for (int k = 0; k < s->sp_n; k++) set |= s->sp_field[k] == 9;
+        if (!set && s->sp_n < 16) s->sp_field[s->sp_n] = 9, s->sp_value[s->sp_n++] = 1;
+    }
     if (stat_value(m, ini, "ai_special_ahead", 1, 100, &v)) s->ai_ahead = (unsigned char)v;
     if (stat_value(m, ini, "ai_special_behind", 1, 100, &v)) s->ai_behind = (unsigned char)v;
+    const char *t = ini_get(ini, "character", "special_trail");
+    if (t) {
+        int r, g, b;
+        if (sscanf(t, "%d , %d , %d", &r, &g, &b) != 3 || r < 0 || g < 0 || b < 0 || r > 255 || g > 255 || b > 255)
+            problem(m, "[character] special_trail = %s: red, green, blue (0 to 255 each)", t);
+        else s->has_trail = 1, s->trail[0] = (unsigned char)r, s->trail[1] = (unsigned char)g, s->trail[2] = (unsigned char)b;
+    }
     const char *c = ini_get(ini, "character", "radar_color");
     if (c) {
         int r, g, b;
@@ -264,11 +316,11 @@ static void check_stats(Mod *m, const Ini *ini)
 }
 
 /* team_paint = 16-47, 80, 82-95: the palette entries (0..255) of car.tms's first image, its body texture, that take
- * the team's color in team games (as the game's cars, vplus/team_paint.h); without it the car keeps its own colors */
-static void check_team(Mod *m, const Ini *ini, const char *sec)
+ * the team's color in team games (as the game's cars, vplus/team_paint.h); without it the car keeps its own colors.
+ * team_paint_2 .. team_paint_8: the same for car.tms's second to eighth pictures (TM1's Minion's wheels).
+ * team_strength, team_brightness, and team_lift (percent): how they take it */
+static int team_entries(Mod *m, const char *sec, const char *key, const char *v, unsigned char bits[32])
 {
-    const char *v = ini_get(ini, sec, "team_paint");
-    if (!v) return;
     char list[400];
     snprintf(list, sizeof list, "%s", v);
     for (char *t = strtok(list, ", "); t; t = strtok(NULL, ", ")) {
@@ -276,12 +328,31 @@ static void check_team(Mod *m, const Ini *ini, const char *sec)
         long a = strtol(t, &end, 10), b = a;
         if (*end == '-') b = strtol(end + 1, &end, 10);
         if (end == t || *end || a < 0 || b > 255 || a > b) {
-            problem(m, "[%s] team_paint = %s: palette entries 0 to 255, as 16-47, 80", sec, v);
-            return;
+            problem(m, "[%s] %s = %s: palette entries 0 to 255, as 16-47, 80", sec, key, v);
+            return 0;
         }
-        for (long i = a; i <= b; i++) m->stats.team_paint[i >> 3] |= (unsigned char)(1 << (i & 7));
+        for (long i = a; i <= b; i++) bits[i >> 3] |= (unsigned char)(1 << (i & 7));
     }
+    return 1;
+}
+static void check_team(Mod *m, const Ini *ini, const char *sec)
+{
+    const char *v = ini_get(ini, sec, "team_paint");
+    if (v && !team_entries(m, sec, "team_paint", v, m->stats.team_paint)) return;
+    for (int k = 0; k < 7; k++) {
+        char key[16];
+        snprintf(key, sizeof key, "team_paint_%d", k + 2);
+        const char *w = ini_get(ini, sec, key);
+        if (!w) continue;
+        if (!team_entries(m, sec, key, w, m->stats.team_paint_more[k])) return;
+        m->stats.team_more |= (unsigned char)(1 << k);
+    }
+    if (!v && !m->stats.team_more) return;
     m->stats.has_team = 1;
+    int n;
+    m->stats.team_strength = section_value(m, ini, sec, "team_strength", 0, 100, &n) ? (short)n : 35;
+    m->stats.team_brightness = section_value(m, ini, sec, "team_brightness", 10, 400, &n) ? (short)n : 100;
+    m->stats.team_lift = section_value(m, ini, sec, "team_lift", 0, 80, &n) ? (short)n : 0;
 }
 
 /* ---- one mod ---- */
@@ -294,6 +365,12 @@ static void check_manifest(Mod *m, const Ini *ini)
     snprintf(m->version, sizeof m->version, "%s", (v = ini_get(ini, "mod", "version")) ? v : "");
     snprintf(m->author, sizeof m->author, "%s", (v = ini_get(ini, "mod", "author")) ? v : "");
     snprintf(m->requires, sizeof m->requires, "%s", (v = ini_get(ini, "mod", "requires")) ? v : "");
+    snprintf(m->pack_id, sizeof m->pack_id, "%s", (v = ini_get(ini, "mod", "pack_id")) ? v : "");
+    snprintf(m->pack, sizeof m->pack, "%s", (v = ini_get(ini, "mod", "pack")) ? v : "");
+    for (const char *p = m->pack_id; *p; p++) /* (a pack_id not as ids are: no pack, the mod still fine) */
+        if (!(islower((unsigned char)*p) || isdigit((unsigned char)*p) || *p == '-')) { m->pack_id[0] = 0; break; }
+    if (!m->pack_id[0]) m->pack[0] = 0;
+    else if (!m->pack[0]) snprintf(m->pack, sizeof m->pack, "%s", m->pack_id);
     m->format = (v = ini_get(ini, "mod", "game_version")) ? atoi(v) : 0;
     if (!m->id[0]) problem(m, "mod.ini has no id");
     for (const char *p = m->id; *p; p++)
@@ -307,6 +384,7 @@ static void check_manifest(Mod *m, const Ini *ini)
     v = ini_get(ini, "mod", "kind");
     if (!v || SDL_strcasecmp(v, kind_names[m->kind]))
         problem(m, "kind = %s in mod.ini, but it is in mods/%s", v ? v : "(none)", mod_kind_folders[m->kind]);
+    m->start_off = (v = ini_get(ini, "mod", "start")) && !SDL_strcasecmp(v, "off");
     if (m->format < 1) problem(m, "mod.ini has no game_version");
     else if (m->format > MODS_FORMAT) problem(m, "made for a newer game (game_version %d; this game reads %d)", m->format, MODS_FORMAT);
 }
@@ -320,7 +398,8 @@ static void check_arena(Mod *m)
     if (tms > 737300) problem(m, "arena.tms is %ld bytes: at most 737,300 (it loads to the level memory first)", tms);
     if (pts > 0xD20) problem(m, "arena.pts is %ld bytes: at most 3360 (140 route points)", pts);
     if (grp > 0 && grp != 6036) problem(m, "arena.grp is %ld bytes, not 6036 (the game's GRP)", grp);
-    if (rmp > 0 && rmp != 6300) problem(m, "arena.rmp is %ld bytes, not 6300 (225 surfaces)", rmp);
+    if (rmp > 0 && (rmp % 28 || rmp > 28L * MOD_ARENA_SURFACES))
+        problem(m, "arena.rmp is %ld bytes: 28 a surface, at most %d surfaces", rmp, MOD_ARENA_SURFACES);
     Ini *ini = malloc(sizeof *ini);
     char path[700];
     snprintf(path, sizeof path, "%sarena.ini", m->dir);
@@ -332,7 +411,8 @@ static void check_arena(Mod *m)
     v = ini_get(ini, "arena", "sections");
     if (!v || atoi(v) < 1 || atoi(v) > 35) problem(m, "[arena] sections = %s: 1 to 35 (arena.grp's)", v ? v : "(none)");
     v = ini_get(ini, "arena", "surfaces");
-    if (!v || atoi(v) < 0 || atoi(v) > 225) problem(m, "[arena] surfaces = %s: 0 to 225 (arena.rmp's)", v ? v : "(none)");
+    if (!v || atoi(v) < 0 || atoi(v) > MOD_ARENA_SURFACES || (rmp > 0 && atoi(v) > (rmp > 6300 ? rmp : 6300) / 28))
+        problem(m, "[arena] surfaces = %s: 0 to %d (arena.rmp's)", v ? v : "(none)", MOD_ARENA_SURFACES);
     if (!(v = ini_get(ini, "arena", "starts"))) problem(m, "[arena] has no starts (route points 0..%d)", points > 0 ? points - 1 : 139);
     else {
         int n = 0;
@@ -345,7 +425,104 @@ static void check_arena(Mod *m)
         }
         if (n > 15) problem(m, "[arena] starts: %d, at most 15", n);
     }
+    for (int k = 1; k <= MOD_ARENA_LOOPS; k++) { /* sound loops' files (mods/sound_loops.c) */
+        char key[24], why[80];
+        snprintf(key, sizeof key, "loop%d_file", k);
+        if (!(v = ini_get(ini, "arena", key))) continue;
+        if (strchr(v, '/') || strchr(v, '\\') || strstr(v, "..")) { problem(m, "[arena] %s = %s: a file in the arena's folder", key, v); continue; }
+        ModWav w;
+        snprintf(path, sizeof path, "%s%s", m->dir, v);
+        if (!mod_wav_read(path, &w, 30, why, sizeof why)) problem(m, "[arena] %s: %s %s", key, v, why);
+        mod_wav_free(&w);
+    }
     free(ini);
+}
+/* a tournament pack's lists: names between commas (a text's lines: between |) */
+static int tour_list(const char *v, const char *sep, char (*out)[TOUR_PACK_NAME], int max)
+{
+    int n = 0;
+    while (v && *v && n < max) {
+        size_t len = strcspn(v, sep);
+        snprintf(out[n], TOUR_PACK_NAME, "%.*s", (int)(len < TOUR_PACK_NAME ? len : TOUR_PACK_NAME - 1), v);
+        trim(out[n]);
+        n += out[n][0] != 0;
+        v += len;
+        if (*v == sep[0]) v++;
+    }
+    return n;
+}
+static int tour_names(const char *v, char (*out)[TOUR_PACK_NAME], int max) { return tour_list(v, ",", out, max); }
+static void tour_pack_parse(const Ini *ini, TourPack *t)
+{
+    memset(t, 0, sizeof *t);
+    const char *v = ini_get(ini, "tournament", "levels");
+    t->levels = v ? atoi(v) : 0;
+    if (t->levels < 0 || t->levels > TOUR_PACK_LEVELS) t->levels = 0;
+    t->opponents_n = tour_names(ini_get(ini, "tournament", "opponents"), t->opponents, TOUR_PACK_CARS);
+    for (int k = 0; k < t->levels; k++) {
+        char sec[16];
+        snprintf(sec, sizeof sec, "level%d", k + 1);
+        snprintf(t->level[k].arena, sizeof t->level[k].arena, "%s", (v = ini_get(ini, sec, "arena")) ? v : "");
+        t->level[k].enemies = (v = ini_get(ini, sec, "enemies")) ? atoi(v) : 0;
+        t->level[k].bosses = tour_names(ini_get(ini, sec, "boss"), t->level[k].boss, 2);
+        t->level[k].boss_lines = tour_list(ini_get(ini, sec, "boss_text"), "|", t->level[k].boss_text, 4);
+    }
+    for (int i = 0; i < ini->n && t->endings_n < TOUR_PACK_CARS; i++) {
+        if (SDL_strcasecmp(ini->line[i].section, "endings")) continue;
+        snprintf(t->ending[t->endings_n].driver, sizeof t->ending[0].driver, "%s", ini->line[i].key);
+        snprintf(t->ending[t->endings_n].file, sizeof t->ending[0].file, "%.*s", (int)sizeof t->ending[0].file - 1, ini->line[i].value);
+        t->endings_n++;
+    }
+}
+static void check_tour_pack(Mod *m, const Ini *ini)
+{
+    TourPack t;
+    tour_pack_parse(ini, &t);
+    const char *v = ini_get(ini, "tournament", "levels");
+    if (t.levels < 1) problem(m, "[tournament] levels = %s: 1 to %d", v ? v : "(none)", TOUR_PACK_LEVELS);
+    v = ini_get(ini, "tournament", "drivers");
+    if (!v || SDL_strcasecmp(v, "any")) problem(m, "[tournament] drivers = %s: only any (every driver) for now", v ? v : "(none)");
+    for (int k = 0; k < t.levels; k++) {
+        if (!t.level[k].arena[0]) problem(m, "[level%d] has no arena", k + 1);
+        if (t.level[k].enemies < 1 || t.level[k].enemies > 15) problem(m, "[level%d] enemies: 1 to 15", k + 1);
+    }
+    for (int i = 0; i < t.endings_n; i++) {
+        char name[48], path[700], why[120];
+        snprintf(name, sizeof name, "ending_%s.mpg", t.ending[i].file);
+        if (file_size(m, name) >= 0) { /* its video (optional) */
+            snprintf(path, sizeof path, "%s%s", m->dir, name);
+            if (!mod_video_check(path, why, sizeof why)) problem(m, "%s %s", name, why);
+            continue;
+        }
+        snprintf(name, sizeof name, "ending_%s.txt", t.ending[i].file);
+        if (file_size(m, name) < 0) problem(m, "missing %s (%s's ending)", name, t.ending[i].driver);
+    }
+}
+static void check_cockpit(Mod *m, const Ini *ini, const char *sec) /* (optional: vplus/cockpit.c) */
+{
+    m->cockpit = file_size(m, "cockpit.bmp") >= 0;
+    if (!m->cockpit) return;
+    check_bmp(m, "cockpit.bmp", 320, 240, 1);
+    m->wheel_at[0] = 160, m->wheel_at[1] = 230;
+    const char *at = ini_get(ini, sec, "wheel_at");
+    int x, y;
+    if (at) {
+        if (sscanf(at, "%d , %d", &x, &y) == 2 && x >= 0 && x <= 320 && y >= 0 && y <= 320) m->wheel_at[0] = (short)x, m->wheel_at[1] = (short)y;
+        else problem(m, "[%s] wheel_at = %s: x, y, 0 to 320", sec, at);
+    }
+    int w, h;
+    if (file_size(m, "hole.bmp") >= 0 && bmp_size(m, "hole.bmp", &w, &h) && (w > MOD_HOLE || h > MOD_HOLE || (w & 1) || (h & 1)))
+        problem(m, "hole.bmp is %d x %d: at most %d x %d, even", w, h, MOD_HOLE, MOD_HOLE);
+    if (file_size(m, "wheel.bmp") < 0) return;
+    if (!bmp_size(m, "wheel.bmp", &w, &h)) return;
+    if (w > MOD_WHEEL_W || h > MOD_WHEEL_H || (w & 1) || (h & 1)) problem(m, "wheel.bmp is %d x %d: at most %d x %d, even", w, h, MOD_WHEEL_W, MOD_WHEEL_H);
+    m->cockpit = 2;
+}
+static int id_chars_ok(const char *s) /* lowercase letters, digits and '-' (as ids are) */
+{
+    for (; *s; s++)
+        if (!(islower((unsigned char)*s) || isdigit((unsigned char)*s) || *s == '-')) return 0;
+    return 1;
 }
 static void check_kind(Mod *m, const Ini *ini)
 {
@@ -360,6 +537,11 @@ static void check_kind(Mod *m, const Ini *ini)
         const char *scream = ini_get(ini, sec, "scream"); /* (RoRo's: Outlaw 2's skin screamed as her) */
         m->scream = !scream ? 0 : !SDL_strcasecmp(scream, "male") ? 1 : !SDL_strcasecmp(scream, "female") ? 2 : -1;
         if (m->scream < 0) { problem(m, "[%s] scream = %s: male or female", sec, scream); m->scream = 0; }
+        const char *driver = m->kind == MOD_CHARACTER ? ini_get(ini, sec, "driver") : NULL; /* (one driver from several packs) */
+        m->driver[0] = 0;
+        if (driver && (!driver[0] || strlen(driver) >= sizeof m->driver || !id_chars_ok(driver)))
+            problem(m, "[character] driver = %s: lowercase letters, digits, and '-', %d at most", driver, (int)sizeof m->driver - 1);
+        else if (driver) snprintf(m->driver, sizeof m->driver, "%s", driver);
         need_file(m, "car.dmd");
         need_file(m, "car.tms");
         if (file_size(m, "carselect.dmd") >= 0 || file_size(m, "carselect.tms") >= 0) { /* (optional, as a pair) */
@@ -372,17 +554,27 @@ static void check_kind(Mod *m, const Ini *ini)
         check_bmp(m, "carinfo.bmp", 640, 480, portraits);     /* (CAR INFO: its stats screen; a skin may keep its car's) */
         check_bmp(m, "plate.bmp", -128, -64, portraits);      /* (the line-up's and lobby's picture of the car) */
         if (m->kind == MOD_CHARACTER) check_stats(m, ini);   /* (a skin: its car's numbers, always) */
-        if (m->kind == MOD_CHARACTER) { /* its sounds (optional: else its base's) */
-            static const struct { const char *name; int seconds; } wavs[] = {{"engine.wav", MOD_ENGINE_SECONDS}, {"special.wav", MOD_SPECIAL_SECONDS},
-                                                                     {"scream.wav", MOD_SCREAM_SECONDS}};
-            for (int k = 0; k < 3; k++) {
-                if (file_size(m, wavs[k].name) < 0) continue;
-                char path[700], why[80];
+        { /* its sounds (optional: else its base's; a skin's no engine): up to three specials and three screams, one played
+           * at random each time */
+            static const struct { const char *name; int seconds; } wavs[] = {{"engine", MOD_ENGINE_SECONDS}, {"special", MOD_SPECIAL_SECONDS},
+                                                                     {"special_2", MOD_SPECIAL_SECONDS}, {"special_3", MOD_SPECIAL_SECONDS},
+                                                                     {"scream", MOD_SCREAM_SECONDS}, {"scream_2", MOD_SCREAM_SECONDS},
+                                                                     {"scream_3", MOD_SCREAM_SECONDS}};
+            for (int k = m->kind == MOD_CHARACTER ? 0 : 1; k < 7; k++) {
+                char path[700], why[80], dup[100];
+                int got = mod_sound_file(m->dir, m->kind, wavs[k].name, path, sizeof path, dup, sizeof dup); /* (a label too) */
+                if (got < 0) { problem(m, "two files for one sound: %s", dup); continue; }
+                if (!got) continue;
                 ModWav w;
-                snprintf(path, sizeof path, "%s%s", m->dir, wavs[k].name);
-                if (!mod_wav_read(path, &w, wavs[k].seconds, why, sizeof why)) problem(m, "%s %s", wavs[k].name, why);
+                if (!mod_wav_read(path, &w, wavs[k].seconds, why, sizeof why)) problem(m, "%s %s", strrchr(path, '/') ? strrchr(path, '/') + 1 : path, why);
                 mod_wav_free(&w);
             }
+        }
+        {
+            char bio[700], dup[100]; /* its bio, read aloud on CAR INFO (optional; a label too; a skin's its own) */
+            if (mod_sound_file(m->dir, m->kind, "bio", bio, sizeof bio, dup, sizeof dup) < 0) problem(m, "two files for one sound: %s", dup);
+        }
+        if (m->kind == MOD_CHARACTER) {
             if (file_size(m, "ending.mpg") >= 0) { /* its ending's video (optional) */
                 char path[700], why[120];
                 snprintf(path, sizeof path, "%sending.mpg", m->dir);
@@ -390,6 +582,28 @@ static void check_kind(Mod *m, const Ini *ini)
             }
         }
         check_team(m, ini, sec);
+        check_cockpit(m, ini, sec);
+        if (m->kind == MOD_SKIN) { /* shot_trail, shot_trail_sparkle: its special shot's kept trail in its own colors (outside team
+                                    * games; the skin editor's request, 2026-12-24: Crash's gold Aku Aku) */
+            static const char *const keys[2] = {"shot_trail", "shot_trail_sparkle"};
+            for (int k = 0; k < 2; k++) {
+                const char *t = ini_get(ini, sec, keys[k]);
+                int r, g, b;
+                if (!t) continue;
+                if (sscanf(t, "%d , %d , %d", &r, &g, &b) != 3 || r < 0 || g < 0 || b < 0 || r > 255 || g > 255 || b > 255)
+                    problem(m, "[%s] %s = %s: red, green, blue (0 to 255 each)", sec, keys[k], t);
+                else
+                    m->stats.shot_trail[k][0] = (unsigned char)r, m->stats.shot_trail[k][1] = (unsigned char)g,
+                    m->stats.shot_trail[k][2] = (unsigned char)b, m->stats.has_shot_trail |= (unsigned char)(1 << k);
+            }
+            if (m->stats.has_shot_trail == 2) problem(m, "[%s] shot_trail_sparkle needs shot_trail", sec);
+        }
+        {
+            int n;
+            m->stats.carsel_far = section_value(m, ini, sec, "carsel_far", 50, 400, &n) ? (short)n : 0;
+            m->stats.carsel_up = section_value(m, ini, sec, "carsel_up", -200, 200, &n) ? (short)n : 0;
+            m->stats.carsel_middle = section_value(m, ini, sec, "carsel_middle", -400, 400, &n) ? (short)n : 0;
+        }
         break;
     }
     case MOD_ARENA:
@@ -402,21 +616,49 @@ static void check_kind(Mod *m, const Ini *ini)
         check_bmp(m, "card.bmp", 344, 260, 1);
         check_bmp(m, "wide.bmp", 512, 256, 0);
         check_bmp(m, "lineup.bmp", -320, -240, 1); /* (the line-up's picture: 320 x 240 or larger, 4:3) */
+        for (int k = 0; k < 2; k++) { /* its music and intro (optional; a label before the name too) */
+            char path[700], dup[100];
+            if (mod_sound_file(m->dir, MOD_ARENA, k ? "intro" : "music", path, sizeof path, dup, sizeof dup) < 0)
+                problem(m, "two files for one sound: %s", dup);
+        }
         check_arena(m);
         break;
-    case MOD_TOURNAMENT: {
-        const char *v = ini_get(ini, "tournament", "levels");
-        int levels = v ? atoi(v) : 0;
-        if (levels < 1 || levels > 16) problem(m, "[tournament] levels = %s: 1 to 16", v ? v : "(none)");
-        for (int k = 1; k <= levels && k <= 16; k++) {
-            char sec[16];
-            snprintf(sec, sizeof sec, "level%d", k);
-            if (!ini_get(ini, sec, "arena")) problem(m, "[%s] has no arena", sec);
+    case MOD_TOURNAMENT:
+        check_tour_pack(m, ini);
+        break;
+    case MOD_TEXTURES: { /* pictures by their key, and hole.bmp (a windshield's bullet hole: vplus/cockpit.c) */
+        int n = 0, pictures = 0, w, h;
+        char **list = SDL_GlobDirectory(m->dir, "*.bmp", 0, &n);
+        for (int i = 0; list && i < n; i++) {
+            int hole = !strcmp(list[i], "hole.bmp"), most = hole ? MOD_HOLE : MOD_TEXTURE_SIZE;
+            if (!hole && !mod_texture_name(list[i], NULL)) { problem(m, "%s is not a texture's name (0123abcd.bmp)", list[i]); continue; }
+            pictures++;
+            if (bmp_size(m, list[i], &w, &h) > 0 && (w > most || h > most || (hole && ((w | h) & 1))))
+                problem(m, "%s is %d x %d: at most %d x %d%s", list[i], w, h, most, most, hole ? ", even" : "");
         }
-        if (!ini_get(ini, "tournament", "drivers")) problem(m, "[tournament] has no drivers");
+        SDL_free(list);
+        if (!pictures) problem(m, "no pictures (0123abcd.bmp, or hole.bmp)");
+        break;
+    }
+    case MOD_VOICE: { /* a voice pack: its voice.ini's lines (mods/voice.c) */
+        VoiceLine lines[64];
+        voice_read(m->dir, lines, 64, voice_problem, m);
         break;
     }
     }
+}
+int mods_tour_pack(int i, TourPack *out)
+{
+    memset(out, 0, sizeof *out);
+    const Mod *m = mods_get(i);
+    Ini *ini = m && m->kind == MOD_TOURNAMENT ? malloc(sizeof *ini) : NULL;
+    if (!ini) return 0;
+    char path[700];
+    snprintf(path, sizeof path, "%smod.ini", m->dir);
+    int ok = ini_read(path, ini);
+    if (ok) tour_pack_parse(ini, out);
+    free(ini);
+    return ok;
 }
 static void check_folder(Mod *m)
 {
@@ -499,8 +741,81 @@ static int by_kind_and_name(const void *a, const void *b)
     return SDL_strcasecmp(x->name[0] ? x->name : x->dir, y->name[0] ? y->name : y->dir);
 }
 
+/* one mod's folder (mods/<kind>/<mod>, or mods/<kind>/<pack>/<mod>): read and checked; a pack's name and id given */
+static void scan_one(int k, const char *folder, const char *pack, const char *pack_id)
+{
+    if (count >= MODS_MAX) return;
+    Mod *m = &mods[count];
+    memset(m, 0, sizeof *m);
+    m->kind = k;
+    snprintf(m->dir, sizeof m->dir, "%s/", folder);
+    check_folder(m);
+    if (pack_id) { /* (the pack folder's pack.ini over the mod's own pack lines) */
+        snprintf(m->pack_id, sizeof m->pack_id, "%s", pack_id);
+        snprintf(m->pack, sizeof m->pack, "%s", pack);
+    }
+    ModFile files[MOD_FILES_MAX];
+    m->fingerprint = 0;
+    m->bytes = 0;
+    int nf = mod_package(m->dir, k, files, MOD_FILES_MAX, &m->fingerprint);
+    for (int f = 0; f < nf; f++) m->bytes += files[f].size;
+    count++;
+}
+/* a pack: one folder (mods/<kind>/<pack>/) with a pack.ini and no mod.ini, each of its folders a mod of that kind
+ * (the user's 2026-12-22: a pack is one folder, as one skin is). pack.ini: [pack] name = shown, id = groups them
+ * (lowercase letters, digits, '-'; else the folder's name made so). 1 if it was a pack */
+static int scan_pack(int k, const char *folder, const char *folder_name)
+{
+    char path[700];
+    snprintf(path, sizeof path, "%s/mod.ini", folder);
+    SDL_PathInfo info;
+    if (SDL_GetPathInfo(path, &info)) return 0; /* (a mod) */
+    snprintf(path, sizeof path, "%s/pack.ini", folder);
+    if (!SDL_GetPathInfo(path, &info)) return 0;
+    Ini *ini = malloc(sizeof *ini);
+    char name[64] = "", id[48] = "";
+    const char *v;
+    if (ini && ini_read(path, ini)) {
+        if ((v = ini_get(ini, "pack", "name"))) snprintf(name, sizeof name, "%s", v);
+        if ((v = ini_get(ini, "pack", "id"))) snprintf(id, sizeof id, "%s", v);
+    }
+    free(ini);
+    for (const char *p = id; *p; p++)
+        if (!(islower((unsigned char)*p) || isdigit((unsigned char)*p) || *p == '-')) { id[0] = 0; break; }
+    if (!id[0]) { /* (the folder's name: "Test Pack 1" -> test-pack-1) */
+        size_t j = 0;
+        for (const char *p = folder_name; *p && j + 1 < sizeof id; p++)
+            id[j++] = isalnum((unsigned char)*p) ? (char)tolower((unsigned char)*p) : '-';
+        id[j] = 0;
+    }
+    if (!name[0]) snprintf(name, sizeof name, "%s", folder_name);
+    int n = 0;
+    char **list = SDL_GlobDirectory(folder, "*", 0, &n);
+    for (int i = 0; list && i < n && count < MODS_MAX; i++) {
+        if (list[i][0] == '_' || list[i][0] == '.') continue;
+        char sub[640];
+        snprintf(sub, sizeof sub, "%s/%s", folder, list[i]);
+        if (!SDL_GetPathInfo(sub, &info) || info.type != SDL_PATHTYPE_DIRECTORY) continue;
+        scan_one(k, sub, name, id);
+    }
+    SDL_free(list);
+    return 1;
+}
+
 static char scanned_folder[600];
 static int generation;
+static char test_arena_dir[600]; /* --test-arena (the level editor's Test in game): one arena folder anywhere, this run only */
+void mods_set_test_arena(const char *folder)
+{
+    size_t n = strlen(folder);
+    snprintf(test_arena_dir, sizeof test_arena_dir, "%.*s", (int)(n && (folder[n - 1] == '/' || folder[n - 1] == '\\') ? n - 1 : n), folder);
+}
+const char *mods_test_arena_id(void)
+{
+    for (int i = 0; i < count; i++)
+        if (mods[i].test) return mods[i].ok ? mods[i].id : NULL;
+    return NULL;
+}
 int mods_scan(const char *game_folder)
 {
     if (game_folder != scanned_folder) snprintf(scanned_folder, sizeof scanned_folder, "%s", game_folder);
@@ -513,21 +828,33 @@ int mods_scan(const char *game_folder)
         char **list = SDL_GlobDirectory(dir, "*", 0, &n);
         for (int i = 0; list && i < n && count < MODS_MAX; i++) {
             if (list[i][0] == '_' || list[i][0] == '.') continue; /* (_TEMPLATE: an example) */
-            Mod *m = &mods[count];
-            memset(m, 0, sizeof *m);
-            m->kind = k;
-            snprintf(m->dir, sizeof m->dir, "%s/%s/", dir, list[i]);
+            char sub[640];
+            snprintf(sub, sizeof sub, "%s/%s", dir, list[i]);
             SDL_PathInfo info;
-            if (!SDL_GetPathInfo(m->dir, &info) || info.type != SDL_PATHTYPE_DIRECTORY) continue;
-            check_folder(m);
-            ModFile files[MOD_FILES_MAX];
-            m->fingerprint = 0;
-            m->bytes = 0;
-            int nf = mod_package(m->dir, k, files, MOD_FILES_MAX, &m->fingerprint);
-            for (int f = 0; f < nf; f++) m->bytes += files[f].size;
-            count++;
+            if (!SDL_GetPathInfo(sub, &info) || info.type != SDL_PATHTYPE_DIRECTORY) continue;
+            if (scan_pack(k, sub, list[i])) continue;
+            scan_one(k, sub, NULL, NULL);
         }
         SDL_free(list);
+    }
+    if (test_arena_dir[0] && count < MODS_MAX) { /* the test arena: an installed one with its id or uid left out (it wins) */
+        scan_one(MOD_ARENA, test_arena_dir, NULL, NULL);
+        Mod *t = &mods[count - 1];
+        t->test = 1;
+        Mod keep = *t;
+        int n = 0;
+        for (int i = 0; i < count - 1; i++) {
+            const Mod *m = &mods[i];
+            if (m->kind == MOD_ARENA && ((keep.id[0] && !strcmp(m->id, keep.id)) || (keep.uid[0] && !strcmp(m->uid, keep.uid)))) {
+                fprintf(stderr, "mods: %s left out for this run: the test arena has its id or uid\n", m->dir);
+                continue;
+            }
+            if (n != i) mods[n] = mods[i];
+            n++;
+        }
+        mods[n++] = keep;
+        count = n;
+        fprintf(stderr, "mods: test arena %s (%s)%s\n", keep.dir, keep.id, keep.ok ? "" : ": has problems");
     }
     check_across();
     qsort(mods, (size_t)count, sizeof mods[0], by_kind_and_name);
@@ -663,6 +990,11 @@ int mods_find(const char *uid, unsigned long long fingerprint)
 int mod_on(const Mod *m)
 {
     if (!m->ok) return 0;
+    if (m->test) return online_count < 0; /* (the test arena: on for this run, whatever the switches; never online) */
+    if (m->kind == MOD_TEXTURES || m->kind == MOD_VOICE) { /* (this PC's screen only: the player's own switch, in a server too) */
+        const Switch *t = switch_of(m->uid, 0);
+        return use_mods && !m->alt && (t ? t->on : !m->start_off);
+    }
     if (online_count >= 0) { /* a server's: its mods only, exactly its versions */
         for (int i = 0; i < online_count; i++)
             if (!strcmp(online_uids[i], m->uid) && online_fps[i] == m->fingerprint) return 1;
@@ -670,6 +1002,28 @@ int mod_on(const Mod *m)
     }
     if (m->alt) return 0; /* (a server's other version: offline the player's own) */
     if (!use_mods) return 0;
+    const Switch *w = switch_of(m->uid, 0);
+    return w ? w->on : !m->start_off;
+}
+int mod_texture_name(const char *name, unsigned *key)
+{
+    if (strspn(name, "0123456789abcdef") != 8 || strcmp(name + 8, ".bmp")) return 0;
+    if (key) *key = (unsigned)strtoul(name, NULL, 16);
+    return 1;
+}
+int mods_texture_file(const char *name, char *out, int size)
+{
+    for (int i = 0; i < count; i++) {
+        if (mods[i].kind != MOD_TEXTURES || !mod_on(&mods[i])) continue;
+        snprintf(out, (size_t)size, "%s%s", mods[i].dir, name);
+        if (SDL_GetPathInfo(out, NULL)) return 1;
+    }
+    return 0;
+}
+int mod_on_here(const Mod *m)
+{
+    if (m->test) return m->ok;
+    if (!m->ok || m->alt || !use_mods) return 0;
     const Switch *w = switch_of(m->uid, 0);
     return !w || w->on;
 }
@@ -685,6 +1039,8 @@ void mod_set_on(int i, int on)
 int mods_generation(void) { return generation; }
 const Mod *mods_get(int i) { return i >= 0 && i < count ? &mods[i] : NULL; }
 
+static int checked_kind = -1;
+int mods_checked_kind(void) { return checked_kind; }
 int mods_check_one(const char *folder)
 {
     Mod *m = &mods[0];
@@ -716,11 +1072,12 @@ int mods_check_one(const char *folder)
             if (!SDL_strcasecmp(v, kind_names[k])) m->kind = k;
         free(ini);
         if (m->kind < 0) {
-            printf("  problem: not in a mods/<kind> folder and mod.ini names no kind (character, skin, arena, tournament)\n");
+            printf("  problem: not in a mods/<kind> folder and mod.ini names no kind (character, skin, arena, tournament, textures, voice)\n");
             return 0;
         }
     }
     check_folder(m);
+    checked_kind = m->kind;
     printf(m->ok ? "  OK: %s (%s)\n" : "  %s (%s): has problems (requires are checked when the game starts)\n",
            m->name[0] ? m->name : "(no name)", kind_names[m->kind]);
     verbose = 0;
@@ -745,7 +1102,7 @@ int mods_new(const char *kind, const char *id)
     int k = -1;
     for (int i = 0; i < MOD_KINDS; i++)
         if (!SDL_strcasecmp(kind, kind_names[i]) || !SDL_strcasecmp(kind, mod_kind_folders[i])) k = i;
-    if (k < 0) { printf("--new-mod: the kind is character, skin, arena or tournament\n"); return 0; }
+    if (k < 0) { printf("--new-mod: the kind is character, skin, arena, tournament, textures, or voice\n"); return 0; }
     if (!id[0] || strspn(id, "abcdefghijklmnopqrstuvwxyz0123456789-") != strlen(id)) {
         printf("--new-mod: the id \"%s\": only lowercase letters, digits and '-' (as crimson-fury)\n", id);
         return 0;

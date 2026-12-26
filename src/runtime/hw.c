@@ -110,6 +110,7 @@ static void spu_banks_find(SpuBanks *k, uint32_t off, uint32_t v, int ext)
         if ((v & (1u << b)) && base + b < 48) {
             k->voice[k->n] = base + b;
             mod_sound_keyon(base + b, &k->ram[k->n], &k->start[k->n], &k->scale[k->n]);
+            if (k->ram[k->n]) spu_volume[base + b][0] = spu_volume[base + b][1] = 0; /* (its own come next) */
             k->n++;
         }
 }
@@ -118,6 +119,22 @@ static void spu_banks_set(const SpuBanks *k) /* (the audio lock held) */
     for (int i = 0; i < k->n; i++) Psyz_SpuSetVoiceBank(k->voice[i], k->ram[i], k->start[i], k->scale[i]);
 }
 int mod_sound_pitch(int voice, unsigned pitch); /* vplus/mod_sounds.c: a bank's voice's first pitch, its scale (0 none) */
+int mod_sound_keep(int voice); /* vplus/mod_sounds.c: a mod's special sound still playing through on the voice */
+static uint32_t spu_keyoff_keep(uint32_t off, uint32_t v, int ext) /* a key-off: not the voices of a mod's special sound,
+                                       * which plays to its end (the shot's hit keyed it off: the user's 2026-12-14) */
+{
+    if (off != 0x18C && off != 0x18E) return v;
+    int base = (ext ? 24 : 0) + (off == 0x18E ? 16 : 0);
+    for (int b = 0; b < 16; b++)
+        if ((v & (1u << b)) && base + b < 48 && mod_sound_keep(base + b)) v &= ~(1u << b);
+    return v;
+}
+/* a volume of 0 for such a voice: the game silences a stopped sound so too, every frame (Crimson Fury's laser was cut a
+ * third of a second in: the user's 2026-12-16) */
+static int spu_special_hold(int voice)
+{
+    return mod_sound_keep(voice) && (spu_volume[voice][0] || spu_volume[voice][1]) && feats_in_battle();
+}
 static void spu_banks_pitch(uint32_t off, uint32_t v, int ext) /* (the audio lock held) a voice's pitch written */
 {
     if (off >= 0x180 || (off & 15) != 4) return;
@@ -142,6 +159,7 @@ static int spu_sample_traced(int sample)
 }
 static void spu_write(uint32_t off, uint32_t v)
 {
+    if (off < 0x180 && (off & 15) < 4 && !(v & 0xFFFF) && spu_special_hold((int)(off >> 4))) return;
     if (off < 0x180 && (off & 15) < 4) v = spu_thin_volume((int)(off >> 4), (int)(off >> 1) & 1, v);
     /* TM2PC_SPU_TRACE=1: log key on/off with each voice's sample address */
     static int trace = -1;
@@ -149,6 +167,9 @@ static void spu_write(uint32_t off, uint32_t v)
     if (off < 0x180 && (off & 15) < 6 && spu_sample_traced((int)Psyz_SpuRead((off & ~15u) + 6)))
         fprintf(stderr, "spu %u: voice %u (sample %04X) %s %04X ra %08X\n", (unsigned)M.vblanks, (unsigned)(off >> 4),
                 (unsigned)Psyz_SpuRead((off & ~15u) + 6), (off & 15) == 4 ? "pitch" : (off & 2) ? "volume right" : "volume left",
+                (unsigned)(v & 0xFFFF), M.cpu.r[31]);
+    if (trace == 4 && off < 0x180 && mod_sound_keep((int)(off >> 4))) /* (a mod's special sound: all that its voice is sent) */
+        fprintf(stderr, "spu %u: mod special's voice %u +%X = %04X ra %08X\n", (unsigned)M.vblanks, (unsigned)(off >> 4), (unsigned)(off & 15),
                 (unsigned)(v & 0xFFFF), M.cpu.r[31]);
     if (trace == 2 && off < 0x180 && (off >> 4) >= 20 && (off >> 4) < 24 && (off & 15) < 4)
         fprintf(stderr, "spu %u: voice %u volume %s %04X\n",(unsigned)M.vblanks, (unsigned)(off >> 4),
@@ -165,6 +186,7 @@ static void spu_write(uint32_t off, uint32_t v)
                                 mem_r32(&M.cpu, 0x801FE8D8u), mem_r32(&M.cpu, 0x801FE8E0u));
     }
     v = spu_thin_keyon(off, v, 0);
+    v = spu_keyoff_keep(off, v, 0);
     if (spu_keyon_record && (off == 0x188 || off == 0x18A)) spu_keyed |= (uint64_t)(v & 0xFFFF) << (off == 0x18A ? 16 : 0);
     /* tests: TM2PC_SPU_EXT_TEST=1, each voice n played by the extra voice 24 + n instead (its registers, keys and
      * reverb bit mirrored there, its own volume 0): the output the same as without (--wav), through the extra voices */
@@ -291,6 +313,7 @@ static uint32_t spu_ext_read(uint32_t off)
 }
 static void spu_ext_write(uint32_t off, uint32_t v)
 {
+    if (off < 0x180 && (off & 15) < 4 && !(v & 0xFFFF) && spu_special_hold(24 + (int)(off >> 4))) return;
     if (off < 0x180 && (off & 15) < 4) v = spu_thin_volume(24 + (int)(off >> 4), (int)(off >> 1) & 1, v);
     v = spu_thin_keyon(off, v, 1);
     if (spu_keyon_record && (off == 0x188 || off == 0x18A)) spu_keyed |= (uint64_t)(v & 0xFFFF) << (off == 0x18A ? 40 : 24);
@@ -307,6 +330,7 @@ static void spu_ext_write(uint32_t off, uint32_t v)
                 fprintf(stderr, "spu %u: key %s voice %d sample %04X\n", (unsigned)M.vblanks, off < 0x18C ? "on" : "off", 24 + w,
                         Psyz_SpuReadExt((uint32_t)w * 16 + 6));
             }
+    v = spu_keyoff_keep(off, v, 1);
     SpuBanks banks;
     spu_banks_find(&banks, off, v, 1);
     Psyz_AudioLock();

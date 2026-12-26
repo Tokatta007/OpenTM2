@@ -1,0 +1,33 @@
+Voice packs: lines of speech
+============================
+
+A voice pack holds lines of speech and a voice.ini that names each one: the file, what it's for, and what it's
+about. Its sounds are heard on this PC only: a pack is never sent online, and nobody else needs it.
+
+
+Files
+-----
+    mod.ini        the manifest (../../README.txt), kind = voice
+    voice.ini      the lines (below)
+    any sounds     WAV, OGG, MP3, or FLAC, named with lowercase letters, digits, '_' and '-'
+
+
+voice.ini
+---------
+    [voice]
+    line1 = minion_boss-intro.wav, boss intro, minion
+    line2 = darkside_boss-intro.ogg, boss intro, darkside
+
+What it's for:
+    boss intro     spoken as a boss's match starts in a Custom Tournament or a Versus Tournament (the boss stage,
+                   or the boss round), in place of the arena's intro. Each stage with bosses gets a Boss intro row:
+                   Auto (a line about its boss), Off, or any boss intro installed. Options > Audio's Arena intros
+                   (not Off) and Arena intro volume apply.
+A kind this game version doesn't play is skipped, so later kinds can be added to the same file.
+
+What it's about: an id.
+    The game's cars: hammerhead, outlaw-2, warthog, mr-grimm, grasshopper, thumper, spectre, roadkill, twister,
+    axel, mr-slam, shadow, sweet-tooth, minion, dark-tooth.
+    A mod character: its id (as in its mod.ini).
+
+Check it with: OpenTM2.exe --check-mod mods\voices\my-voice (until it prints OK)

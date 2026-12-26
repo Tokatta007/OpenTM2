@@ -31,7 +31,9 @@ void music_set_include_original(int on);
 void music_make_folders(void);     /* each arena's folder, created empty */ /* the row has an Off setting (the showdown) */
 /* The Versus Tournament's podium (ui/options.c): its own song's slot, or -1 (default: the menus' music). */
 int music_podium_slot(void);
+void music_pack_song(const char *path); /* a file in the menus' loop's place, from its next start (NULL: none) */
 short *music_load(int slot, size_t *frames);
+short *music_load_file(const char *path, size_t *frames); /* a file by itself (a mod arena's intro), not leveled */
 /* A mod arena (mods/mod_arena.c): its round music. music_mod_arena_loaded at its load (a random arena's track picked
  * for it, unless it has its own file); music_remap (cd_audio.c) gives the disc track and sector to play instead of
  * the one asked for. */

@@ -12,6 +12,7 @@
 #include <string.h>
 #include "runtime/runtime.h"
 #include "runtime/rebase_table.h"
+#include "cockpit.h"
 #include "vplus.h"
 #include "settings.h"
 #include "profile/profile.h"
@@ -117,6 +118,7 @@ void vp_SessionLoad(CPU *c)
     vp_pickups_loading();
     uint32_t s = c->r[4], opt = port_sym("portCarOptions");
     if (getenv("TM2PC_TEST_P1_CAR")) mem_w8(c, s + 8, (uint8_t)atoi(getenv("TM2PC_TEST_P1_CAR"))); /* tests: player 1's car */
+    if (getenv("TM2PC_TEST_P2_CAR")) mem_w8(c, s + 9, (uint8_t)atoi(getenv("TM2PC_TEST_P2_CAR"))); /* tests: player 2's car */
     uint32_t dtp = port_sym("portDtPlayer"); /* a player's Dark Tooth (decomp request 36, DARK_TOOTH_PLAYER.md 3): Minion's
                                               * engine (0x41; Sweet Tooth's is 0x3C), the rest the decomp's defaults (the
                                               * user's: retail balance, YOU WON only, missiles forward) */
@@ -292,16 +294,32 @@ static uint32_t player_latch(int p) /* the game's latch layout (padDecode): the 
 }
 
 void F_800DE5F8_orig(CPU *c);
+int mod_specials_input_begin(uint32_t rec); /* vplus/mod_specials.c: overdrive holds the turbo */
+void mod_specials_input_end(uint32_t rec, int token);
 void vp_HumanCarReadInput(CPU *c) /* humanCarReadInput(car) */
 {
     uint32_t rec = c->r[4];
-    int p = (int16_t)mem_r16(c, rec);
+    int p = (int16_t)mem_r16(c, rec), token = mod_specials_input_begin(rec);
     void vp_slam_hold_input(uint32_t rec); /* vplus/fixes.c: the rear fire button holds Mr. Slam's arm up */
-    if (!four_n || p < 2 || p > 3) { F_800DE5F8_orig(c); vp_slam_hold_input(rec); return; }
+    void crane_input(uint32_t rec); /* mods/crane.c: a crane's driver */
+    void mod_specials_test_input(uint32_t rec); /* (tests: TM2PC_TEST_SPECIAL_FIRE) */
+    if (!four_n || p < 2 || p > 3) {
+        F_800DE5F8_orig(c); mod_specials_input_end(rec, token); mod_specials_test_input(rec); vp_slam_hold_input(rec); crane_input(rec);
+        return;
+    }
     pad_as = p;
     F_800DE5F8_orig(c);
     pad_as = -1;
+    mod_specials_input_end(rec, token);
     vp_slam_hold_input(rec);
+    crane_input(rec);
+}
+void F_800EC180_orig(CPU *c);
+void vp_AiInputFinalize(CPU *c) /* aiInputFinalize(ai): its turbo wish, flame and fire button */
+{
+    void mod_specials_ai_input(uint32_t rec); /* vplus/mod_specials.c */
+    mod_specials_ai_input(c->r[4]);
+    F_800EC180_orig(c);
 }
 
 /* Players 3-4's buttons per action: the game's table for port 0
@@ -512,6 +530,7 @@ void vp_WeaponFlameUpdate(CPU *c) { if (!streaks_draw_only) F_8010A7A0_orig(c); 
 void F_80152284_orig(CPU *c);
 int first_person(int view); /* (below) */
 static uint32_t fp_car[4]; /* view i's car while its eye is on it (0: the chase camera) */
+static uint32_t crane_car[4]; /* view i's car while it works a crane (its eye there, crane_view) */
 void four_streaks_draw_only(int on) { streaks_draw_only = on; } /* vplus/interp.c's redraws */
 void interp_capture(int view); /* vplus/interp.c */
 /* Roof Tops with the hotel's hall drawn from anywhere (portVisual bit 6, decomp request 134): two models there are the
@@ -587,7 +606,12 @@ void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the mai
     uint32_t own = !mirror && first_person(view) ? car_slot_object((int16_t)mem_r16(c, fp_car[view] + 4)) : 0;
     uint32_t own_drawn = own ? mem_r32(c, own + 0x08) : 0;
     if (own) mem_w32(c, own + 0x08, 0);
+    int crane_driver(uint32_t rec), killcam_showing(void), photo_open(void);
+    void crane_hide(int k, int on);
+    int crane_k = !mirror && view >= 0 && view < 4 && crane_car[view] && !killcam_showing() && !photo_open() ? crane_driver(crane_car[view]) : -1;
+    if (crane_k >= 0) crane_hide(crane_k, 1); /* (its driver's eye inside the tower: the jib and magnet not in this view) */
     F_80152284_orig(c);
+    if (crane_k >= 0) crane_hide(crane_k, 0);
     if (own) mem_w32(c, own + 0x08, own_drawn);
     if (stand_ins) roof_tops_stand_ins(c, 0);
     if (whole_near) mem_w32(c, vis_word, mem_r32(c, vis_word) & ~0x100u);
@@ -613,6 +637,7 @@ void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the mai
     if (!mirror) wm_capture_gte(view);
     void hudstyle_world_marks(int view, uint32_t rec); /* (vplus/hud_styles.c: King of the Hill's box, in its world) */
     if (!mirror) hudstyle_world_marks(view, rec0);
+    if (!mirror && view >= 0 && view < 4) cockpit_draw(view, rec0, fp_car[view]); /* (first person: a mod car's cockpit) */
     if (port_config_on()) return; /* the port's C draws views 2..N (portViewsDraw) */
     if (view != 1 || ra < GA(0x800D1318u) || ra >= GA(0x800D1A08u) || four_views() < 3) return;
     four_radars(); /* after the world's step, before the HUDs */
@@ -786,6 +811,20 @@ static void first_person_eye(CPU *c, uint32_t car, int i)
     fp_car[i] = car;
     if (!was) fprintf(stderr, "camera: player %d first person at VBlank %llu\n", i + 1, (unsigned long long)M.vblanks);
 }
+/* a crane's driver: the view from up by its jib (mods/crane.c), as the first person eye: this machine's view object only */
+static void crane_view(CPU *c, uint32_t car, int i)
+{
+    extern int killcam_replaying;
+    int crane_eye(uint32_t rec, int32_t eye[3], int16_t rot[3]);
+    if (i < 0 || i >= 4 || killcam_replaying) return;
+    crane_car[i] = 0;
+    uint32_t cam = mem_r32(c, RB_viewCameraObjects + 4u * (uint32_t)i);
+    int32_t eye[3];
+    int16_t rot[3];
+    if (!cam || !crane_eye(car, eye, rot)) return;
+    fp_car[i] = 0, crane_car[i] = car;
+    for (uint32_t k = 0; k < 3; k++) mem_w32(c, cam + 0xA8 + 4 * k, (uint32_t)eye[k]), mem_w16(c, cam + 0xA0 + 2 * k, (uint16_t)rot[k]);
+}
 void vp_CarCameraUpdate(CPU *c) /* viewCarCameraUpdate(car, i): the chase offsets of its view's shape */
 {
     int i = (int)c->r[5];
@@ -794,6 +833,7 @@ void vp_CarCameraUpdate(CPU *c) /* viewCarCameraUpdate(car, i): the chase offset
     camera_update(c);
     vp_watch_view(i, 0);
     first_person_eye(c, car, i);
+    crane_view(c, car, i);
 }
 static void camera_update(CPU *c)
 {
@@ -839,7 +879,7 @@ static uint32_t hop_car[4]; /* (below: Grasshopper's hop; each player's) */
 static unsigned long long far_start[4];
 void four_cam_round(void) /* (fixes.c hud_round: a round starts) */
 {
-    for (int k = 0; k < 4; k++) cam_steps[k] = 60, far_on[k] = 0, far_block[k] = 0, hop_car[k] = 0, fp_car[k] = 0;
+    for (int k = 0; k < 4; k++) cam_steps[k] = 60, far_on[k] = 0, far_block[k] = 0, hop_car[k] = 0, fp_car[k] = 0, crane_car[k] = 0;
 }
 
 /* 1 while player h's own Twister tornado or Grasshopper leap runs: her key's special state (decomp request 33-2a: a
@@ -935,6 +975,8 @@ static int special_runs(CPU *c, uint32_t car, int h, int who)
 {
     uint32_t type = mem_r32(c, car + 0x90) & 0xFF;
     if (type != 0xA0u && type != 0x60u) return 0;
+    int mod_specials_own(int slot); /* vplus/mod_specials.c */
+    if (mod_specials_own((int16_t)mem_r16(c, car + 4))) return 0; /* (Pit Viper on Grasshopper: her venom is no leap, the user's 2026-12-17) */
     static uint32_t key_fn = 1, sel_fn, rest_fn;
     if (key_fn == 1) key_fn = port_sym("portCarKey"), sel_fn = port_sym("portCarSpecialSelect"), rest_fn = port_sym("portCarSpecialRestore");
     int slot = (int16_t)mem_r16(c, car + 4);

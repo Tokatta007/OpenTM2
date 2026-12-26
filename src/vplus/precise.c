@@ -41,6 +41,37 @@ static int car_id_of(uint32_t obj) /* 1..16 a human's, 17.. a computer car's; -1
         if (mem_r32(&M.cpu, GA(0x80188B38u) + 4u * (uint32_t)i) == obj) return 17 + i; /* (aiCarObjects) */
     return 0;
 }
+/* The hit detection's walk of an object's collision tree (hdpWalk 8014EA60: the node in r8, the object at the
+ * scratchpad's +0xAC; its push 8014EF3C: a child in r4). The user's 2026-12-15 game froze in it as a level came up: a
+ * tree with an empty child or one that leads back into itself never ends. An empty child, or one outside memory, is
+ * left out (the game reads address 0 as a node), and a walk of HIT_WALK_MAX nodes ends. Logged with the object, so the
+ * cause can be found. */
+void F_8014EA60_orig(CPU *c);
+void F_8014EF3C_orig(CPU *c);
+enum { HIT_WALK_MAX = 100000 };
+static int hit_walk_n, hit_walk_said;
+static int hit_node_ok(uint32_t n) { return n - 0x80000000u < 0x01000000u && !(n & 3); }
+static void hit_walk_log(CPU *c, const char *what, uint32_t node)
+{
+    if (hit_walk_said++ >= 20) return;
+    uint32_t obj = mem_r32(c, c->r[16] + 0xAC);
+    fprintf(stderr, "hit walk: %s: node %08X under %08X (%08X %08X %08X), object %08X (%s %d, model %08X), %d nodes\n", what, node,
+            c->r[8], hit_node_ok(c->r[8]) ? mem_r32(c, c->r[8]) : 0, hit_node_ok(c->r[8]) ? mem_r32(c, c->r[8] + 4) : 0,
+            hit_node_ok(c->r[8]) ? mem_r32(c, c->r[8] + 8) : 0, obj, car_id_of(obj) > 0 ? "car" : "not a car", car_id_of(obj),
+            hit_node_ok(obj) ? mem_r32(c, obj + 0x11C) : 0, hit_walk_n);
+}
+void vp_HitWalk(CPU *c)
+{
+    hit_walk_n = 0;
+    if (!hit_node_ok(c->r[8])) { hit_walk_log(c, "a bad tree, left out", c->r[8]); return; }
+    F_8014EA60_orig(c);
+}
+void vp_HitWalkPush(CPU *c)
+{
+    if (hit_node_ok(c->r[4]) && ++hit_walk_n <= HIT_WALK_MAX) { F_8014EF3C_orig(c); return; }
+    if (hit_walk_n <= HIT_WALK_MAX) hit_walk_log(c, "a bad child, left out", c->r[4]);
+    else if (hit_walk_n == HIT_WALK_MAX + 1) hit_walk_log(c, "a tree with no end, cut", c->r[4]);
+}
 void F_801526CC_orig(CPU *c);
 void vp_WalkModel(CPU *c)
 {
@@ -103,6 +134,9 @@ void vp_ModelEmit(CPU *c)
                 if (roof == 1) roof = port_sym("portHiddenRoof");
                 if (!bad && roof && mesh - roof < 0x58u) prims = 0;
                 if (!bad && mesh - 0x80CFC000u < 0x1000u && prims - 0x80CFC000u < 0x1000u && prims > mesh) prims = 0;
+                /* (a skin's shot with its car's trail, mod_specials.c's SKIN_SHOT_RAM: copies of the stock shot's mesh
+                 * headers, the primitives the stock mesh's own) */
+                if (!bad && mesh - 0x80CAA000u < 0x5000u) prims = 0;
                 if (!bad && prims && prims != mesh + 0x2C && prims != mesh + 0x58) {
                     static int told;
                     if (told++ < 20)

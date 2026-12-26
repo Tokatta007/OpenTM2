@@ -31,6 +31,16 @@ Optional pictures (BMP; without them the car's own are shown):
     portrait_2.bmp   the same once the car is chosen (the game shows a second portrait)
     carinfo.bmp      the CAR INFO screen (the car's ratings and story): 640 x 480
     plate.bmp        the car's picture in the match line-up and the lobby: 128 x 64, or larger in the same shape
+    cockpit.bmp, wheel.bmp   (optional) the first person camera's cockpit (Select + Up): the whole view, 320 x 240,
+                     and the steering wheel with the hands, at most 320 x 260, both see-through where they are pure
+                     magenta (255, 0, 255). The wheel turns about its picture's middle; wheel_at = x, y in [skin]
+                     says where that is in the cockpit (160, 230 unless set).
+
+Optional, its own ending (without one, its car's plays):
+    ending.mpg       a video; ending.bmp, a picture; ending.txt, the text over it. The character guide's "The ending"
+                     and "The video" say how to make them (../../characters/_TEMPLATE/GUIDE.txt)
+It plays when the skin wins a Versus Tournament. The regular tournament always plays the car's own ending, and a mod
+tournament plays its own.
 
 Both car.dmd and car.tms are needed. A skin that only recolors the car still ships the car's own car.dmd beside its
 new car.tms.
@@ -56,6 +66,12 @@ entries of the car's body texture, the first picture in its TMS, shifted to the 
 tires, weapons and driver keep theirs. List your car's paint entries in mod.ini, under [skin]:
 
     team_paint = 16-47, 80, 82-95     ; palette entries 0..255 of car.tms's first picture
+    team_strength = 35                ; optional: the least color the paint takes, 0 to 100 (more for gray or white)
+    team_brightness = 100             ; optional: the paint's brightness, 10 to 400 percent
+    team_lift = 0                     ; optional: brightness added, 0 to 80 percent (so black paint can show a color)
+
+If other pictures in car.tms have paint too (the wheels, for example), list theirs with the picture's place in the
+file: team_paint_2 for the second picture, up to team_paint_8.
 
 Keep the paint in palette entries of its own (not shared with the glass or the tires), so only the paint turns.
 Without team_paint the car keeps its own colors in team games.
@@ -66,6 +82,20 @@ The driver's scream
 A skin has its car's death scream unless mod.ini says otherwise, under [skin]:
 
     scream = male      ; or female
+
+
+Sounds
+------
+A skin may have its own special weapon's sound and death scream, in its folder (each optional: without it, its car's):
+
+    WAV, PCM, 8 or 16 bits, mono or stereo (mixed to mono), 8000 to 48000 Hz
+    special.wav     at most 6 seconds (in car select too). It plays once, start to end, each time the special
+                    fires, never looped (Thumper's flame burns 2.5 seconds: make it that long to cover the flame).
+    scream.wav      at most 4 seconds, played once as the car is destroyed, in place of scream = male / female.
+
+Up to three of each: special_2.wav and special_3.wav, scream_2.wav and scream_3.wav. Each time, one of them plays,
+picked at random (each player's game picks on its own, so two players may hear different ones). A skin keeps its
+car's engine sound.
 
 
 A new model

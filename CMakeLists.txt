@@ -167,6 +167,8 @@ add_executable(tm2pc
     src/vplus/precise.c
     src/vplus/hud_layout.c
     src/vplus/hud_styles.c
+    src/vplus/cockpit.c
+    src/vplus/arena_people.c
     src/vplus/rumble.c
     src/vplus/world_marks.c
     src/vplus/hill_spots.c
@@ -179,10 +181,12 @@ add_executable(tm2pc
     src/vplus/mod_cars.c
     src/vplus/skin_original.c
     src/vplus/super_weapons.c
+    src/vplus/mod_specials.c
     src/vplus/mod_sounds.c
     src/vplus/dt_flames.c
     src/music/music.c
     src/music/decoders.c
+    src/music/encode.c
     src/settings.c
     src/profile/profile.c
     src/profile/profile_hooks.c
@@ -217,11 +221,22 @@ add_executable(tm2pc
     src/assets/discfs.c
     src/assets/tim.c
     src/mods/mods.c
+    src/mods/voice.c
     src/mods/mod_files.c
     src/mods/mod_wav.c
     src/mods/mod_video.c
     src/mods/set_pieces.c
+    src/mods/movers.c
+    src/mods/sound_loops.c
     src/mods/jump_pads.c
+    src/mods/teleporters.c
+    src/mods/crane.c
+    src/mods/transports.c
+    src/mods/ice.c
+    src/mods/spinners.c
+    src/mods/map_weapons.c
+    src/mods/conveyors.c
+    src/mods/anims.c
     src/mods/mod_arena.c
     third_party/miniz/miniz.c
     ${GEN_SOURCES})
@@ -239,7 +254,7 @@ if(WIN32)
     target_link_libraries(tm2pc PRIVATE ws2_32 winhttp) # net/net_udp.c; runtime/update.c
 endif()
 # The version (runtime/update.c compares it with the newest release's tag); the updater's zips (miniz, MIT, 3.0.2)
-set(TM2PC_VERSION "v1.1.31")
+set(TM2PC_VERSION "v1.1.32")
 target_compile_definitions(tm2pc PRIVATE TM2PC_VERSION="${TM2PC_VERSION}")
 target_include_directories(tm2pc PRIVATE third_party/miniz)
 set_source_files_properties(third_party/miniz/miniz.c PROPERTIES COMPILE_OPTIONS "-w")

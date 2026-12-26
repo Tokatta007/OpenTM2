@@ -9,6 +9,7 @@
  * started it (TM2 also loops itself from the positions it is reported).
  * A track can be replaced by a music file (music.c): it is decoded whole
  * and loops, and the reported position stays inside the disc track. */
+#include "settings.h"
 #include <stdlib.h>
 #include <string.h>
 #include "runtime.h"
@@ -53,9 +54,15 @@ static int fade_in;
 #define FADE_OUT_FRAMES 4410 /* 0.1 s */
 static int fade_out;
 
+/* A mod arena's intro (intro.<ext>, mods/mod_arena.c): played once as its match starts, the music waiting behind it at its
+ * start (music_pull not called), then the music. Its own volume (Options > Sound, Arena intro volume), not the music's. */
+static short *intro_pcm;
+static size_t intro_frames, intro_pos;
+static volatile int intro_on;
+static volatile int intro_bio; /* (a character's bio on CAR INFO, the same way: the music's volume, heard in the menus too) */
 static void restart_output(void)
 {
-    Psyz_SpuCdFlush();
+    if (!intro_on) Psyz_SpuCdFlush(); /* (the intro's sound already sent: kept) */
     fade_in = FADE_IN_FRAMES;
 }
 
@@ -173,9 +180,12 @@ static void play_vblank(void)
     free(j);
 }
 
+static int game_off; /* the game's own starts left out: its loop of the last battle's track, under an ending (ui/options.c) */
+void cd_audio_game_off(int on) { game_off = on; }
 /* Game thread. */
 void cd_audio_play(uint32_t lba)
 {
+    if (game_off) return;
     if (getenv("TM2PC_NO_CDDA")) /* debugging: sound effects only */
         return;
     int t = track_of(lba);
@@ -283,6 +293,7 @@ int cd_audio_stop(void)
     int was = cda.playing || (pend.active && !pend.stopped);
     cda.playing = 0;
     fade_out = 0;
+    intro_on = 0; /* (an arena's intro: over with its match's music) */
     Psyz_AudioUnlock();
     pend.stopped = 1;
     return was;
@@ -390,6 +401,7 @@ void cd_audio_stop_music(void)
     pend.stopped = 1;
     Psyz_AudioLock();
     cda.playing = 0;
+    intro_on = 0;
     Psyz_AudioUnlock();
 }
 
@@ -479,6 +491,13 @@ void audio_set_volumes(int music, int effects)
 static uint32_t voice_reg(int v) { return v < 24 ? 0x1F801C00u + 16u * (uint32_t)v : 0x1F802C00u + 16u * (uint32_t)(v - 24); }
 static int voice_scale[ALL_VOICES];
 void audio_voice_scale(int voice, int percent) { if (voice >= 0 && voice < ALL_VOICES) voice_scale[voice] = percent; }
+/* (a level below 0: the volume, -it, the voice plays at whatever its own register says; at percent of it) */
+static int level_scale(int v, int s)
+{
+    if (s >= 0) return s;
+    int vol = (int)(rc_io_read(&M.cpu, voice_reg(v), 2) & 0xFFFF);
+    return vol <= 0 || vol > 0x3FFF ? 1 : -s * 100 / vol > 400 ? 400 : -s * 100 / vol < 1 ? 1 : -s * 100 / vol;
+}
 void audio_voice_scale_clear(void) { for (int v = 0; v < ALL_VOICES; v++) voice_scale[v] = 0; }
 void audio_volumes_vblank(void)
 {
@@ -512,7 +531,7 @@ void audio_volumes_vblank(void)
         uint32_t start = rc_io_read(&M.cpu, voice_reg(v) + 6, 2) & 0xFFFF;
         int gain = gain_of(start == MENU_MUSIC_SAMPLE ? music_volume : effects_volume);
         if (start != MENU_MUSIC_SAMPLE) gain = gain * EFFECTS_TRIM / 1000; /* (the effects 1.5 dB under the music: the user's, both full) */
-        int scale = ext_test && v >= 24 ? voice_scale[v - 24] : voice_scale[v];
+        int scale = ext_test && v >= 24 ? voice_scale[v - 24] : level_scale(v, voice_scale[v]);
         if (scale && start != MENU_MUSIC_SAMPLE) gain = gain * scale / 100;
         if (!known || set[v] != gain) {
             Psyz_SpuSetVoiceGain(v, gain);
@@ -548,7 +567,17 @@ void audio_volumes_vblank(void)
 static size_t music_pull(short *out, size_t frames);
 
 /* Audio thread (called with the audio lock held). */
+static size_t cd_pull(short *out, size_t frames);
 size_t Psyz_CdPullSamples(short *out, size_t frames)
+{
+    static FILE *dump; /* tests: TM2PC_CD_DUMP=<file>, the music's layer (CD, music files, intros, videos) as raw 44.1 kHz stereo */
+    static int dump_on = -1;
+    if (dump_on < 0) dump_on = getenv("TM2PC_CD_DUMP") && (dump = fopen(getenv("TM2PC_CD_DUMP"), "wb")) != NULL;
+    size_t n = cd_pull(out, frames);
+    if (dump_on) fwrite(out, 4, n, dump), fflush(dump);
+    return n;
+}
+static size_t cd_pull(short *out, size_t frames)
 {
     if (xa.active) {
         size_t got = xa_pull(out, frames);
@@ -563,6 +592,19 @@ size_t Psyz_CdPullSamples(short *out, size_t frames)
     if (paused) { /* silence, the music's place kept */
         memset(out, 0, frames * 4);
         return frames;
+    }
+    if (intro_on) {
+        size_t n = 0;
+        if (!held || intro_bio) {
+            int gain = gain_of(intro_bio ? music_volume : settings_game.intro_volume);
+            for (; n < frames && intro_pos < intro_frames; n++, intro_pos++) {
+                out[n * 2] = (short)((intro_pcm[intro_pos * 2] * gain) >> 15);
+                out[n * 2 + 1] = (short)((intro_pcm[intro_pos * 2 + 1] * gain) >> 15);
+            }
+        }
+        if (intro_pos >= intro_frames) intro_on = 0; /* (its end: the music from its start, fading in) */
+        if (n) return n;
+        if (held || intro_bio) { memset(out, 0, frames * 4); return frames; } /* (a bio's end: quiet, nothing after it) */
     }
     size_t n = music_pull(out, frames);
     if (held) {
@@ -717,3 +759,102 @@ void cd_audio_skip_vblank(void)
     free(old);
     SDL_SetAtomicInt(&skip_state, 0);
 }
+
+/* ---- a mod arena's intro ----
+ * cd_audio_intro_load at the arena's load (decoded on a thread, as a song); cd_audio_intro_start as its match's music
+ * starts; cd_audio_intro_stop when the match ends. Game thread. */
+static SDL_AtomicInt intro_gen, intro_state; /* (state: 0 none, 1 decoding, 2 ready) */
+static short *intro_ready;
+static size_t intro_ready_frames;
+typedef struct { int gen, bio, delay_ms; uint64_t asked; char path[700]; } IntroJob;
+static void intro_begin(short *pcm, size_t frames, int bio);
+static int SDLCALL intro_thread(void *data)
+{
+    IntroJob *j = data;
+    size_t frames = 0;
+    if (load_mutex) SDL_LockMutex(load_mutex);
+    short *pcm = SDL_GetAtomicInt(&intro_gen) == j->gen ? music_load_file(j->path, &frames) : NULL;
+    if (load_mutex) SDL_UnlockMutex(load_mutex);
+    SDL_LockMutex(job_mutex);
+    if (SDL_GetAtomicInt(&intro_gen) == j->gen && j->bio) { /* (a bio: playing as soon as it is decoded, after its quiet) */
+        uint64_t took = SDL_GetTicks() - j->asked;
+        size_t quiet = pcm && (uint64_t)j->delay_ms > took ? (size_t)(((uint64_t)j->delay_ms - took) * 44100 / 1000) : 0;
+        short *padded = quiet ? calloc((frames + quiet) * 2, sizeof *padded) : NULL; /* (the quiet left: silence before it) */
+        if (padded) {
+            memcpy(padded + quiet * 2, pcm, frames * 2 * sizeof *pcm);
+            free(pcm);
+            pcm = padded, frames += quiet;
+        }
+        if (pcm) intro_begin(pcm, frames, 1), pcm = NULL;
+        SDL_SetAtomicInt(&intro_state, 0);
+    } else if (SDL_GetAtomicInt(&intro_gen) == j->gen) {
+        free(intro_ready);
+        intro_ready = pcm, intro_ready_frames = frames, pcm = NULL;
+        SDL_SetAtomicInt(&intro_state, intro_ready ? 2 : 0);
+    }
+    SDL_UnlockMutex(job_mutex);
+    free(pcm);
+    free(j);
+    return 0;
+}
+static void intro_job(const char *path, int bio, int delay_ms);
+void cd_audio_intro_load(const char *path) { intro_job(path, 0, 0); }
+/* a character's bio on CAR INFO (ui/options.c): decoded on a thread and played once at the music's volume as soon as
+ * it is (the menus' song stopped first, by the caller); cd_audio_intro_stop as CAR INFO is put away */
+void cd_audio_bio_play(const char *path, int delay_ms) { intro_job(path, 1, delay_ms); } /* (delay_ms of quiet first, from now) */
+static void intro_job(const char *path, int bio, int delay_ms)
+{
+    make_mutexes();
+    int gen = SDL_AddAtomicInt(&intro_gen, 1) + 1;
+    SDL_LockMutex(job_mutex);
+    free(intro_ready);
+    intro_ready = NULL;
+    SDL_SetAtomicInt(&intro_state, 0);
+    SDL_UnlockMutex(job_mutex);
+    if (!path || !path[0]) return;
+    IntroJob *j = calloc(1, sizeof *j);
+    if (!j) return;
+    j->gen = gen;
+    j->bio = bio;
+    j->delay_ms = delay_ms, j->asked = SDL_GetTicks();
+    snprintf(j->path, sizeof j->path, "%s", path);
+    SDL_SetAtomicInt(&intro_state, 1);
+    SDL_Thread *th = SDL_CreateThread(intro_thread, "arena intro", j);
+    if (th) SDL_DetachThread(th);
+    else intro_thread(j);
+}
+int cd_audio_intro_start(void)
+{
+    if (!job_mutex) return 0;
+    for (int i = 0; i < 300 && SDL_GetAtomicInt(&intro_state) == 1; i++) SDL_Delay(5); /* (still decoding: at most 1.5 s) */
+    SDL_LockMutex(job_mutex);
+    short *pcm = intro_ready;
+    size_t frames = intro_ready_frames;
+    intro_ready = NULL;
+    SDL_SetAtomicInt(&intro_state, 0);
+    SDL_UnlockMutex(job_mutex);
+    if (!pcm) return 0;
+    intro_begin(pcm, frames, 0);
+    return 1;
+}
+static void intro_begin(short *pcm, size_t frames, int bio)
+{
+    Psyz_AudioLock();
+    short *old = intro_pcm;
+    intro_pcm = pcm, intro_frames = frames, intro_pos = 0;
+    intro_on = 1;
+    intro_bio = bio;
+    Psyz_SpuCdFlush(); /* (the music's read ahead: dropped, it waits) */
+    Psyz_AudioUnlock();
+    free(old);
+    fprintf(stderr, "music: %s (%.1f s, vblank %llu)\n", bio ? "the car's bio" : "the arena's intro", frames / 44100.0, (unsigned long long)M.vblanks);
+}
+void cd_audio_intro_stop(void)
+{
+    SDL_AddAtomicInt(&intro_gen, 1); /* (one still decoding: dropped) */
+    Psyz_AudioLock();
+    intro_on = 0;
+    intro_bio = 0;
+    Psyz_AudioUnlock();
+}
+int cd_audio_intro_playing(void) { return intro_on; }

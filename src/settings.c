@@ -145,6 +145,8 @@ static void video_key(const char *key, const char *val)
         settings_video.frame_rate = !strcmp(val, "original") ? 0 : !strcmp(val, "uncapped") ? 2 : 1;
     } else if (!strcmp(key, "wobble")) {
         settings_video.wobble = !strcmp(val, "ps1") ? 0 : !strcmp(val, "smooth") ? 1 : 2;
+    } else if (!strcmp(key, "texture_filter")) {
+        settings_video.smooth_textures = !strcmp(val, "smooth");
     } else if (!strcmp(key, "hidden_surfaces")) {
         settings_video.depth = strcmp(val, "ps1") != 0;
     } else if (!strcmp(key, "renderer")) {
@@ -205,6 +207,10 @@ static void video_key(const char *key, const char *val)
         settings_video.hud_reticle = !strcmp(val, "on");
     } else if (!strcmp(key, "hud_mirror_height")) {
         settings_video.hud_mirror_height = !strcmp(val, "car");
+    } else if (!strcmp(key, "hud_cockpit")) {
+        settings_video.hud_cockpit = !strcmp(val, "always") ? 1 : !strcmp(val, "off") ? 2 : 0;
+    } else if (!strcmp(key, "hud_bullet_holes")) {
+        settings_video.hud_bullet_holes = !strcmp(val, "first_person") ? 1 : !strcmp(val, "all") ? 2 : !strcmp(val, "off") ? 3 : 0;
     } else if (!strcmp(key, "hud_camera")) {
         int n = atoi(val);
         settings_video.hud_camera = n >= 1 && n <= 4 ? n - 1 : 0;
@@ -214,7 +220,7 @@ static void video_key(const char *key, const char *val)
 /* ---- each player's HUD (settings.h) ---- */
 #define HUD_FIELDS(X) X(no_radar) X(full_weapons) X(no_target) X(no_messages) X(no_turbo) X(no_speed) X(no_lives) \
     X(style) X(buttons) X(mirror) X(low_top) X(layout) X(size) X(no_energy) X(turbo_bar) \
-    X(markers) X(no_marker_health) X(marker_names) X(reticle) X(mirror_height) X(no_team_score) X(team_smile) X(camera)
+    X(markers) X(no_marker_health) X(marker_names) X(reticle) X(mirror_height) X(no_team_score) X(team_smile) X(camera) X(cockpit) X(bullet_holes)
 HudSettings hud_players[4];
 static HudSettings hud_defaults;
 static void hud_from_video(HudSettings *h)
@@ -229,7 +235,13 @@ static void hud_to_video(const HudSettings *h)
     HUD_FIELDS(TO)
 #undef TO
 }
-void hud_select(int p) { hud_to_video(p >= 0 && p < 4 ? &hud_players[p] : &hud_defaults); }
+void hud_select(int p)
+{
+    hud_to_video(p >= 0 && p < 4 ? &hud_players[p] : &hud_defaults);
+    static int cock = -2; /* tests: TM2PC_TEST_COCKPIT_HUD=0/1/2, every player's */
+    if (cock == -2) cock = getenv("TM2PC_TEST_COCKPIT_HUD") ? atoi(getenv("TM2PC_TEST_COCKPIT_HUD")) : -1;
+    if (cock >= 0) settings_video.hud_cockpit = cock;
+}
 void hud_store(int p) { hud_from_video(p >= 0 && p < 4 ? &hud_players[p] : &hud_defaults); }
 const HudSettings *hud_of(int p) { return p >= 0 && p < 4 ? &hud_players[p] : &hud_defaults; }
 void hud_reset_player(int p) { if (p >= 0 && p < 4) hud_players[p] = hud_defaults; }
@@ -280,6 +292,8 @@ static void video_write(FILE *f)
     static const char *const wobble[] = {"ps1", "smooth", "none"};
     fprintf(f, "; wobble: ps1 (whole pixels, affine textures), smooth (subpixel vertices) or none (also perspective textures).\n");
     fprintf(f, "wobble = %s\n", wobble[settings_video.wobble % 3]);
+    fprintf(f, "; texture_filter: sharp (the PlayStation's texels) or smooth (the 3D's textures blended between texels).\n");
+    fprintf(f, "texture_filter = %s\n", settings_video.smooth_textures ? "smooth" : "sharp");
     fprintf(f, "; hidden_surfaces: depth (what is in front hides what is behind it; needs wobble none) or ps1 (drawn back to\n"
                ";   front as the PlayStation: walls and ground sometimes show what is behind them).\n");
     fprintf(f, "hidden_surfaces = %s\n", settings_video.depth ? "depth" : "ps1");
@@ -323,6 +337,10 @@ static void hud_lines(FILE *f)
     static const char *const style[3] = {"tm2", "black", "2012"};
     fprintf(f, "; hud_style: tm2 (the game's), black (Twisted Metal: Black's) or 2012 (Twisted Metal 2012's)\n");
     fprintf(f, "hud_style = %s\n", style[settings_video.hud_style % 3]);
+    static const char *const cock[3] = {"cockpit", "always", "off"}, *const holes[4] = {"cockpit", "first_person", "all", "off"};
+    fprintf(f, "; hud_cockpit: the HUD in a car's cockpit's screens: cockpit (while you see one), always (the same parts in boxes\n"
+               "; in the other cameras) or off. hud_bullet_holes: cockpit, first_person, all (every camera) or off\n");
+    fprintf(f, "hud_cockpit = %s\nhud_bullet_holes = %s\n", cock[settings_video.hud_cockpit % 3], holes[settings_video.hud_bullet_holes & 3]);
     fprintf(f, "hud_target = %s\n", settings_video.hud_no_target ? "off" : "on");
     fprintf(f, "hud_messages = %s\n", settings_video.hud_no_messages ? "off" : "on");
     fprintf(f, "hud_message_text = %s\n", settings_video.hud_msg_classic ? "classic" : "centered");
@@ -356,7 +374,7 @@ static void hud_lines(FILE *f)
 
 /* ---- [gameplay], [controls], [audio]: the game's own options ---- */
 
-GameSettings settings_game = {1, 1, {0, 0}, 100, 100, 1, 1, 0, 100, 6, "", 1, 100};
+GameSettings settings_game = {1, 1, {0, 0}, 100, 100, 1, 1, 0, 100, 6, "", 1, 100, 1, 100};
 
 static const char *const difficulty_names[] = {"easy", "medium", "hard"};
 static const char *const keypad_names[] = {"standard", "run_n_gun", "control_freak", "deadly_force"};
@@ -453,6 +471,8 @@ static void audio_key(const char *key, const char *val)
     if (!strcmp(key, "music")) settings_game.music = percent(val, settings_game.music);
     if (!strcmp(key, "effects")) settings_game.effects = percent(val, settings_game.effects);
     if (!strcmp(key, "videos")) settings_game.videos = percent(val, settings_game.videos);
+    if (!strcmp(key, "arena_intros")) settings_game.intros = !strcmp(val, "off") ? 0 : !strcmp(val, "every_match") ? 2 : 1;
+    if (!strcmp(key, "arena_intro_volume")) settings_game.intro_volume = percent(val, settings_game.intro_volume);
     if (!strcmp(key, "menu_sounds")) settings_game.menu_sounds = strcmp(val, "off") != 0;
     if (!strcmp(key, "level_songs")) settings_game.level_songs = strcmp(val, "off") != 0;
     if (!strcmp(key, "voice_mode")) settings_game.voice_mode = !strcmp(val, "open_mic");
@@ -478,6 +498,9 @@ static void audio_write(FILE *f)
     fprintf(f, "menu_sounds = %s\n", settings_game.menu_sounds ? "on" : "off");
     fprintf(f, "; level_songs: your music files brought to about the loudness of the game's own music, on or off\n");
     fprintf(f, "level_songs = %s\n", settings_game.level_songs ? "on" : "off");
+    fprintf(f, "; arena_intros: a mod arena's intro as its match starts: off, tournament, or every_match; arena_intro_volume 0 to 100\n");
+    fprintf(f, "arena_intros = %s\narena_intro_volume = %d\n", settings_game.intros == 0 ? "off" : settings_game.intros == 2 ? "every_match" : "tournament",
+            settings_game.intro_volume);
     fprintf(f, "; online voice chat: voice_mode push_to_talk (its key and button in [controls]) or open_mic; voice_volume\n"
                "; 0 to 200 (the others' voices; 100 as they come); mic_gate 1 to 10 (open mic: how loud a voice must be to send;\n"
                "; 1 the quietest); microphone: default or its name; mic_auto_level: on (your voice sent at an even loudness) or off\n");

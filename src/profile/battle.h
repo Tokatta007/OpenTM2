@@ -72,7 +72,15 @@ typedef struct {
     int turbo_random;                  /* a turned-off pickup may come up as turbo too (Boxes's 2026-11-30) */
     int super_weapons, super_rarity;   /* the super weapons' pickups (vplus/super_weapons.c): on; the chance, %, that a weapon's
                                         * spot comes up as one (0: only random weapon spots) */
+    int infinite_energy, infinite_turbo; /* the players' energy and turbo stay full (the user's 2026-12-16: apart from
+                                        * `infinite`, the weapons, which had filled all three) */
+    int jugg_weapon_every;             /* Juggernaut without infinite ammo: a random weapon (the game type's on, its ammo per
+                                        * pickup) added to the Juggernaut's bay every N seconds (0 off; the user's 2026-12-25) */
+    int koth_contested;                /* King of the Hill: KOTH_SHARED (alone 2 a second, contested 1 each side; the user's
+                                        * 2026-12-25) or KOTH_ALONE (the hill scores only held alone, 1 a second) */
+    int koth_per_player;               /* King of the Hill with teams: each car on the hill scores (else its team, once) */
 } GameType;
+enum { KOTH_SHARED, KOTH_ALONE, KOTH_CONTESTED_COUNT };
 enum { MINES_AFTER_DEATH, MINES_AFTER_LAID, MINES_NEVER, MINES_COUNT }; /* removed 15 s after its owner's car is destroyed (the
                                                             * default), 15 s after it was laid, or never (the user's
                                                             * 2026-11-27: back as a choice) */
@@ -103,7 +111,7 @@ typedef struct {
     int opponent[BATTLE_OPPONENT_SLOTS];/* -1 random, else the car */
     int difficulty;                    /* 0..2 */
     int lives, kills, time_limit;      /* kills: 0 off; minutes: 0 off */
-    int points;                        /* King of the Hill's and Hunted's points to win (a point a second): 0 off */
+    int points;                        /* Hunted's points to win (a point a second): 0 off (King of the Hill's: hill_points) */
     int teams;                         /* 0 off, else 2..4 (Last Car Standing) */
     int team[BATTLE_OPPONENT_SLOTS];    /* each opponent's team (0 red, 1 blue, 2 green, 3 gold) */
     int player_team[16];               /* the players' teams, by human (the profile keeps the 4 of this PC's players) */
@@ -118,10 +126,13 @@ typedef struct {
     /* the match's own, never online (on the Arena hazards page since the user's 2026-12-18; were Vanilla Plus's Optional
      * Settings): a car on fire can burn to death (Twisted Metal 3 and 4), walls do no damage */
     int fire_kills, no_wall_damage;
+    /* King of the Hill's own points to win (the user's 2026-12-25: with the shared hill, 2 a second held alone), 0 off;
+     * last, so a replay from before it reads (vplus/replay.c) */
+    int hill_points;
 } MatchSetup;
 enum { BATTLE_TEAM_COLORS = 4 };
 extern const char *const battle_team_names[BATTLE_TEAM_COLORS]; /* "RED", "BLUE", "GREEN", "YELLOW" */
-int battle_goal(const MatchSetup *m, int mode); /* what wins: the kills, or King of the Hill's and Hunted's points (0 off) */
+int battle_goal(const MatchSetup *m, int mode); /* what wins: the kills, or King of the Hill's or Hunted's points (0 off) */
 int battle_match_teams(void); /* the match's teams (0 off; only Last Car Standing and Deathmatch have them) */
 
 extern const char *const battle_mode_names[MODE_COUNT];
@@ -198,6 +209,13 @@ void battle_tour_versus(int on);                   /* battle_tour() the profile'
                                                     * Custom Tournament (the user's 2026-11-20: each its own, Versus from the
                                                     * original 8 levels) */
 CustomTour *battle_versus_tour(void);              /* the profile's Versus Tournament setup */
+/* a stage's Boss intro (a voice pack's line, mods/voice.c; the level editor's request, 2026-12-23): "" Auto (a line about
+ * its boss), "off", or a line's key. Kept beside the setup, not in it (CustomTour goes online as it is): battle_tour()'s,
+ * "" for a server's (each player's own sound) */
+const char *battle_tour_boss_intro(int stage);
+void battle_tour_set_boss_intro(int stage, const char *v);
+const char *battle_tour_boss_mod(int stage, int b);                 /* a boss that is a mod character: its id ("" none) */
+void battle_tour_set_boss_mod(int stage, int b, const char *id);
 const GameType *battle_match_type(void);           /* its game type (Twisted Metal when gone), the match's own rules over it */
 void battle_match_rules_take(const GameType *t, int all); /* the match's rules from t (all 0: only those t has changed) */
 

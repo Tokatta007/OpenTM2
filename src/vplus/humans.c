@@ -312,6 +312,13 @@ static uint16_t code_bit(int i) /* the Standard button of the code's direction i
 }
 static void code_push(int L, int nib)
 {
+    /* Button Code Attacks off (Controls, with Easy Energy Attacks; Lt.Gonflette's 2026-12-22): no press reaches the code,
+     * except with both L1 and R1 or both L2 and R2 held (the original's cheat codes, as runtime/input.c lets through) */
+    int bind_energy_codes(int player); /* controls/bindings.c */
+    if (!bind_energy_codes(L)) {
+        uint16_t raw = (uint16_t)~local_pad(L);
+        if ((raw & 0x0C00) != 0x0C00 && (raw & 0x0300) != 0x0300) return;
+    }
     if (cq_n[L] == 8) { memmove(cq[L], cq[L] + 1, 7); memmove(cq_at[L], cq_at[L] + 1, 7 * sizeof cq_at[L][0]); cq_n[L]--; }
     cq[L][cq_n[L]] = (uint8_t)nib;
     cq_at[L][cq_n[L]++] = M.vblanks;

@@ -36,7 +36,7 @@ void battle_type_defaults(GameType *t, int mode)
     t->specials = 1;
     t->special_recharge = SPECIAL_NORMAL;
     t->special_ammo = 1;
-    t->super_rarity = 10;
+    t->super_rarity = 0; /* (the user's 2026-12-25: 0%, raised by hand) */
     t->hazards = ALL_HAZARDS;
     t->destructibles = ALL_DEST;
     t->spawn_shield = 2;
@@ -117,6 +117,9 @@ int battle_type_playable(const GameType *t)
     a.hazards = b.hazards;             /* made: decomp request 38 (ARENA_SWITCHES.md; the hybrid's portArenaOptions) */
     a.destructibles = b.destructibles;
     a.jugg_invisible = b.jugg_invisible;
+    a.jugg_weapon_every = b.jugg_weapon_every;
+    a.koth_contested = b.koth_contested;
+    a.koth_per_player = b.koth_per_player;
     a.sudden_death = b.sudden_death;   /* made: sudden death (the user's 2026-11-25) */
     a.sudden_death_end = b.sudden_death_end;
     a.sudden_death_start = b.sudden_death_start;
@@ -125,6 +128,8 @@ int battle_type_playable(const GameType *t)
     a.turbo_random = b.turbo_random;
     a.super_weapons = b.super_weapons;
     a.super_rarity = b.super_rarity;
+    a.infinite_energy = b.infinite_energy;
+    a.infinite_turbo = b.infinite_turbo;
     a.koth_move = b.koth_move;
     a.respawn = b.respawn; /* made: every mode (Last Car Standing's: with lives) */
     if (a.mode != MODE_LAST_CAR) a.mode = b.mode; /* the modes with respawns: made */
@@ -283,7 +288,8 @@ static void match_defaults(MatchSetup *m)
     m->difficulty = 1;
     m->lives = 1;
     m->kills = 10; /* Deathmatch */
-    m->points = 100; /* King of the Hill, Hunted: a point a second */
+    m->points = 100; /* Hunted: a point a second */
+    m->hill_points = 200; /* King of the Hill (held alone: 2 a second) */
     for (int i = 0; i < BATTLE_OPPONENT_SLOTS; i++) m->team[i] = 1; /* the player red, the others blue */
     m->no_friendly_fire = 1; /* teams: teammates' weapons (specials' blasts too) do not hurt (the setting: on) */
 }
@@ -292,7 +298,7 @@ const char *const battle_team_names[BATTLE_TEAM_COLORS] = {"RED", "BLUE", "GREEN
 
 int battle_goal(const MatchSetup *m, int mode)
 {
-    return mode == MODE_KING_OF_THE_HILL || mode == MODE_ODDBALL ? m->points : m->kills;
+    return mode == MODE_KING_OF_THE_HILL ? m->hill_points : mode == MODE_ODDBALL ? m->points : m->kills;
 }
 int battle_match_teams(void)
 {
@@ -332,6 +338,33 @@ CustomTour *battle_versus_tour(void)
 {
     battle_match();
     return &vtour;
+}
+static char boss_intro[2][TOUR_STAGES_MAX][48]; /* (the Custom Tournament's, the Versus Tournament's) */
+const char *battle_tour_boss_intro(int stage)
+{
+    battle_match();
+    return tour_override || stage < 0 || stage >= TOUR_STAGES_MAX ? "" : boss_intro[!!tour_versus][stage];
+}
+void battle_tour_set_boss_intro(int stage, const char *v)
+{
+    battle_match();
+    if (!tour_override && stage >= 0 && stage < TOUR_STAGES_MAX)
+        snprintf(boss_intro[!!tour_versus][stage], sizeof boss_intro[0][0], "%s", v ? v : "");
+}
+/* a stage's bosses that are mod characters: their ids (the boss's car number is the mod's in this session only: kept by
+ * id, its number found again as the tournament starts; "" a game car) */
+static char boss_mod[2][TOUR_STAGES_MAX][TOUR_BOSSES_MAX][48];
+const char *battle_tour_boss_mod(int stage, int b)
+{
+    battle_match();
+    return tour_override || stage < 0 || stage >= TOUR_STAGES_MAX || b < 0 || b >= TOUR_BOSSES_MAX ? ""
+                                                                     : boss_mod[!!tour_versus][stage][b];
+}
+void battle_tour_set_boss_mod(int stage, int b, const char *id)
+{
+    battle_match();
+    if (!tour_override && stage >= 0 && stage < TOUR_STAGES_MAX && b >= 0 && b < TOUR_BOSSES_MAX)
+        snprintf(boss_mod[!!tour_versus][stage][b], sizeof boss_mod[0][0][0], "%s", id ? id : "");
 }
 CustomTour *battle_tour(void)
 {
@@ -396,6 +429,8 @@ void battle_clear(void)
     match_defaults(&match);
     tour_defaults(&tour);
     tour_defaults(&vtour);
+    memset(boss_intro, 0, sizeof boss_intro);
+    memset(boss_mod, 0, sizeof boss_mod);
     memset(user, 0, sizeof user);
     user_count = 0;
     types_gen++;
@@ -462,6 +497,11 @@ static void type_key(GameType *t, const char *key, const char *val)
         {"turbo_random", offsetof(GameType, turbo_random), 0, 1},
         {"super_weapons", offsetof(GameType, super_weapons), 0, SUPER_WEAPONS_READY},
         {"super_rarity", offsetof(GameType, super_rarity), 0, 100},
+        {"infinite_energy", offsetof(GameType, infinite_energy), 0, 1},
+        {"infinite_turbo", offsetof(GameType, infinite_turbo), 0, 1},
+        {"jugg_weapon_every", offsetof(GameType, jugg_weapon_every), 0, 999},
+        {"koth_contested", offsetof(GameType, koth_contested), 0, KOTH_CONTESTED_COUNT - 1},
+        {"koth_per_player", offsetof(GameType, koth_per_player), 0, 1},
     };
     static const struct { const char *key; size_t at; unsigned all; } masks[] = {
         {"drivers", offsetof(GameType, drivers), ALL_DRIVERS},
@@ -513,6 +553,18 @@ void battle_key(const char *section, const char *key, const char *val)
             int n = atoi(val);
             T->versus_lives = n < 0 ? 0 : n > TOUR_VERSUS_LIVES_MAX ? TOUR_VERSUS_LIVES_MAX : n;
         }
+        else if (!strncmp(key, "stage", 5) && atoi(key + 5) >= 1 && atoi(key + 5) <= TOUR_STAGES_MAX && strstr(key, "_boss_intro"))
+            snprintf(boss_intro[section[0] == 'v'][atoi(key + 5) - 1], sizeof boss_intro[0][0], "%s", val);
+        else if (!strncmp(key, "stage", 5) && atoi(key + 5) >= 1 && atoi(key + 5) <= TOUR_STAGES_MAX && strstr(key, "_boss_mods")) {
+            const char *q = val; /* (id, id: "" for a game car) */
+            for (int b = 0; b < TOUR_BOSSES_MAX && q; b++) {
+                size_t n = strcspn(q, ",");
+                while (n && q[n - 1] == ' ') n--;
+                snprintf(boss_mod[section[0] == 'v'][atoi(key + 5) - 1][b], sizeof boss_mod[0][0][0], "%.*s", (int)n, q);
+                q = strchr(q, ',');
+                if (q) for (q++; *q == ' '; q++) {}
+            }
+        }
         else if (!strncmp(key, "stage", 5) && atoi(key + 5) >= 1 && atoi(key + 5) <= TOUR_STAGES_MAX) {
             int v[5];
             ints(v, 5, val, 0, 14, 0);
@@ -534,6 +586,7 @@ void battle_key(const char *section, const char *key, const char *val)
         else if (!strcmp(key, "lives")) match.lives = clamp(atoi(val), 1, 10);
         else if (!strcmp(key, "kills")) match.kills = clamp(atoi(val), 0, 99);
         else if (!strcmp(key, "points")) match.points = clamp(atoi(val), 0, 1000);
+        else if (!strcmp(key, "hill_points")) match.hill_points = clamp(atoi(val), 0, 1000);
         else if (!strcmp(key, "time_limit")) match.time_limit = clamp(atoi(val), 0, 99);
         else if (!strcmp(key, "teams")) match.teams = atoi(val) >= 2 ? clamp(atoi(val), 2, BATTLE_TEAM_COLORS) : 0;
         else if (!strcmp(key, "opponent_teams")) ints(match.team, BATTLE_OPPONENT_SLOTS, val, 0, BATTLE_TEAM_COLORS - 1, 1);
@@ -587,8 +640,8 @@ void battle_write(FILE *f)
                "; (an arena with less room: fewer); cars by car-select order, -1 random)\n"
                "game_type = %s\narena = %d\nopponents = %d\n", match.game_type, match.arena, match.opponents);
     write_ints(f, "opponent_cars", match.opponent, BATTLE_OPPONENT_SLOTS);
-    fprintf(f, "difficulty = %d\nlives = %d\nkills = %d\npoints = %d\ntime_limit = %d\n", match.difficulty, match.lives, match.kills,
-            match.points, match.time_limit);
+    fprintf(f, "difficulty = %d\nlives = %d\nkills = %d\npoints = %d\nhill_points = %d\ntime_limit = %d\n", match.difficulty,
+            match.lives, match.kills, match.points, match.hill_points, match.time_limit);
     fprintf(f, "; teams: 0 off or 2..4; each opponent's and player's team: 0 red, 1 blue, 2 green, 3 gold\n"
                "teams = %d\n", match.teams);
     write_ints(f, "opponent_teams", match.team, BATTLE_OPPONENT_SLOTS);
@@ -618,6 +671,11 @@ void battle_write(FILE *f)
         for (int i = 0; i < TOUR_STAGES_MAX; i++)
             fprintf(f, "stage%d = %d, %d, %d, %d, %d\n", i + 1, T->stage[i].arena, T->stage[i].enemies, T->stage[i].bosses,
                     T->stage[i].boss[0], T->stage[i].boss[1]);
+        for (int i = 0; i < TOUR_STAGES_MAX; i++) /* (its Boss intro: a voice pack's line's key, or off; Auto not written) */
+            if (boss_intro[k][i][0]) fprintf(f, "stage%d_boss_intro = %s\n", i + 1, boss_intro[k][i]);
+        for (int i = 0; i < TOUR_STAGES_MAX; i++) /* (its bosses that are mod characters, by id) */
+            if (boss_mod[k][i][0][0] || boss_mod[k][i][1][0])
+                fprintf(f, "stage%d_boss_mods = %s, %s\n", i + 1, boss_mod[k][i][0], boss_mod[k][i][1]);
     }
     for (int i = 0; i < user_count; i++) {
         fprintf(f, "\n[game_type%d]\n", i + 1);
@@ -657,6 +715,9 @@ static void type_write(FILE *f, const GameType *t)
         fprintf(f, "mines = %d\n", t->mines);
         fprintf(f, "turbo_random = %d\n", t->turbo_random);
         fprintf(f, "super_weapons = %d\nsuper_rarity = %d\n", t->super_weapons, t->super_rarity);
+        fprintf(f, "infinite_energy = %d\ninfinite_turbo = %d\n", t->infinite_energy, t->infinite_turbo);
+        fprintf(f, "jugg_weapon_every = %d\nkoth_contested = %d\nkoth_per_player = %d\n", t->jugg_weapon_every,
+                t->koth_contested, t->koth_per_player);
     }
 }
 
@@ -680,6 +741,7 @@ static void playlist_match_key(MatchSetup *m, const char *key, const char *val)
     else if (!strcmp(key, "lives")) m->lives = clamp(atoi(val), 1, 10);
     else if (!strcmp(key, "kills")) m->kills = clamp(atoi(val), 0, 99);
     else if (!strcmp(key, "points")) m->points = clamp(atoi(val), 0, 1000);
+    else if (!strcmp(key, "hill_points")) m->hill_points = clamp(atoi(val), 0, 1000);
     else if (!strcmp(key, "time_limit")) m->time_limit = clamp(atoi(val), 0, 99);
     else if (!strcmp(key, "teams")) m->teams = atoi(val) >= 2 ? clamp(atoi(val), 2, BATTLE_TEAM_COLORS) : 0;
     else if (!strcmp(key, "opponent_teams")) ints(m->team, BATTLE_OPPONENT_SLOTS, val, 0, BATTLE_TEAM_COLORS - 1, 1);
@@ -724,8 +786,8 @@ static void playlist_write(FILE *f)
         const MatchSetup *m = &playlist.match[i];
         fprintf(f, "\n[playlist_match%d]\ngame_type = %s\narena = %d\nopponents = %d\n", i + 1, m->game_type, m->arena, m->opponents);
         write_ints(f, "opponent_cars", m->opponent, BATTLE_OPPONENT_SLOTS);
-        fprintf(f, "difficulty = %d\nlives = %d\nkills = %d\npoints = %d\ntime_limit = %d\nteams = %d\n", m->difficulty, m->lives,
-                m->kills, m->points, m->time_limit, m->teams);
+        fprintf(f, "difficulty = %d\nlives = %d\nkills = %d\npoints = %d\nhill_points = %d\ntime_limit = %d\nteams = %d\n",
+                m->difficulty, m->lives, m->kills, m->points, m->hill_points, m->time_limit, m->teams);
         write_ints(f, "opponent_teams", m->team, BATTLE_OPPONENT_SLOTS);
         write_ints(f, "player_teams", m->player_team, 16);
         fprintf(f, "friendly_fire = %s\nrules_set = %d\ndrivers = %04x\ndark_tooth = %d\nminion_random = %d\nai_targets = %d\n"

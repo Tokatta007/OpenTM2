@@ -23,3 +23,9 @@ Health pickup heart (Vanilla Plus "Heart health pickups"), drawn by Gibbers for 
 Dark Tooth's car select portraits and line-up card, by Gibbers for OpenTM2 (the green pixels: filled in with the game's
 own flames and frame, from your disc):
   dark_tooth_1.png, dark_tooth_2.png, dark_tooth_card.png
+
+Super weapons' pictures, drawn by Gibbers for OpenTM2 (each: its weapons bay icon, its TM2 list label, its pickup's
+card, and its name over the pickup):
+  super_napalm_icon.png, super_napalm_label.png, super_napalm_pickup.png, super_napalm_name.png    Homing Napalm
+  super_guns_icon.png, super_guns_label.png, super_guns_pickup.png, super_guns_name.png            Mega Guns
+  super_cone_icon.png, super_cone_label.png, super_cone_pickup.png, super_cone_name.png            Dark Cone

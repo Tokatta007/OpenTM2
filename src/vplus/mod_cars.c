@@ -23,6 +23,7 @@
 #include <ctype.h>
 #include "runtime/runtime.h"
 #include "mods/mods.h"
+#include "mods/mod_files.h"
 
 #define MOD_NAMES 0x80E60000u  /* 64 bytes a name (rollback's node list ends at 0x80E60000: net/rb_state.c) */
 #define MOD_TARGETS 0x80E62000u /* 32 bytes a target panel name (portCarProfile's) */
@@ -61,6 +62,11 @@ static const Mod *skin_of(int number) /* a car number's skin, else NULL */
 {
     int m = number - FIRST;
     return m >= 0 && m < mod_cars_count() ? mods_get(skin_mod[m]) : NULL;
+}
+int mod_car_index(int number) /* its mod in the mods list, -1 */
+{
+    int m = number - FIRST;
+    return m >= 0 && m < mod_cars_count() ? skin_mod[m] : -1;
 }
 int vp_dt_player_offered(void); /* fixes.c: Dark Tooth in car select */
 int mod_car_base(int number) /* a car number's base: itself below 0x20 (LOOK_DT2: Dark Tooth), a skin's base, else -1 */
@@ -105,6 +111,54 @@ int mod_character(int i)
         if (mod_car_is_character(k) && mod_car_on(k) && i-- == 0) return k;
     return -1;
 }
+/* One driver from several packs ([character] driver = darkside: TM1's Darkside and TM3's): one car-select entry, the
+ * first that is on in the scan's order; Select goes on to the others (mod_next_look). A character with no driver: its own */
+static const char *driver_of(int k)
+{
+    const Mod *m = mod_car_is_character(k) ? skin_of(k) : NULL;
+    return m && m->driver[0] ? m->driver : NULL;
+}
+int mod_car_lead(int number) /* the car-select entry a character is under (a skin, a game car: itself) */
+{
+    const char *d = driver_of(number);
+    if (!d) return number;
+    for (int k = FIRST; k < number; k++)
+        if (mod_car_on(k) && driver_of(k) && !strcmp(driver_of(k), d)) return k;
+    return number;
+}
+int mod_select_characters(void) /* car select's character entries: one per driver */
+{
+    int n = 0;
+    for (int k = FIRST; k < FIRST + mod_cars_count(); k++) n += mod_car_is_character(k) && mod_car_on(k) && mod_car_lead(k) == k;
+    return n;
+}
+int mod_select_character(int i)
+{
+    for (int k = FIRST; k < FIRST + mod_cars_count(); k++)
+        if (mod_car_is_character(k) && mod_car_on(k) && mod_car_lead(k) == k && i-- == 0) return k;
+    return -1;
+}
+/* the mod cars with an ending to watch (Movies > Mods): the characters that are on, and the skins that are on with an
+ * ending of their own (ending.mpg or ending.txt; the user's 2026-12-17: the TM1 skins' endings there too), in order */
+int mod_car_picture(int number, const char *file, char *path, int size); /* (below) */
+static int has_ending(int k)
+{
+    char path[700];
+    return mod_car_is_character(k) || mod_car_picture(k, "ending.mpg", path, sizeof path) ||
+           mod_car_picture(k, "ending.txt", path, sizeof path);
+}
+int mod_ending_cars(void)
+{
+    int n = 0;
+    for (int k = FIRST; k < FIRST + mod_cars_count(); k++) n += mod_car_on(k) && has_ending(k);
+    return n;
+}
+int mod_ending_car(int i)
+{
+    for (int k = FIRST; k < FIRST + mod_cars_count(); k++)
+        if (mod_car_on(k) && has_ending(k) && i-- == 0) return k;
+    return -1;
+}
 /* a regular car's skins that are on (not its own look), up to max into out: how many (Random computer drivers' looks) */
 int mod_skins_of(int base, int *out, int max)
 {
@@ -117,7 +171,14 @@ int mod_skins_of(int base, int *out, int max)
 int mod_next_look(int number)
 {
     int base = mod_car_base(number);
-    if (base < 0 || mod_car_is_character(number)) return number; /* (a character: itself) */
+    if (base >= 0 && mod_car_is_character(number)) { /* a character: the next of its driver's, round to the first (none: itself) */
+        const char *d = driver_of(number);
+        if (!d) return number;
+        for (int k = number + 1; k < FIRST + mod_cars_count(); k++)
+            if (mod_car_on(k) && driver_of(k) && !strcmp(driver_of(k), d)) return k;
+        return mod_car_lead(number);
+    }
+    if (base < 0) return number;
     if (number == 14 && vp_dt_player_offered()) return LOOK_DT2; /* (Dark Tooth: his second phase next, then his skins) */
     for (int k = number < FIRST ? FIRST : number + 1; k < FIRST + mod_cars_count(); k++)
         if (mod_car_base(k) == base && !mod_car_is_character(k) && mod_car_on(k)) return k;
@@ -131,6 +192,13 @@ const char *mod_car_name(int number) /* a skin's or a character's name, else NUL
     return m ? m->name : NULL;
 }
 /* a skin's picture file (portrait_1.bmp, portrait_2.bmp, portrait_hq.bmp) when it has one, else 0 */
+/* a mod car's bio (bio.<ext>, a label before it too: mods/mod_files.c), read aloud on CAR INFO: 1 and its path. A skin's
+ * its own only: one without keeps the menus' song (never its character's bio, the user's 2026-12-23) */
+int mod_car_bio(int number, char *path, int size)
+{
+    const Mod *m = skin_of(number);
+    return m && mod_sound_file(m->dir, m->kind, "bio", path, (size_t)size, NULL, 0) == 1;
+}
 int mod_car_picture(int number, const char *file, char *path, int size)
 {
     const Mod *m = skin_of(number);
@@ -218,6 +286,8 @@ void mod_cars_sync(int online)
         if (written < 0 && mod_cars_count())
             fprintf(stderr, "mods: %d mod car%s in car select (%d character%s)\n", mod_cars_count(),
                     mod_cars_count() == 1 ? "" : "s", mod_characters(), mod_characters() == 1 ? "" : "s");
+        if (written < 0 && getenv("TM2PC_MODS_DEBUG")) /* (tests: TM2PC_TEST_P1_SKIN's numbers) */
+            for (int m = 0; m < mod_cars_count(); m++) fprintf(stderr, "mods: mod car %d is %s\n", m, mods_get(skin_mod[m])->id);
         written = mods_generation();
         for (int m = 0; m < mod_cars_count(); m++) {
             const Mod *mod = mods_get(skin_mod[m]);
@@ -301,6 +371,18 @@ int mod_cars_human_car(int h)
     return number >= FIRST && mod_car_base(number) == byte ? number : byte;
 }
 
+/* the same before the match's cars load: players 3..'s bytes are written only then (four.c), so until it their own car
+ * `byte` (a Mod Tournament's first opponents: a computer car came on player 4's Warthog) */
+int mod_cars_human_chosen(int h, int byte)
+{
+    static uint32_t numbers = 1;
+    if (numbers == 1) numbers = port_sym("portSettingsHumanCar");
+    if (h < 2) return mod_cars_human_car(h);
+    if (!numbers || h >= 16) return byte;
+    int number = (int16_t)mem_r16(&M.cpu, numbers + 2u * (uint32_t)h);
+    return number >= FIRST && mod_car_base(number) == byte ? number : byte;
+}
+
 /* players 3..16's car numbers (the settings keep their bytes in sessionPortHumanCars, written by four.c): a skin's
  * number, or -1 (the byte's car), so a skin of an earlier match is never left over */
 /* (four.c: the texture banks) a player among the first `humans` drives a mod car (a skin or a character): its own
@@ -363,6 +445,31 @@ const unsigned char *mod_car_team_paint(int number)
     const Mod *m = skin_of(number);
     return m && m->stats.has_team ? m->stats.team_paint : NULL;
 }
+const unsigned char *mod_car_team_paint_more(int number, int picture) /* (team_paint_N) its picture's, 1 the second; NULL none */
+{
+    const Mod *m = skin_of(number);
+    return m && picture >= 1 && picture <= 7 && (m->stats.team_more >> (picture - 1) & 1) ? m->stats.team_paint_more[picture - 1] : NULL;
+}
+int mod_car_carsel_middle(int number) /* car select: its model's middle from its base car's, along its length (0: the same) */
+{
+    const Mod *m = skin_of(number);
+    return m ? m->stats.carsel_middle : 0;
+}
+int mod_car_carsel_up(int number) /* car select: how much higher it stands (model units) */
+{
+    const Mod *m = skin_of(number);
+    return m ? m->stats.carsel_up : 0;
+}
+int mod_car_carsel_far(int number) /* car select: its own distance (percent of the usual; 0: its base car's) */
+{
+    const Mod *m = skin_of(number);
+    return m ? m->stats.carsel_far : 0;
+}
+void mod_car_team_look(int number, int *strength, int *brightness, int *lift) /* how its paint takes the color (percent) */
+{
+    const Mod *m = skin_of(number);
+    if (m && m->stats.has_team) *strength = m->stats.team_strength, *brightness = m->stats.team_brightness, *lift = m->stats.team_lift;
+}
 void mod_cars_load(int humans)
 {
     static uint32_t src = 1, numbers;
@@ -377,6 +484,11 @@ void mod_cars_load(int humans)
     if (t && atoi(t) >= 0 && atoi(t) < mod_cars_count() && humans > 0) {
         mem_w16(&M.cpu, numbers, (uint16_t)(FIRST + atoi(t)));
         mem_w8(&M.cpu, S + 8, (uint8_t)mod_car_base(FIRST + atoi(t))); /* (the settings byte: its base) */
+    }
+    const char *t2 = getenv("TM2PC_TEST_P2_SKIN"); /* (and player 2) */
+    if (t2 && atoi(t2) >= 0 && atoi(t2) < mod_cars_count() && humans > 1) {
+        mem_w16(&M.cpu, numbers + 2, (uint16_t)(FIRST + atoi(t2)));
+        mem_w8(&M.cpu, S + 9, (uint8_t)mod_car_base(FIRST + atoi(t2)));
     }
     int opponents = mem_r8(&M.cpu, S + 5);
     struct { int m; uint32_t tms, tms_n, dmd, dmd_n; } read[16];
@@ -491,6 +603,23 @@ static uint32_t carsel_tms_end(void) /* car select's TMS reads: under the rooms 
 {
     return carsel_lowest(-1);
 }
+static int carsel_slot_team[CARSEL_LOADS] = {-1, -1, -1, -1};
+/* the model player p's view draws for car `number` (Dark Tooth, a mod car): their own slot's, else the slot with it in
+ * their team's color, else any with it; 0 none loaded. The carousel has one child a car, the last one loaded */
+uint32_t mod_cars_carsel_model(int p, int number, int team)
+{
+    static uint32_t loads = 1;
+    if (loads == 1) loads = port_sym("portCarSelLoads");
+    uint32_t any = 0, same = 0;
+    for (int k = 0; loads && k < CARSEL_LOADS; k++) {
+        uint32_t slot = loads + CARSEL_SLOT * (uint32_t)k, model = mem_r32(&M.cpu, slot + 0x3B8);
+        if ((int)mem_r32(&M.cpu, slot) != number || !model) continue;
+        if (k == p) return model;
+        if (!same && carsel_slot_team[k] == team) same = model;
+        if (!any) any = model;
+    }
+    return same ? same : any;
+}
 void mod_cars_carsel_frame(void)
 {
     static uint32_t loads = 1, load_fn, sel;
@@ -506,9 +635,10 @@ void mod_cars_carsel_frame(void)
     }
     static int failed[CARSEL_LOADS] = {-1, -1, -1, -1}; /* (a number whose files failed: not again this car select) */
     static int slot_dt2[CARSEL_LOADS]; /* (a slot's Dark Tooth: 1 his second phase, the head alone; request 118, DARK_TOOTH_PLAYER.md) */
-    static int slot_team[CARSEL_LOADS] = {-1, -1, -1, -1}; /* (a slot's Dark Tooth: the team color he was loaded in, -1 his own) */
+    int *slot_team = carsel_slot_team; /* (a slot's Dark Tooth or mod car: the team color it was loaded in, -1 its own) */
     int vp_carsel_team(int p); /* ui/options.c: player p's team color in car select, -1 no teams */
     int vp_team_dark_tooth_file(uint32_t buf, int team); /* vplus/fixes.c: his pink in the team's color */
+    int vp_team_mod_file(uint32_t buf, int number, int team); /* (a mod car's paint) */
     if (!loads || !load_fn || !sel || (int)mem_r32(&M.cpu, sel + 4) <= DARK_TOOTH) { /* (not the extended carousel) */
         for (int k = 0; k < CARSEL_LOADS; k++) failed[k] = -1, slot_dt2[k] = 0, slot_team[k] = -1;
         carsel_inplace_drop();
@@ -519,15 +649,18 @@ void mod_cars_carsel_frame(void)
     for (int k = 0; k < CARSEL_LOADS; k++) {
         int number = carsel_shown(k), dt2 = number == LOOK_DT2;
         if (dt2) number = DARK_TOOTH;
-        int team = number == DARK_TOOTH ? vp_carsel_team(k) : -1; /* (teams: his truck in this player's team color) */
+        int team = number == DARK_TOOTH || (number > DARK_TOOTH && mod_car_team_paint(number)) ? vp_carsel_team(k) : -1; /* (teams:
+                                                                                        * it's in this player's team color) */
         if (number < DARK_TOOTH || (number > DARK_TOOTH && !mod_car_on(number)) || number >= (int)mem_r32(&M.cpu, sel + 4)) continue;
         uint32_t slot = loads + CARSEL_SLOT * (uint32_t)k;
-        /* a mod car: one copy on the carousel for every player on it; Dark Tooth: each player's own slot (his look and
+        /* a mod car: one copy on the carousel for every player on it in the same team color, else a copy each;
+         * Dark Tooth: each player's own slot (his look and
          * team color: ui/options.c points the carousel's child at it for that player's draw) */
         int shown = 0;
         for (int j = 0; j < CARSEL_LOADS; j++)
             if ((int)mem_r32(&M.cpu, loads + CARSEL_SLOT * (uint32_t)j) == number) {
-                if (number != DARK_TOOTH || (j == k && slot_dt2[j] == dt2 && slot_team[j] == team)) shown = 1;
+                if (number != DARK_TOOTH ? slot_team[j] == team : j == k && slot_dt2[j] == dt2 && slot_team[j] == team)
+                    shown = 1;
             }
         if (shown || failed[k] == number + (dt2 << 8) + ((team + 1) << 12)) continue; /* (on the carousel already) */
         uint32_t dmd = slot + CARSEL_DMD, dmd_n, tms = MOD_FILES, tms_n;
@@ -548,6 +681,7 @@ void mod_cars_carsel_frame(void)
                 carsel_inplace[k] = 0;
             }
             tms_n = read_into(mod->dir, own ? "carselect.tms" : "car.tms", tms, carsel_tms_end());
+            if (tms_n && team >= 0 && !own) vp_team_mod_file(tms, number, team);
             uint32_t want = file_bytes(mod->dir, own ? "carselect.dmd" : "car.dmd");
             uint32_t at = (carsel_lowest(k) - want) & ~3u; /* (its room: under the others', as big as it is) */
             if (!dmd_n && tms_n && inplace_fn && want && want < carsel_lowest(k) - MOD_FILES &&

@@ -23,7 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = 0x80DE0000  # 64 KB under the port's own areas at 0x80DF0000 (src/vplus/fixes.c)
-LIMIT = 0x80DF0000
+LIMIT = 0x80DEF000  # (0x80DEF000..0x80DF0000: mod arenas' movers' node copies, src/mods/movers.c)
 
 # Bounds of two players (decomp FOUR_HUMANS.md 2, its port variant's changes):
 IMM = {

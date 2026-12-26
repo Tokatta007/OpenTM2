@@ -116,7 +116,7 @@ static inline RankedVerdict ranked_judge(const RankedRules *r)
     case RK_MODE_JUGGERNAUT:
         v.table = RANK_JUGGERNAUT;
         if (r->jugg_health != 200 || r->jugg_full_heal != 1 || r->jugg_weapon != 100 || r->jugg_ram != 100 || r->jugg_infinite ||
-            r->jugg_force || r->jugg_invisible)
+            r->jugg_force || r->jugg_invisible || r->mode_custom) /* (mode_custom: the timed weapons, 2026-12-25) */
             v.tags |= RT_MODE_CUSTOM;
         break;
     case RK_MODE_HUNTED: v.table = RANK_HUNTED; if (r->mode_custom) v.tags |= RT_MODE_CUSTOM; break;

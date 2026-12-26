@@ -106,6 +106,8 @@ static int jump_combo[4], easy_energy[4];         /* L1 + R1 jumps; the D-pad's 
 static int analog_steer[4] = {1, 1, 1, 1};        /* the stick turns as far as it is tilted */
 static int analog_throttle[4] = {1, 1, 1, 1};     /* a trigger on accelerate or reverse: as fast as it is pressed */
 static int steer_keep[4] = {1, 1, 1, 1};          /* in reverse, Left still turns the nose left (decomp request 66, ANALOG_STEERING.md) */
+static int codes_on[4] = {1, 1, 1, 1};            /* with Easy Energy Attacks: the D-pad button codes still fire energy attacks
+                                                   * (off: they can't go off by accident; Lt.Gonflette's 2026-12-22) */
 static int keypad34[2];                           /* players 3-4's layouts (1-2's: settings_game.keypad) */
 static int layout_of(int p) { return p < 2 ? settings_game.keypad[p] : keypad34[(p - 2) & 1]; }
 int bind_layout(int player) { return player >= 0 && player <= 3 ? layout_of(player) : 0; }
@@ -115,6 +117,9 @@ int bind_analog_throttle(int player) { return player >= 0 && player <= 3 && anal
 void bind_set_analog_throttle(int player, int on) { if (player >= 0 && player <= 3) analog_throttle[player] = on != 0; }
 int bind_steer_keep(int player) { return player >= 0 && player <= 3 && steer_keep[player]; }
 void bind_set_steer_keep(int player, int on) { if (player >= 0 && player <= 3) steer_keep[player] = on != 0; }
+int bind_energy_codes(int player) { return player < 0 || player > 3 || !easy_energy[player] || codes_on[player]; }
+int bind_energy_codes_setting(int player) { return player >= 0 && player <= 3 && codes_on[player]; }
+void bind_set_energy_codes(int player, int on) { if (player >= 0 && player <= 3) codes_on[player] = on != 0; }
 int bind_jump_combo(int player) { return player >= 0 && player <= 3 && jump_combo[player]; }
 /* with L1 + R1 jump: a lone shoulder's weapon switch waits this many game steps (0 off, 1-3: 50, 100, 150 ms) for the
  * other shoulder (then a jump, no switch) */
@@ -171,6 +176,10 @@ static int menu_hints;
 static const char *const menu_hints_keys[2] = {"controller", "keyboard"};
 int bind_menu_hints(void) { return menu_hints; }
 void bind_set_menu_hints(int v) { if (v >= 0 && v <= 1) menu_hints = v; }
+/* the mouse in the menus (pointing, clicking, the wheel): on or off (the user's 2026-12-14: some like it, some don't) */
+static int menu_mouse = 1;
+int bind_menu_mouse(void) { return menu_mouse; }
+void bind_set_menu_mouse(int v) { menu_mouse = v != 0; }
 void bind_set_pad_type(int player, int type)
 {
     if (player >= 0 && player <= 3 && type >= 0 && type <= 2) pad_type[player] = type;
@@ -465,9 +474,14 @@ int bind_ini_key(const char *key, const char *val)
         if (!strcmp(key + 3, "analog_steering")) { analog_steer[p] = on; return 1; }
         if (!strcmp(key + 3, "analog_throttle")) { analog_throttle[p] = on; return 1; }
         if (!strcmp(key + 3, "no_backwards_steering")) { steer_keep[p] = on; return 1; }
+        if (!strcmp(key + 3, "energy_codes")) { codes_on[p] = on; return 1; }
     }
     if (!strncmp(key, "player", 6) && key[6] >= '1' && key[6] <= '4' && !strcmp(key + 7, "_controller")) {
         input_set_wanted(key[6] - '1', val);
+        return 1;
+    }
+    if (!strcmp(key, "menu_mouse")) {
+        menu_mouse = strcmp(val, "off") != 0;
         return 1;
     }
     if (!strcmp(key, "menu_hints")) {
@@ -569,6 +583,8 @@ void bind_ini_write(FILE *f)
     fprintf(f, "player1_type = %s\nplayer2_type = %s\n", pad_type_keys[pad_type[0]], pad_type_keys[pad_type[1]]);
     fprintf(f, "; the menus' button hints: controller (its buttons) or keyboard (the keys)\n");
     fprintf(f, "menu_hints = %s\n", menu_hints_keys[menu_hints]);
+    fprintf(f, "; menu_mouse: the mouse points and clicks in the menus, on or off\n");
+    fprintf(f, "menu_mouse = %s\n", menu_mouse ? "on" : "off");
     fprintf(f, "; player 2's buttons per action: default (the keypad layout's) or select,\n"
                "; start, l1, l2, up, down, left, right, r1, r2, triangle, cross, square, circle;\n"
                "; and keyboard keys (a key name, or none). Player 1's are in the profile.\n");
@@ -578,6 +594,8 @@ void bind_ini_write(FILE *f)
     fprintf(f, "p2_analog_throttle = %s\n", analog_throttle[1] ? "yes" : "no");
     fprintf(f, "; in reverse, Left still turns the car's nose left on screen (no: backwards, as the original)\n"
                "p2_no_backwards_steering = %s\n", steer_keep[1] ? "yes" : "no");
+    fprintf(f, "; with energy_dpad = yes: the D-pad button codes still fire energy attacks (no: only the easy buttons)\n"
+               "p2_energy_codes = %s\n", codes_on[1] ? "yes" : "no");
     fprintf(f, "; with L1 + R1 jump, a lone L1 / R1 waits this long (ms) for the other before switching weapons: off, 50, 100, 150\n"
                "p2_jump_safety = %s\n", jump_safety_keys[jump_safety[1]]);
     fprintf(f, "; the controller's vibration: off, 25, 50, 75 or 100 (%%); its light bar: color (the player's or the team's),\n"
@@ -609,6 +627,7 @@ void bind_player1_defaults(void)
     analog_steer[0] = 1;
     analog_throttle[0] = 1;
     steer_keep[0] = 1;
+    codes_on[0] = 1;
     extra_key[0] = SDL_SCANCODE_PAGEDOWN;
     extra_key[1] = SDL_SCANCODE_PAGEUP;
     extra_key[BIND_PTT] = SDL_SCANCODE_V;
@@ -635,6 +654,7 @@ void bind_player2_defaults(void)
     analog_steer[1] = 1;
     analog_throttle[1] = 1;
     steer_keep[1] = 1;
+    codes_on[1] = 1;
 }
 
 /* Player 2's controls into their profile: the layout and the buttons (the
@@ -655,6 +675,8 @@ void bind_profile_write_p2(FILE *f)
     fprintf(f, "analog_throttle = %s\n", analog_throttle[1] ? "yes" : "no");
     fprintf(f, "; in reverse, Left still turns the car's nose left on screen (no: backwards, as the original)\n"
                "no_backwards_steering = %s\n", steer_keep[1] ? "yes" : "no");
+    fprintf(f, "; with energy_dpad = yes: the D-pad button codes still fire energy attacks (no: only the easy buttons)\n"
+               "energy_codes = %s\n", codes_on[1] ? "yes" : "no");
     fprintf(f, "; with L1 + R1 jump, a lone L1 / R1 waits this long (ms) for the other before switching weapons: off, 50, 100, 150\n"
                "jump_safety = %s\n", jump_safety_keys[jump_safety[1]]);
     fprintf(f, "; the controller's vibration: off, 25, 50, 75 or 100 (%%); its light bar: color (the player's or the team's),\n"
@@ -694,6 +716,7 @@ void bind_player_defaults(int p)
     analog_steer[p] = 1;
     analog_throttle[p] = 1;
     steer_keep[p] = 1;
+    codes_on[p] = 1;
 }
 int bind_profile_key_p(int p, const char *key, const char *val)
 {
@@ -746,6 +769,8 @@ void bind_profile_write(FILE *f)
     fprintf(f, "analog_throttle = %s\n", analog_throttle[0] ? "yes" : "no");
     fprintf(f, "; in reverse, Left still turns the car's nose left on screen (no: backwards, as the original)\n"
                "no_backwards_steering = %s\n", steer_keep[0] ? "yes" : "no");
+    fprintf(f, "; with energy_dpad = yes: the D-pad button codes still fire energy attacks (no: only the easy buttons)\n"
+               "energy_codes = %s\n", codes_on[0] ? "yes" : "no");
     fprintf(f, "; with L1 + R1 jump, a lone L1 / R1 waits this long (ms) for the other before switching weapons: off, 50, 100, 150\n"
                "jump_safety = %s\n", jump_safety_keys[jump_safety[0]]);
     fprintf(f, "; the controller's vibration: off, 25, 50, 75 or 100 (%%); its light bar: color (the player's or the team's),\n"

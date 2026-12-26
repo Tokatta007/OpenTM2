@@ -108,6 +108,15 @@ static int depth_active(void)
     return gpu_ot_world && gte_precise_on >= 2 && gpu_backend->polygon_depth && (env >= 0 ? env : gpu_depth_on);
 }
 
+/* Twisted Metal 1's grounds (and Los Angeles's) are drawn at a fixed slot, 4092, behind everything, untested and
+ * unwritten: what was under the ground showed through it (the wrecks of a blown-up car, falling for seconds: the user's
+ * 2026-12-16). Such a slot's polygons get their depths too (a mod arena's: gpu_ground_slot, vplus/fixes.c) */
+int gpu_ground_slot;
+static int ground_slot(void)
+{
+    return gpu_ground_slot && gpu_ot_slot == gpu_ground_slot && depth_active();
+}
+
 int gpu_order_ties; /* vplus/podium.c: its scene's near-ties inside a slot to the later polygon (send_polygon) */
 /* A car's model drawn in the PS1's order over the depth buffer (Gibbers's Twister, 2026-12-06: its paint over the body
  * in pink and yellow patches that moved as the car did). A car's polygons are layers: paint and stripes a hair over
@@ -304,6 +313,11 @@ static int mid_floats(uint32_t a, uint32_t b, float out[3])
     out[1] = dy;
     return 1;
 }
+/* A mod arena's large cards (over 140 of its units to a side of the middle: no pickup's name, smoke, or explosion is)
+ * stay at their own depth: Twisted Metal 1's Suburbs has white towers, cards 800 wide, behind a trench's wall, and each
+ * came 400 nearer, through the wall (the user's playtest, 2026-12-18). Their depth is their slot's (its distance), as
+ * one found by its pixel can be another point's at the same pixel. The game's own arenas as before */
+int gpu_cards_true; /* (a mod arena on: vplus/fixes.c) */
 static int effect_quad(const uint32_t *w, const int *vtx, float xyw[12])
 {
     uint32_t v[4] = {w[vtx[0]], w[vtx[1]], w[vtx[2]], w[vtx[3]]};
@@ -339,6 +353,12 @@ static int effect_quad(const uint32_t *w, const int *vtx, float xyw[12])
         if (sw <= 24 && sh <= 24 && near < 96) near = 96;
         if (near > p[2] / 2) near = p[2] / 2;
     }
+    if (gpu_cards_true && gte_precise_on >= 2 && hh && gpu_ot_slot > 0 && gpu_ot_slot < 4090) {
+        int s = gpu_ot_slot, px = abs(vx(v[0]) - vx(v[3])), py = abs(vy(v[0]) - vy(v[3]));
+        float z = 8 * (s < 1024 ? (float)s : s < 1792 ? (float)((s - 1024) * 4 + 1024) : s < 3328 ? (float)((s - 1792) * 8 + 4096)
+                                                                                             : (float)((s - 3328) * 32 + 16384));
+        if ((float)(px > py ? px : py) / 2 * z / (float)hh > 140) p[2] = z, near = 0;
+    }
     for (k = 0; k < 4; k++) {
         const float *d = k < 2 ? p : q;
         xyw[k * 3] = (float)vx(v[k]) + d[0];
@@ -355,7 +375,7 @@ static int effect_quad(const uint32_t *w, const int *vtx, float xyw[12])
 static void sprite_nearer(float xyw[12])
 {
     float w0 = xyw[2], x0 = xyw[0], x1 = xyw[0], y0 = xyw[1], y1 = xyw[1];
-    if (w0 <= 0) return;
+    if (w0 <= 1) return; /* (1: the cockpit and its wheel, the bullet holes: at the eye, in their order) */
     for (int i = 1; i < 4; i++) {
         float d = xyw[i * 3 + 2] - w0;
         if (d > w0 * 1e-4f || d < -w0 * 1e-4f) return; /* (not flat on the screen: a beam, a card turned) */
@@ -367,6 +387,7 @@ static void sprite_nearer(float xyw[12])
     unsigned hh = M.cpu.gte_ctrl[26] & 0xFFFF;
     if (!hh) return;
     float sw = x1 - x0, sh = y1 - y0, near = (sw > sh ? sw : sh) / 2 * w0 / (float)hh;
+    if (gpu_cards_true && near > 140) return;
     if (sw <= 24 && sh <= 24 && near < 96) near = 96;
     if (near > w0 / 2) near = w0 / 2;
     for (int i = 0; i < 4; i++) xyw[i * 3 + 2] = w0 - near;
@@ -378,7 +399,8 @@ static int poly_trace;
 #define PTRACE(...) do { if (poly_trace) { unsigned long long rt_vblanks_now(void); \
     fprintf(stderr, "poly trace: v%llu slot %d ", rt_vblanks_now(), gpu_ot_slot); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } } while (0)
 
-/* try: with the depth test only (1 drawn; 0 nothing done, the caller goes on as before) */
+/* try: with the depth test only (1 drawn; 0 nothing done, the caller goes on as before); 2: whole with its precise corners,
+ * with or without the depth test (the sky) */
 static int send_polygon(const uint32_t *w, int n, const int *vtx, int nv, const uint32_t *addr, int try)
 {
     PTRACE("send try %d precise %d", try, gte_precise_on);
@@ -448,13 +470,26 @@ static int send_polygon(const uint32_t *w, int n, const int *vtx, int nv, const 
         w = tint;
     }
     int depth = 0;
-    if (ok && depth_active() && gpu_ot_slot >= 0 && gpu_ot_slot < 4090) /* (4090..4095: the sky and backdrops, drawn first) */
+    int ground = ok && ground_slot(); /* (a ground polygon drawn behind everything: its depths written) */
+    if (ok && depth_active() && gpu_ot_slot >= 0 && (gpu_ot_slot < 4090 || ground)) /* (4090..4095: the sky and backdrops, drawn first) */
         depth = (w[0] >> 24) & 2 ? 2 : 1; /* a see-through polygon is tested, not written */
     PTRACE("depth %d (active %d)", depth, depth_active());
-    if (try && !depth) return 0;
+    if (try == 1 && !depth) return 0;
     float push = 0; /* (w units: the depth test's extra distance, the order table's bias) */
     static int old_bias = -1; /* (tests: TM2PC_OLD_BIAS=1, no bias push) */
     if (old_bias < 0) old_bias = getenv("TM2PC_OLD_BIAS") != NULL;
+    if (ground) {
+        /* (no slot of its own: as if its deepest corner's, pushed back 4 slots, so what lies on the ground (road lines, a
+         * curb's foot, marks) stays over it as the fixed slot had it, and what is under it is hidden) */
+        float hi = xyw[2], s;
+        for (int i = 1; i < nv; i++) if (xyw[i * 3 + 2] > hi) hi = xyw[i * 3 + 2];
+        float z = hi / 8, wide = z < 1024 ? 8.0f : z < 4096 ? 32.0f : z < 16384 ? 64.0f : 256.0f;
+        s = z < 1024 ? z : z < 4096 ? 1024 + (z - 1024) / 4 : z < 16384 ? 1792 + (z - 4096) / 8 : 3328 + (z - 16384) / 32;
+        static float gp = -1;
+        if (gp < 0) gp = getenv("TM2PC_GROUND_PUSH") ? (float)atof(getenv("TM2PC_GROUND_PUSH")) : 4;
+        gpu_backend->polygon_depth(w, n, xyw, depth, s * 0.25f + gp * wide);
+        return 1;
+    }
     if (depth) {
         /* a far mesh the decomp's GTE range pass scaled by 1/2^k (FAR_DISTANCE.md 2) has its depths 2^k too near, its
          * slot still in world units (its shift lowered by k): the slot's distance against the deepest corner's (w is
@@ -506,7 +541,12 @@ static int send_polygon(const uint32_t *w, int n, const int *vtx, int nv, const 
         if ((w[0] >> 26 & 3) == 3) fprintf(stderr, " uv %08X %08X %08X", w[2], w[w[0] >> 28 & 1 ? 5 : 4], w[w[0] >> 28 & 1 ? 8 : 6]);
         fputc('\n', stderr);
     }
-    if (depth == 1 && gpu_order_ties) {
+    static int world_ties = -1; /* (every view: SG's Los Angeles plaza, 2026-12-23: a slab and the grass strip beside it in one
+                                 * slot, the grass's edge half a PS1 pixel over the slab; the PS1 drew the grass last, a clean edge,
+                                 * and the depth test picked either, pixel by pixel: notches and flickering lines along it.
+                                 * Tests: TM2PC_NO_ORDER_TIES=1, as before) */
+    if (world_ties < 0) world_ties = getenv("TM2PC_NO_ORDER_TIES") == NULL;
+    if (depth == 1 && (gpu_order_ties || world_ties)) {
         /* (the podium's scene, vplus/podium.c) inside one slot near-ties go to the later polygon, as the PS1's order drew
          * them: each next opaque polygon of the slot a half depth unit nearer, at most 8 (a world unit). Outlaw 2's side
          * guns and the door under them shared a slot and swapped every frame as the camera moved (the user's 2026-11-11) */
@@ -604,6 +644,15 @@ static void polygon(const uint32_t *w, int n)
     }
     /* with the depth test, a polygon with precise depth is drawn whole (no size limit: clipped by the graphics card) */
     if (depth_active() && send_polygon(w, n, vtx, nv, cmd_addr, 1)) return;
+    /* the sky's dome (slots 4090..4095, no depth test) whole too, with its precise corners (wobble none: their depths, a
+     * corner behind the eye clipped by the graphics card). Its polygons reach round behind the camera: their corners there
+     * pinned at the GTE's -1024 made one half too big, and the PS1 dropped it. Off a 4:3 screen, but a wide view's top
+     * left corner saw the background's flat color through the gap at some headings (Skully's brown in Holland's sky,
+     * 2026-12-22). Tests: TM2PC_OLD_SKY=1, the size limit as before */
+    static int old_sky = -1;
+    if (old_sky < 0) old_sky = getenv("TM2PC_OLD_SKY") != NULL;
+    if (!old_sky && gpu_ot_world && gpu_ot_slot >= 4090 && gpu_ot_slot < 4096 && gte_precise_on >= 2 &&
+        send_polygon(w, n, vtx, nv, cmd_addr, 2)) return;
     PTRACE("not drawn whole (depth active %d): the size-limit path", depth_active());
     int gte_precise_stored(uint32_t addr, uint32_t *word, float out[3]);
     static int drop_log = -1; /* tests: TM2PC_DROP_LOG=1, each polygon of a view's 3D the size limit cuts (whole or half) */
@@ -660,6 +709,13 @@ static void line(const uint32_t *w, int n)
     gpu_backend->command(w, n);
 }
 
+/* a rectangle of VRAM, or of a texture bank's (bank > 0), read now (vplus/mod_specials.c: a car's palette) */
+void gpu_vram_read_bank(int bank, int x, int y, int w, int h, uint16_t *p)
+{
+    if (bank && gpu_backend->download_bank) gpu_backend->download_bank(bank, x, y, w, h, p);
+    else if (!bank) gpu_backend->download(x, y, w, h, p);
+}
+
 static void begin_transfer(void)
 {
     int x = cmd[1] & 1023, y = (cmd[1] >> 16) & 511;
@@ -682,11 +738,21 @@ static void execute(void)
         int x = cmd[1] & 0x3F0, y = (cmd[1] >> 16) & 0x1FF;
         int w = ((cmd[2] & 0x3FF) + 15) & ~15, h = (cmd[2] >> 16) & 0x1FF;
         if (w && h) {
+            static int log = -1; /* (tests: TM2PC_VRAM_LOG=all) */
+            if (log < 0) log = getenv("TM2PC_VRAM_LOG") && !strcmp(getenv("TM2PC_VRAM_LOG"), "all");
+            if (log && (y + h > 256 || getenv("TM2PC_VRAM_LOG_FILLS")))
+                fprintf(stderr, "vram: vblank %llu fill %d,%d %dx%d color %06x\n", (unsigned long long)M.vblanks, x, y, w, h,
+                        cmd[0] & 0xFFFFFF);
             gpu_backend->fill(x, y, w, h, cmd[0] & 0xFFFFFF);
             hdtex_vram_written(x, y, w, h);
         }
     } else if (op >= 0x80 && op < 0xA0) { /* VRAM to VRAM */
         int w = ((cmd[3] - 1) & 1023) + 1, h = (((cmd[3] >> 16) - 1) & 511) + 1;
+        static int log = -1; /* (tests: TM2PC_VRAM_LOG=all) */
+        if (log < 0) log = getenv("TM2PC_VRAM_LOG") && !strcmp(getenv("TM2PC_VRAM_LOG"), "all");
+        if (log)
+            fprintf(stderr, "vram: vblank %llu copy %d,%d -> %d,%d %dx%d\n", (unsigned long long)M.vblanks, cmd[1] & 1023,
+                    (cmd[1] >> 16) & 511, cmd[2] & 1023, (cmd[2] >> 16) & 511, w, h);
         gpu_backend->copy(cmd[1] & 1023, (cmd[1] >> 16) & 511, cmd[2] & 1023, (cmd[2] >> 16) & 511, w, h);
         hdtex_vram_written(cmd[2] & 1023, (cmd[2] >> 16) & 511, w, h);
     } else if (op >= 0xA0 && op < 0xE0) {
@@ -717,9 +783,10 @@ void gpu_write_gp0(uint32_t w)
             if (upload.bank) {
                 gpu_backend->upload_bank(upload.bank, upload.x, upload.y, upload.w, upload.h, upload.pix);
             } else {
-                static int log = -1; /* tests (TM2PC_VRAM_LOG): each upload into the cars' palettes and textures (x 768 on) */
-                if (log < 0) log = getenv("TM2PC_VRAM_LOG") != NULL;
-                if (log && upload.x + upload.w > 768 && upload.y < 200)
+                static int log = -1; /* tests (TM2PC_VRAM_LOG): each upload into the cars' palettes and textures (x 768 on);
+                                      * TM2PC_VRAM_LOG=all: every upload, copy and fill */
+                if (log < 0) log = getenv("TM2PC_VRAM_LOG") ? 1 + !strcmp(getenv("TM2PC_VRAM_LOG"), "all") : 0;
+                if (log == 2 || (log && upload.x + upload.w > 768 && upload.y < 200))
                     fprintf(stderr, "vram: vblank %llu upload %d,%d %dx%d\n", (unsigned long long)M.vblanks, upload.x, upload.y,
                             upload.w, upload.h);
                 vp_vram_upload(upload.x, upload.y, upload.w, upload.h, upload.pix);

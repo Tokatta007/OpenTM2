@@ -413,8 +413,8 @@ static char loaded_check[24]; /* the check read with the progress ("" none) */
 
 /* ---- tournament saves ---- */
 
-static ProfileSave saves[PROFILE_SAVES];
-static char save_checks[PROFILE_SAVES][24]; /* as read */
+static ProfileSave saves[PROFILE_SAVES_ALL];
+static char save_checks[PROFILE_SAVES_ALL][24]; /* as read */
 
 static uint64_t save_check(int slot, const ProfileSave *v)
 {
@@ -427,6 +427,7 @@ static uint64_t save_check(int slot, const ProfileSave *v)
             for (int i = 0; i < 8; i++) n += snprintf(buf + n, sizeof buf - (size_t)n, "%02x", v->ids[p][i]);
         }
         if (v->lives) n += snprintf(buf + n, sizeof buf - (size_t)n, ":lives %d", v->lives);
+        if (v->pack[0] && n < (int)sizeof buf - 48) n += snprintf(buf + n, sizeof buf - (size_t)n, ":%s:%d", v->pack, v->pack_cars);
         return siphash((const uint8_t *)buf, (size_t)n, 0x5457324d45544131ull, 0x53415645534c4f54ull);
     }
     int n = v->players <= 1 /* as saves from before co-op saves */
@@ -438,7 +439,7 @@ static uint64_t save_check(int slot, const ProfileSave *v)
 
 const ProfileSave *profile_tournament_save(int slot)
 {
-    return slot >= 0 && slot < PROFILE_SAVES ? &saves[slot] : NULL;
+    return slot >= 0 && slot < PROFILE_SAVES_ALL ? &saves[slot] : NULL;
 }
 
 void profile_set_tournament_save(int slot, int level, int players, const int *cars, int difficulty)
@@ -448,7 +449,7 @@ void profile_set_tournament_save(int slot, int level, int players, const int *ca
 void profile_set_tournament_save_who(int slot, int level, int players, const int *cars, int difficulty, int online,
                                      const char (*who)[32], const unsigned char (*ids)[8])
 {
-    if (slot < 0 || slot >= PROFILE_SAVES) return;
+    if (slot < 0 || slot >= PROFILE_SAVES_ALL) return;
     ProfileSave *v = &saves[slot];
     memset(v, 0, sizeof *v);
     v->used = 1;
@@ -478,7 +479,7 @@ void profile_set_tournament_save_who(int slot, int level, int players, const int
 /* tests (ui previews): a save in memory only, not written */
 void profile_preview_save(int slot, int level, int players, const int *cars, int difficulty)
 {
-    if (slot < 0 || slot >= PROFILE_SAVES) return;
+    if (slot < 0 || slot >= PROFILE_SAVES_ALL) return;
     ProfileSave *v = &saves[slot];
     memset(v, 0, sizeof *v);
     v->used = 1;
@@ -499,7 +500,7 @@ static int skin_mark_ok(const char *t)
 }
 void profile_set_tournament_save_skins(int slot, const char (*skins)[40])
 {
-    if (slot < 0 || slot >= PROFILE_SAVES || !saves[slot].used || !skins) return;
+    if (slot < 0 || slot >= PROFILE_SAVES_ALL || !saves[slot].used || !skins) return;
     int any = 0;
     for (int p = 0; p < PROFILE_SAVE_PLAYERS; p++) {
         int ok = skin_mark_ok(skins[p]);
@@ -508,16 +509,23 @@ void profile_set_tournament_save_skins(int slot, const char (*skins)[40])
     }
     if (any) profile_save();
 }
+void profile_set_tournament_save_pack(int slot, const char *uid, int cars)
+{
+    if (slot < PROFILE_SAVES || slot >= PROFILE_SAVES_ALL || !saves[slot].used) return;
+    snprintf(saves[slot].pack, sizeof saves[slot].pack, "%s", uid);
+    saves[slot].pack_cars = cars & 3;
+    profile_save();
+}
 void profile_set_tournament_save_rules(int slot, int rules, int lives)
 {
-    if (slot < 0 || slot >= PROFILE_SAVES || !saves[slot].used) return;
+    if (slot < 0 || slot >= PROFILE_SAVES_ALL || !saves[slot].used) return;
     saves[slot].rules = rules & 8 ? rules & 31 : 0;
     saves[slot].lives = saves[slot].ident && (rules & 24) == 24 ? (lives < 1 ? 1 : lives > 9 ? 9 : lives) : 0;
     profile_save();
 }
 void profile_clear_tournament_save(int slot)
 {
-    if (slot < 0 || slot >= PROFILE_SAVES) return;
+    if (slot < 0 || slot >= PROFILE_SAVES_ALL) return;
     memset(&saves[slot], 0, sizeof saves[slot]);
     profile_save();
 }
@@ -537,6 +545,9 @@ static void load_save_key(int slot, const char *key, const char *val)
     } else if (!strcmp(key, "difficulty")) v->difficulty = !SDL_strcasecmp(val, "hard") ? 2 : !SDL_strcasecmp(val, "medium");
     else if (!strcmp(key, "saved")) snprintf(v->when, sizeof v->when, "%s", val);
     else if (!strcmp(key, "check")) snprintf(save_checks[slot], sizeof save_checks[slot], "%s", val);
+    else if (!strcmp(key, "tournament") && strlen(val) == 32 && strspn(val, "0123456789abcdef") == 32)
+        snprintf(v->pack, sizeof v->pack, "%s", val);
+    else if (!strcmp(key, "all_cars")) v->pack_cars = atoi(val) & 3;
     else if (!strcmp(key, "online")) v->online = !SDL_strcasecmp(val, "yes");
     else if (!strcmp(key, "rules") && strlen(val) == 3) /* (its Tournament Rules: lives per level, modern lives, no restarts) */
         v->rules = 8 | (val[0] == '1') | (val[0] == '2') << 4 | (val[1] == '1') << 1 | (val[2] == '1') << 2;
@@ -557,14 +568,15 @@ static void load_save_key(int slot, const char *key, const char *val)
 /* After a read: saves that fail their check (or make no sense) are dropped. */
 static void verify_saves(void)
 {
-    for (int i = 0; i < PROFILE_SAVES; i++) {
+    for (int i = 0; i < PROFILE_SAVES_ALL; i++) {
         if (!saves[i].used) continue;
         char want[24];
         snprintf(want, sizeof want, "%016llx", (unsigned long long)save_check(i, &saves[i]));
         int bad_car = saves[i].players < 1 || saves[i].players > PROFILE_SAVE_PLAYERS;
         for (int p = 0; p < saves[i].players && !bad_car; p++)
             bad_car = saves[i].cars[p] < 0 || saves[i].cars[p] > SAVE_DARK_TOOTH;
-        if (SDL_strcasecmp(save_checks[i], want) || saves[i].level < 1 || saves[i].level > 8 || bad_car) {
+        if (SDL_strcasecmp(save_checks[i], want) || saves[i].level < 1 || saves[i].level > 8 || bad_car ||
+            (i >= PROFILE_SAVES) != (saves[i].pack[0] != 0)) {
             fprintf(stderr, "profile %s: tournament save %d does not match its check: dropped\n", name, i + 1);
             memset(&saves[i], 0, sizeof saves[i]);
         }
@@ -709,6 +721,8 @@ static void load_key(const char *section, const char *key, const char *val, void
         if (!SDL_strcasecmp(val, "yes")) mod_ending_add(key);
     } else if (!strncmp(section, "save", 4) && section[4] >= '1' && section[4] < '1' + PROFILE_SAVES && !section[5]) {
         load_save_key(section[4] - '1', key, val);
+    } else if (!strncmp(section, "mod_save", 8) && section[8] >= '1' && section[8] < '1' + PROFILE_PACK_SAVES && !section[9]) {
+        load_save_key(PROFILE_SAVES + section[8] - '1', key, val);
     } else if (!strcmp(section, "feats")) {
         feats_key(0, key, val);
     } else if (!strcmp(section, "stats")) {
@@ -793,11 +807,14 @@ void profile_save(void)
         for (int i = 0; i < mod_endings_n; i++) fprintf(f, "%s = yes\n", mod_endings[i]);
     }
     static const char *const diff_names[3] = {"easy", "medium", "hard"};
-    for (int i = 0; i < PROFILE_SAVES; i++) {
+    for (int i = 0; i < PROFILE_SAVES_ALL; i++) {
         const ProfileSave *v = &saves[i];
         if (!v->used) continue;
-        fprintf(f, "\n[save%d]\n; a tournament saved after a level (checked as the progress)\n"
-                   "level = %d\ndriver = %s\n", i + 1, v->level, profile_character_name(v->car));
+        int own = i >= PROFILE_SAVES; /* (a Mod Tournament's) */
+        fprintf(f, "\n[%s%d]\n; a %stournament saved after a %s (checked as the progress)\n", own ? "mod_save" : "save",
+                own ? i - PROFILE_SAVES + 1 : i + 1, own ? "mod " : "", own ? "stage" : "level");
+        if (own) fprintf(f, "tournament = %s\nall_cars = %d\n", v->pack, v->pack_cars);
+        fprintf(f, "level = %d\ndriver = %s\n", v->level, profile_character_name(v->car));
         if (v->players > 1) {
             fprintf(f, "players = %d\n", v->players);
             for (int p = 1; p < v->players; p++) fprintf(f, "driver%d = %s\n", p + 1, profile_character_name(v->cars[p]));
@@ -1402,6 +1419,31 @@ void profile_mod_tournament_won(const char *uid, const char *who, int difficulty
     mod_ending_add(uid);
     profile_save();
     fprintf(stderr, "profile %s: earned %s's ending (a mod's)\n", name, who);
+}
+/* a tournament pack's ending (its key in [mod_endings]): no tournament win counted (that is the game's tournament) */
+void profile_mod_ending_earn(const char *key, const char *who)
+{
+    if (!profile_signed_in() || profile_mod_ending_earned(key)) return;
+    mod_ending_add(key);
+    profile_save();
+    fprintf(stderr, "profile %s: earned %s's ending (a tournament pack's)\n", name, who);
+}
+/* (2-4 local players: everyone's profile, as the co-op tournament's ending is) */
+static void mod_ending_as(const char *other, const char *key, const char *who)
+{
+    if (!other[0] || !profile_signed_in() || !SDL_strcasecmp(other, name)) return;
+    char me[sizeof name];
+    snprintf(me, sizeof me, "%s", name);
+    feats_flush();
+    if (!profile_use(other)) return;
+    profile_mod_ending_earn(key, who);
+    profile_use(me);
+}
+void profile_mod_ending_earn_all(int players, const char *key, const char *who)
+{
+    profile_mod_ending_earn(key, who);
+    if (players > 1) mod_ending_as(p2_name, key, who);
+    for (int p = 2; p < players && p < 4; p++) mod_ending_as(extra_name[p - 2], key, who);
 }
 static void as_profile(const char *other, const char *uid, const char *who, int difficulty)
 {

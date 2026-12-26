@@ -26,6 +26,8 @@
 #include "settings.h"
 #include "vplus.h"
 #include "hud_layout.h"
+#include "cockpit.h"
+void gte_precise_put(uint32_t ea, uint32_t word, float x, float y, float w); /* runtime/gte.c */
 #include "cars.h" /* HUMAN_REC */
 #include "super_weapons.h"
 #include <SDL3/SDL_filesystem.h>
@@ -39,13 +41,15 @@ extern int hudstyle_raw;
 #define TEXT_BUF 0x80DDFF00u   /* a number to print */
 #define HUD_RECORD 1900u
 
-int hudstyle(void)
+static int style_chosen(void) /* the player's (0 TM2, 1 TM:Black, 2 TM:2012) */
 {
     static int test = -2; /* tests: TM2PC_TEST_HUD_STYLE=0/1/2, every player's style */
     if (test == -2) test = getenv("TM2PC_TEST_HUD_STYLE") ? atoi(getenv("TM2PC_TEST_HUD_STYLE")) : -1;
-    if (test >= 0) return test;
+    if (test >= 0) return test % 3; /* (3: TM2's list, below) */
     return settings_video.hud_style == 1 || settings_video.hud_style == 2 ? settings_video.hud_style : 0;
 }
+
+int hudstyle(void) { return hudlay_cockpit() ? 3 : style_chosen(); } /* (3: the Cockpit HUD, the style's parts in its panel) */
 
 /* hud_layout.c: the record parts a style replaces (offsets in a player's HUD record) */
 int hudstyle_drops(uint32_t offset)
@@ -199,6 +203,7 @@ static void weapon_name(uint32_t hud, int slot, int cx, int cy, float s) /* its 
 void hudlay_prescale(int x, int y, float k);
 void hudlay_unmap(int X, int Y, int *x, int *y);
 float hudlay_wk(void);
+static int number_dark; /* the count drawn black (a remote bomb out: below) */
 static void number(int n, int x, int y, float k)
 {
     const int font = 2;
@@ -206,7 +211,8 @@ static void number(int n, int x, int y, float k)
     int len = snprintf(t, sizeof t, "%d", n);
     for (int i = 0; i <= len; i++) mem_w8(&M.cpu, TEXT_BUF + (uint32_t)i, (uint8_t)t[i]);
     uint32_t font_was = vp_font_color_get(font);
-    guest_call(GA(0x80114284u), (uint32_t)font, 36, 150, 36); /* fontSetColor */
+    if (number_dark) guest_call(GA(0x80114284u), (uint32_t)font, 0, 0, 0);
+    else guest_call(GA(0x80114284u), (uint32_t)font, 36, 150, 36); /* fontSetColor */
     int w = (int)guest_call(GA(0x8011355Cu), (uint32_t)font, TEXT_BUF, 0, 0); /* fontStringWidth: centred on x exactly */
     for (uint32_t o = 0; o < 12; o += 4) mem_w32(&M.cpu, NUM_SPRITES + o, mem_r32(&M.cpu, GA(0x80181E28u) + o)); /* font 2's draw mode */
     /* through the layout: in the view's own places (squeezed for widescreen there), scaled by k about its middle */
@@ -392,6 +398,123 @@ void hudstyle_feed_pic(int k, int x, int cy, int h) /* picture k, h tall, its le
     guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
 }
 
+/* The super weapons' own pictures (art/super_*.png, Gibbers's, 2026-12-21), per weapon (napalm, guns, cone): its icon
+ * (32 x 32: the weapons bay), its label (32 x 8: the TM2 list's rows), its pickup's card (32 wide, up to 64 tall) and
+ * its name over the pickup (up to 128 x 32). Three HD slots (12-14) on the kill feed's page, at v 0..103 (nothing
+ * else of ours there): the icons and labels, the cards, the names; each picture in its own cell, the black around it
+ * see-through. Missing: the red stand-ins of before. */
+enum { SUP_ICON, SUP_LABEL, SUP_PICKUP, SUP_NAME, SUP_PARTS, SUP_HD_SLOT = 12 };
+static const char *const sup_weapon[SUPER_COUNT] = {"napalm", "guns", "cone"}; /* (SUPER_NAPALM, SUPER_GUNS, SUPER_CONES) */
+static const char *const sup_part[SUP_PARTS] = {"icon", "label", "pickup", "name"};
+static const int sup_max[SUP_PARTS][2] = {{32, 32}, {32, 8}, {32, 64}, {128, 32}};
+static int sup_wh[SUPER_COUNT][SUP_PARTS][2];
+static void sup_cell(int k, int part, int *u, int *v) /* the picture's top-left in the page */
+{
+    *u = part == SUP_NAME ? 96 : 32 * k;
+    *v = part == SUP_ICON ? 0 : part == SUP_LABEL ? 32 : part == SUP_PICKUP ? 40 : 32 * k;
+}
+static int sup_pics_ready(void)
+{
+    static int ready = -1;
+    if (ready >= 0) return ready;
+    ready = 1;
+    static const int slot_rect[3][4] = {{0, 0, 96, 40}, {0, 40, 96, 104}, {96, 0, 224, 96}}; /* u0, v0, u1, v1 */
+    const char *base = SDL_GetBasePath();
+    int got = 0;
+    for (int s = 0; s < 3; s++) {
+        int RW = slot_rect[s][2] - slot_rect[s][0], RH = slot_rect[s][3] - slot_rect[s][1];
+        int up = 512 / (RW > RH ? RW : RH), W = RW * up, H = RH * up;
+        uint8_t *rgba = calloc((size_t)W * H * 4, 1);
+        if (!rgba) continue;
+        int any = 0;
+        for (int k = 0; k < SUPER_COUNT; k++)
+            for (int part = 0; part < SUP_PARTS; part++) {
+                if ((part == SUP_ICON || part == SUP_LABEL) != (s == 0) || (part == SUP_PICKUP) != (s == 1) || (part == SUP_NAME) != (s == 2))
+                    continue;
+                char path[1024];
+                snprintf(path, sizeof path, "%sart/super_%s_%s.png", base ? base : "", sup_weapon[k], sup_part[part]);
+                Image im = image_load_bmp(path);
+                int w = im.w, h = im.h;
+                if (!im.px || w < 1 || h < 1 || w > sup_max[part][0] || h > sup_max[part][1]) { image_free(&im); continue; }
+                uint8_t *clear = calloc((size_t)w * h, 1);
+                int *todo = malloc(sizeof(int) * (size_t)w * h), n = 0;
+                if (!clear || !todo) { free(clear); free(todo); image_free(&im); continue; }
+#define SUP_DARK(i) (im.px[3 * (i)] + im.px[3 * (i) + 1] + im.px[3 * (i) + 2] <= 24)
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                        if ((part == SUP_LABEL || x == 0 || y == 0 || x == w - 1 || y == h - 1) && SUP_DARK(y * w + x) && !clear[y * w + x])
+                            /* (a label: all its black, the holes of its letters too, as the game's names in the list) */
+                            clear[y * w + x] = 1, todo[n++] = y * w + x;
+                while (n) {
+                    int i = todo[--n], x = i % w, y = i / w;
+                    const int nb[4] = {x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1};
+                    for (int d = 0; d < 4; d++)
+                        if (nb[d] >= 0 && !clear[nb[d]] && SUP_DARK(nb[d])) clear[nb[d]] = 1, todo[n++] = nb[d];
+                }
+#undef SUP_DARK
+                int u, v;
+                sup_cell(k, part, &u, &v);
+                u -= slot_rect[s][0], v -= slot_rect[s][1];
+                for (int y = 0; y < h * up; y++)
+                    for (int x = 0; x < w * up; x++) {
+                        int i = (y / up) * w + x / up;
+                        uint8_t *o = rgba + 4 * ((size_t)(v * up + y) * W + (size_t)(u * up + x));
+                        o[0] = im.px[3 * i], o[1] = im.px[3 * i + 1], o[2] = im.px[3 * i + 2], o[3] = clear[i] ? 0 : 255;
+                    }
+                sup_wh[k][part][0] = w, sup_wh[k][part][1] = h;
+                any++;
+                free(clear);
+                free(todo);
+                image_free(&im);
+            }
+        if (any && !Psyz_VideoSetTextureHD(SUP_HD_SLOT + s, FEED_PAGE_X, 256, -1, slot_rect[s][0], slot_rect[s][1],
+                                           slot_rect[s][2], slot_rect[s][3], rgba, W, H))
+            for (int k = 0; k < SUPER_COUNT; k++)
+                for (int part = 0; part < SUP_PARTS; part++)
+                    if ((s == 0 && part <= SUP_LABEL) || (s == 1 && part == SUP_PICKUP) || (s == 2 && part == SUP_NAME))
+                        sup_wh[k][part][0] = sup_wh[k][part][1] = 0, any = 0;
+        got += any;
+        free(rgba);
+    }
+    int pics = 0;
+    for (int k = 0; k < SUPER_COUNT; k++)
+        for (int part = 0; part < SUP_PARTS; part++) pics += sup_wh[k][part][0] > 0;
+    fprintf(stderr, "super weapons: %d of %d pictures\n", pics, SUPER_COUNT * SUP_PARTS);
+    return ready;
+}
+/* a super weapon's picture: its texture page, its corners (inclusive) and size; 0 none (vplus/super_weapons.c too) */
+int hudstyle_super_pic(int what, int part, uint32_t *tpage, int uv[4], int wh[2])
+{
+    if (what < 0 || what >= SUPER_COUNT || part < 0 || part >= SUP_PARTS || !sup_pics_ready() || !sup_wh[what][part][0]) return 0;
+    int u, v;
+    sup_cell(what, part, &u, &v);
+    *tpage = FEED_TPAGE;
+    uv[0] = u, uv[1] = v, uv[2] = u + sup_wh[what][part][0] - 1, uv[3] = v + sup_wh[what][part][1] - 1;
+    if (wh) wh[0] = sup_wh[what][part][0], wh[1] = sup_wh[what][part][1];
+    return 1;
+}
+/* drawn: w x h, its middle at (cx, cy), the colors modulated by rgb (0x808080 as they are) */
+static int sup_pic(int what, int part, int cx, int cy, int w, int h, uint32_t rgb, int semi)
+{
+    uint32_t tpage;
+    int uv[4];
+    if (!hudstyle_super_pic(what, part, &tpage, uv, NULL)) return 0;
+    mode(0, tpage);
+    uint32_t p = node(9);
+    if (!p) return 0;
+    int x0 = cx - w / 2, y0 = cy - h / 2;
+    mem_w32(&M.cpu, p, ((0x2Cu | (semi ? 2u : 0)) << 24) | (rgb & 0xFFFFFF));
+    mem_w32(&M.cpu, p + 4, xy(x0, y0));
+    mem_w32(&M.cpu, p + 8, (uint32_t)(uv[1] << 8 | uv[0]));
+    mem_w32(&M.cpu, p + 12, xy(x0 + w, y0));
+    mem_w32(&M.cpu, p + 16, tpage << 16 | (uint32_t)(uv[1] << 8 | (uv[2] + 1)));
+    mem_w32(&M.cpu, p + 20, xy(x0, y0 + h));
+    mem_w32(&M.cpu, p + 24, (uint32_t)((uv[3] + 1) << 8 | uv[0]));
+    mem_w32(&M.cpu, p + 28, xy(x0 + w, y0 + h));
+    mem_w32(&M.cpu, p + 32, (uint32_t)((uv[3] + 1) << 8 | (uv[2] + 1)));
+    return 1;
+}
+
 /* The TM2 style's turbo as a thin orange bar (Turbo shown as: Bar) under the health bar, in the game's
  * HUD coordinates (laid out with the health: hud_layout.c; in split screen the health is moved up to
  * make room). src: the game's layout (0 one view, 1 side by side, 2 one above the other). */
@@ -418,11 +541,17 @@ void hudstyle_tm2_turbo(int player, int src)
 }
 static void draw_style(int player, int vw, int vh);
 static int box_top[4], box_right[4]; /* a style's box, its top and right (draw_style): the super weapons over it */
-/* The super weapons (vplus/super_weapons.c), red: the napalm and the special's globe (the cones) from the HUD's icons, the
- * machine gun the kill feed's picture; h tall, centered (test pictures, until theirs are painted) */
+/* A super weapon's icon (vplus/super_weapons.c), h tall, centered: Gibbers's picture; without it, red stand-ins (the
+ * napalm and the special's globe from the HUD's icons, the machine gun the kill feed's picture) */
 static void super_icon(uint32_t hud, int what, int cx, int cy, int h, int semi)
 {
     const uint32_t red = 0x2828FFu;
+    int wh[2], uvx[4];
+    uint32_t tpx;
+    if (hudstyle_super_pic(what, SUP_ICON, &tpx, uvx, wh)) { /* Gibbers's */
+        sup_pic(what, SUP_ICON, cx, cy, h * wh[0] / wh[1], h, 0x808080u, semi);
+        return;
+    }
     if (what != SUPER_GUNS) {
         int slot = what == SUPER_NAPALM ? 5 : 0, l, r;
         int sh = (int)(mem_r32(&M.cpu, hud + 0x240 + 0x14u * (uint32_t)slot + 16) >> 16);
@@ -459,10 +588,94 @@ static int super_list(int player) /* this view has the TM2 List: rows under it *
 {
     return !hudstyle() && mem_r8(&M.cpu, GA(0x80180A70u) + (uint32_t)(player & 3)) != 0;
 }
-int hudstyle_super_rows(int player) /* hud_layout.c: the list raised by this many rows */
+int hudstyle_super_rows(int player) /* hud_layout.c: the list raised by this many rows (none: it scrolls instead) */
 {
-    if (!vp_super_on() || player < 0 || player > 3 || !super_list(player)) return 0;
-    return super_kinds((int16_t)mem_r16(&M.cpu, VIEW_REC(player)));
+    (void)player;
+    return 0;
+}
+/* The TM2 List with super weapons (the user's 2026-12-21): Homing Napalm and Dark Cone are rows after the game's (its
+ * places, empty ones kept), in the box as tall as ever: it scrolls to show the chosen one (hud_layout.c moves the
+ * game's names and counts up; small arrows say more is above or below). Drawing only: each view's own scroll. */
+static int list_scroll[4];
+static int list_count(uint32_t hud)
+{
+    int n = (int16_t)mem_r16(&M.cpu, hud + 0xFC);
+    return n >= 1 && n <= 10 ? n : 8;
+}
+static int list_total(int player, int *chosen) /* rows: the game's, then the super weapons held; *chosen the chosen row */
+{
+    uint32_t rec = VIEW_REC(player);
+    int h = (int16_t)mem_r16(&M.cpu, rec), sup = super_selected(h), total = list_count(RB_hudPlayerRecords + HUD_RECORD * (uint32_t)player);
+    *chosen = (int8_t)mem_r8(&M.cpu, rec + 0x7D5);
+    static const int sk[2] = {SUPER_NAPALM, SUPER_CONES};
+    for (int i = 0; i < 2; i++)
+        if (super_held(h, sk[i]) > 0) {
+            if (sk[i] == sup) *chosen = total;
+            total++;
+        }
+    return total;
+}
+int hudstyle_list_scroll(int player) /* hud_layout.c: the rows scrolled off the top */
+{
+    if (player < 0 || player > 3 || hudstyle() || !vp_super_on() || !super_list(player) || vp_watch_hud(player)) return 0;
+    int chosen, total = list_total(player, &chosen), count = list_count(RB_hudPlayerRecords + HUD_RECORD * (uint32_t)player);
+    int up = list_scroll[player];
+    if (chosen >= 0 && chosen < up) up = chosen;
+    if (chosen >= up + count) up = chosen - count + 1;
+    if (up > total - count) up = total - count;
+    if (up < 0) up = 0;
+    return list_scroll[player] = up;
+}
+static void arrow(int x, int y, int dir) /* a small green triangle, its tip at (x, y), pointing up (-1) or down (1) */
+{
+    uint32_t p = node(4);
+    if (!p) return;
+    mem_w32(&M.cpu, p, (0x20u << 24) | 0x0A8C00u);
+    mem_w32(&M.cpu, p + 4, xy(x, y));
+    mem_w32(&M.cpu, p + 8, xy(x - 3, y - 3 * dir));
+    mem_w32(&M.cpu, p + 12, xy(x + 3, y - 3 * dir));
+}
+static void list_super_rows(int player) /* in the game's HUD coordinates, as its rows (hud_main: names at 288, 163 + 8 a
+                                         * row, counts at 276 and 272 for tens, the box at 273, 160; his labels,
+                                         * 32 wide, 3 further left to stay in the box) */
+{
+    uint32_t rec = VIEW_REC(player), hud = RB_hudPlayerRecords + HUD_RECORD * (uint32_t)player;
+    int h = (int16_t)mem_r16(&M.cpu, rec), sup = super_selected(h), chosen, total = list_total(player, &chosen);
+    int count = list_count(hud), up = hudstyle_list_scroll(player);
+    int mx = (int16_t)mem_r16(&M.cpu, hud + 0x588 + 8), my = (int16_t)mem_r16(&M.cpu, hud + 0x588 + 10);
+    hudlay_force(-1);
+    hudstyle_raw = 0;
+    begin();
+    static const int sk[2] = {SUPER_NAPALM, SUPER_CONES};
+    for (int i = 0, row = count - up; i < 2; i++) {
+        if (super_held(h, sk[i]) <= 0) continue;
+        if (row >= 0 && row < count) {
+            uint32_t rgb = sk[i] == sup ? 0x0A8C00u : 0; /* (the game's: green chosen, else black) */
+            int wh[2], uv[4], y = my + 3 + 8 * row;
+            uint32_t tp;
+            if (hudstyle_super_pic(sk[i], SUP_LABEL, &tp, uv, wh)) sup_pic(sk[i], SUP_LABEL, mx + 12 + wh[0] / 2, y + wh[1] / 2, wh[0], wh[1], rgb, 0);
+            int n = super_held(h, sk[i]);
+            n = n > 99 ? 99 : n;
+            for (int d = n >= 10 ? 0 : 1; d < 2; d++) { /* the game's digits (the record's font) */
+                int dig = d ? n % 10 : n / 10, x = d ? mx + 3 : mx - 1;
+                uint32_t g = hud + 0x620 + 8u * (uint32_t)dig;
+                int gu = mem_r8(&M.cpu, g), gv = mem_r8(&M.cpu, g + 1), gw = mem_r8(&M.cpu, g + 2), gh = mem_r8(&M.cpu, g + 3);
+                mode(0, mem_r16(&M.cpu, g + 4));
+                uint32_t p = node(4);
+                if (!p) break;
+                mem_w32(&M.cpu, p, (0x64u << 24) | rgb);
+                mem_w32(&M.cpu, p + 4, xy(x, y - 1));
+                mem_w32(&M.cpu, p + 8, (uint32_t)mem_r16(&M.cpu, g + 6) << 16 | (uint32_t)(gv << 8 | gu));
+                mem_w32(&M.cpu, p + 12, (uint32_t)gh << 16 | (uint32_t)gw);
+            }
+        }
+        row++;
+    }
+    mode(0, 0);
+    if (up > 0) arrow(mx + 11, my + 1, -1); /* (between the counts and the names) */
+    if (total - up > count) arrow(mx + 11, my + 8 * count + 1, 1);
+    guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0); /* (through the layout) */
+    (void)chosen;
 }
 int hudlay_br_block(int p, float b[4], float *scale); /* hud_layout.c */
 void hudstyle_super(int player, int vw, int vh)
@@ -471,6 +684,7 @@ void hudstyle_super(int player, int vw, int vh)
     uint32_t rec = VIEW_REC(player), hud = RB_hudPlayerRecords + HUD_RECORD * (uint32_t)player;
     int h = (int16_t)mem_r16(&M.cpu, rec), chosen = super_selected(h);
     if (!super_kinds(h)) return;
+    if (super_list(player)) list_super_rows(player);
     hudstyle_raw = 1;
     float wk = hudlay_wk(), b[4], s = 1;
     sq = 1 / wk;
@@ -480,38 +694,27 @@ void hudstyle_super(int player, int vw, int vh)
     mode(0, 0);
     static const int order[SUPER_COUNT] = {SUPER_NAPALM, SUPER_CONES, SUPER_GUNS};
     int num[SUPER_COUNT][3], nn = 0; /* the counts, after the pictures: value, x, y */
-    if (super_list(player)) {
-        if (seen) {
-            int x0 = (int)(b[2] * wk + 0.5f), x1 = (int)(b[3] * wk + 0.5f), rh = (int)(SUPER_ROW * s + 0.5f), y = (int)(b[1] + 0.5f) + 1;
-            for (int i = 0; i < SUPER_COUNT; i++) {
-                int k = order[i];
-                if (super_held(h, k) <= 0) continue;
-                rect(x0, y, x1 - x0, rh - 1, k == chosen ? 0 : 0, k == chosen ? 140 : 0, k == chosen ? 10 : 0, k != chosen);
-                super_icon(hud, k, x0 + (x1 - x0) * 2 / 3, y + (rh - 1) / 2, rh, 0);
-                num[nn][0] = super_held(h, k), num[nn][1] = x0 + (x1 - x0) / 4, num[nn][2] = y + rh / 2, nn++;
-                y += rh;
-            }
-        }
-    } else { /* small, side by side over the block in the corner; the chosen one is in the box itself */
+    { /* the machine guns' shots, small, over the block in the corner (the napalm and the cones are in the bay, or the
+       * TM2 List's rows: list_super_rows) */
         int right = hudstyle() ? box_right[player] : seen ? (int)(b[3] * wk) : vw - 4;
         int top = hudstyle() ? box_top[player] : seen ? (int)b[0] : vh - 66;
         if (hudstyle()) s = vh <= 120 && vw <= (int)(170 * wk) ? 0.6f : 0.9f; /* (a quarter: smaller) */
         int ih = (int)(13 * s), cell = (int)(30 * s), x = right, cy = top - ih / 2 - 3;
         for (int i = SUPER_COUNT - 1; i >= 0; i--) {
             int k = order[i];
-            if (super_held(h, k) <= 0 || k == chosen) continue;
+            if (super_held(h, k) <= 0 || k == chosen || (k != SUPER_GUNS && (hudstyle() || seen || super_list(player)))) continue;
             x -= cell;
             super_icon(hud, k, x + ih / 2 + 1, cy, ih, 0);
             num[nn][0] = super_held(h, k), num[nn][1] = x + ih + (cell - ih) / 2, num[nn][2] = cy, nn++;
         }
-        if (!hudstyle() && chosen >= 0 && seen) { /* TM2 Icon: the chosen one where the game has its weapon's icon, under the energy */
+        if (!hudstyle() && chosen >= 0 && seen && !super_list(player)) { /* TM2 Icon: the chosen one where the game has its weapon's icon, under the energy */
             int mid = (int)((b[2] + b[3]) / 2 * wk), y = (int)(b[1] + 16 * s);
             super_icon(hud, chosen, mid + (int)(8 * s), y, (int)(24 * s), 0);
             num[nn][0] = super_held(h, chosen), num[nn][1] = (int)(b[2] * wk + 6 * s), num[nn][2] = y, nn++;
         }
     }
     guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
-    float k = s * (super_list(player) ? 0.65f : 0.8f); /* (number(): its letters' middle is 10 k over the y given plus 5) */
+    float k = s * 0.8f; /* (number(): its letters' middle is 10 k over the y given plus 5) */
     for (int i = 0; i < nn; i++) number(num[i][0], num[i][1], num[i][2] - 5 + (int)lrintf(10 * k), k);
     hudlay_force(-1);
     sq = 1;
@@ -533,9 +736,47 @@ void hudstyle_draw(int player, int vw, int vh)
     sq = 1;
     hudstyle_raw = 0;
 }
+/* The weapons bay's entries: a game weapon's slot (0..9), or BAY_SUPER + the napalm or the cones (vplus/super_weapons.c),
+ * after the game's, as the weapon switch goes round them; the machine guns' shots stay over the bay (hudstyle_super) */
+enum { BAY_SUPER = 100 };
+static void bay_icon(uint32_t hud, int e, int cx, int cy, float s, int semi)
+{
+    if (e < BAY_SUPER) icon(hud, e, cx, cy, s, semi);
+    else super_icon(hud, e - BAY_SUPER, cx, cy, (int)(34 * s), semi); /* (his pictures have more room round them than the game's) */
+}
+static void bay_name(uint32_t hud, int e, int cx, int cy, float s)
+{
+    int wh[2], uv[4];
+    uint32_t tp;
+    if (e < BAY_SUPER) weapon_name(hud, e, cx, cy, s);
+    else if (hudstyle_super_pic(e - BAY_SUPER, SUP_LABEL, &tp, uv, wh))
+        sup_pic(e - BAY_SUPER, SUP_LABEL, cx, cy, (int)(wh[0] * s + 0.5f), (int)(wh[1] * s + 0.5f), 0x30E830u, 0);
+}
+static int bay_list(uint32_t rec, const int have[10], int n, int at_sel, int seq[12], int *cur) /* how many; *cur the chosen, -1 */
+{
+    int h = (int16_t)mem_r16(&M.cpu, rec), sup = super_selected(h), sel = (int8_t)mem_r8(&M.cpu, rec + 0x7D5), m = 0;
+    *cur = -1;
+    for (int i = 0; i < n; i++) {
+        if (sup < 0 && have[i] == sel && i == at_sel) *cur = m;
+        seq[m++] = have[i];
+    }
+    static const int sk[2] = {SUPER_NAPALM, SUPER_CONES};
+    for (int i = 0; i < 2; i++)
+        if (super_held(h, sk[i]) > 0) {
+            if (sk[i] == sup) *cur = m;
+            seq[m++] = BAY_SUPER + sk[i];
+        }
+    return m;
+}
+static int bay_count(uint32_t rec, const int ammo[10], int e)
+{
+    return e < BAY_SUPER ? ammo[e] : super_held((int16_t)mem_r16(&M.cpu, rec), e - BAY_SUPER);
+}
+static void draw_cockpit(int player);
 static void draw_style(int player, int vw, int vh)
 {
     int style = hudstyle();
+    if (style == 3) { draw_cockpit(player); return; }
     uint32_t rec = VIEW_REC(player), hud = RB_hudPlayerRecords + HUD_RECORD * (uint32_t)player;
     int hp = (int32_t)mem_r32(&M.cpu, rec + 0x1F0), max_hp = (int16_t)mem_r16(&M.cpu, rec + 0x186);
     int energy = (int16_t)mem_r16(&M.cpu, rec + 0x7F8), turbo = (int16_t)mem_r16(&M.cpu, rec + 0x7FA);
@@ -556,6 +797,9 @@ static void draw_style(int player, int vw, int vh)
     int small = s < 0.8f, font = small ? 3 : 2, hc[6];
     health_rgb(hp_pct, hc);
     /* the weapons carried, in the game's order (its next weapon: the following slot) */
+    /* a remote bomb out: its count blinks, 5 of the HUD's frames each way, as the game's own HUD (hudBlinkWeaponDigits:
+     * the car's drop_armed, +0x7CE, and weapon 3) */
+    number_dark = mem_r8(&M.cpu, rec + 0x7CE) && sel == 3 && (M.vblanks / 10 & 1);
     int have[10], n = 0, at_sel = 0;
     for (int i = 0; i < count; i++) if (ammo[i] > 0) { if (i == sel) at_sel = n; have[n++] = i; }
     begin();
@@ -583,27 +827,21 @@ static void draw_style(int player, int vw, int vh)
         box_top[player & 3] = y0, box_right[player & 3] = x0 + lw;
         if (energy_on) bar(x0 + gap, ly + gap, (lw - 2 * gap) * en_pct / 100, lh, 20, 60, 160, 60, 140, 255); /* energy: blue */
         if (turbo_on) bar(x0 + gap, ly + gap + energy_on * (gap + lh), (lw - 2 * gap) * tu_pct / 100, lh, 160, 60, 0, 255, 150, 20); /* turbo: orange */
-        int sup = super_selected((int16_t)mem_r16(&M.cpu, rec));
-        if (sup >= 0) { /* a super weapon chosen: its picture in the box, its count over it */
-            super_icon(hud, sup, x0 + bw / 2, y0 + bh / 2 + (int)(5 * s), (int)(26 * s), 0);
-            guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
-            number(super_held((int16_t)mem_r16(&M.cpu, rec), sup), x0 + bw / 2, y0 + (int)lrintf(20.5f * s) - 5, s);
-            return;
-        }
-        if (n && ammo[sel] > 0) {
-            int prev = n > 1 ? have[(at_sel - 1 + n) % n] : -1, next = n > 2 ? have[(at_sel + 1) % n] : -1;
+        int seq[12], cur, sm = bay_list(rec, have, n, at_sel, seq, &cur);
+        if (cur >= 0) {
+            int e = seq[cur], prev = sm > 1 ? seq[(cur - 1 + sm) % sm] : -1, next = sm > 2 ? seq[(cur + 1) % sm] : -1;
             int cy = y0 + bh / 2 + (int)(5 * s), ty = y0 + (int)(13 * s);
             /* left to right as the TM2 list top to bottom: the one before on the left, the next on the right */
-            if (prev >= 0) icon(hud, prev, x0 + (int)(10 * s), ty, s * 0.42f, 1);
-            if (next >= 0) icon(hud, next, x0 + bw - (int)(10 * s), ty, s * 0.42f, 1);
-            icon(hud, sel, x0 + bw / 2, cy, s * 1.1f, 0); /* as big as the box allows */
-            weapon_name(hud, sel, x0 + bw / 2, y0 + bh - (int)(6 * s), s * (small ? 0.8f : 1.0f));
+            if (prev >= 0) bay_icon(hud, prev, x0 + (int)(10 * s), ty, s * 0.42f, 1);
+            if (next >= 0) bay_icon(hud, next, x0 + bw - (int)(10 * s), ty, s * 0.42f, 1);
+            bay_icon(hud, e, x0 + bw / 2, cy, s * 1.1f, 0); /* as big as the box allows */
+            bay_name(hud, e, x0 + bw / 2, y0 + bh - (int)(6 * s), s * (small ? 0.8f : 1.0f));
             guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
             /* between the small ones, clear of the top; with the bay's size. number() scales the count about its middle,
              * 5 pixels under the y it is given, so the middle is put where the bay's proportions have it (20.5 of its 64:
              * as one player's at s 0.9). With y0 + 15 s the middle was 5 pixels lower at every size: a quarter's count
              * sat on the weapon (the user's 2026-11-15 4-player take) */
-            number(ammo[sel], x0 + bw / 2, y0 + (int)lrintf(20.5f * s) - 5, s);
+            number(bay_count(rec, ammo, e), x0 + bw / 2, y0 + (int)lrintf(20.5f * s) - 5, s);
             return;
         }
     } else {
@@ -631,31 +869,190 @@ static void draw_style(int player, int vw, int vh)
             frame(rx, ry + bh + 2, bw, th, 1);
             bar(rx, ry + bh + 2, bw * tu_pct / 100, th, 160, 60, 0, 255, 150, 20);
         }
-        int sup = super_selected((int16_t)mem_r16(&M.cpu, rec));
-        if (sup >= 0) { /* a super weapon chosen: alone in the middle */
-            float is = (s < 0.85f ? 0.85f : s) * QUARTER;
-            super_icon(hud, sup, vw / 2, vh - m - (int)(9 * is), (int)(20 * is), 0);
-            guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
-            number(super_held((int16_t)mem_r16(&M.cpu, rec), sup), vw / 2 + (int)(12 * is), vh - m + 5 < vh - 2 ? vh - m + 5 : vh - 2, is);
-            return;
-        }
-        if (n) {
+        int seq[12], cur, sn = bay_list(rec, have, n, at_sel, seq, &cur);
+        if (cur < 0 && sn) cur = 0; /* (as before: nothing chosen with ammo, the first one carried) */
+        if (sn) {
             /* in line with the bars: the chosen weapon's bottom on their bottom edge, its count on its
              * bottom right corner */
             float is = (s < 0.85f ? 0.85f : s) * QUARTER; /* the icons: never smaller than the count beside them */
             int step = (int)(26 * is), cx = vw / 2, cy = vh - m - (int)(9 * is), most = small ? 1 : 3;
-            for (int d = -(n - 1) / 2; d <= n / 2; d++) { /* round: each weapon once; the next ones on the right (the TM2 list's order) */
+            for (int d = -(sn - 1) / 2; d <= sn / 2; d++) { /* round: each weapon once; the next ones on the right (the TM2 list's order) */
                 if (d == 0 || d < -most || d > most) continue;
-                icon(hud, have[((at_sel + d) % n + n) % n], cx + d * step, cy, is * 0.55f, 1);
+                bay_icon(hud, seq[((cur + d) % sn + sn) % sn], cx + d * step, cy, is * 0.55f, 1);
             }
-            icon(hud, have[at_sel], cx, cy, is * 0.75f, 1);
+            bay_icon(hud, seq[cur], cx, cy, is * 0.75f, 1);
             guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
             int ny = vh - m + 5 < vh - 2 ? vh - m + 5 : vh - 2;
-            number(ammo[have[at_sel]], cx + (int)(12 * is), ny, is); /* on the corner, partly below it */
+            number(bay_count(rec, ammo, seq[cur]), cx + (int)(12 * is), ny, is); /* on the corner, partly below it */
             return;
         }
     }
     guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
+}
+
+/* The Cockpit HUD's panel (a cockpit's dashboard screen; a box in the other cameras): the style's weapons, with the
+ * health (its green, yellow, red), energy (blue) and turbo (orange) bars and the lives, as the settings have them. Laid
+ * out for 104 x 46, wider or narrower with the screen, everything's size by the smaller of the two.
+ * - TM2 Icon: the weapon, its count and name; TM2 List: the weapon and the ones before and after it, by name
+ * - TM:Black: as TM2 Icon, with the weapons before and after it, small (the user's 2026-12-20); TM:2012: the row of weapons over the bars */
+static void track(int x, int y, int w, int h) { rect(x - 1, y - 1, w + 2, h + 2, 30, 34, 30, 0); rect(x, y, w, h, 0, 0, 0, 0); }
+static int test_list(void) /* tests: TM2PC_TEST_HUD_LIST=1 */
+{
+    static int on = -1;
+    if (on < 0) on = getenv("TM2PC_TEST_HUD_LIST") != NULL;
+    return on;
+}
+void hudstyle_cockpit_box(void) /* (hud_layout.c, before the HUD: the panel's box, the lives come over it) */
+{
+    const float *q = hudlay_cockpit_panel();
+    if (hudlay_cockpit() < 2) return;
+    hudstyle_raw = 1;
+    sq = 1 / hudlay_wk();
+    begin();
+    mode(0, 0);
+    frame((int)q[0] - 3, (int)q[1] - 2, (int)q[2] + 6, (int)q[3] + 4, 1);
+    guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
+    sq = 1;
+    hudstyle_raw = 0;
+}
+/* the Cockpit HUD's speed in split screen (the game has none there), then the steering wheel, hands and arms again where the
+ * speed is, over it (TM1's way, the user's 2026-12-20). Cut into small pieces: only those at the speed are drawn, so the
+ * motorcycle's arms stay behind the panel */
+static void speed_and_hands(int player)
+{
+    enum { NX = 16, NY = 8 };
+    if (settings_video.hud_no_speed) return;
+    if (hudlay_split()) {
+        uint32_t rec = RB_hudPlayerRecords + 1900u * (uint32_t)(player & 3);
+        int v = (int)guest_call(GA(0x8011CD08u), (uint32_t)player, 0, 0, 0); /* carGetDisplaySpeed */
+        guest_call(GA(0x80141938u), NUM_OT, 2, 0, 0); /* ClearOTagR */
+        hudstyle_raw = 0;
+        hudlay_force(-1);
+        guest_call7(GA(0x800FB768u), (uint32_t)(v < 0 ? -v : v), 216, 223, rec + 0x670, rec + 0x5D0, rec + 0x6AC, NUM_OT);
+        guest_call(GA(0x80141A30u), NUM_OT + 4, 0, 0, 0); /* DrawOTag */
+        hudstyle_raw = 1;
+        hudlay_force(G_C);
+    }
+    float wx[4], wy[4];
+    int uv[4], tp = hudlay_cockpit() < 3 ? cockpit_wheel(player, wx, wy, uv) : 0;
+    if (!tp || mem_r32(&M.cpu, GA(0x80180A60u))) return; /* (not over the game's screen flash) */
+    const float *r = hudlay_cockpit_speed();
+    begin();
+    for (int j = 0; j < NY; j++)
+        for (int i = 0; i < NX; i++) {
+            float x[4], y[4], x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+            int u[4], v[4];
+            for (int c = 0; c < 4; c++) {
+                int ci = i + (c & 1), cj = j + (c >> 1);
+                u[c] = uv[0] + (uv[2] - uv[0]) * ci / NX, v[c] = uv[1] + (uv[3] - uv[1]) * cj / NY;
+                float fu = (float)(u[c] - uv[0]) / (float)(uv[2] - uv[0]), fv = (float)(v[c] - uv[1]) / (float)(uv[3] - uv[1]);
+                x[c] = wx[0] + (wx[1] - wx[0]) * fu + (wx[2] - wx[0]) * fv;
+                y[c] = wy[0] + (wy[1] - wy[0]) * fu + (wy[2] - wy[0]) * fv;
+                if (x[c] < x0) x0 = x[c];
+                if (x[c] > x1) x1 = x[c];
+                if (y[c] < y0) y0 = y[c];
+                if (y[c] > y1) y1 = y[c];
+            }
+            if (x1 < r[0] || x0 > r[0] + r[2] || y1 < r[1] || y0 > r[1] + r[3]) continue;
+            uint32_t p = node(9);
+            if (!p) break;
+            mem_w32(&M.cpu, p, (0x2Cu << 24) | 0x808080u);
+            for (uint32_t c = 0; c < 4; c++) {
+                int ix = (int)lrintf(x[c]), iy = (int)lrintf(y[c]);
+                uint32_t word = ((uint32_t)(uint16_t)iy << 16) | (uint16_t)ix, ea = p + 4 + 8 * c;
+                mem_w32(&M.cpu, ea, word);
+                gte_precise_put(ea, word, x[c], y[c], 1);
+                mem_w32(&M.cpu, ea + 4, (c == 1 ? (uint32_t)tp << 16 : 0) | ((uint32_t)v[c] << 8) | (uint32_t)u[c]);
+            }
+        }
+    if (prev_node) guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
+}
+static void draw_cockpit(int player)
+{
+    const float *q = hudlay_cockpit_panel();
+    int style = style_chosen(), list = !style && (settings_video.hud_full_weapons || (test_list()));
+    uint32_t rec = VIEW_REC(player), hud = RB_hudPlayerRecords + HUD_RECORD * (uint32_t)player;
+    int hp = (int32_t)mem_r32(&M.cpu, rec + 0x1F0), max_hp = (int16_t)mem_r16(&M.cpu, rec + 0x186);
+    int energy = (int16_t)mem_r16(&M.cpu, rec + 0x7F8), turbo = (int16_t)mem_r16(&M.cpu, rec + 0x7FA);
+    int sel = (int8_t)mem_r8(&M.cpu, rec + 0x7D5), count = (int16_t)mem_r16(&M.cpu, hud + 0xFC);
+    if (count < 1 || count > 10) count = 10;
+    int have[10], ammo[10], n = 0, at_sel = 0, hc[6];
+    for (int i = 0; i < count; i++) {
+        ammo[i] = (int16_t)mem_r16(&M.cpu, rec + 0x7D6 + 2u * (uint32_t)i);
+        if (ammo[i] > 0) { if (i == sel) at_sel = n; have[n++] = i; }
+    }
+    int pct[3] = {max_hp > 0 ? hp * 100 / max_hp : 0, energy / 10, turbo / 10}, on[3] = {1, !settings_video.hud_no_energy, !settings_video.hud_no_turbo};
+    for (int i = 0; i < 3; i++) pct[i] = pct[i] < 0 ? 0 : pct[i] > 100 ? 100 : pct[i];
+    health_rgb(pct[0], hc);
+    number_dark = mem_r8(&M.cpu, rec + 0x7CE) && sel == 3 && (M.vblanks / 10 & 1); /* (a remote bomb out: as the styles') */
+    float kx = q[2] / 104, ky = q[3] / 46, u = kx < ky ? kx : ky;
+#define PX(a) ((int)lrintf(q[0] + (a) * kx))
+#define PY(a) ((int)lrintf(q[1] + (a) * ky))
+#define PW(a) ((int)lrintf((a) * kx))
+#define PH(a) ((int)lrintf((a) * ky) > 0 ? (int)lrintf((a) * ky) : 1)
+    speed_and_hands(player);
+    begin();
+    mode(0, 0);
+    int has = n && sel >= 0 && sel < 10 && ammo[sel] > 0, prev = n > 1 ? have[(at_sel + n - 1) % n] : -1, next = n > 2 ? have[(at_sel + 1) % n] : -1;
+    const float mid = hudlay_cockpit() == 1 ? 78 : 77; /* (the middle of the weapons' half) */
+    int bx = 2, bw = 45, top = 18; /* the bars on the left (their left, width and first one's top), the weapons on the right
+                                    * (the user's 2026-12-20) */
+    hudlay_lives_at[player & 3][0] = lrintf(PX(2) * sq) / sq, hudlay_lives_at[player & 3][1] = q[1] + 7 * ky, hudlay_lives_at[player & 3][2] = 0.86f * u;
+    struct { int v, x, y; float k; } num[3];
+    int nn = 0;
+    if (style == 2) {
+        bx = -1;
+        hudlay_lives_at[player & 3][0] = lrintf(PX(2) * sq) / sq, hudlay_lives_at[player & 3][1] = q[1] + 30 * ky, hudlay_lives_at[player & 3][2] = 0.8f * u;
+        if (on[1]) { track(PX(2), PY(38), PW(46), PH(5)); bar(PX(2), PY(38), PW(46) * pct[1] / 100, PH(5), 20, 60, 160, 60, 140, 255); }
+        track(PX(55), PY(30), PW(47), PH(6));
+        bar(PX(55), PY(30), PW(47) * pct[0] / 100, PH(6), hc[0], hc[1], hc[2], hc[3], hc[4], hc[5]);
+        if (on[2]) { track(PX(55), PY(40), PW(47), PH(3)); bar(PX(55), PY(40), PW(47) * pct[2] / 100, PH(3), 160, 60, 0, 255, 150, 20); }
+        for (int d = -(n - 1) / 2; has && d <= n / 2; d++)
+            if (d && d >= -2 && d <= 2) icon(hud, have[((at_sel + d) % n + n) % n], PX(50 + d * 23), PY(12), u * 0.5f, 1);
+        if (has) icon(hud, sel, PX(50), PY(12), u * 0.75f, 0), num[0].v = ammo[sel], num[0].x = PX(50) + (int)(14 * u), num[0].y = PY(20), num[0].k = u * 0.75f, nn = 1;
+    } else if (style == 1) {
+        if (has) {
+            if (prev >= 0) icon(hud, prev, PX(59), PY(9), u * 0.42f, 1);
+            if (next >= 0) icon(hud, next, PX(95), PY(9), u * 0.42f, 1);
+            icon(hud, sel, PX(mid), PY(26), u * 0.8f, 0);
+            weapon_name(hud, sel, PX(mid), PY(42), u * 0.85f);
+            num[0].v = ammo[sel], num[0].x = PX(mid), num[0].y = PY(7), num[0].k = u * 0.85f, nn = 1;
+        }
+    } else if (list) {
+        const int slot[3] = {prev, has ? sel : -1, next};
+        for (int i = 0; i < 3; i++) {
+            if (slot[i] < 0) continue;
+            int y = PY(8 + 15 * i), l, r;
+            sprite_ink(hud, 0x100, slot[i], &l, &r);
+            float k = u * 0.9f;
+            if (i == 1) rect(PX(51), y - (int)(6 * u), PW(53), (int)(12 * u), 20, 70, 20, 0);
+            if ((r - l) * k > 36 * kx) k = 36 * kx / (r - l);
+            sprite(hud, 0x100, slot[i], PX(53) - (int)(l * k + 0.5f), y, k, 0, i == 1 ? 0x30E830u : 0x188018u, 1);
+            num[nn].v = ammo[slot[i]], num[nn].x = PX(98), num[nn].y = y, num[nn++].k = u * (i == 1 ? 0.85f : 0.7f);
+        }
+    } else if (has) {
+        int l, r; /* (the weapon and its name in the middle of their half, the count by the picture's top right corner) */
+        sprite_ink(hud, 0x240, sel, &l, &r);
+        icon(hud, sel, PX(mid), PY(18), u, 0);
+        weapon_name(hud, sel, PX(mid), PY(41), u * 0.95f);
+        num[0].v = ammo[sel], num[0].x = PX(mid) + (int)((fmaxf((r - l) / 2.0f + 3, 15) + (ammo[sel] > 9 ? 3 : 0)) * u), num[0].y = PY(9), num[0].k = u, nn = 1;
+        if (num[0].x > PX(98)) num[0].x = PX(98);
+    }
+    if (bx >= 0)
+        for (int i = 0, y = top; i < 3; i++) {
+            static const int rgb[3][6] = {{0}, {20, 60, 160, 60, 140, 255}, {160, 60, 0, 255, 150, 20}};
+            const int *c = i ? rgb[i] : hc, h = i ? 5 : 7;
+            if (!on[i]) continue;
+            track(PX(bx), PY(y), PW(bw), PH(h));
+            bar(PX(bx), PY(y), PW(bw) * pct[i] / 100, PH(h), c[0], c[1], c[2], c[3], c[4], c[5]);
+            y += h + 4;
+        }
+    guest_call(GA(0x80141A30u), PRIMS, 0, 0, 0);
+    for (int i = 0; i < nn; i++) number(num[i].v, num[i].x, num[i].y + 1, num[i].k);
+#undef PX
+#undef PY
+#undef PW
+#undef PH
 }
 
 /* ---- The marks over the view (vplus/world_marks.c): King of the Hill's hill, the cars' markers, the lock-on ----
@@ -1135,24 +1532,59 @@ static void wm_pads(const WmView *v)
         const double fade = dist < 5000 ? 1 : 1 - (dist - 5000) / (4000 + half);
         const int near_by = dist < 3500 + half;
         int c[3];
-        if (p->push == 2) { /* a speed pad: arrows running along the ground its way, orange (the jump pads are green and blue) */
+        if (p->push == 2) { /* a speed pad: an orange plate on the ground, arrows floating over it pointing its way (the jump
+                             * pads are green and blue) */
             const double len = sqrt((double)p->to[0] * p->to[0] + (double)p->to[1] * p->to[1]) + 1, ux = p->to[0] / len, uy = p->to[1] / len;
-            const int arrows = near_by ? 3 : 2;
-            for (int i = 0; i < arrows; i++) {
-                double f = T * 1.1 + (double)i / arrows;
-                f -= floor(f);
-                const double at = half * (2.1 * f - 0.9), back = half * 0.5, side = half * 0.6;
-                pad_color(c, 255, 140, 30, fade * 1.3 * (f < 0.2 ? f / 0.2 : f > 0.75 ? (1 - f) / 0.25 : 1));
-                const double tip[3] = {p->at[0] + ux * at, p->at[1] + uy * at, p->at[2] + 6.0};
-                for (int s = -1; s <= 1; s += 2) {
-                    const double end[3] = {tip[0] - ux * back - uy * side * s, tip[1] - uy * back + ux * side * s, tip[2]};
-                    const double mid[3] = {(tip[0] + end[0]) / 2, (tip[1] + end[1]) / 2, tip[2]};
-                    pad_streak(v, tip, mid, half * 0.07, c), pad_streak(v, mid, end, half * 0.07, c);
+            const double hw = half * 0.6; /* (across: jump_pads.c's SPEED_ACROSS) */
+            { /* the plate, flat on the ground (in quarters: none too big for its depth), `width` along its way */
+                pad_color(c, 255, 110, 20, fade * 0.35);
+                for (int qa = 0; qa < 2; qa++)
+                    for (int qc = 0; qc < 2; qc++) {
+                        const double a0 = -half + half * qa, a1 = a0 + half, c0 = -hw + hw * qc, c1 = c0 + hw;
+                        const double al[4] = {a1, a1, a0, a0}, ac[4] = {c0, c1, c0, c1};
+                        float sx[4], sy[4], sw[4];
+                        double deep = 0;
+                        int ok = 1;
+                        for (int i = 0; i < 4 && ok; i++) {
+                            double X, Y, D;
+                            ok = wm_project(v, p->at[0] + ux * al[i] + uy * ac[i], p->at[1] + uy * al[i] - ux * ac[i], p->at[2] + 4.0, &X, &Y, &D);
+                            sx[i] = (float)X, sy[i] = (float)Y, sw[i] = (float)D;
+                            if (D > deep) deep = D;
+                        }
+                        if (!ok) continue;
+                        wm_otz = wm_otz_of(deep);
+                        pad_glow(sx, sy, sw, c);
+                    }
+                /* its edge */
+                pad_color(c, 255, 130, 30, fade * 0.8);
+                static const int ca[5] = {-1, 1, 1, -1, -1}, cc[5] = {-1, -1, 1, 1, -1};
+                const int cuts = near_by ? 4 : 1;
+                for (int e = 0; e < 4; e++)
+                    for (int i = 0; i < cuts; i++) {
+                        const double f = (double)i / cuts, g = (double)(i + 1) / cuts;
+                        const double la = half * (ca[e] + (ca[e + 1] - ca[e]) * f), lc = hw * (cc[e] + (cc[e + 1] - cc[e]) * f);
+                        const double ma = half * (ca[e] + (ca[e + 1] - ca[e]) * g), mc = hw * (cc[e] + (cc[e + 1] - cc[e]) * g);
+                        const double a[3] = {p->at[0] + ux * la + uy * lc, p->at[1] + uy * la - ux * lc, p->at[2] + 5.0};
+                        const double b[3] = {p->at[0] + ux * ma + uy * mc, p->at[1] + uy * ma - ux * mc, p->at[2] + 5.0};
+                        pad_streak(v, a, b, half * 0.06, c);
+                    }
+            }
+            /* the arrows' wings: across the pad's way as the camera sees it (the way crossed with the look at the pad), so each
+             * reads as an arrow from any side; looking along the way, up and down */
+            double wx = uy * dz, wy = -ux * dz, wz = ux * dy - uy * dx; /* (the way x the look: dx, dy, dz, the pad less the eye) */
+            double wl = sqrt(wx * wx + wy * wy + wz * wz);
+            if (wl < 1e-6 * (dist + 1)) wx = 0, wy = 0, wz = 1, wl = 1;
+            wx /= wl, wy /= wl, wz /= wl;
+            for (int i = 0; i < 2; i++) { /* the arrows, one behind the other, bobbing */
+                const double bob = 10 * sin(T * 4 + i * 1.6), up = p->at[2] + (half < 160 ? half * 0.6 : 95) + bob;
+                const double at = half * (0.4 - 0.6 * i) + half * 0.12 * sin(T * 3), back = half * 0.35, side = hw * 0.7;
+                pad_color(c, 255, 160, 40, fade * (1.2 - 0.3 * i));
+                const double tip[3] = {p->at[0] + ux * at, p->at[1] + uy * at, up};
+                for (int s2 = -1; s2 <= 1; s2 += 2) {
+                    const double end[3] = {tip[0] - ux * back + wx * side * s2, tip[1] - uy * back + wy * side * s2, up + wz * side * s2};
+                    pad_streak(v, tip, end, half * 0.14 < 8 ? 8 : half * 0.14, c);
                 }
             }
-            const double edge[3] = {(double)p->at[0], (double)p->at[1], p->at[2] + 5.0};
-            pad_color(c, 255, 120, 20, fade * 0.6);
-            pad_ring(v, edge, half, half * 0.05, c, near_by ? 4 : 1);
             continue;
         }
         if (!p->push) {
@@ -1212,6 +1644,521 @@ static void wm_pads(const WmView *v)
     }
 }
 
+/* A mod arena's floating teleporters (mods/teleporters.c), light as the pads: a ball of purple (the game's own teleporters'
+ * color) with three rings turning around it and sparks drawn in to its middle; at the far end a faint ring on the ground,
+ * so a driver sees where it lets out. */
+static void tele_circle(const WmView *v, const double at[3], double r, const double u[3], const double w[3], double wide,
+                        const int c[3], int cuts)
+{
+    for (int i = 0; i < cuts; i++) {
+        const double a0 = i * 6.2831853 / cuts, a1 = (i + 1) * 6.2831853 / cuts;
+        double a[3], b[3];
+        for (int e = 0; e < 3; e++)
+            a[e] = at[e] + r * (cos(a0) * u[e] + sin(a0) * w[e]), b[e] = at[e] + r * (cos(a1) * u[e] + sin(a1) * w[e]);
+        pad_streak(v, a, b, wide, c);
+    }
+}
+static void wm_teles(const WmView *v)
+{
+    double interp_redraw_t(void);
+    const MaTele *p;
+    int n = mod_arena_teles(&p);
+    if (!n) return;
+    const double T = ((double)vp_gv() + (interp_redraw_t() - 1) * 2) / 60; /* seconds */
+    pad_pieces = 600;
+    for (int k = 0; k < n; k++, p++) {
+        if (!p->look) continue;
+        const double r = p->radius * 0.36; /* (drawn smaller than its reach: a car is taken when its body touches the ball,
+                                           * its middle being nearer than `radius`) */
+        for (int end = 0; end < 2; end++) {
+            const int *at_i = end ? p->to : p->at;
+            const double at[3] = {(double)at_i[0], (double)at_i[1], (double)at_i[2]};
+            const double dx = at[0] + v->eye[0], dy = at[1] + v->eye[1], dz = at[2] + v->eye[2];
+            const double dist = sqrt(dx * dx + dy * dy + dz * dz);
+            if (dist > 9000 + r) continue;
+            const double fade = dist < 5000 ? 1 : 1 - (dist - 5000) / (4000 + r);
+            const int near_by = dist < 3500 + r, cuts = near_by ? 24 : 10;
+            int c[3];
+            if (end) { /* the way out: a ring on the ground, breathing */
+                const double g[3] = {at[0], at[1], at[2] + 5.0}, u[3] = {1, 0, 0}, w[3] = {0, 1, 0};
+                pad_color(c, 170, 80, 255, fade * (0.35 + 0.15 * sin(T * 3)));
+                tele_circle(v, g, r, u, w, r * 0.08, c, cuts);
+                continue;
+            }
+            for (int i = 0; i < 3; i++) { /* the rings, each on its own tilted way round */
+                const double tilt = 1.0 + i * 0.55, spin = T * (0.7 + 0.3 * i) + i * 2.1;
+                const double u[3] = {cos(spin), sin(spin), 0};
+                const double w[3] = {-sin(spin) * cos(tilt), cos(spin) * cos(tilt), sin(tilt)};
+                pad_color(c, 180 - 30 * i, 70 + 30 * i, 255, fade * 0.9);
+                tele_circle(v, at, r * (0.95 - 0.07 * i), u, w, r * 0.05, c, cuts);
+            }
+            { /* its middle, a glow */
+                const double u[3] = {1, 0, 0}, w[3] = {0, 0, 1}, u2[3] = {0, 1, 0};
+                pad_color(c, 200, 120, 255, fade * (0.5 + 0.2 * sin(T * 5)));
+                tele_circle(v, at, r * 0.18, u, w, r * 0.12, c, near_by ? 10 : 5);
+                tele_circle(v, at, r * 0.18, u2, w, r * 0.12, c, near_by ? 10 : 5);
+            }
+            for (int i = 0; near_by && i < 24; i++) { /* sparks, drawn in */
+                double f = T * 0.8 + i * 0.7548776662;
+                f -= floor(f);
+                const double th = i * 2.39996, ph = acos(1 - 2 * fmod(i * 0.61803398875, 1.0));
+                const double d[3] = {sin(ph) * cos(th), sin(ph) * sin(th), cos(ph)};
+                const double far = r * 1.3 * (1 - f), near = far - r * 0.25;
+                if (near < r * 0.1) continue;
+                const double a[3] = {at[0] + d[0] * far, at[1] + d[1] * far, at[2] + d[2] * far};
+                const double b[3] = {at[0] + d[0] * near, at[1] + d[1] * near, at[2] + d[2] * near};
+                pad_color(c, 230, 160, 255, fade * (f < 0.2 ? f / 0.2 : 1 - f));
+                pad_streak(v, a, b, r * 0.025, c);
+            }
+        }
+    }
+}
+
+/* A mod arena's conveyor belts (mods/conveyors.c): a strip of belt lying on the ground, its texture running the belt's way at
+ * its speed. The texture is the arena's belt.bmp (or .png; its top the belt's way, its width across the belt, repeated
+ * along it), else the port's own: gray rubber with dark ribs. Drawn as quads of a 15-bit texture page in a corner of VRAM
+ * no battle draws from (x 832 + 192.., v 200..231, beside the kill feed's pictures), whose texels the renderer takes from
+ * the picture (PSY-Z patch 10, slot 11); a renderer without it: flat gray stripes. */
+enum { BELT_HD_SLOT = 11, BELT_U = 192, BELT_V = 200, BELT_UW = 64, BELT_VH = 32 };
+static int belt_tex = -1;           /* 1 the texture is in place, 0 none (stripes) */
+static double belt_aspect = 2;      /* the picture's height / width: one repeat is the belt's width times it */
+static char belt_dir[600];
+static void belt_texture(void)
+{
+    const char *dir = mod_arena_dir();
+    if (belt_tex >= 0 && !strcmp(dir, belt_dir)) return;
+    snprintf(belt_dir, sizeof belt_dir, "%s", dir);
+    Image im = {0};
+    for (int i = 0; i < 2 && !im.px; i++) {
+        char path[700];
+        snprintf(path, sizeof path, "%sbelt.%s", dir, i ? "png" : "bmp");
+        im = image_load_bmp(path);
+        if (im.px && (im.w < 4 || im.h < 4 || im.w > 512 || im.h > 512)) image_free(&im);
+    }
+    int W = im.px ? im.w : 64, H = im.px ? im.h : 128;
+    uint8_t *rgba = malloc((size_t)W * H * 4);
+    belt_tex = 0;
+    if (!rgba) { image_free(&im); return; }
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            uint8_t *o = rgba + 4 * ((size_t)y * W + x);
+            if (im.px) {
+                const uint8_t *i = im.px + 3 * ((size_t)y * W + x);
+                o[0] = i[0], o[1] = i[1], o[2] = i[2];
+            } else { /* the port's own: rubber, a rib every 16 rows, the edges' rollers darker */
+                uint32_t h = (uint32_t)(x * 73856093u ^ y * 19349663u);
+                h ^= h >> 13, h *= 0x5bd1e995u, h ^= h >> 15;
+                int g = 70 + (int)(h % 12), r = y % 16;
+                if (r < 3) g = 38 + (int)(h % 6);
+                else if (r == 3) g = 105;
+                if (x < 3 || x >= W - 3) g = 30 + (int)(h % 6);
+                o[0] = (uint8_t)g, o[1] = (uint8_t)g, o[2] = (uint8_t)(g + 4);
+            }
+            o[3] = 255;
+        }
+    belt_aspect = (double)H / W;
+    belt_tex = Psyz_VideoSetTextureHD(BELT_HD_SLOT, FEED_PAGE_X, 256, -1, BELT_U, BELT_V, BELT_U + BELT_UW, BELT_V + BELT_VH,
+                                      rgba, W, H) ? 1 : 0;
+    fprintf(stderr, "belts: %s texture%s\n", im.px ? "the arena's" : "the port's", belt_tex ? "" : " (none here: stripes)");
+    free(rgba);
+    image_free(&im);
+}
+static void belt_quad(const WmView *v, const double p[4][3], const int uv[4][2], int gray)
+{
+    double sx[4], sy[4], d[4], deep = 0;
+    for (int i = 0; i < 4; i++) {
+        if (!wm_project(v, p[i][0], p[i][1], p[i][2], &sx[i], &sy[i], &d[i])) return;
+        if (wm_far((float)sx[i], (float)sy[i])) return;
+        if (d[i] > deep) deep = d[i]; /* (sorted at its farthest corner: the ground, behind whatever stands on it) */
+    }
+    if (pad_pieces <= 0) return;
+    pad_pieces--;
+    const int words = belt_tex ? 9 : 5;
+    uint32_t cur = mem_r32(&M.cpu, wm_rec + 8), end = mem_r32(&M.cpu, wm_rec + 0xC);
+    if (cur + 4 + 4u * words + 64 > end) return;
+    mem_w32(&M.cpu, wm_rec + 8, cur + 4 + 4u * words);
+    int z = wm_otz_of(deep);
+    uint32_t slot = mem_r32(&M.cpu, wm_rec) + 4u * (uint32_t)z, link = mem_r32(&M.cpu, slot);
+    mem_w32(&M.cpu, cur, ((uint32_t)words << 24) | (link & 0xFFFFFF)); /* addPrim */
+    mem_w32(&M.cpu, slot, (link & 0xFF000000u) | (cur & 0xFFFFFF));
+    const uint32_t q = cur + 4;
+    if (belt_tex) {
+        mem_w32(&M.cpu, q, (0x2Cu << 24) | 0x808080u); /* (a textured quad, opaque, its colors as they are) */
+        for (int i = 0; i < 4; i++) wm_vertex(q + 4 + 8u * (uint32_t)i, (float)sx[i], (float)sy[i], (float)d[i]);
+        const uint32_t hi[4] = {0, (uint32_t)FEED_TPAGE << 16, 0, 0};
+        for (int i = 0; i < 4; i++) mem_w32(&M.cpu, q + 8 + 8u * (uint32_t)i, hi[i] | ((uint32_t)uv[i][1] << 8) | (uint32_t)uv[i][0]);
+    } else {
+        mem_w32(&M.cpu, q, (0x28u << 24) | (uint32_t)gray * 0x010101u);
+        for (int i = 0; i < 4; i++) wm_vertex(q + 4 + 4u * (uint32_t)i, (float)sx[i], (float)sy[i], (float)d[i]);
+    }
+}
+/* a mod arena's cranes (mods/crane.c): the cable from the jib to the magnet, a magnet when the model has none, the cab's
+ * spot as a green ring on the ground (while the crane is free), and its controls for its driver */
+/* An energy beam pulling down from `top` to `bottom` (a crane's magnet, a transport's craft; the level editor's request
+ * 21): a pale blue core in a wide blue glow, rings of light running down it, and a glow where it ends. f 0..1 fades it,
+ * r its width at the bottom (narrower at the top) */
+static void energy_beam(const WmView *v, const double top[3], const double bottom[3], double r, double f, double T)
+{
+    const double len = top[2] - bottom[2];
+    if (f <= 0 || len < 10) return;
+    const double mx = (top[0] + bottom[0]) / 2 + v->eye[0], my = (top[1] + bottom[1]) / 2 + v->eye[1], mz = (top[2] + bottom[2]) / 2 + v->eye[2];
+    const double dist = sqrt(mx * mx + my * my + mz * mz);
+    if (dist > 12000 + len) return;
+    f *= dist < 7000 ? 1 : 1 - (dist - 7000) / (5000 + len);
+    if (f <= 0) return;
+    const int near_by = dist < 4000 + len, cuts = len < 300 ? 1 : len > 6000 ? 16 : (int)(len / 300);
+    /* (its rings and end glow faded for an eye close by: a held car's own camera, just behind it) */
+    const double ex = bottom[0] + v->eye[0], ey = bottom[1] + v->eye[1], ez = bottom[2] + v->eye[2], close_d = sqrt(ex * ex + ey * ey + ez * ez);
+    const double ring_f = close_d < 600 ? 0 : close_d > 1600 ? 1 : (close_d - 600) / 1000;
+    int c[3];
+    static const struct { double wide; int r, g, b; double a; } layer[3] = {{1.0, 40, 120, 255, 0.35}, {0.45, 90, 190, 255, 0.6}, {0.12, 210, 245, 255, 0.9}};
+    for (int l = 0; l < 3; l++) { /* the column: pieces (each sorted at its own depth), wider at the bottom */
+        const double flick = 0.85 + 0.15 * sin(T * 11 + l * 1.7);
+        pad_color(c, layer[l].r, layer[l].g, layer[l].b, f * layer[l].a * flick * (0.3 + 0.7 * ring_f));
+        for (int i = 0; i < cuts; i++) {
+            double p0[3], p1[3];
+            for (int e = 0; e < 3; e++) p0[e] = top[e] + (bottom[e] - top[e]) * i / cuts, p1[e] = top[e] + (bottom[e] - top[e]) * (i + 1) / cuts;
+            pad_streak(v, p0, p1, r * layer[l].wide * (0.55 + 0.45 * (i + 0.5) / cuts), c);
+        }
+    }
+    const double u[3] = {1, 0, 0}, w[3] = {0, 1, 0};
+    for (int i = 0; near_by && i < 4; i++) { /* rings running down */
+        double g = T * 0.9 + i * 0.25;
+        g -= floor(g);
+        const double at[3] = {top[0] + (bottom[0] - top[0]) * g, top[1] + (bottom[1] - top[1]) * g, top[2] - len * g};
+        pad_color(c, 150, 220, 255, ring_f * f * 0.7 * (g < 0.15 ? g / 0.15 : g > 0.6 ? (g > 0.8 ? 0 : (0.8 - g) / 0.2) : 1)); /* (gone before the end: not through what it holds) */
+        tele_circle(v, at, r * (0.6 + 0.4 * g), u, w, r * 0.06, c, 16);
+    }
+    { /* where it ends: a glow, breathing */
+        const double g[3] = {bottom[0], bottom[1], bottom[2] + 4.0};
+        pad_color(c, 110, 200, 255, ring_f * f * (0.45 + 0.15 * sin(T * 4)));
+        tele_circle(v, g, r * 0.9, u, w, r * 0.18, c, near_by ? 24 : 10);
+    }
+}
+/* TM4's crane beam (the level editor's request 24, the default look): a soft pale column, bright at the magnet and
+ * fading toward the ground, no rings; r_top and r_bottom its half widths (a held car: wide at the head, a point at the
+ * car) */
+static void pale_beam(const WmView *v, const double top[3], const double bottom[3], double r_top, double r_bottom, double f, double T)
+{
+    const double len = top[2] - bottom[2];
+    if (f <= 0 || len < 10) return;
+    const double mx = (top[0] + bottom[0]) / 2 + v->eye[0], my = (top[1] + bottom[1]) / 2 + v->eye[1], mz = (top[2] + bottom[2]) / 2 + v->eye[2];
+    const double dist = sqrt(mx * mx + my * my + mz * mz);
+    if (dist > 12000 + len) return;
+    f *= dist < 7000 ? 1 : 1 - (dist - 7000) / (5000 + len);
+    if (f <= 0) return;
+    const double ex = bottom[0] + v->eye[0], ey = bottom[1] + v->eye[1], ez = bottom[2] + v->eye[2], close_d = sqrt(ex * ex + ey * ey + ez * ez);
+    f *= close_d < 500 ? 0.35 : close_d > 1400 ? 1 : 0.35 + 0.65 * (close_d - 500) / 900; /* (soft for a held car's own camera) */
+    const int cuts = len < 200 ? 2 : len > 4000 ? 20 : (int)(len / 200);
+    static const struct { double wide; int r, g, b; double a; } layer[2] = {{1.0, 190, 225, 255, 0.28}, {0.42, 240, 250, 255, 0.5}};
+    int c[3];
+    for (int l = 0; l < 2; l++) {
+        const double flick = 0.93 + 0.07 * sin(T * 6 + l * 1.3);
+        for (int i = 0; i < cuts; i++) {
+            const double g = (i + 0.5) / cuts; /* (0 at the magnet) */
+            double p0[3], p1[3];
+            for (int e = 0; e < 3; e++) p0[e] = top[e] + (bottom[e] - top[e]) * i / cuts, p1[e] = top[e] + (bottom[e] - top[e]) * (i + 1) / cuts;
+            pad_color(c, layer[l].r, layer[l].g, layer[l].b, f * layer[l].a * flick * (1 - 0.8 * g));
+            pad_streak(v, p0, p1, (r_top + (r_bottom - r_top) * g) * layer[l].wide, c);
+        }
+    }
+}
+static void wm_cranes(const WmView *v, int viewer)
+{
+    double interp_redraw_t(void);
+    const MaCrane *p;
+    int n = mod_arena_cranes(&p);
+    if (!n) return;
+    const double T = ((double)vp_gv() + (interp_redraw_t() - 1) * 2) / 60;
+    pad_pieces = 400;
+    for (int k = 0; k < n && k < MOD_ARENA_CRANES; k++, p++) {
+        int32_t mag[3], tip[3], hang[3];
+        int yaw, driver, has_magnet;
+        if (!crane_draw(k, mag, tip, hang, &yaw, &driver, &has_magnet)) continue;
+        const int held = (has_magnet & 2) != 0;
+        has_magnet &= 1;
+        const double dx = mag[0] + v->eye[0], dy = mag[1] + v->eye[1], dz = mag[2] + v->eye[2];
+        const double dist = sqrt(dx * dx + dy * dy + dz * dz);
+        int c[3];
+        if (dist < 12000) {
+            const double top = has_magnet ? 60 : 50; /* (the cable down to the magnet's top) */
+            const double a[3] = {tip[0], tip[1], tip[2]}, b[3] = {hang[0], hang[1], hang[2] + top};
+            pad_color(c, 40, 40, 40, 1);
+            if (b[2] < a[2]) pad_streak(v, a, b, 5, c);
+            if (hang[2] > mag[2]) { /* the beam: from under the magnet down to the grab (a held car's roof, or the ground) */
+                const double bt[3] = {hang[0], hang[1], hang[2] + 5.0}, bb[3] = {mag[0], mag[1], mag[2]};
+                const double grow = (hang[2] - mag[2]) / 60.0;
+                if (p->look == 1) energy_beam(v, bt, bb, p->pull * 0.6, grow > 1 ? 1 : grow, T);
+                else if (held) pale_beam(v, bt, bb, p->pull * 0.75, 10, grow > 1 ? 1 : grow, T); /* (a triangle down to the car) */
+                else pale_beam(v, bt, bb, p->pull * 0.42, p->pull * 0.5, grow > 1 ? 1 : grow, T);
+            }
+            if (!has_magnet && p->look == 0) { /* TM4's dark bell-shaped head, 60 high, its mouth down */
+                const double u[3] = {1, 0, 0}, w[3] = {0, 1, 0};
+                pad_color(c, 45, 45, 52, 1);
+                for (int i = 0; i < 6; i++) {
+                    const double at[3] = {hang[0], hang[1], hang[2] + 5.0 + 10 * i};
+                    tele_circle(v, at, 78 - 9 * i - (i > 3 ? 8 * (i - 3) : 0), u, w, 7, c, 16);
+                }
+                const double cap[3] = {hang[0], hang[1], hang[2] + 60.0};
+                tele_circle(v, cap, 12, u, w, 12, c, 8);
+                pad_color(c, 230, 245, 255, 0.5 + 0.1 * sin(T * 5)); /* (the light in its mouth) */
+                const double mouth[3] = {hang[0], hang[1], hang[2] + 4.0};
+                tele_circle(v, mouth, 50, u, w, 18, c, 14);
+            } else if (!has_magnet) { /* a dark round magnet, 50 high */
+                const double r = 70, mid[3] = {hang[0], hang[1], hang[2] + 25.0}, u[3] = {1, 0, 0}, w[3] = {0, 1, 0};
+                pad_color(c, 70, 70, 80, 1);
+                for (int i = 0; i < 5; i++) {
+                    const double at[3] = {mid[0], mid[1], hang[2] + 5.0 + 10 * i};
+                    tele_circle(v, at, r, u, w, 6, c, 16);
+                }
+                tele_circle(v, mid, r * 0.5, u, w, r * 0.5, c, 12);
+            }
+        }
+        if (driver >= 0 && driver == viewer && dist < 12000) { /* its driver's aim (request 24, TM4's): a green ring with
+                                                                  * arrows on the ground under the beam, the driver's view only */
+            const double r = p->pull * 0.9, g[3] = {mag[0], mag[1], p->at[2] + 6.0} /* (the ground: the tower foot's height) */, u[3] = {1, 0, 0}, w[3] = {0, 1, 0};
+            pad_color(c, 70, 255, 100, 0.75 + 0.15 * sin(T * 6));
+            tele_circle(v, g, r, u, w, r * 0.05, c, 28);
+            for (int i = 0; i < 4; i++) { /* the arrows, pointing in */
+                const double a = i * 1.5707963 + T * 0.6, ca = cos(a), sa = sin(a), o = r * 1.35, tip_d = r * 1.08, side = r * 0.16;
+                const double tp[3] = {g[0] + ca * tip_d, g[1] + sa * tip_d, g[2]};
+                const double l[3] = {g[0] + ca * o - sa * side, g[1] + sa * o + ca * side, g[2]};
+                const double rr[3] = {g[0] + ca * o + sa * side, g[1] + sa * o - ca * side, g[2]};
+                pad_streak(v, l, tp, r * 0.05, c);
+                pad_streak(v, rr, tp, r * 0.05, c);
+            }
+        }
+        if (driver < 0 && p->spot[3] && crane_spot_open(k)) { /* the cab's spot: free, and no breakable left over it (request
+                                                               * 24, TM4's: a big green glowing ring once the door walls fall) */
+            const double sx = p->spot[0] + v->eye[0], sy = p->spot[1] + v->eye[1], sz = p->spot[2] + v->eye[2];
+            const double sd = sqrt(sx * sx + sy * sy + sz * sz);
+            if (sd < 9000) {
+                const double g[3] = {p->spot[0], p->spot[1], p->spot[2] + 5.0}, u[3] = {1, 0, 0}, w[3] = {0, 1, 0};
+                const double fade = sd < 5000 ? 1 : 1 - (sd - 5000) / 4000, hd = sqrt(sx * sx + sy * sy) - p->spot[3] - 100;
+                const double inside = hd < 0 ? 0.35 : hd > 300 ? 1 : 0.35 + 0.65 * hd / 300; /* (soft round an eye in it) */
+                pad_color(c, 60, 255, 110, fade * inside * (0.25 + 0.1 * sin(T * 3)));
+                tele_circle(v, g, p->spot[3], u, w, p->spot[3] * 0.2, c, sd < 3500 ? 32 : 12); /* (the glow) */
+                pad_color(c, 150, 255, 170, fade * inside * (0.6 + 0.15 * sin(T * 3)));
+                tele_circle(v, g, p->spot[3], u, w, p->spot[3] * 0.05, c, sd < 3500 ? 32 : 12);
+            }
+        }
+    }
+}
+
+/* A mod arena's transports (mods/transports.c): the craft when the model has none (a dark saucer with a blue glow under
+ * it), its beam down to the car it carries (or, over the pickup spot, a faint one to the ground), and the pickup spot
+ * as a blue ring on the ground (the drop-off a fainter one) */
+static void wm_transports(const WmView *v)
+{
+    double interp_redraw_t(void);
+    const MaTransport *p;
+    int n = mod_arena_transports(&p);
+    if (!n) return;
+    const double T = ((double)vp_gv() + (interp_redraw_t() - 1) * 2) / 60;
+    pad_pieces = 500;
+    for (int k = 0; k < n && k < MOD_ARENA_TRANSPORTS; k++, p++) {
+        int32_t craft[3], top[3];
+        int yaw, has_model;
+        const int st = transports_draw(k, craft, &yaw, top, &has_model);
+        if (!st) continue;
+        const double u[3] = {1, 0, 0}, w[3] = {0, 1, 0};
+        int c[3];
+        const double dx = craft[0] + v->eye[0], dy = craft[1] + v->eye[1], dz = craft[2] + v->eye[2];
+        const double dist = sqrt(dx * dx + dy * dy + dz * dz);
+        if (!has_model && dist < 14000) { /* the craft: a saucer, 180 across */
+            const double fade = (dist < 9000 ? 1 : 1 - (dist - 9000) / 5000) * (dist < 600 ? 0 : dist < 1100 ? (dist - 600) / 500 : 1); /* (not for an eye
+                                                                                            * under it: a carried car's) */
+            pad_color(c, 60, 60, 75, fade);
+            for (int i = 0; i < 4; i++) {
+                const double at[3] = {craft[0], craft[1], craft[2] - 10.0 + 8 * i};
+                tele_circle(v, at, 180 - 30 * abs(i - 1), u, w, 14, c, dist < 4000 ? 20 : 10);
+            }
+            const double dome[3] = {craft[0], craft[1], craft[2] + 30.0};
+            tele_circle(v, dome, 50, u, w, 30, c, 10);
+            pad_color(c, 90, 190, 255, fade * (0.5 + 0.2 * sin(T * 5)));
+            const double glow[3] = {craft[0], craft[1], craft[2] - 16.0};
+            tele_circle(v, glow, 90, u, w, 20, c, dist < 4000 ? 16 : 8);
+        }
+        const double from[3] = {craft[0], craft[1], craft[2] - 20.0};
+        if (st == 2) { /* carrying: the beam down to the car's roof */
+            const double to[3] = {top[0], top[1], top[2]};
+            energy_beam(v, from, to, 130, 1, T);
+        } else { /* over its pickup spot, empty: a faint beam to the ground */
+            const double sx = craft[0] - p->pickup[0], sy = craft[1] - p->pickup[1];
+            if (p->pickup[3] && sx * sx + sy * sy <= (double)p->pickup[3] * p->pickup[3]) {
+                const double to[3] = {craft[0], craft[1], (double)p->pickup[2]};
+                energy_beam(v, from, to, 110, 0.35, T);
+            }
+        }
+        for (int e = 0; e < 2; e++) { /* the spots */
+            const int *spot = e ? p->dropoff : p->pickup;
+            if (!spot[3]) continue;
+            const double sx = spot[0] + v->eye[0], sy = spot[1] + v->eye[1], sz = spot[2] + v->eye[2];
+            const double sd = sqrt(sx * sx + sy * sy + sz * sz);
+            if (sd > 9000) continue;
+            const double g[3] = {spot[0], spot[1], spot[2] + 5.0}, hd = sqrt(sx * sx + sy * sy) - spot[3] - 100;
+            const double inside = hd < 0 ? 0 : hd > 300 ? 1 : hd / 300; /* (not round an eye in it: its pieces would cross the view) */
+            pad_color(c, 90, 190, 255, inside * (sd < 5000 ? 1 : 1 - (sd - 5000) / 4000) * (e ? 0.25 : 0.45 + 0.15 * sin(T * 3)));
+            tele_circle(v, g, spot[3], u, w, spot[3] * 0.05, c, sd < 3500 ? 32 : 12);
+        }
+    }
+}
+
+/* A map weapon's beam (mods/map_weapons.c: the radar's pink laser): light from the dish to the car it struck, a white-pink
+ * core in a wide pink glow, fading out over its time */
+static void wm_weapon_beams(const WmView *v)
+{
+    double interp_redraw_t(void);
+    pad_pieces = 300;
+    for (int k = 0; k < MOD_ARENA_WEAPONS; k++) {
+        int32_t from[3], to[3];
+        int left, total;
+        if (!map_weapons_beam(k, from, to, &left, &total)) continue;
+        double f = (left - (interp_redraw_t() - 1) * 2) / total; /* (between the steps too) */
+        f = f < 0 ? 0 : f > 1 ? 1 : f;
+        const double a[3] = {from[0], from[1], from[2]}, b[3] = {to[0], to[1], to[2]};
+        const double len = sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]) + (b[2] - a[2]) * (b[2] - a[2]));
+        const int cuts = len < 600 ? 1 : len > 12000 ? 20 : (int)(len / 600); /* (pieces, each sorted at its own depth) */
+        static const struct { double wide; int r, g, b; } layer[3] = {{220, 150, 20, 110}, {90, 255, 60, 200}, {30, 255, 210, 255}};
+        for (int l = 0; l < 3; l++) {
+            int c[3];
+            pad_color(c, layer[l].r, layer[l].g, layer[l].b, l == 2 ? f : f * f);
+            const double wide = layer[l].wide * (0.4 + 0.6 * f);
+            for (int i = 0; i < cuts; i++) {
+                double p0[3], p1[3];
+                for (int e = 0; e < 3; e++) p0[e] = a[e] + (b[e] - a[e]) * i / cuts, p1[e] = a[e] + (b[e] - a[e]) * (i + 1) / cuts;
+                pad_streak(v, p0, p1, wide, c);
+            }
+        }
+    }
+}
+
+static void wm_belts(const WmView *v)
+{
+    double interp_redraw_t(void);
+    const MaBelt *p;
+    int n = mod_arena_belts(&p);
+    if (!n) return;
+    belt_texture();
+    const double T = ((double)vp_gv() + (interp_redraw_t() - 1) * 2) / 60; /* seconds */
+    pad_pieces = 2400;
+    for (int k = 0; k < n; k++, p++) {
+        if (!p->look) continue;
+        int32_t ix, iy;
+        conveyor_way(p->heading, &ix, &iy);
+        const double ux = ix / 4096.0, uy = iy / 4096.0, L = p->length / 2.0, W = p->width / 2.0;
+        const double dx = p->at[0] + v->eye[0], dy = p->at[1] + v->eye[1], dz = p->at[2] + v->eye[2];
+        const double dist = sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist > 12000 + L) continue;
+        const double z = p->at[2] + 3.0, rep = p->width * belt_aspect, run = fmod(T * p->speed, rep);
+        /* small pieces near the camera (a texture bends across a big one: the game's texturing is flat), bigger far off */
+        const double size = dist < 2500 + L ? 50 : dist < 6000 + L ? 120 : 300;
+        int across = (int)(p->width / size) + 1;
+        if (across > 8) across = 8;
+        /* along, from the back end: pieces split where the texture repeats */
+        for (double s0 = -L; s0 < L - 0.5;) {
+            /* (nearer the camera, smaller still) */
+            const double mx = p->at[0] + ux * s0 + v->eye[0], my = p->at[1] + uy * s0 + v->eye[1];
+            const double here = sqrt(mx * mx + my * my + dz * dz), step = here < 1200 ? 40 : here < 3000 ? 90 : size * 1.5;
+            const double q0 = (s0 - run) / rep, tile = floor(q0);
+            double s1 = (tile + 1) * rep + run;
+            if (s1 > s0 + step) s1 = s0 + step;
+            if (s1 > L) s1 = L;
+            const double f0 = q0 - tile, f1 = (s1 - run) / rep - tile;
+            const int v0 = BELT_V + BELT_VH - 1 - (int)lround(f0 * (BELT_VH - 1)), v1 = BELT_V + BELT_VH - 1 - (int)lround(f1 * (BELT_VH - 1));
+            for (int a = 0; a < across; a++) {
+                const double c0 = -W + 2 * W * a / across, c1 = -W + 2 * W * (a + 1) / across; /* (left to right) */
+                const int u0 = BELT_U + (int)lround((double)a / across * (BELT_UW - 1)), u1 = BELT_U + (int)lround((double)(a + 1) / across * (BELT_UW - 1));
+                const double pt[4][3] = {{p->at[0] + ux * s1 + uy * c0, p->at[1] + uy * s1 - ux * c0, z},
+                                         {p->at[0] + ux * s1 + uy * c1, p->at[1] + uy * s1 - ux * c1, z},
+                                         {p->at[0] + ux * s0 + uy * c0, p->at[1] + uy * s0 - ux * c0, z},
+                                         {p->at[0] + ux * s0 + uy * c1, p->at[1] + uy * s0 - ux * c1, z}};
+                const int uv[4][2] = {{u0, v1}, {u1, v1}, {u0, v0}, {u1, v0}};
+                belt_quad(v, pt, uv, ((int)tile & 1) ? 60 : 85);
+            }
+            s0 = s1;
+        }
+    }
+}
+
+/* A mod arena's colored lights (arena.ini lightN): light added onto what's behind it, brightest in the middle, fading
+ * to nothing at its edge (shaded triangles, blended by adding). A glow: a disc facing the camera, sorted just in front
+ * of its place. A pool: a disc lying flat at its height (on the ground), its rim's points each where they are, sorted
+ * at its middle's depth. Far ones faded out, farther still not drawn. */
+static void light_tri(const float x[3], const float y[3], const float w[3], const int c[3][3])
+{
+    for (int i = 0; i < 3; i++) if (wm_far(x[i], y[i])) return;
+    if (pad_pieces <= 0) return;
+    uint32_t cur = mem_r32(&M.cpu, wm_rec + 8), end = mem_r32(&M.cpu, wm_rec + 0xC);
+    if (cur + 28 + 8 + 4096 > end) return;
+    pad_pieces--;
+    mem_w32(&M.cpu, wm_rec + 8, cur + 28);
+    uint32_t slot = mem_r32(&M.cpu, wm_rec) + 4u * (uint32_t)wm_otz, link = mem_r32(&M.cpu, slot);
+    mem_w32(&M.cpu, cur, (6u << 24) | (link & 0xFFFFFF)); /* addPrim */
+    mem_w32(&M.cpu, slot, (link & 0xFF000000u) | (cur & 0xFFFFFF));
+    for (uint32_t i = 0; i < 3; i++) {
+        mem_w32(&M.cpu, cur + 4 + 8 * i, (i ? 0 : 0x32u << 24) | wm_rgb(c[i])); /* (a shaded triangle, blended) */
+        wm_vertex(cur + 8 + 8 * i, x[i], y[i], w[i]);
+    }
+    cur = mem_r32(&M.cpu, wm_rec + 8); /* its blending (added), drawn before it */
+    mem_w32(&M.cpu, wm_rec + 8, cur + 8);
+    link = mem_r32(&M.cpu, slot);
+    mem_w32(&M.cpu, cur, (1u << 24) | (link & 0xFFFFFF));
+    mem_w32(&M.cpu, cur + 4, 0xE1000000u | 0x200u | (1u << 5));
+    mem_w32(&M.cpu, slot, (link & 0xFF000000u) | (cur & 0xFFFFFF));
+}
+static void wm_lights(const WmView *v)
+{
+    const MaLight *p;
+    int n = mod_arena_lights(&p);
+    if (!n) return;
+    pad_pieces = 900;
+    for (int k = 0; k < n; k++, p++) {
+        if (!p->size) continue;
+        const double at[3] = {(double)p->at[0], (double)p->at[1], (double)p->at[2]};
+        const double dx = at[0] + v->eye[0], dy = at[1] + v->eye[1], dz = at[2] + v->eye[2];
+        const double dist = sqrt(dx * dx + dy * dy + dz * dz), reach = 14000 + p->size;
+        if (dist > reach) continue;
+        const double fade = dist < reach - 4000 ? 1 : (reach - dist) / 4000;
+        int mid[3], rim[3] = {0, 0, 0};
+        pad_color(mid, p->rgb[0], p->rgb[1], p->rgb[2], fade);
+        const int cuts = dist < 3000 + p->size ? 20 : 12;
+        double cx, cy, cd;
+        if (!p->pool) {
+            if (!wm_project(v, at[0], at[1], at[2], &cx, &cy, &cd) || cd < 32) continue;
+            const double r = p->size * v->hy / cd;
+            if (r < 0.5) continue;
+            int z = wm_otz_of(cd - p->size * 0.5 > 16 ? cd - p->size * 0.5 : 16);
+            wm_otz = z < 1 ? 1 : z;
+            for (int i = 0; i < cuts; i++) {
+                const double a0 = 6.283185307179586 * i / cuts, a1 = 6.283185307179586 * (i + 1) / cuts;
+                const float x[3] = {(float)cx, (float)(cx + r * cos(a0) * sq), (float)(cx + r * cos(a1) * sq)};
+                const float y[3] = {(float)cy, (float)(cy + r * sin(a0)), (float)(cy + r * sin(a1))};
+                const float w[3] = {(float)cd, (float)cd, (float)cd};
+                const int c[3][3] = {{mid[0], mid[1], mid[2]}, {0, 0, 0}, {0, 0, 0}};
+                light_tri(x, y, w, c);
+            }
+            continue;
+        }
+        if (!wm_project(v, at[0], at[1], at[2] + 4, &cx, &cy, &cd)) continue;
+        int z = wm_otz_of(cd);
+        wm_otz = z - z / 16 < 1 ? 1 : z - z / 16;
+        double px[21], py[21], pd[21];
+        int in[21];
+        for (int i = 0; i <= cuts; i++) {
+            const double a = 6.283185307179586 * i / cuts;
+            in[i] = wm_project(v, at[0] + p->size * cos(a), at[1] + p->size * sin(a), at[2] + 4, &px[i], &py[i], &pd[i]);
+        }
+        for (int i = 0; i < cuts; i++) {
+            if (!in[i] || !in[i + 1]) continue;
+            const float x[3] = {(float)cx, (float)px[i], (float)px[i + 1]}, y[3] = {(float)cy, (float)py[i], (float)py[i + 1]};
+            const float w[3] = {(float)cd, (float)pd[i], (float)pd[i + 1]};
+            const int c[3][3] = {{mid[0], mid[1], mid[2]}, {rim[0], rim[1], rim[2]}, {rim[0], rim[1], rim[2]}};
+            light_tri(x, y, w, c);
+        }
+    }
+}
+
 /* four.c, after a view's world is built (renderScene; not a mirror's): the hill's box into its order table */
 float hudlay_wk(void);
 void hudstyle_world_marks(int view, uint32_t rec)
@@ -1223,6 +2170,12 @@ void hudstyle_world_marks(int view, uint32_t rec)
     wm_rec = rec;
     wm_hill(&v, k);
     wm_pads(&v);
+    wm_teles(&v);
+    wm_belts(&v);
+    wm_cranes(&v, humans_view_human(view));
+    wm_transports(&v);
+    wm_lights(&v);
+    wm_weapon_beams(&v);
     hudstyle_podium(&v);
     wm_rec = 0;
     sq = 1;
@@ -1425,6 +2378,16 @@ void hudstyle_marks(int player, int vw, int vh)
             }
         }
         wm_flush();
+    }
+    { /* a crane's driver: its controls (here in the HUD's pass, each view in its own place; mods/crane.c) */
+        int k = crane_driver(HUMAN_REC(humans_view_human(player)));
+        int32_t mag[3], tip[3], hang[3];
+        int yaw, driver, has_magnet;
+        if (k >= 0 && crane_draw(k, mag, tip, hang, &yaw, &driver, &has_magnet)) {
+            static const int gold[3] = {255, 230, 120};
+            const float k2 = (float)(v.cx * 2 / 320.0 < v.cy * 2 / 240.0 ? v.cx * 2 / 320.0 : v.cy * 2 / 240.0);
+            wm_name(has_magnet & 2 ? "FIRE DROP  TURBO LEAVE" : "FIRE GRAB  TURBO LEAVE", (float)v.cx * sq, (float)(v.cy * 1.55), k2 * 0.6f / view_k, gold);
+        }
     }
     hudstyle_raw = 0;
     sq = 1;

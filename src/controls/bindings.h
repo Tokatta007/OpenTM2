@@ -106,6 +106,8 @@ void bind_set_energy_key(int player, int i, int scancode);
  * 0 auto (from the connected controller), 1 PlayStation, 2 Xbox. */
 int bind_pad_type(int player);
 void bind_set_pad_type(int player, int type);
+int bind_menu_mouse(void);       /* the mouse in the menus: 1 on, 0 off */
+void bind_set_menu_mouse(int v);
 int bind_menu_hints(void);              /* the menus' button hints: 0 controller, 1 keyboard */
 void bind_set_menu_hints(int v);
 
@@ -122,6 +124,9 @@ int bind_analog_throttle(int player); /* a trigger on accelerate or reverse driv
 void bind_set_analog_throttle(int player, int on);
 int bind_steer_keep(int player);      /* in reverse, Left still turns the nose left (decomp request 66, ANALOG_STEERING.md; off: retail) */
 void bind_set_steer_keep(int player, int on);
+int bind_energy_codes(int player);         /* the energy attacks' button codes count (always, unless Easy Energy Attacks is on and its codes off) */
+int bind_energy_codes_setting(int player); /* (the setting itself, Controls) */
+void bind_set_energy_codes(int player, int on);
 void bind_set_easy_energy(int player, int on);
 
 /* [controls] keys for the bindings and the players' controllers (settings.c):

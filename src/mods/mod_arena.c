@@ -10,10 +10,11 @@
  *   the level events (LA's quakes, Moscow's bridges, Paris's tower...) read their own levels and never start;
  * - worldWarpsSetup (80115310): the teleporters' pairs from arena.ini (warp1 .. warp3).
  * arena.ini ([arena]): name, sky = r, g, b, points (route points, at most 140), starts (route points, up to 15),
- * sections (GRP, at most 35), surfaces (RMP, at most 225), surfaces_extra, short_chase (0 or 1), and
+ * sections (GRP, at most 35), surfaces (RMP, at most 512 since v1.1.32: decomp request 140; was 225), sectionN = first,
+ * last (section N's surfaces, for any past 255: the GRP's bytes hold 0..255), surfaces_extra, short_chase (0 or 1), and
  * warpN = x, y, z, to x, y, z, its pair (0..2), fall_limit and fall_death (the heights a car is lost and destroyed
  * at), lightningN = x, y, z, range (where the lightning weapon strikes), jumpN
- * (jump pads: jump_pads.c). Its music: music.wav / .mp3 / .flac / .ogg in its folder (music/music.c), else another arena's track. */
+ * (jump pads: jump_pads.c), and its people (personN, walkN, spotN: vplus/arena_people.c). Its music: music.wav / .mp3 / .flac / .ogg in its folder (music/music.c), else another arena's track. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,7 +23,9 @@
 #include "runtime/runtime.h"
 #include "runtime/rebase_table.h"
 #include "mods.h"
+#include "mod_files.h"
 #include "mod_arena.h"
+#include "settings.h"
 #include "music/music.h"
 #include "ui/draw.h"
 #include "vplus/cars.h"
@@ -33,7 +36,6 @@
 #define START_LIST GA(0x801B2B28u)          /* startNodeList: 15 s16 nodes, 15 used bytes, the count */
 #define GRP_FILE GA(0x801A9848u)            /* worldSectionGrpFile: 6036 bytes */
 #define SECTION_COUNT GA(0x80180AD4u)       /* terrainSectionCount */
-#define SURFACES GA(0x801B0418u)            /* worldSurfaces: 225 x 28 bytes */
 #define SURFACE_COUNT GA(0x80180ACCu)       /* terrainSurfaceCount */
 #define SURFACE_EXTRA GA(0x80180AD0u)       /* (set with the RMP: Hong Kong's 2, the rest 0) */
 #define CHASE_RANGE GA(0x80181030u)         /* arenaShortChaseRange */
@@ -51,22 +53,66 @@ static struct {
     char dir[600];
     char name[64];
     int sky[3], points, starts[15], nstarts, sections, surfaces, extra, chase;
+    int range[35][2], has_range[35];   /* sectionN = first, last (MOD_SURFACES.md: the 16-bit ranges) */
     int warps, warp[3][7];
     int fall_limit, fall_death, has_fall_limit, has_fall_death;
+    int deaths, death[MA_DEATHS][6];   /* deathN = x, y, z, half x, half y, half z: a car whose middle comes in is destroyed */
+    int floors, floor_[MA_FLOORS][5];  /* floorN = x, y, z, half x, half y: a breakable lying flat (set_pieces.c) */
+    int death_break[MA_DEATHS][3], has_death_break[MA_DEATHS]; /* deathN_break = x, y, z: armed once a breakable within 400
+                                       * of there is destroyed (none: from the start) */
     int heal, heal_x, heal_z;          /* health_spot = x, z (heal 1), none without it (2) */
     int exits[3][2], has_exit[3];      /* warpN_exit = spawn node, target node: a computer car leaving teleporter N */
     char music[700]; /* its own music file ("": none) */
+    char intro[700]; /* its intro (intro.<ext>: played once as a match starts, the music after it), "" none */
+    ArenaPerson person[6];             /* personN = walking, aiming, and dying pictures, gun, safe, jetpack, first way, ways (N 1..6) */
+    int walks, walk[32][5];            /* walkN = x, y, to x, y, height (N 1..32) */
+    int spots, spot[32][3];            /* spotN = x, y, z */
+    int hills;                         /* hillN = x, y, z: King of the Hill's places */
+    int32_t hill[16][3];
     int randoms;                       /* randomN = x, y, z, what it may be (mod_arena_random) */
     int32_t random[MOD_ARENA_RANDOMS][3];
     uint32_t random_mix[MOD_ARENA_RANDOMS];
     int lightnings;                    /* lightningN = x, y, z, range */
     int lightning[MOD_ARENA_LIGHTNINGS][4];
+    int lightning_power[MOD_ARENA_LIGHTNINGS];  /* lightningN_power: its damage times this (0, 1: the game's) */
+    int lightning_below[MOD_ARENA_LIGHTNINGS], has_lightning_below[MOD_ARENA_LIGHTNINGS]; /* lightningN_below = z: only cars lower */
     int jumps;                         /* jumpN (MaJump) */
     MaJump jump[MOD_ARENA_JUMPS];
+    int teles;                         /* teleN (MaTele) */
+    MaTele tele[MOD_ARENA_TELES];
+    int lights;                        /* lightN (MaLight): the highest N */
+    MaLight light[MOD_ARENA_LIGHTS];
+    int loops;                         /* loopN (MaLoop): the highest N */
+    MaLoop loop[MOD_ARENA_LOOPS];
+    int movers;                        /* moverN (MaMover): the highest N */
+    int mover_roofs;                   /* the movers' roof surfaces after the file's (0: no room) */
+    MaMover mover[MOD_ARENA_MOVERS];
+    int spinners;                      /* spinnerN (MaSpinner): the highest N */
+    MaSpinner spinner[MOD_ARENA_SPINNERS];
+    int weapons;                       /* weaponN (MaWeapon): the highest N */
+    MaWeapon weapon[MOD_ARENA_WEAPONS];
+    int cranes;                        /* craneN (MaCrane): the highest N */
+    MaCrane crane[MOD_ARENA_CRANES];
+    int ice_grip;                      /* ice_grip: ice's grip, percent (5..100; 25 if not set): ice.c */
+    int ice_slow;                      /* ice_slow: the speed a car coasting on ice loses each second, percent (0..100; 0) */
+    int transports;                    /* transportN (MaTransport): the highest N */
+    MaTransport transport[MOD_ARENA_TRANSPORTS];
+    int belts;                         /* beltN (MaBelt) */
+    MaBelt belt[MOD_ARENA_BELTS];
+    int anims;                         /* animN (MaAnim) */
+    MaAnim anim[MOD_ARENA_ANIMS];
     int events;                        /* eventN (MaEvent) */
     MaEvent event[MOD_ARENA_EVENTS];
 } ma;
 static int chosen; /* a mod arena is chosen (ma filled) */
+static int intro_armed; /* its intro decoded at its load, not played yet this match */
+static int intros_setting(void) /* Options > Sound's Arena intros (tests: TM2PC_TEST_INTROS=0/1/2 in its place) */
+{
+    static int test = -2;
+    if (test == -2) test = getenv("TM2PC_TEST_INTROS") ? atoi(getenv("TM2PC_TEST_INTROS")) : -1;
+    return test >= 0 ? test : settings_game.intros;
+}
+static char chosen_id[48];
 static char chosen_uid[40]; /* its mod's uid (a replay's battle names it) */
 
 static void trim(char *s)
@@ -174,11 +220,53 @@ static int read_ini(const char *path)
         else if (!SDL_strcasecmp(key, "starts")) ma.nstarts = numbers(val, ma.starts, 15);
         else if (!SDL_strcasecmp(key, "sections") && numbers(val, one, 1)) ma.sections = one[0];
         else if (!SDL_strcasecmp(key, "surfaces") && numbers(val, one, 1)) ma.surfaces = one[0];
+        else if (!SDL_strncasecmp(key, "section", 7) && key[7] >= '0' && key[7] <= '9' && strcmp(key + 7, "s")) {
+            int k = atoi(key + 7), r[2];
+            if (k < 35 && numbers(val, r, 2) == 2) ma.range[k][0] = r[0], ma.range[k][1] = r[1], ma.has_range[k] = 1;
+        }
         else if (!SDL_strcasecmp(key, "surfaces_extra") && numbers(val, one, 1)) ma.extra = one[0];
         else if (!SDL_strcasecmp(key, "short_chase") && numbers(val, one, 1)) ma.chase = one[0] != 0;
+        else if (!SDL_strcasecmp(key, "ice_grip") && numbers(val, one, 1)) ma.ice_grip = one[0] < 5 ? 5 : one[0] > 100 ? 100 : one[0];
+        else if (!SDL_strcasecmp(key, "ice_slow") && numbers(val, one, 1)) ma.ice_slow = one[0] < 0 ? 0 : one[0] > 100 ? 100 : one[0];
         else if (!SDL_strcasecmp(key, "fall_limit") && numbers(val, one, 1)) ma.fall_limit = one[0], ma.has_fall_limit = 1;
         else if (!SDL_strcasecmp(key, "fall_death") && numbers(val, one, 1)) ma.fall_death = one[0], ma.has_fall_death = 1;
+        else if (!SDL_strncasecmp(key, "death", 5) && key[5] >= '1' && key[5] <= '9') {
+            int k = atoi(key + 5) - 1, v[6];
+            const char *rest = key + 5 + strspn(key + 5, "0123456789");
+            if (k < 0 || k >= MA_DEATHS) continue;
+            if (!*rest && numbers(val, v, 6) == 6 && v[3] > 0 && v[4] > 0 && v[5] > 0) {
+                memcpy(ma.death[k], v, sizeof ma.death[k]);
+                if (k + 1 > ma.deaths) ma.deaths = k + 1;
+            } else if (!SDL_strcasecmp(rest, "_break") && numbers(val, v, 3) == 3)
+                memcpy(ma.death_break[k], v, sizeof ma.death_break[k]), ma.has_death_break[k] = 1;
+        }
+        else if (!SDL_strncasecmp(key, "floor", 5) && key[5] >= '1' && key[5] <= '9') {
+            char *end;
+            int k = (int)strtol(key + 5, &end, 10) - 1, v[5];
+            if (k < 0 || k >= MA_FLOORS || *end || numbers(val, v, 5) != 5 || v[3] <= 0 || v[4] <= 0) continue;
+            memcpy(ma.floor_[k], v, sizeof ma.floor_[k]);
+            if (k + 1 > ma.floors) ma.floors = k + 1;
+        }
         else if (!SDL_strcasecmp(key, "health_spot")) { int xz[2]; if (numbers(val, xz, 2) == 2) ma.heal = 1, ma.heal_x = xz[0], ma.heal_z = xz[1]; }
+        else if (!SDL_strncasecmp(key, "person", 6)) {
+            int k = atoi(key + 6) - 1;
+            if (k >= 0 && k < 6 && numbers(val, &ma.person[k].walk, 8) != 8) ma.person[k].count = 0;
+        }
+        else if (!SDL_strncasecmp(key, "walk", 4)) {
+            int k = atoi(key + 4) - 1;
+            if (k >= 0 && k < 32 && numbers(val, ma.walk[k], 5) == 5 && k + 1 > ma.walks) ma.walks = k + 1;
+        }
+        else if (!SDL_strncasecmp(key, "hill", 4)) {
+            int k = atoi(key + 4) - 1, xyz[3];
+            if (k == ma.hills && k < 16 && numbers(val, xyz, 3) == 3) { /* (1, 2, 3... in order) */
+                for (int i = 0; i < 3; i++) ma.hill[k][i] = xyz[i];
+                ma.hills++;
+            }
+        }
+        else if (!SDL_strncasecmp(key, "spot", 4)) {
+            int k = atoi(key + 4) - 1;
+            if (k >= 0 && k < 32 && numbers(val, ma.spot[k], 3) == 3 && k + 1 > ma.spots) ma.spots = k + 1;
+        }
         else if (!SDL_strncasecmp(key, "random", 6)) {
             int k = atoi(key + 6) - 1, v[3 + 16], n = numbers(val, v, 3 + 16);
             if (k == ma.randoms && k < MOD_ARENA_RANDOMS && n >= 3) { /* (1, 2, 3... in order) */
@@ -191,6 +279,167 @@ static int read_ini(const char *path)
             }
         }
         else if (!SDL_strncasecmp(key, "event", 5) && key[5] >= '1' && key[5] < '1' + MOD_ARENA_EVENTS) read_event(key[5] - '1', key + 6, val);
+        else if (!SDL_strncasecmp(key, "anim", 4)) {
+            int k = atoi(key + 4) - 1, v[3] = {0}, n = numbers(val, v, 3);
+            if (k == ma.anims && k < MOD_ARENA_ANIMS && n >= 3 && v[0] >= 1 && v[1] >= 1) { /* (1, 2, 3... in order) */
+                MaAnim *t = &ma.anim[k];
+                t->first = v[0], t->count = v[1] > 256 ? 256 : v[1];
+                t->fps = v[2] < 1 ? 1 : v[2] > 60 ? 60 : v[2];
+                ma.anims++;
+            }
+        }
+        else if (!SDL_strncasecmp(key, "light", 5) && key[5] >= '1' && key[5] <= '9') { /* (not lightningN) */
+            char *end;
+            int k = (int)strtol(key + 5, &end, 10) - 1, v[8], n;
+            if (k < 0 || k >= MOD_ARENA_LIGHTS || *end || (n = numbers(val, v, 8)) < 7) continue;
+            MaLight *li = &ma.light[k];
+            for (int i = 0; i < 3; i++) li->at[i] = within(v[i], -60000, 60000), li->rgb[i] = within(v[3 + i], 0, 255);
+            li->size = within(v[6], 1, 20000), li->pool = n > 7 && v[7] == 1;
+            if (k + 1 > ma.lights) ma.lights = k + 1;
+        }
+        else if (!SDL_strncasecmp(key, "loop", 4) && key[4] >= '1' && key[4] <= '9') {
+            char *end;
+            int k = (int)strtol(key + 4, &end, 10) - 1, v[5], n;
+            if (k < 0 || k >= MOD_ARENA_LOOPS) continue;
+            MaLoop *lp = &ma.loop[k];
+            if (!SDL_strcasecmp(end, "_file")) {
+                if (!strchr(val, '/') && !strchr(val, '\\') && !strstr(val, "..")) snprintf(lp->file, sizeof lp->file, "%s", val);
+            } else if (!*end && (n = numbers(val, v, 5)) >= 4) {
+                for (int i = 0; i < 3; i++) lp->at[i] = within(v[i], -60000, 60000);
+                lp->range = within(v[3], 1, 60000), lp->volume = n > 4 ? within(v[4], 1, 100) : 100;
+                if (k + 1 > ma.loops) ma.loops = k + 1;
+            }
+        }
+        else if (!SDL_strncasecmp(key, "spinner", 7) && key[7] >= '1' && key[7] <= '9') {
+            int k = atoi(key + 7) - 1, v[7];
+            if (k < 0 || k >= MOD_ARENA_SPINNERS || key[7 + strspn(key + 7, "0123456789")] || numbers(val, v, 7) != 7) continue;
+            if (!v[3] && !v[4] && !v[5]) continue; /* (no axis) */
+            MaSpinner *sn = &ma.spinner[k];
+            for (int i = 0; i < 3; i++) sn->at[i] = within(v[i], -60000, 60000), sn->axis[i] = within(v[3 + i], -60000, 60000);
+            sn->speed = within(v[6], -100000, 100000);
+            if (k + 1 > ma.spinners) ma.spinners = k + 1;
+        }
+        else if (!SDL_strncasecmp(key, "weapon", 6) && key[6] >= '1' && key[6] <= '9') {
+            char *end;
+            int k = (int)strtol(key + 6, &end, 10) - 1, v[5], n;
+            if (k < 0 || k >= MOD_ARENA_WEAPONS) continue;
+            MaWeapon *w = &ma.weapon[k];
+            if (!SDL_strcasecmp(end, "_wait")) w->wait = within(ticks_of(val, 0, 4 * 60), 6, 600 * 60);
+            else if (!SDL_strcasecmp(end, "_beam") && numbers(val, v, 3) == 3) for (int i = 0; i < 3; i++) w->beam[i] = within(v[i], -5000, 5000);
+            else if (!SDL_strcasecmp(end, "_sound")) {
+                if (!strchr(val, '/') && !strchr(val, '\\') && !strstr(val, "..")) snprintf(w->sound, sizeof w->sound, "%s", val);
+            }
+            else if (!*end) {
+                const char *s = val + strspn(val, " \t");
+                const int radar = !SDL_strncasecmp(s, "radar", 5), sphinx = !SDL_strncasecmp(s, "sphinx", 6);
+                if ((!radar && !sphinx) || (n = numbers(s + (radar ? 5 : 6), v, 5)) < 4) {
+                    fprintf(stderr, "mod arena: weapon%d: \"%s\" is not kind, x, y, z, range (kinds: radar, sphinx)\n", k + 1, val);
+                    continue;
+                }
+                w->kind = radar ? MA_WEAPON_RADAR : MA_WEAPON_SPHINX;
+                for (int i = 0; i < 3; i++) w->at[i] = within(v[i], -60000, 60000);
+                w->range = within(v[3], 1, 60000), w->tilt = n > 4 ? within(v[4], 0, 80) : 0;
+                if (!w->wait) w->wait = 4 * 60;
+                if (k + 1 > ma.weapons) ma.weapons = k + 1;
+            }
+        }
+        else if (!SDL_strncasecmp(key, "mover", 5) && key[5] >= '1' && key[5] <= '9') {
+            char *end;
+            int k = (int)strtol(key + 5, &end, 10) - 1, v[3 * MOD_ARENA_MOVER_POINTS], n;
+            if (k < 0 || k >= MOD_ARENA_MOVERS) continue;
+            MaMover *mo = &ma.mover[k];
+            if (!SDL_strcasecmp(end, "_points")) {
+                n = numbers(val, v, 3 * MOD_ARENA_MOVER_POINTS);
+                for (int i = 0; i + 2 < n && mo->n < MOD_ARENA_MOVER_POINTS; i += 3, mo->n++)
+                    for (int j = 0; j < 3; j++) mo->pt[mo->n][j] = within(v[i + j], -60000, 60000);
+            } else if (!SDL_strcasecmp(end, "_roof") && numbers(val, v, 3) == 3) {
+                mo->roof[0] = within(v[0], 0, 8000), mo->roof[1] = within(v[1], 0, 8000), mo->roof[2] = within(v[2], -8000, 8000);
+            } else if (!SDL_strcasecmp(end, "_regen") && numbers(val, v, 1) == 1) {
+                mo->regen = v[0] != 0;
+            } else if (!*end && (n = numbers(val, v, 3)) >= 1) {
+                mo->speed = within(v[0], 0, 20000), mo->damage = n > 1 ? within(v[1], 0, 255) : 0, mo->loop = n > 2 ? v[2] != 0 : 1;
+                if (k + 1 > ma.movers) ma.movers = k + 1;
+            }
+        }
+        else if (!SDL_strncasecmp(key, "transport", 9) && key[9] >= '1' && key[9] <= '9') {
+            char *end;
+            int k = (int)strtol(key + 9, &end, 10) - 1, v[3 * MOD_ARENA_TRANSPORT_POINTS], n;
+            if (k < 0 || k >= MOD_ARENA_TRANSPORTS) continue;
+            MaTransport *t = &ma.transport[k];
+            if (!SDL_strcasecmp(end, "_points")) {
+                n = numbers(val, v, 3 * MOD_ARENA_TRANSPORT_POINTS);
+                for (int i = 0; i + 2 < n && t->path.n < MOD_ARENA_TRANSPORT_POINTS; i += 3, t->path.n++)
+                    for (int j = 0; j < 3; j++) t->path.pt[t->path.n][j] = within(v[i + j], -60000, 60000);
+            } else if ((!SDL_strcasecmp(end, "_pickup") || !SDL_strcasecmp(end, "_dropoff")) && numbers(val, v, 4) == 4) {
+                int *s = !SDL_strcasecmp(end, "_pickup") ? t->pickup : t->dropoff;
+                for (int i = 0; i < 3; i++) s[i] = within(v[i], -60000, 60000);
+                s[3] = within(v[3], 40, 4000);
+            } else if (!SDL_strcasecmp(end, "_beam") && numbers(val, v, 1) == 1) {
+                t->beam = within(v[0], 60, 4000);
+            } else if (!*end && (n = numbers(val, v, 2)) >= 1) {
+                t->path.speed = within(v[0], 0, 20000), t->path.loop = n > 1 ? v[1] != 0 : 1;
+                if (k + 1 > ma.transports) ma.transports = k + 1;
+            }
+        }
+        else if (!SDL_strncasecmp(key, "crane", 5) && key[5] >= '1' && key[5] <= '9') {
+            char *end;
+            int k = (int)strtol(key + 5, &end, 10) - 1, v[7], n;
+            if (k < 0 || k >= MOD_ARENA_CRANES) continue;
+            MaCrane *cn = &ma.crane[k];
+            if (!SDL_strcasecmp(end, "_spot") && numbers(val, v, 4) == 4) {
+                for (int i = 0; i < 3; i++) cn->spot[i] = within(v[i], -60000, 60000);
+                cn->spot[3] = within(v[3], 40, 2000);
+            } else if (!SDL_strcasecmp(end, "_look")) { /* beam (the default: the magnet stays under the jib, TM4's pale light
+                                                          * pulls), rings (the blue beam with rings running down), cable */
+                cn->look = SDL_strcasestr(val, "cable") ? 2 : SDL_strcasestr(val, "ring") ? 1 : 0;
+                cn->cable = cn->look == 2;
+            } else if (!SDL_strcasecmp(end, "_eye") && numbers(val, v, 6) == 6) { /* the driver's eye (TM4's crane camera) */
+                for (int i = 0; i < 6; i++) cn->eye[i] = within(v[i], -8000, 8000);
+                cn->has_eye = 1;
+            } else if (!SDL_strcasecmp(end, "_magnet") && (n = numbers(val, v, 3)) >= 1) {
+                cn->pull = within(v[0], 20, 2000), cn->magnet = 1;
+                cn->damage = n > 1 ? within(v[1], 0, 200) : 20;
+                cn->hold = n > 2 ? within(v[2], 1, 60) : 8;
+            } else if (!*end && (n = numbers(val, v, 7)) >= 6) {
+                for (int i = 0; i < 3; i++) cn->at[i] = within(v[i], -60000, 60000);
+                cn->height = within(v[3], 100, 8000);
+                cn->reach[0] = within(v[4], 0, 8000), cn->reach[1] = within(v[5], cn->reach[0], 8000);
+                cn->heading = n > 6 ? ((v[6] % 360) + 360) % 360 : 0;
+                if (k + 1 > ma.cranes) ma.cranes = k + 1;
+            }
+        }
+        else if (!SDL_strncasecmp(key, "belt", 4) && SDL_strcasestr(key, "_look")) {
+            int k = atoi(key + 4) - 1;
+            if (k >= 0 && k < ma.belts) ma.belt[k].look = SDL_strcasestr(val, "none") == NULL;
+        }
+        else if (!SDL_strncasecmp(key, "belt", 4)) {
+            int k = atoi(key + 4) - 1, v[7] = {0}, n = numbers(val, v, 7);
+            if (k == ma.belts && k < MOD_ARENA_BELTS && n >= 7) { /* (1, 2, 3... in order) */
+                MaBelt *t = &ma.belt[k];
+                memcpy(t->at, v, sizeof t->at);
+                t->length = v[3] < 40 ? 40 : v[3] > 16000 ? 16000 : v[3];
+                t->width = v[4] < 40 ? 40 : v[4] > 8000 ? 8000 : v[4];
+                t->heading = ((v[5] % 360) + 360) % 360;
+                t->speed = v[6] < -3000 ? -3000 : v[6] > 3000 ? 3000 : v[6];
+                t->look = 1;
+                ma.belts++;
+            }
+        }
+        else if (!SDL_strncasecmp(key, "tele", 4) && SDL_strcasestr(key, "_look")) {
+            int k = atoi(key + 4) - 1;
+            if (k >= 0 && k < ma.teles) ma.tele[k].look = SDL_strcasestr(val, "none") == NULL;
+        }
+        else if (!SDL_strncasecmp(key, "tele", 4)) {
+            int k = atoi(key + 4) - 1, v[8] = {0}, n = numbers(val, v, 8);
+            if (k == ma.teles && k < MOD_ARENA_TELES && n >= 7) { /* (1, 2, 3... in order) */
+                MaTele *t = &ma.tele[k];
+                memcpy(t->at, v, sizeof t->at), memcpy(t->to, v + 4, sizeof t->to);
+                t->radius = v[3] < 60 ? 60 : v[3] > 3000 ? 3000 : v[3];
+                t->heading = ((v[7] % 360) + 360) % 360;
+                t->look = 1;
+                ma.teles++;
+            }
+        }
         else if (!SDL_strncasecmp(key, "jump", 4) && SDL_strcasestr(key, "_look")) {
             int k = atoi(key + 4) - 1;
             if (k >= 0 && k < ma.jumps) ma.jump[k].look = SDL_strcasestr(val, "none") == NULL;
@@ -208,6 +457,13 @@ static int read_ini(const char *path)
                 for (int i = 0; push && i < 3; i++) j->to[i] = j->to[i] < -6000 ? -6000 : j->to[i] > 6000 ? 6000 : j->to[i];
                 ma.jumps++;
             }
+        }
+        else if (!SDL_strncasecmp(key, "lightning", 9) && SDL_strcasestr(key, "_")) { /* lightningN_power, lightningN_below */
+            char *end;
+            int k = (int)strtol(key + 9, &end, 10) - 1, v[1];
+            if (k < 0 || k >= MOD_ARENA_LIGHTNINGS || numbers(val, v, 1) != 1) continue;
+            if (!SDL_strcasecmp(end, "_power")) ma.lightning_power[k] = within(v[0], 1, 10);
+            else if (!SDL_strcasecmp(end, "_below")) ma.lightning_below[k] = v[0], ma.has_lightning_below[k] = 1;
         }
         else if (!SDL_strncasecmp(key, "lightning", 9)) {
             int k = atoi(key + 9) - 1, v[4] = {0, 0, 0, 2000}, n = numbers(val, v, 4);
@@ -230,8 +486,14 @@ static int read_ini(const char *path)
     fclose(f);
     if (ma.points < 1 || ma.points > 140) ma.points = ma.points < 1 ? 1 : 140;
     if (ma.sections < 1 || ma.sections > 35) ma.sections = ma.sections < 1 ? 1 : 35;
-    if (ma.surfaces < 0 || ma.surfaces > 225) ma.surfaces = ma.surfaces < 0 ? 0 : 225;
+    if (ma.surfaces < 0 || ma.surfaces > mod_arena_surface_limit()) ma.surfaces = ma.surfaces < 0 ? 0 : mod_arena_surface_limit();
     if (ma.nstarts < 1) ma.starts[0] = 0, ma.nstarts = 1;
+    for (int k = 0; k < 6; k++) { /* (a person whose ways or pictures make no sense: none) */
+        ArenaPerson *p = &ma.person[k];
+        p->first--;
+        if (p->walk < 1 || p->walk > 16 || p->aim < 0 || p->aim > 16 || p->die < 0 || p->die > 16 || p->first < 0 || p->count < 1 ||
+            p->count > 32 || p->first + p->count > (p->jet ? ma.spots : ma.walks) || (!p->safe && !p->jet && !p->die)) p->count = 0;
+    }
     return 1;
 }
 
@@ -255,13 +517,16 @@ int mod_arena_choose(const char *id)
         char path[700];
         snprintf(path, sizeof path, "%sarena.ini", m->dir);
         if (!read_ini(path)) { fprintf(stderr, "mod arena: %s has no arena.ini\n", id); return 0; }
-        static const char *const exts[] = {"wav", "mp3", "flac", "ogg"};
-        for (int k = 0; k < 4 && !ma.music[0]; k++) { /* its own music: music.<ext> in its folder */
-            snprintf(path, sizeof path, "%smusic.%s", m->dir, exts[k]);
-            FILE *f = fopen(path, "rb");
-            if (f) fclose(f), snprintf(ma.music, sizeof ma.music, "%s", path);
-        }
+        for (int k = 0; k < ma.transports; k++) if (!ma.transport[k].beam) ma.transport[k].beam = 300; /* (its default) */
+        if (!ma.ice_grip) ma.ice_grip = 25;
+        for (int k = 0; k < ma.cranes; k++) /* (a crane without its _magnet line: the defaults) */
+            if (!ma.crane[k].magnet) ma.crane[k].pull = 160, ma.crane[k].damage = 20, ma.crane[k].hold = 8;
+        /* its own music and intro: music.<ext> and intro.<ext> in its folder (wav, mp3, flac, ogg; a label before the name
+         * too: mods/mod_files.c) */
+        if (mod_sound_file(m->dir, MOD_ARENA, "music", path, sizeof path, NULL, 0) == 1) snprintf(ma.music, sizeof ma.music, "%s", path);
+        if (mod_sound_file(m->dir, MOD_ARENA, "intro", path, sizeof path, NULL, 0) == 1) snprintf(ma.intro, sizeof ma.intro, "%s", path);
         chosen = 1;
+        snprintf(chosen_id, sizeof chosen_id, "%s", m->id);
         snprintf(chosen_uid, sizeof chosen_uid, "%s", m->uid);
         fprintf(stderr, "mod arena: %s (%s): %d route points, %d starts, %d sections, %d surfaces, %d teleporters\n", ma.name, m->id,
                 ma.points, ma.nstarts, ma.sections, ma.surfaces, ma.warps);
@@ -270,13 +535,77 @@ int mod_arena_choose(const char *id)
     fprintf(stderr, "mod arena: no arena mod \"%s\" (or it has problems: --check-mod)\n", id);
     return 0;
 }
+const ArenaPerson *mod_arena_person(int n) { return chosen && n >= 0 && n < 6 && ma.person[n].count ? &ma.person[n] : NULL; }
+const int *mod_arena_walk(int i) { return ma.walk[i >= 0 && i < 32 ? i : 0]; }
+const int *mod_arena_spot(int i) { return ma.spot[i >= 0 && i < 32 ? i : 0]; }
+int mod_arena_hills(const int32_t (**xyz)[3])
+{
+    if (!mod_arena_on() || !ma.hills) return 0;
+    *xyz = (const int32_t (*)[3])ma.hill;
+    return ma.hills;
+}
 const char *mod_arena_name(void) { return chosen ? ma.name : ""; }
+const char *mod_arena_id(void) { return chosen ? chosen_id : ""; }
 const char *mod_arena_music(void) { return chosen ? ma.music : ""; }
+const char *mod_arena_intro(void) { return chosen ? ma.intro : ""; }
 const int32_t *mod_arena_random(int i, uint32_t *mix)
 {
     if (!mod_arena_on() || i < 0 || i >= ma.randoms) return NULL;
     *mix = ma.random_mix[i];
     return ma.random[i];
+}
+int mod_arena_anims(const MaAnim **out)
+{
+    *out = ma.anim;
+    return ma.anims && mod_arena_on() ? ma.anims : 0;
+}
+int mod_arena_lights(const MaLight **out)
+{
+    *out = ma.light;
+    return ma.lights && mod_arena_on() ? ma.lights : 0;
+}
+int mod_arena_loops(const MaLoop **out)
+{
+    *out = ma.loop;
+    return ma.loops && mod_arena_on() ? ma.loops : 0;
+}
+int mod_arena_mover_roofs(void) { return mod_arena_on() ? ma.mover_roofs : 0; }
+int mod_arena_movers(const MaMover **out)
+{
+    *out = ma.mover;
+    return ma.movers && mod_arena_on() ? ma.movers : 0;
+}
+int mod_arena_spinners(const MaSpinner **out)
+{
+    *out = ma.spinner;
+    return ma.spinners && mod_arena_on() ? ma.spinners : 0;
+}
+int mod_arena_weapons(const MaWeapon **out)
+{
+    *out = ma.weapon;
+    return ma.weapons && mod_arena_on() ? ma.weapons : 0;
+}
+int mod_arena_ice_grip(void) { return mod_arena_on() ? ma.ice_grip : 0; } /* (0: not a mod arena) */
+int mod_arena_ice_slow(void) { return mod_arena_on() ? ma.ice_slow : 0; }
+int mod_arena_transports(const MaTransport **out)
+{
+    *out = ma.transport;
+    return ma.transports && mod_arena_on() ? ma.transports : 0;
+}
+int mod_arena_cranes(const MaCrane **out)
+{
+    *out = ma.crane;
+    return ma.cranes && mod_arena_on() ? ma.cranes : 0;
+}
+int mod_arena_belts(const MaBelt **out)
+{
+    *out = ma.belt;
+    return ma.belts && mod_arena_on() ? ma.belts : 0;
+}
+int mod_arena_teles(const MaTele **out)
+{
+    *out = ma.tele;
+    return ma.teles && mod_arena_on() ? ma.teles : 0;
 }
 int mod_arena_jumps(const MaJump **out)
 {
@@ -290,11 +619,15 @@ int mod_arena_events(const MaEvent **out)
 }
 int mod_arena_on(void) { return chosen && mem_r8(&M.cpu, SETTINGS + 24) == MOD_ARENA_LEVEL; }
 
-/* tests: TM2PC_TEST_MOD_ARENA=<id>: a Challenge Match's arena is that mod's (read once) */
+/* tests: TM2PC_TEST_MOD_ARENA=<id>: a Challenge Match's arena is that mod's (read once); --test-arena's (the level
+ * editor's Test in game) the same way */
 int mod_arena_test_level(void)
 {
     static int state = -1;
-    if (state < 0) state = getenv("TM2PC_TEST_MOD_ARENA") && mod_arena_choose(getenv("TM2PC_TEST_MOD_ARENA"));
+    if (state < 0) {
+        const char *id = mods_test_arena_id() ? mods_test_arena_id() : getenv("TM2PC_TEST_MOD_ARENA");
+        state = id && mod_arena_choose(id);
+    }
     return state ? MOD_ARENA_LEVEL : 0;
 }
 
@@ -366,6 +699,34 @@ void mod_arena_file_name(CPU *c, const char *dir, const char *ext)
     }
 }
 
+/* The ground surfaces (decomp request 140, MOD_SURFACES.md): TM2_PORT_SURFACES moves worldSurfaces to port memory with
+ * room for 512, each section's first and last surface in halfwords (portSectionFirstSurface / LastSurface); a build
+ * without it: retail's 225 and the GRP's bytes */
+static uint32_t surf_table, surf_first, surf_last;
+static int surf_read;
+static void surfaces_find(void)
+{
+    if (surf_read) return;
+    surf_read = 1;
+    surf_first = port_sym("portSectionFirstSurface"), surf_last = port_sym("portSectionLastSurface");
+    if (!surf_first || !surf_last) surf_first = surf_last = 0;
+    surf_table = GA(0x801B0418u); /* (the address map: the moved table, the build's) */
+}
+static uint32_t surface_table(void) { surfaces_find(); return surf_table; }
+int mod_arena_surface_limit(void) { surfaces_find(); return surf_first ? MOD_ARENA_SURFACES : 225; }
+void mod_arena_section_set(int s, int first, int last)
+{
+    surfaces_find();
+    if (s < 0 || s >= 35) return;
+    if (surf_first) {
+        mem_w16(&M.cpu, surf_first + 2u * (uint32_t)s, (uint16_t)first);
+        mem_w16(&M.cpu, surf_last + 2u * (uint32_t)s, (uint16_t)last);
+    } else {
+        mem_w8(&M.cpu, GA(0x801AAF92u) + (uint32_t)s, (uint8_t)first); /* worldSectionFirstSurface */
+        mem_w8(&M.cpu, GA(0x801AAFB5u) + (uint32_t)s, (uint8_t)last);  /* worldSectionLastSurface */
+    }
+}
+
 /* arenaSetup's default (no case 13): the mod's arena as an arenaLoad<Name> */
 void F_80119EFC_orig(CPU *c);
 void ma_ArenaLoadHolland(CPU *c)
@@ -385,14 +746,29 @@ void ma_ArenaLoadHolland(CPU *c)
     mem_w32(&M.cpu, SECTION_COUNT, (uint32_t)ma.sections);
     for (uint32_t i = 0; i < GRP_BYTES; i++) mem_w8(&M.cpu, GRP_FILE + i, 0);
     load_file("arena.grp", GRP_FILE, GRP_BYTES);
-    mem_w32(&M.cpu, SURFACE_COUNT, (uint32_t)ma.surfaces);
+    /* (decomp request 141: the movers' roofs are the last surfaces, mover k's at the count - (k + 1)) */
+    ma.mover_roofs = ma.movers;
+    if (ma.surfaces + ma.mover_roofs > mod_arena_surface_limit()) {
+        fprintf(stderr, "mod arena: no room for the movers' roofs (%d surfaces and %d movers, room for %d): no riding\n", ma.surfaces, ma.movers, mod_arena_surface_limit());
+        ma.mover_roofs = 0;
+    }
+    mem_w32(&M.cpu, SURFACE_COUNT, (uint32_t)(ma.surfaces + ma.mover_roofs));
     mem_w32(&M.cpu, SURFACE_EXTRA, (uint32_t)ma.extra);
-    for (uint32_t i = 0; i < RMP_BYTES; i++) mem_w8(&M.cpu, SURFACES + i, 0);
-    load_file("arena.rmp", SURFACES, RMP_BYTES);
+    /* (decomp request 140: the table's room for 512 in port memory, each section's range 16 bits; the GRP's byte ranges
+     * copied to them as the game's GRP loaders do, then arena.ini's sectionN lines over them) */
+    uint32_t table = surface_table(), room = 28u * (uint32_t)mod_arena_surface_limit();
+    for (uint32_t i = 0; i < room; i++) mem_w8(&M.cpu, table + i, 0);
+    load_file("arena.rmp", table, (int)room);
+    for (int s = 0; s < 35; s++)
+        mod_arena_section_set(s, mem_r8(&M.cpu, GA(0x801AAF92u) + (uint32_t)s), mem_r8(&M.cpu, GA(0x801AAFB5u) + (uint32_t)s));
+    for (int s = 0; s < 35; s++)
+        if (ma.has_range[s] && ma.range[s][0] >= 0 && ma.range[s][1] < ma.surfaces) mod_arena_section_set(s, ma.range[s][0], ma.range[s][1]);
     lightning_ram();
     set_pieces_reset();
     music_mod_arena_loaded(); /* (its round music: its own file, or another arena's track) */
-    fprintf(stderr, "mod arena: %s loaded\n", ma.name);
+    intro_armed = ma.intro[0] && intros_setting(); /* (its intro: decoded now, played as the match's music starts) */
+    cd_audio_intro_load(intro_armed ? ma.intro : "");
+    fprintf(stderr, "mod arena: %s loaded (%d surfaces, room for %d)\n", ma.name, ma.surfaces, mod_arena_surface_limit());
     c->r[2] = 1;
 }
 
@@ -445,12 +821,14 @@ static void lightning_ram(void)
     for (int k = 0; k < MOD_ARENA_LIGHTNINGS; k++)
         for (int i = 0; i < 3; i++) mem_w32(&M.cpu, LIGHTNING_RAM + 12u * (uint32_t)k + 4u * (uint32_t)i, (uint32_t)ma.lightning[k][i]);
 }
+void feat_damage_as(int attack); /* profile/feat_hooks.c: the next hits counted as this attack (-1: by their caller) */
 int ma_lightning(CPU *c)
 {
     int points = mod_arena_lightning();
     if (!points) return 0;
     lightning_ram();
     int struck = 0;
+    const int caster = (c->r[5] & 0xFF) ? (int16_t)mem_r16(&M.cpu, c->r[4] + 4) : (int16_t)mem_r16(&M.cpu, c->r[4] + 6); /* (its slot) */
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)) /* humanCarTotal */, ais = cars_ai_count();
     for (int i = 0; i < humans + ais; i++) {
         int human = i < humans, k = human ? i : i - humans;
@@ -463,8 +841,12 @@ int ma_lightning(CPU *c)
                 int e = abs((int32_t)mem_r32(&M.cpu, pos + 4u * (uint32_t)a) - ma.lightning[p][a]);
                 if (e > d) d = e;
             }
+            if (ma.has_lightning_below[p] && (int32_t)mem_r32(&M.cpu, pos + 8) >= ma.lightning_below[p]) continue; /* (higher: safe) */
             if (d < ma.lightning[p][3] && (best < 0 || d < best_d)) best = p, best_d = d;
         }
+        static int debug = -1;
+        if (debug < 0) debug = getenv("TM2PC_MODS_DEBUG") != NULL;
+        if (debug) fprintf(stderr, "lightning: car %d at height %d: %s\n", i, (int32_t)mem_r32(&M.cpu, pos + 8), best < 0 ? "out of reach" : "in reach");
         if (best < 0) continue;
         int slot = (int32_t)guest_call(F_ARC_FIND, (uint32_t)(human ? k : k + 100), 0, 0, 0);
         if (slot < 0) continue;
@@ -474,6 +856,11 @@ int ma_lightning(CPU *c)
         guest_call(F_SPARK, obj + 0xA8, 1, 0, 0);
         guest_call(F_SPIN, rec, (uint32_t)human, 6, 0);
         guest_call(F_EXPLOSION48, pos, 0, 0, 0);
+        if (ma.lightning_power[best] > 1 && id >= 0) { /* stronger: the arc's 2 x 10 again for each more, as the lightning's */
+            feat_damage_as(10); /* (A_LIGHTNING) */
+            guest_call5(GA(0x800E5628u), (uint32_t)id, (uint32_t)(20 * (ma.lightning_power[best] - 1)), 0, 2, (uint32_t)caster); /* carApplyDamage */
+            feat_damage_as(-1);
+        }
         struck++;
     }
     for (int p = 0; p < points; p++) {
@@ -509,7 +896,7 @@ static int bomb_events(void)
 {
     const MaEvent *e;
     for (int n = mod_arena_events(&e), k = 0; k < n; k++) if (e[k].how == MA_EVENT_BOMB) return 1;
-    return 0;
+    return map_weapons_sphinx();
 }
 void F_801096F4_orig(CPU *c);
 void ma_DropWrite(CPU *c) { bombs = bomb_events(); F_801096F4_orig(c); bombs = 0; }
@@ -521,8 +908,66 @@ void ma_DropCheckHit(CPU *c) { bombs = bomb_events(); F_80109A9C_orig(c); bombs 
 void F_80128DB4_orig(CPU *c);
 void ma_RoundStartMusic(CPU *c)
 {
-    if (c->r[4] == MOD_ARENA_LEVEL && chosen) c->r[4] = MOD_ARENA_PLAYS_AS;
+    int mod = c->r[4] == MOD_ARENA_LEVEL && chosen;
+    if (mod) c->r[4] = MOD_ARENA_PLAYS_AS;
+    /* its intro, once a match (the level editor's request, 2026-12-22): Options > Sound's Arena intros, Tournament (as
+     * Twisted Metal 3's) or Every match. This player's own: nothing sent, nobody waits. */
+    int vp_game_mode(void), ui_any_tour_on(void);
+    int mode = vp_game_mode(), tour = mode == 1 || mode == 2 || ui_any_tour_on();
+    int intro = mod && intro_armed && (intros_setting() == 2 || (intros_setting() == 1 && tour));
+    intro_armed = 0;
+    /* a boss's match (a Custom Tournament's boss stage, a Versus Tournament's boss round): its boss intro, a voice pack's
+     * line (ui/options.c's Boss intro row), in place of the arena's, with Arena intros (always a tournament's) */
+    int ui_boss_intro(char *path, int size);
+    static char boss[700];
+    if (intros_setting() && ui_boss_intro(boss, sizeof boss)) {
+        fprintf(stderr, "boss intro: %s\n", boss);
+        cd_audio_intro_load(boss); /* (decoded now: a few ms for a WAV; cd_audio_intro_start waits for it) */
+        intro = 1;
+    }
+    if (intro) cd_audio_intro_start();
     F_80128DB4_orig(c);
+}
+
+/* Death spots (arena.ini deathN, the level editor's request for TM3's Tokyo pit): a box; a car whose middle comes into
+ * one that is armed is destroyed at once, as a fall past fall_death destroys it (its health -1 where the game checks the
+ * fall, worldFallLimitZ: the kill credited as a fall's is). Armed from the start, or once the breakable over it is
+ * destroyed (deathN_break, set_pieces.c ma_TargetDamage). Match state: kept with the rollback (set_pieces_keep). */
+void killcam_keep(void *p, size_t n);
+static uint32_t death_armed; /* a bit per spot */
+void death_spots_keep(void) { killcam_keep(&death_armed, sizeof death_armed); }
+void death_spots_reset(void) /* each loading of the arena */
+{
+    death_armed = 0;
+    for (int k = 0; k < ma.deaths; k++)
+        if (ma.death[k][3] > 0 && !ma.has_death_break[k]) death_armed |= 1u << k;
+}
+void death_spots_break(const int32_t at[3]) /* a breakable destroyed there */
+{
+    for (int k = 0; k < ma.deaths; k++)
+        if (ma.has_death_break[k] && !(death_armed >> k & 1) && abs(at[0] - ma.death_break[k][0]) <= 400 &&
+            abs(at[1] - ma.death_break[k][1]) <= 400 && abs(at[2] - ma.death_break[k][2]) <= 400) {
+            death_armed |= 1u << k;
+            if (getenv("TM2PC_MODS_DEBUG")) fprintf(stderr, "death spot %d armed, VBlank %llu\n", k + 1, (unsigned long long)M.vblanks);
+        }
+}
+int mod_arena_deaths(void) { return mod_arena_on() ? ma.deaths : 0; }
+int mod_arena_floors(const int (**out)[5]) { *out = ma.floor_; return mod_arena_on() ? ma.floors : 0; }
+static void death_spots_check(uint32_t car, int human)
+{
+    const uint32_t pos = car + (human ? 0x6FCu : 0x73Cu), hp = car + (human ? 0x1F0u : 0x5A0u);
+    int32_t p[3];
+    for (uint32_t i = 0; i < 3; i++) p[i] = (int32_t)mem_r32(&M.cpu, pos + 4 * i);
+    for (int k = 0; k < ma.deaths; k++) {
+        const int *d = ma.death[k];
+        if (!(death_armed >> k & 1) || abs(p[0] - d[0]) > d[3] || abs(p[1] - d[1]) > d[4] || abs(p[2] - d[2]) > d[5]) continue;
+        if ((int32_t)mem_r32(&M.cpu, hp) <= 0) return;
+        mem_w32(&M.cpu, hp, 0xFFFFFFFFu); /* (stats.hp, s32: -1 as a fall's) */
+        if (getenv("TM2PC_MODS_DEBUG"))
+            fprintf(stderr, "death spot %d: %s car at %d, %d, %d destroyed, VBlank %llu\n", k + 1, human ? "a player's" : "a computer",
+                    p[0], p[1], p[2], (unsigned long long)M.vblanks);
+        return;
+    }
 }
 
 /* worldFallLimitZ(car, human) and worldFallDeathZ: arena.ini's fall_limit and fall_death when it has them (else
@@ -530,6 +975,16 @@ void ma_RoundStartMusic(CPU *c)
 void F_8011EC0C_orig(CPU *c);
 void ma_WorldFallLimitZ(CPU *c)
 {
+    static long long test_arm = -2; /* tests: TM2PC_TEST_DEATH_ARM=vblank, each spot's breakable as if destroyed then */
+    if (test_arm == -2) test_arm = getenv("TM2PC_TEST_DEATH_ARM") ? atoll(getenv("TM2PC_TEST_DEATH_ARM")) : -1;
+    if (test_arm >= 0 && (long long)M.vblanks >= test_arm && mod_arena_on()) {
+        for (int k = 0; k < ma.deaths; k++) {
+            int32_t at[3] = {ma.death_break[k][0], ma.death_break[k][1], ma.death_break[k][2]};
+            if (ma.has_death_break[k]) death_spots_break(at);
+        }
+        test_arm = -1;
+    }
+    if (death_armed && mod_arena_on()) death_spots_check(c->r[4], c->r[5] != 0);
     if (ma.has_fall_limit && mod_arena_on()) { c->r[2] = (uint32_t)ma.fall_limit; return; }
     F_8011EC0C_orig(c);
 }
