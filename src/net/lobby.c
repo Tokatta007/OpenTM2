@@ -23,7 +23,7 @@ enum { L_INFO = 1, L_SET = 2, L_STATE = 3, L_START = 4, L_VOTE = 5, L_TABLE = 6,
        L_BACK = 10, L_BACK_STATE = 11, L_OWNER = 12 }; /* (L_BACK: a machine's vote to go back to the lobby; L_BACK_STATE: the host's tally) */     /* the lobby's messages (ses_app_send) */
 enum { HELLO_EVERY_MS = 500, HELLO_GIVE_UP_MS = 10000, PENDING_MS = 10000, STATE_EVERY_MS = 100, BANNED_MAX = 16, PINGS_EVERY_MS = 2000 };
 static const uint8_t MAGIC[4] = {'T', 'M', '2', 'L'};
-enum { PLAYER_BYTES = LOBBY_NAME + 5 + 128 + 8 + 1 + 2 };
+enum { PLAYER_BYTES = LOBBY_NAME + 5 + 128 + 8 + 1 + 2 + 1 }; /* (the skin's high byte last: 256 mods a server) */
 
 struct Lobby {
     struct { /* the vote to go back to the lobby (a match on): the host's tally, every machine's copy (lobby_back_progress) */
@@ -179,6 +179,7 @@ static uint8_t *put_player(uint8_t *w, const LobbyPlayer *p)
     w[LOBBY_NAME + 5 + 128 + 8] = (uint8_t)p->skin;
     w[LOBBY_NAME + 5 + 128 + 9] = (uint8_t)p->picture;
     w[LOBBY_NAME + 5 + 128 + 10] = (uint8_t)((uint16_t)p->picture >> 8);
+    w[LOBBY_NAME + 5 + 128 + 11] = (uint8_t)((uint16_t)p->skin >> 8);
     return w + PLAYER_BYTES;
 }
 static int banned_id(const Lobby *l, const uint8_t id[8]); /* (below, with the hello) */
@@ -193,7 +194,7 @@ static const uint8_t *get_player(const uint8_t *r, LobbyPlayer *p)
     p->vote_round = r[LOBBY_NAME + 4];
     memcpy(p->table, r + LOBBY_NAME + 5, 128);
     memcpy(p->online_id, r + LOBBY_NAME + 5 + 128, 8);
-    p->skin = (int8_t)r[LOBBY_NAME + 5 + 128 + 8];
+    p->skin = (int16_t)(r[LOBBY_NAME + 5 + 128 + 8] | r[LOBBY_NAME + 5 + 128 + 11] << 8);
     p->picture = (int16_t)(r[LOBBY_NAME + 5 + 128 + 9] | r[LOBBY_NAME + 5 + 128 + 10] << 8);
     return r + PLAYER_BYTES;
 }
@@ -635,10 +636,10 @@ static void on_app(void *ctx, int from, const uint8_t *d, int len)
         if ((int8_t)d[3] != LOBBY_TEAM_KEEP) mc->p[i].team = (int8_t)d[3];
         mc->p[i].ready = d[4] != 0;
         l->dirty = 1;
-    } else if (l->host && d[0] == L_SKIN && len >= 3 && from != l->node && from < SES_MAX_NODES) {
+    } else if (l->host && d[0] == L_SKIN && len >= 4 && from != l->node && from < SES_MAX_NODES) {
         LobbyMachine *mc = &l->view.m[from];
         if (d[1] >= mc->count) return;
-        mc->p[d[1]].skin = (int8_t)d[2];
+        mc->p[d[1]].skin = (int16_t)(d[2] | d[3] << 8);
         l->dirty = 1;
     } else if (l->host && d[0] == L_BACK && len >= 3 && from != l->node && from < SES_MAX_NODES) {
         back_take(l, from, d[1], d[2]);
@@ -673,7 +674,7 @@ static void on_app(void *ctx, int from, const uint8_t *d, int len)
         got_state(l, r, len - 1);
     } else if (!l->host && from == l->host_node && d[0] == L_PINGS && len >= 1 + 2 * SES_MAX_NODES) {
         for (int n = 0; n < SES_MAX_NODES; n++) l->view.m[n].ping = (uint16_t)(r[2 * n] | r[2 * n + 1] << 8);
-    } else if (!l->host && from == l->host_node && d[0] == L_REJOIN && len >= 2 + 4 + 2 + 3 * SES_MAX_NODES) {
+    } else if (!l->host && from == l->host_node && d[0] == L_REJOIN && len >= 2 + 4 + 2 + 4 * SES_MAX_NODES) {
         int target = *r++; /* (the start with a machine back in it: everyone's; that machine's to go in) */
         LobbyStart s;
         s.seed = get32(&r);
@@ -681,21 +682,21 @@ static void on_app(void *ctx, int from, const uint8_t *d, int len)
         s.humans = *r++;
         memcpy(s.first, r, SES_MAX_NODES);
         memcpy(s.car, r + SES_MAX_NODES, SES_MAX_NODES);
-        memcpy(s.skin, r + 2 * SES_MAX_NODES, SES_MAX_NODES);
-        r += 3 * SES_MAX_NODES;
-        s.spec = len >= 2 + 4 + 2 + 3 * SES_MAX_NODES + 4 ? get32(&r) : 0;
+        for (int n = 0; n < SES_MAX_NODES; n++) s.skin[n] = (int16_t)(r[2 * SES_MAX_NODES + 2 * n] | r[2 * SES_MAX_NODES + 2 * n + 1] << 8);
+        r += 4 * SES_MAX_NODES;
+        s.spec = len >= 2 + 4 + 2 + 4 * SES_MAX_NODES + 4 ? get32(&r) : 0;
         l->view.start = s;
         if (target == l->node) { l->rejoin = 1; l->view.starts++; }
-    } else if (!l->host && from == l->host_node && d[0] == L_START && len >= 1 + 4 + 2 + 3 * SES_MAX_NODES) {
+    } else if (!l->host && from == l->host_node && d[0] == L_START && len >= 1 + 4 + 2 + 4 * SES_MAX_NODES) {
         LobbyStart s;
         s.seed = get32(&r);
         s.delay = *r++;
         s.humans = *r++;
         memcpy(s.first, r, SES_MAX_NODES);
         memcpy(s.car, r + SES_MAX_NODES, SES_MAX_NODES);
-        memcpy(s.skin, r + 2 * SES_MAX_NODES, SES_MAX_NODES);
-        r += 3 * SES_MAX_NODES;
-        s.spec = len >= 1 + 4 + 2 + 3 * SES_MAX_NODES + 4 ? get32(&r) : 0;
+        for (int n = 0; n < SES_MAX_NODES; n++) s.skin[n] = (int16_t)(r[2 * SES_MAX_NODES + 2 * n] | r[2 * SES_MAX_NODES + 2 * n + 1] << 8);
+        r += 4 * SES_MAX_NODES;
+        s.spec = len >= 1 + 4 + 2 + 4 * SES_MAX_NODES + 4 ? get32(&r) : 0;
         l->view.start = s;
         l->rejoin = 0; /* (asked into the match before, not gone in yet: that one is over) */
         l->view.starts++;
@@ -1514,13 +1515,13 @@ void lobby_set_player(Lobby *l, int i, int car, int team, int ready)
 
 void lobby_set_skin(Lobby *l, int i, int skin)
 {
-    if (i < 0 || i >= l->count || l->mine[i].skin == (int8_t)skin) return;
-    l->mine[i].skin = (int8_t)skin;
-    if (l->node >= 0 && l->node < SES_MAX_NODES) l->view.m[l->node].p[i].skin = (int8_t)skin;
+    if (i < 0 || i >= l->count || l->mine[i].skin == (int16_t)skin) return;
+    l->mine[i].skin = (int16_t)skin;
+    if (l->node >= 0 && l->node < SES_MAX_NODES) l->view.m[l->node].p[i].skin = (int16_t)skin;
     if (l->host) l->dirty = 1;
     else if (l->ses && l->node >= 0) {
-        uint8_t m[3] = {L_SKIN, (uint8_t)i, (uint8_t)skin};
-        ses_app_send(l->ses, l->host_node, m, 3);
+        uint8_t m[4] = {L_SKIN, (uint8_t)i, (uint8_t)skin, (uint8_t)((uint16_t)skin >> 8)};
+        ses_app_send(l->ses, l->host_node, m, 4);
     }
 }
 void lobby_on_ext(Lobby *l, void (*fn)(void *, int, const uint8_t *, int), void *ctx) { l->ext = fn; l->ext_ctx = ctx; }
@@ -1609,7 +1610,7 @@ void lobby_start(Lobby *l, uint32_t seed, int delay, const int8_t car[SES_MAX_NO
     for (int n = 0; n < SES_MAX_NODES; n++) /* (each human's skin: their choice, kept only with their own car) */
         for (int i = 0; s.first[n] != 0xFF && i < l->view.m[n].count && s.first[n] + i < SES_MAX_NODES; i++)
             if (l->view.m[n].p[i].car >= 0 && l->view.m[n].p[i].car == car[s.first[n] + i]) s.skin[s.first[n] + i] = l->view.m[n].p[i].skin;
-    uint8_t m[1 + 4 + 2 + 3 * SES_MAX_NODES + 4], *w = m;
+    uint8_t m[1 + 4 + 2 + 4 * SES_MAX_NODES + 4], *w = m;
     *w++ = L_START;
     w = put32(w, s.seed);
     *w++ = s.delay;
@@ -1618,8 +1619,7 @@ void lobby_start(Lobby *l, uint32_t seed, int delay, const int8_t car[SES_MAX_NO
     w += SES_MAX_NODES;
     memcpy(w, s.car, SES_MAX_NODES);
     w += SES_MAX_NODES;
-    memcpy(w, s.skin, SES_MAX_NODES);
-    w += SES_MAX_NODES;
+    for (int n = 0; n < SES_MAX_NODES; n++) *w++ = (uint8_t)s.skin[n], *w++ = (uint8_t)((uint16_t)s.skin[n] >> 8);
     w = put32(w, s.spec);
     for (int n = 0; n < SES_MAX_NODES; n++)
         if (n != l->node && l->view.m[n].present) ses_app_send(l->ses, n, m, (int)(w - m));
@@ -1633,7 +1633,7 @@ void lobby_rejoin(Lobby *l, int node, int first)
     LobbyStart *s = &l->view.start;
     for (int n = 0; n < SES_MAX_NODES; n++) if (s->first[n] == (uint8_t)first) s->first[n] = 0xFF; /* (its old node's) */
     s->first[node] = (uint8_t)first;
-    uint8_t m[2 + 4 + 2 + 3 * SES_MAX_NODES + 4], *w = m;
+    uint8_t m[2 + 4 + 2 + 4 * SES_MAX_NODES + 4], *w = m;
     *w++ = L_REJOIN;
     *w++ = (uint8_t)node;
     w = put32(w, s->seed);
@@ -1643,8 +1643,7 @@ void lobby_rejoin(Lobby *l, int node, int first)
     w += SES_MAX_NODES;
     memcpy(w, s->car, SES_MAX_NODES);
     w += SES_MAX_NODES;
-    memcpy(w, s->skin, SES_MAX_NODES);
-    w += SES_MAX_NODES;
+    for (int n = 0; n < SES_MAX_NODES; n++) *w++ = (uint8_t)s->skin[n], *w++ = (uint8_t)((uint16_t)s->skin[n] >> 8);
     w = put32(w, s->spec);
     for (int n = 0; n < SES_MAX_NODES; n++)
         if (n != l->node && l->view.m[n].present) ses_app_send(l->ses, n, m, (int)(w - m));

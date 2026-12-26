@@ -8614,7 +8614,16 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
         mod_car_team_look(mod_number, &team_look[0], &team_look[1], &team_look[2]);
         team_mod_more(buf, mod_number, team_of_group(n));
     }
+    void hdtex_car_begin(void);
+    void hdtex_car_parsed(uint32_t buf, int n, const char *name, const char *dir);
+    if (buf == 0x80019C40u && n >= 1) hdtex_car_begin();
     F_80121A2C_orig(c);
+    if (buf == 0x80019C40u && n >= 1) { /* (a car's textures: sharper ones from its skin's hd folder, or a texture pack) */
+        int mod_car_mod(int number);
+        const char *voice_car_id(int car);
+        const Mod *m = mod_number >= 0 && mod_car_mod(mod_number) >= 0 ? mods_get(mod_car_mod(mod_number)) : NULL;
+        hdtex_car_parsed(buf, n, m ? m->id : voice_car_id(car_of_group(n)), m ? m->dir : NULL);
+    }
     void hdtex_arena_parsed(uint32_t buf);
     if (buf == 0x80019C40u && n == 0) hdtex_arena_parsed(buf); /* (the arena's textures: the PC's sharper ones) */
     if (buf != 0x80019C40u || n < 1) return;

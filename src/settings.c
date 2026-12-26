@@ -425,7 +425,7 @@ static void controls_write(FILE *f)
 }
 
 char settings_masters[512]; /* (empty: the game's own list, MASTERS_DEFAULT) */
-int settings_mod_download_mb = 50;
+int settings_mod_download_mb = 100; /* (50 until v1.1.34, the user's 2026-12-25) */
 int settings_ping_assist = 1;
 int settings_discord = 1, settings_discord_join = 1;
 char settings_discord_app_id[32];
@@ -436,16 +436,19 @@ static void network_key(const char *key, const char *val)
     if (!strcmp(key, "discord_app_id")) snprintf(settings_discord_app_id, sizeof settings_discord_app_id, "%s", val);
     if (!strcmp(key, "high_ping_assist")) settings_ping_assist = strcmp(val, "off") != 0;
     if (!strcmp(key, "masters")) snprintf(settings_masters, sizeof settings_masters, "%s", val);
-    if (!strcmp(key, "mod_download_limit")) settings_mod_download_mb = !strcmp(val, "none") ? 0 : atoi(val) > 0 ? atoi(val) : 50;
+    if (!strcmp(key, "mod_download_limit")) /* (before v1.1.34: every ini had it, most at the old default, 50: that one is
+                                              * 100 now; mod_download_mb is the player's own choice since) */
+        settings_mod_download_mb = !strcmp(val, "none") ? 0 : atoi(val) > 0 && atoi(val) != 50 ? atoi(val) : 100;
+    if (!strcmp(key, "mod_download_mb")) settings_mod_download_mb = !strcmp(val, "none") ? 0 : atoi(val) > 0 ? atoi(val) : 100;
 }
 static void network_write(FILE *f)
 {
     fprintf(f, "[network]\n; masters: the master servers the internet's server list comes from, host:port, comma separated (the\n"
                "; first the main one; a server is listed on all of them, the browser asks them all); empty: the game's own list\n");
     fprintf(f, "masters = %s\n", settings_masters);
-    fprintf(f, "; mod_download_limit: joining a server, its mods are downloaded only up to this many MB (none: no limit)\n");
-    if (settings_mod_download_mb > 0) fprintf(f, "mod_download_limit = %d\n", settings_mod_download_mb);
-    else fprintf(f, "mod_download_limit = none\n");
+    fprintf(f, "; mod_download_mb: joining a server, its mods are downloaded only up to this many MB (none: no limit)\n");
+    if (settings_mod_download_mb > 0) fprintf(f, "mod_download_mb = %d\n", settings_mod_download_mb);
+    else fprintf(f, "mod_download_mb = none\n");
     fprintf(f, "; high_ping_assist: auto (a high ping to the host: your moves sent a little early, so they arrive in time) or off\n");
     fprintf(f, "high_ping_assist = %s\n", settings_ping_assist ? "auto" : "off");
     fprintf(f, "; discord: what you are playing shown on your Discord profile (on or off); discord_join: friends can join your\n"

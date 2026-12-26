@@ -488,14 +488,32 @@ static void resolution_vblank(void)
 }
 
 unsigned gpu_shown; /* runtime/hle.c: the pictures shown (the battle speed's log) */
+unsigned gpu_late; /* runtime/hle.c: pictures shown more than 25 ms after the one before (the battle speed's log) */
+uint64_t gpu_show_ns; /* runtime/hle.c: the time spent showing pictures, waiting on the display and the graphics card */
+static void timed_vsync(void)
+{
+    uint64_t t = SDL_GetTicksNS();
+    Psyz_VideoVSync(0);
+    gpu_show_ns += SDL_GetTicksNS() - t;
+}
 uint64_t gpu_last_present_ns; /* vplus/interp.c (uncapped): when a frame was last shown */
 extern volatile unsigned rt_heartbeat; /* main.c: the freeze watchdog */
 static void present_log(void) /* tests: TM2PC_PRESENT_LOG, the time between frames shown (ms) */
 {
+    static int slow = -1; /* tests (TM2PC_TEST_PRESENT_MS=N): each picture shown N ms later, a slow graphics card's */
+    if (slow < 0) slow = getenv("TM2PC_TEST_PRESENT_MS") ? atoi(getenv("TM2PC_TEST_PRESENT_MS")) : 0;
+    if (slow) SDL_Delay((Uint32)slow);
+    static double vs_hz = -1; /* tests (TM2PC_TEST_VSYNC_HZ=144): each picture held to a display's refresh of that rate */
+    if (vs_hz < 0) vs_hz = getenv("TM2PC_TEST_VSYNC_HZ") ? atof(getenv("TM2PC_TEST_VSYNC_HZ")) : 0;
+    if (vs_hz > 0) {
+        const uint64_t period = (uint64_t)(1e9 / vs_hz), t = SDL_GetTicksNS();
+        SDL_DelayPrecise(period - t % period);
+    }
     static int on = -1;
     if (on < 0) on = getenv("TM2PC_PRESENT_LOG") != NULL;
     uint64_t now = SDL_GetTicksNS();
     if (on && gpu_last_present_ns) fprintf(stderr, "present: %.1f ms\n", (double)(now - gpu_last_present_ns) / 1e6);
+    if (gpu_last_present_ns && now - gpu_last_present_ns > 25000000ull) gpu_late++;
     gpu_last_present_ns = now;
     gpu_shown++;
     rt_heartbeat++;
@@ -503,7 +521,7 @@ static void present_log(void) /* tests: TM2PC_PRESENT_LOG, the time between fram
 void gpu_psyz_present(void) /* vplus/interp.c (uncapped): what was drawn, shown now (no VBlank) */
 {
     flush();
-    Psyz_VideoVSync(0);
+    timed_vsync();
     present_log();
 }
 static void vblank(void)
@@ -520,7 +538,7 @@ static void vblank(void)
     }
     int interp_owns_present(void); /* vplus/interp.c: Uncapped, a battle's wait: shown on the display's clock instead */
     if (!interp_owns_present()) {
-        Psyz_VideoVSync(0);
+        timed_vsync();
         present_log();
     } else if (SDL_GetTicksNS() - gpu_last_present_ns > 33000000ull) {
         /* Uncapped: the pacing wait shows the frames (interp_extra), but a VBlank over its time leaves no wait (and
@@ -528,7 +546,7 @@ static void vblank(void)
          * buffer, a frame shown only when the pacing clock gave up (a quarter second behind), and unpaced the buffer
          * grew until SDL's D3D12 backend ran out of memory and crashed (2026-11-18, 4 players at Farthest: 8 GB
          * in 30 s). Two VBlanks with nothing shown: this VBlank's own frame now. */
-        Psyz_VideoVSync(0);
+        timed_vsync();
         present_log();
     }
     gpu_escape_frame();

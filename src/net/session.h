@@ -105,7 +105,7 @@ uint32_t ses_quiet_ms(const Session *s, int node, uint32_t now_ms); /* how long 
 void ses_set_idle(Session *s, int on);
 /* the game's own messages (net/lobby.c), whole and in order on the reliable channel, up to SES_APP_MAX bytes: the host
  * to any machine, a machine to the host only; they arrive at SesEvents.app */
-enum { SES_APP_MAX = 16384 };
+enum { SES_APP_MAX = 65535 }; /* (its length is 16 bits; 16384 until v1.1.34: a server's 256 mods' list is up to 40 KB) */
 void ses_app_send(Session *s, int to, const void *data, int len);
 /* the reliable messages not acked yet to that machine; *state_got: the bytes of a state arriving (-1: none) */
 int ses_rtt(const Session *s, int node); /* the round trip to a machine, ms (0: not known yet) */

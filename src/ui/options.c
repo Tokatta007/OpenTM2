@@ -485,6 +485,7 @@ typedef struct {
     int custom;                       /* the player's own game type: its own color */
     int marked;                       /* the game type chosen (a dot before it) */
     int icon;                         /* an icon after the label (ICON_x + 1): the HUD's weapons, the pickups */
+    int warn;                         /* its label and value drawn red (Mods 300/256: more than a server takes) */
 } Row;
 /* Rows of the profile pages */
 enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE, ACT_COPY_YES, ACT_COPY_NO, ACT_COPY_FROM,
@@ -527,7 +528,7 @@ static const char *const tournament_arenas[13] = {"", "Los Angeles", "Moscow", "
                                                   "Antarctica", "Holland", "Hong Kong", "", "Suicide Swamp", "Cyburbia",
                                                   "Roof Tops"}; /* (by the game's level: 10..12 the secret ones) */
 
-enum { ROWS_MAX = 128 }; /* a page's rows (mods: long lists): the last one then says more did not fit */
+enum { ROWS_MAX = 520 }; /* a page's rows (mods: long lists, MODS_MAX of a kind; 128 until v1.1.34): the last one then says more did not fit */
 static int rows_overflow; /* rows dropped from this page (the last row says so) */
 static Row rows[ROWS_MAX];
 /* the lobbies' cells (lobby_rows): who is in each player slot, for the drawing (draw_lobby_screen) */
@@ -550,6 +551,30 @@ static int net_game_from = -1;      /* the Network Play page that opened the ser
 static void net_pictures(void);      /* (below) */
 static int net_hosting;             /* the game pages end with Create server (Back to server) */
 static int net_in_server;           /* on a server (hosting or joined) */
+/* the mods a server of this PC's would use (lobby_mods_on_count), of the most it takes: "84/256", red past it (the user's
+ * 2026-12-25: 96 a server listed, the rest left out unseen); over it, Create server is gray */
+static int mods_from_host;          /* Options > Mods opened from Host Server's Mods row: no more turned on past the limit */
+static int net_hosting_mods(void) { return mods_from_host; }
+static int net_cars_over(void) { return lobby_mods_cars_on_count() > LOBBY_CARS_MAX; }
+static int net_mods_over(void) { return lobby_mods_on_count() > LOBBY_MODS_MAX || net_cars_over(); }
+static const char *net_mods_text(void)
+{
+    static char t[24];
+    if (net_cars_over() && lobby_mods_on_count() <= LOBBY_MODS_MAX)
+        snprintf(t, sizeof t, "CARS %d/%d", lobby_mods_cars_on_count(), LOBBY_CARS_MAX);
+    else snprintf(t, sizeof t, "%d/%d", lobby_mods_on_count(), LOBBY_MODS_MAX);
+    return t;
+}
+static const char *mods_over_desc(void)
+{
+    static char t[160];
+    if (lobby_mods_on_count() > LOBBY_MODS_MAX)
+        snprintf(t, sizeof t, "Too many mods on for a server: %d of %d. Turn some skins, vehicles, arenas, or tournaments off to host.",
+                 lobby_mods_on_count(), LOBBY_MODS_MAX);
+    else snprintf(t, sizeof t, "Too many skins and vehicles on: %d of %d (car select's most). Turn some off to host.",
+                  lobby_mods_cars_on_count(), LOBBY_CARS_MAX);
+    return t;
+}
 int vp_dt_player_offered(void); /* vplus/fixes.c */
 static const char *results_items[2]; /* a custom tournament's choices (NULL: the match's REMATCH / EXIT) */
 static char results_title_tour[64];  /* and its title */
@@ -1392,7 +1417,7 @@ static void set_stats_name(int arg, int v)
     profile_set_stats_name(v);
     netplay_masters_changed(); /* (the masters told now: the ID packet's flag) */
 }
-/* Online Settings: the mods' download limit ([network] mod_download_limit, MB; 0 none) */
+/* Online Settings: the mods' download limit ([network] mod_download_mb, MB; 0 none) */
 enum { MOD_LIMITS = 8 };
 static const int mod_limit_mb[MOD_LIMITS] = {10, 25, 50, 100, 250, 500, 1000, 0};
 static const char *const mod_limit_values[MOD_LIMITS] = {"10 MB", "25 MB", "50 MB", "100 MB", "250 MB", "500 MB", "1 GB", "NO LIMIT"};
@@ -1430,7 +1455,17 @@ static void set_others_skins(int a, int v) { (void)a; mods_set_skins_original(!v
 static int get_skin_portraits(int a) { (void)a; return mods_skin_portraits(); }
 static void set_skin_portraits(int a, int v) { (void)a; mods_set_skin_portraits(v); }
 static int get_mod_on(int i) { const Mod *m = mods_get(i); return m && mod_on(m); } /* Options > Mods */
-static void set_mod_on(int i, int v) { mod_set_on(i, v); }
+static int server_kind(int kind) { return kind == MOD_SKIN || kind == MOD_CHARACTER || kind == MOD_ARENA || kind == MOD_TOURNAMENT; }
+static void set_mod_on(int i, int v)
+{
+    const Mod *m = mods_get(i);
+    if (v && m && !mod_on(m) && server_kind(m->kind) && net_hosting_mods() &&
+        (lobby_mods_on_count() >= LOBBY_MODS_MAX || ((m->kind == MOD_SKIN || m->kind == MOD_CHARACTER) && lobby_mods_cars_on_count() >= LOBBY_CARS_MAX))) {
+        denied_sound(); /* (hosting: no more than a server takes) */
+        return;
+    }
+    mod_set_on(i, v);
+}
 /* a pack's row (Options > Mods, the editor's request 18): its mods that can be on, all on, or turned on or off together */
 enum { MOD_PACKS = 64 };
 static int mod_list_kind; /* (set below, with Options > Mods' pages) */
@@ -1450,7 +1485,7 @@ static int get_pack_on(int p)
 static void set_pack_on(int p, int v)
 {
     for (int i = 0; i < mods_count(); i++)
-        if (mod_pack_usable(mods_get(i), p) && mod_on(mods_get(i)) != !!v) mod_set_on(i, v);
+        if (mod_pack_usable(mods_get(i), p) && mod_on(mods_get(i)) != !!v) set_mod_on(i, v);
 }
 
 static int signin_controls; /* Controls opened from the sign-in (the Player row shown) */
@@ -1565,7 +1600,7 @@ static int arena_choices(void) { return BATTLE_ARENAS + 1 + profile_secret_level
 /* Mod arenas (mods/mod_arena.c; the user's 2026-11-13): after the secret arenas, as mod cars come last; the arena mods
  * that are on (Options > Mods), in the mods' order, or online the server's list's order (every machine the same: a
  * match's arena ARENA_MOD_BASE + k is the same mod everywhere). Random picks among them too. */
-enum { ARENA_MOD_BASE = 100, ARENA_MODS_MAX = 48 };
+enum { ARENA_MOD_BASE = 100, ARENA_MODS_MAX = 150 }; /* (48 until v1.1.34; 100 + 150 fits the listing's byte) */
 static void upper(char *t); /* (below) */
 static int mod_arenas(int *out) /* their indexes (mods_get) */
 {
@@ -3280,7 +3315,7 @@ static char net_pack_uid[40];
 static int net_pack_open(const char *uid); /* (below) the pack of that uid, if it is here and on */
 static int net_pack_slot = -1;     /* (host) the save it continues (0..4), -1 from its first stage */
 static int net_pack_level = 1;     /* (host) the stage it starts at, its players' saved looks (the server's list's; -1 none) */
-static int8_t net_pack_skin[4] = {-1, -1, -1, -1};
+static int16_t net_pack_skin[4] = {-1, -1, -1, -1};
 static int net_tour_custom;        /* (host) the Co-op Tournament a custom one: the Custom Tournament page's stages (the
                                     * user's 2026-11-12: the co-op tournament's rules and lives, no joining, no saves) */
 static int net_tour_slot;          /* (host) LOAD's slot (0..4) */
@@ -3885,7 +3920,7 @@ typedef struct {
     int tour_custom;                            /* Co-op Tournament: a custom one (vt, vt_arena, vt_enemies its stages) */
     char tour_pack[40];                         /* (tour_custom 2) a Mod Tournament: the pack's uid, whose cars are driven */
     int tour_pack_cars, tour_pack_level;        /* (bit 0 the players any car, bit 1 the computer), the stage it starts at */
-    int8_t tour_pack_skin[4];                   /* a saved one's players' looks (the server's list's index; -1 theirs) */
+    int16_t tour_pack_skin[4];                  /* a saved one's players' looks (the server's list's index; -1 theirs) */
     int lag_wait;                               /* the host's Laggy players (0 PLAY ON, 1 WAIT): the lobby shows it */
     int visibility;                             /* the host's Public (0) or Private (1): a private server is Unranked */
     int coop_ranked;                            /* the host's Ranked for Co-op Tournament and Survival */
@@ -5577,9 +5612,17 @@ static void net_host_rows(void)
                  "new teammates, the same setup.");
         rows[row_count - 1].act = ACT_NET_SCRAMBLE;
     }
+    int mods_over = !net_in_server && net_mods_over();
+    if (!net_in_server) { /* the server's mods: Options > Mods' switches, opened from here (the user's 2026-12-25) */
+        add_page("Mods", PAGE_MODS, mods_over ? mods_over_desc() : "The mods this server uses: the skins, vehicles, arenas, and "
+                 "tournaments you have on. Players joining download the ones they lack.");
+        rows[row_count - 1].text = net_mods_text();
+        rows[row_count - 1].warn = mods_over;
+    }
     add_page(net_in_server ? "Back to server" : "Create server", PAGE_ACTION, pool_none() ?
-             "No dedicated server is available. Change Hosted on to This PC to host it yourself." : "With these settings.");
-    rows[row_count - 1].locked = pool_none();
+             "No dedicated server is available. Change Hosted on to This PC to host it yourself." : mods_over ? mods_over_desc()
+             : "With these settings.");
+    rows[row_count - 1].locked = pool_none() || mods_over;
     rows[row_count - 1].act = ACT_NET_CREATE;
     rows[row_count - 1].arg = net_server.game;
     for (int i = 0; i < row_count; i++) rows[i].small = 1; /* (many rows: all in view) */
@@ -6226,7 +6269,7 @@ static int net_host_start(void)
             }
             for (int s = 0; s < humans; s++) {
                 cars[s] = (int8_t)sv->cars[map[s]];
-                net_pack_skin[s] = (int8_t)lobby_mods_skin_index(saved_skin_number(sv->skin[map[s]], sv->cars[map[s]]));
+                net_pack_skin[s] = (int16_t)lobby_mods_skin_index(saved_skin_number(sv->skin[map[s]], sv->cars[map[s]]));
             }
             fprintf(stderr, "network: saved Mod Tournament (slot %d), stage %d\n", net_pack_slot + 1, sv->level);
         }
@@ -6468,7 +6511,10 @@ static int net_action(int act, int arg)
         return arg == NET_GAME_CHALLENGE ? PAGE_BATTLE : arg == NET_GAME_TOURNAMENT ? PAGE_NET_TOUR
              : arg == NET_GAME_SURVIVAL ? PAGE_SURVIVAL : PAGE_CUSTOM_TOUR;
     case ACT_NET_CREATE:
-        if (pool_none()) { denied_sound(); return -1; }
+        if (!net_in_server && net_mods_over())
+            fprintf(stderr, "options: Create server: %d mods on (%d cars), a server takes %d (%d cars)\n", lobby_mods_on_count(),
+                    lobby_mods_cars_on_count(), LOBBY_MODS_MAX, LOBBY_CARS_MAX);
+        if (pool_none() || (!net_in_server && net_mods_over())) { denied_sound(); return -1; }
         net_server.game = arg;
         if (!net_in_server && !net_lan && pool.pick && pool.free_n) return pool_claim();
         if (!net_in_server) {
@@ -6948,7 +6994,7 @@ static void build(PageId page)
         rows[row_count - 1].act = ACT_SETUP;
         break;
     case PAGE_NET_MODS: { /* joining a server with mods this PC lacks: download them, or leave */
-        static char sizes[LOBBY_MODS_MAX][16], total_text[24], progress[24], ask[200];
+        static char sizes[LOBBY_MODS_MAX][16], total_text[24], progress[24], ask[200], other_desc[LOBBY_MODS_MAX][240];
         long done = 0, total = 0, missing = 0;
         const char *why = "";
         int st = lobby_mods_state(&done, &total, &why), n = lobby_mods_missing(&missing);
@@ -6963,11 +7009,25 @@ static void build(PageId page)
             for (int i = 0, k = 0; i < lobby_mods_count() && k < LOBBY_MODS_MAX; i++) {
                 const LobbyMod *m = lobby_mods_get(i);
                 if (mods_find(m->uid, m->fingerprint) >= 0) continue;
-                snprintf(sizes[k], sizeof sizes[k], "%u KB", (unsigned)((m->bytes + 1023) / 1024));
-                add_locked(m->name[0] ? m->name : m->id, ask, sizes[k])->small = 1;
+                const Mod *mine = NULL; /* (this PC's other version of it: the same uid, other files; the user's 2026-12-26:
+                                         * which mod differs from the server's, said by name) */
+                for (int j = 0; j < mods_count(); j++)
+                    if (!strcmp(mods_get(j)->uid, m->uid) && (!mine || mine->alt)) mine = mods_get(j);
+                const char *desc = ask;
+                if (mine) {
+                    char theirs[40] = "", yours[40] = "";
+                    if (m->version[0]) snprintf(theirs, sizeof theirs, " (version %s)", m->version);
+                    if (mine->version[0]) snprintf(yours, sizeof yours, " (version %s)", mine->version);
+                    snprintf(other_desc[k], sizeof other_desc[k], "You have another version of %.40s%s. The server's%s is downloaded "
+                             "beside it: yours stays, for offline.", m->name[0] ? m->name : m->id, yours, theirs);
+                    desc = other_desc[k];
+                    snprintf(sizes[k], sizeof sizes[k], "OTHER VERSION");
+                } else snprintf(sizes[k], sizeof sizes[k], "%u KB", (unsigned)((m->bytes + 1023) / 1024));
+                add_locked(m->name[0] ? m->name : m->id, desc, sizes[k])->small = 1;
                 k++;
             }
-            snprintf(total_text, sizeof total_text, "%.1f MB", missing / 1048576.0);
+            if (missing < 1048576) snprintf(total_text, sizeof total_text, "%ld KB", (missing + 1023) / 1024); /* (0.0 MB: a skin's 41 KB) */
+            else snprintf(total_text, sizeof total_text, "%.1f MB", missing / 1048576.0);
             add_page("Download", PAGE_ACTION, ask);
             rows[row_count - 1].act = ACT_NET_MODS_GET;
             rows[row_count - 1].text = total_text;
@@ -7058,6 +7118,12 @@ static void build(PageId page)
         rc->locked = !mods_used();
         add_choice("Show Others' Skins", "Off: other drivers' skins look like the normal car, on your screen only. Your own skin "
                    "stays.", get_others_skins, set_others_skins, 0, onoff_values, 2);
+        { /* the mods a server of yours would use, of the most it takes (the user's 2026-12-25) */
+            int over = net_mods_over();
+            Row *om = add_locked("Online Mods", over ? mods_over_desc() : "The skins, vehicles, arenas, and tournaments that "
+                                 "are on, of the most a server can use. More on is fine offline.", net_mods_text());
+            om->warn = over;
+        }
         for (int k = 0; k < MOD_KINDS; k++) {
             int n = 0;
             for (int i = 0; i < mods_count(); i++) n += mods_get(i)->kind == kinds[k] && !mods_get(i)->test;
@@ -11580,7 +11646,7 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                 if (i == sel)
                     draw_bar(&v, X(&v, BAR_LEFT) + slide, left + text_width(label, size) + S(&v, BAR_PAD), cy, size);
                 int disabled = (r->kind == ROW_PAGE && r->page == PAGE_NONE) || r->locked;
-                text_draw(c, label, left, ty, size, disabled ? GRAY : r->custom ? CUSTOM : WHITE);
+                text_draw(c, label, left, ty, size, r->warn ? BAD : disabled ? GRAY : r->custom ? CUSTOM : WHITE);
                 if (r->icon && icons.px) { /* in a column just after the longest label */
                     static const uint8_t key[3] = {255, 0, 255};
                     int is = S(&v, 20), ix = left;
@@ -11599,7 +11665,7 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                               COPPER);
                 }
                 if (r->text && *r->text)
-                    text_draw(c, value, right - text_width(value, size), ty, size, ORANGE);
+                    text_draw(c, value, right - text_width(value, size), ty, size, r->warn ? BAD : ORANGE);
 
                 if (r->team) { /* a car's team: a square of its color left of the name */
                     int d = S(&v, 10);
@@ -11611,7 +11677,7 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                     draw_fill(c, X(&v, LIST_X - 12) - d / 2, cy - d / 2, d, d,
                               input_controller_active(r->light - 1) ? lit : off, 255);
                 }
-                TextColor vc = r->locked || (r->dim && r->kind == ROW_CHOICE && r->dim(r->arg, r->get(r->arg))) ? GRAY : ORANGE;
+                TextColor vc = r->warn ? BAD : r->locked || (r->dim && r->kind == ROW_CHOICE && r->dim(r->arg, r->get(r->arg))) ? GRAY : ORANGE;
                 if (r->keys) {
                     int action = !r->extra && !r->energy && !r->padrow, col = binding_col(r), p_of = r->arg / 16;
                     if (i == capturing) {
@@ -13184,6 +13250,7 @@ static int run(PageId start)
                 if (r->page == PAGE_TOUR_PACK) pack_mod = r->arg; /* (Tournament: the pack chosen) */
                 if (r->page == PAGE_LOAD) save_bank = page == PAGE_MOD_TOURS ? PROFILE_SAVES : 0;
                 if (r->page == PAGE_MOD_LIST) mod_list_kind = r->arg; /* (Options > Mods: the kind chosen) */
+                if (r->page == PAGE_MODS) mods_from_host = page == PAGE_NET_HOST; /* (Host Server's Mods row) */
                 if (r->page == PAGE_TOUR_RULES) tour_rules_next = r->arg; /* (then a new tournament, or the password) */
                 if (r->page == PAGE_REPLAY) rp_sel = r->arg, rp_from = 0; /* (Options > Replays: the one chosen, from its start) */
                 if (r->page == PAGE_CONTROLS && (page == PAGE_LOBBY_PLAYER || page == PAGE_NET_PLAYER)) { /* a lobby's: that
@@ -15228,7 +15295,7 @@ static void coop_custom_begin(const NetSettings *ns)
         trun.seed = lv ? lv->start.seed : 1;
         pack_cars_all[0] = ns->tour_pack_cars & 1, pack_cars_all[1] = ns->tour_pack_cars >> 1 & 1;
         pack_difficulty = coop_tour.difficulty;
-        int8_t skins[4];
+        int16_t skins[4];
         memcpy(skins, ns->tour_pack_skin, sizeof skins);
         int from = ns->tour_pack_level;
         pack_tour_make(&own); /* (pack_boss_level; the stages are the host's) */
@@ -16387,7 +16454,7 @@ static int net_next_match(void)
 extern int main_dedicated; /* main.c */
 static struct { char name[40]; int max_players, lan, pool, port, loaded, lobby_minutes, mods_mb; char claims[512]; } ded = {
     "OpenTM2 dedicated server", 16, 0, 0, 0, 0, 20, /* (the lobby time: 20 minutes, the user's 2026-12-10) */
-    50, /* (its host's mods sent up: 50 MB at most, the user's 2026-12-10) */
+    100, /* (its host's mods sent up: 100 MB at most; 50 until v1.1.34, the user's 2026-12-25) */
 #ifdef _WIN32
     ""
 #else

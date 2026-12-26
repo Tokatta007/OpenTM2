@@ -13,6 +13,7 @@
 #include "gpu_backend.h"
 
 void hdtex_vram_written(int x, int y, int w, int h); /* vplus/hd_textures.c: a sharper texture written over */
+void hdtex_upload(int bank, int x, int y, int w, int h, const uint16_t *pix); /* (and each upload: a car's textures, its bank's) */
 
 const GpuBackend *gpu_backend = &gpu_null_backend;
 
@@ -782,6 +783,7 @@ void gpu_write_gp0(uint32_t w)
         if (upload.i >= upload.n) {
             if (upload.bank) {
                 gpu_backend->upload_bank(upload.bank, upload.x, upload.y, upload.w, upload.h, upload.pix);
+                hdtex_upload(upload.bank, upload.x, upload.y, upload.w, upload.h, upload.pix);
             } else {
                 static int log = -1; /* tests (TM2PC_VRAM_LOG): each upload into the cars' palettes and textures (x 768 on);
                                       * TM2PC_VRAM_LOG=all: every upload, copy and fill */
@@ -792,6 +794,7 @@ void gpu_write_gp0(uint32_t w)
                 vp_vram_upload(upload.x, upload.y, upload.w, upload.h, upload.pix);
                 gpu_backend->upload(upload.x, upload.y, upload.w, upload.h, upload.pix);
                 hdtex_vram_written(upload.x, upload.y, upload.w, upload.h);
+                hdtex_upload(0, upload.x, upload.y, upload.w, upload.h, upload.pix);
             }
             free(upload.pix);
             upload.pix = 0;

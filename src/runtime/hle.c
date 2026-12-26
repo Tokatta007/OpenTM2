@@ -239,24 +239,27 @@ void rt_vblank(void)
     /* a battle that runs slow all along (issue 117: 40 frames a second on a Steam Deck, no single late VBlank in its log):
      * where the time went, in each battle's first 10 s, and in each 10 s under 57 VBlanks a second (12 times a run at most). Tests: TM2PC_SLOW_LOG=1, each 10 s */
     {
-        extern unsigned gpu_shown; /* runtime/gpu_psyz.c: the pictures shown */
+        extern unsigned gpu_shown, gpu_late; /* runtime/gpu_psyz.c: the pictures shown, and those late */
+        extern uint64_t gpu_show_ns;          /* (and the time spent showing them) */
         int feats_in_battle(void);
-        static uint64_t s_held, s_at, s_game, s_dma, s_gpu, s_port, s_pace;
-        static unsigned s_v, s_shown, s_told;
+        static uint64_t s_held, s_at, s_game, s_dma, s_gpu, s_port, s_pace, s_show;
+        static unsigned s_v, s_shown, s_told, s_late;
         static int s_all = -1, s_first = 1;
         if (s_all < 0) s_all = getenv("TM2PC_SLOW_LOG") != NULL;
         if (!feats_in_battle()) s_first = 1;
         if (!feats_in_battle() || rt_game_held || !last_ns || now - last_ns > 1000000000ull) s_at = 0; /* (a load: again) */
-        else if (!s_at) s_at = now, net_held_ns = 0, s_held = s_game = s_dma = s_gpu = s_port = s_pace = 0, s_v = 0, s_shown = gpu_shown;
+        else if (!s_at) s_at = now, net_held_ns = 0, s_held = s_game = s_dma = s_gpu = s_port = s_pace = 0, s_v = 0, s_shown = gpu_shown, s_late = gpu_late, s_show = gpu_show_ns;
         else {
             s_v++, s_held += net_held_ns, net_held_ns = 0, s_game += t0 - last_ns, s_dma += gpu_dma_ns, s_gpu += t1 - t0, s_port += t2 - t1, s_pace += t3 - t2;
             if (now - s_at >= 10000000000ull) {
                 double secs = (now - s_at) / 1e9, per = 1e6 * s_v;
-                if (s_all || s_first || (s_v / secs < 57.0 && s_told++ < 12)) {
+                if (s_all || s_first || ((s_v / secs < 57.0 || gpu_late - s_late > 30) && s_told++ < 12)) { /* (slow, or choppy: Noopy's 2026-12-24) */
                     s_first = 0;
                     fprintf(stderr, "battle speed: %.1f VBlanks and %.1f pictures a second (each VBlank: the game %.1f ms, drawing lists %.1f "
-                            "of it, held for the others online %.1f of it, the GPU's VBlank %.1f, the port's %.1f, pacing %.1f)\n", s_v / secs, (gpu_shown - s_shown) / secs,
-                            s_game / per, s_dma / per, s_held / per, s_gpu / per, s_port / per, s_pace / per);
+                            "of it, held for the others online %.1f of it, the GPU's VBlank %.1f, the port's %.1f, pacing %.1f; showing the pictures %.1f "
+                            "ms each, %u late)\n", s_v / secs, (gpu_shown - s_shown) / secs,
+                            s_game / per, s_dma / per, s_held / per, s_gpu / per, s_port / per, s_pace / per,
+                            gpu_shown > s_shown ? (gpu_show_ns - s_show) / 1e6 / (gpu_shown - s_shown) : 0.0, gpu_late - s_late);
                 }
                 s_at = 0;
             }

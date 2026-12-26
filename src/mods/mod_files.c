@@ -102,7 +102,8 @@ int mod_file_allowed(int kind, const char *name)
     if (list) {
         for (int i = 0; list[i]; i++)
             if (!strcmp(list[i], name)) return 1;
-        return 0;
+        /* (a skin's or character's sharper textures, display only: hd_<key>.bmp, vplus/hd_textures.c) */
+        return kind != MOD_ARENA && !strncmp(name, "hd_", 3) && mod_texture_name(name + 3, NULL);
     }
     const char *dot = strrchr(name, '.');
     if (kind == MOD_VOICE) /* a voice pack: mod.ini, voice.ini, and its sounds, any names (mods/voice.c) */

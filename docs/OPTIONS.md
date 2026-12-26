@@ -154,7 +154,9 @@ Controls) are still Vanilla Plus changes: they are listed there too and follow t
 
 **Frame rate** (Video): 60 FPS (the default) draws the battle every frame, the cars and the camera
 moving smoothly between the game's 20 steps a second (`vplus/interp.c`, RENDER_PLAN.md 5); Original
-shows each step three times. The game plays the same either way.
+shows each step three times. The game plays the same either way. On a display faster than 60 Hz, 60 FPS
+shows an even share of its refresh, the nearest at or over 60 a second (144 Hz: 72, 165 Hz: 82.5, 120 and 240 Hz:
+60, 75 and 100 Hz: each refresh), as 60 a second on a 144 Hz display is uneven (each picture shown 14 ms, then 21).
 
 **Local Play** opens the sign-in first, as Network Play's: 1 to 4 players (players 2-4 press Start
 to join), then the 1 Player menu (one) or the 2/3/4 Players menu. O on that menu goes back to the

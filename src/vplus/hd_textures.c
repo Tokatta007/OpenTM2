@@ -18,7 +18,13 @@
  * Texture packs (mods/textures, docs/MODDING.md 8.3) the same way, before the PC version's and whatever Textures is: a pack's
  * picture is named by its texture's key, the CRC-32 of its palette and pixels (no VRAM place: the same texture in several
  * arenas is one picture). The texel stays the PS1's, so a pack can't make a wall see-through (the user's 2026-12-20). To
- * make one: with a folder mods/textures/_EXPORT there, each arena that loads writes its textures into it, so named. */
+ * make one: with a folder mods/textures/_EXPORT there, each arena that loads writes its textures into it, so named.
+ *
+ * The cars' textures the same way (bitmapParseContainer(0x80019C40, n), n = 1..: each car's): a picture from the car's own
+ * skin or character mod (its folder's hd_<key>.bmp, so it travels with the skin online), else from a texture pack. A car's
+ * texture is found where its upload put it (vramPlaceTexture places it, in the car's own texture bank with the decomp's
+ * TEXTURE_BANKS: PSY-Z patch 40 matches a slot's bank). A team car's repainted body keeps the PS1's colors (its palette
+ * moves), and a fade (invisibility) shows the PS1's while it runs, the picture again once the palette is back. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,6 +55,8 @@ typedef struct {
     int page_x, page_y, clut, u0, v0, u1, v1;
     const Pic *pic;
     int pack;                    /* a texture pack's (its picture freed with the slot) */
+    int bank;                    /* a car's: its texture bank (0 the VRAM) */
+    int car;                     /* a car's (n of its load, 1..): seen again when the palette is back */
 } Slot;
 static Slot slots[SLOTS];
 static Pic pack_pics[SLOTS]; /* (the arena's from texture packs) */
@@ -103,12 +111,28 @@ static void load(void)
     if (npics) fprintf(stderr, "hd textures: %d from the PC version\n", npics);
 }
 
-static uint32_t vram_crc(int x, int y, int w, int h)
+static uint32_t bank_crc(int bank, int x, int y, int w, int h)
 {
     static uint16_t buf[256 * 256];
-    if (!gpu_backend || !gpu_backend->download || w <= 0 || h <= 0 || w * h > 256 * 256) return 0;
-    gpu_backend->download(x, y, w, h, buf);
+    if (!gpu_backend || w <= 0 || h <= 0 || w * h > 256 * 256) return 0;
+    if (bank) {
+        if (!gpu_backend->download_bank) return 0;
+        gpu_backend->download_bank(bank, x, y, w, h, buf);
+    } else {
+        if (!gpu_backend->download) return 0;
+        gpu_backend->download(x, y, w, h, buf);
+    }
     return hd_crc32((const uint8_t *)buf, (size_t)w * h * 2);
+}
+static uint32_t vram_crc(int x, int y, int w, int h) { return bank_crc(0, x, y, w, h); }
+static int set_slot(int i) /* slot i's picture to the renderer (0: no room) */
+{
+    const Slot *s = &slots[i];
+    if (s->bank)
+        return Psyz_VideoSetTextureColorsHDBank(FIRST_SLOT + i, s->bank, s->page_x, s->page_y, s->clut, s->u0, s->v0, s->u1,
+                                                s->v1, s->pic->rgba, s->pic->w, s->pic->h);
+    return Psyz_VideoSetTextureColorsHD(FIRST_SLOT + i, s->page_x, s->page_y, s->clut, s->u0, s->v0, s->u1, s->v1, s->pic->rgba,
+                                        s->pic->w, s->pic->h);
 }
 
 static void show(int on) /* the slots to the renderer, or away (the heart's: by its own switch) */
@@ -120,8 +144,7 @@ static void show(int on) /* the slots to the renderer, or away (the heart's: by 
             int side = s->pic->w > s->pic->h ? s->pic->w : s->pic->h;
             if (side >= less || (side < size && size > 32)) continue;
             if ((s->pic == &heart ? vp_on(VP_HEALTH_HEART) : on || s->pack) && s->on)
-                none += !Psyz_VideoSetTextureColorsHD(FIRST_SLOT + i, s->page_x, s->page_y, s->clut, s->u0, s->v0, s->u1, s->v1,
-                                                      s->pic->rgba, s->pic->w, s->pic->h);
+                none += !set_slot(i);
             else
                 Psyz_VideoClearTextureHD(FIRST_SLOT + i);
         }
@@ -166,11 +189,17 @@ static void clear_all(void)
 
 /* a texture pack's picture for a texture (NULL: none): any size to 512 x 512; magenta (see-through where the PS1's texel
  * is) takes its neighbors' color, so the smooth edges have none in them */
+static const Pic *pic_file(uint32_t key, const char *path);
 static const Pic *pack_pic(uint32_t key)
 {
     char name[16], path[700];
     snprintf(name, sizeof name, "%08x.bmp", key);
     if (npack == SLOTS || !mods_texture_file(name, path, sizeof path)) return NULL;
+    return pic_file(key, path);
+}
+static const Pic *pic_file(uint32_t key, const char *path)
+{
+    if (npack == SLOTS) return NULL;
     Image im = image_load_bmp(path);
     Pic *p = &pack_pics[npack];
     if (!im.px || im.w > MOD_TEXTURE_SIZE || im.h > MOD_TEXTURE_SIZE || !(p->rgba = malloc((size_t)im.w * im.h * 4))) { image_free(&im); return NULL; }
@@ -202,6 +231,15 @@ static const Pic *pack_pic(uint32_t key)
 }
 
 /* mods/textures/_EXPORT there: the texture as a BMP to paint on (its first palette; see-through magenta) */
+static const char *export_folder_named(const char *name) /* _EXPORT/<name>, made if needed; NULL: no export asked for */
+{
+    static char dir[760];
+    snprintf(dir, sizeof dir, "%smods/textures/_EXPORT", mods_game_folder());
+    if (!SDL_GetPathInfo(dir, NULL)) return NULL;
+    size_t n = strlen(dir);
+    snprintf(dir + n, sizeof dir - n, "/%s", name);
+    return SDL_CreateDirectory(dir) ? dir : NULL;
+}
 static const char *export_folder(void) /* the arena's, made if needed; NULL: no export asked for */
 {
     static char dir[760];
@@ -320,7 +358,7 @@ void hdtex_vram_written(int x, int y, int w, int h)
 {
     for (int i = 0; i < nslots; i++) {
         Slot *s = &slots[i];
-        if (!s->on) continue;
+        if (!s->on || s->bank) continue;
         int hit = overlaps(x, y, w, h, s->x, s->y, s->w16, s->h), hitc = s->cw && overlaps(x, y, w, h, s->cx, s->cy, s->cw, s->ch);
         if (!hit && !hitc) continue;
         if ((hit && vram_crc(s->x, s->y, s->w16, s->h) != s->pix_crc) || (hitc && vram_crc(s->cx, s->cy, s->cw, s->ch) != s->clut_crc)) {
@@ -342,4 +380,111 @@ int hdtex_available(void) /* the PC version's pictures there */
 {
     if (npics < 0) load();
     return npics > 0;
+}
+
+/* ---- the cars' textures ---- */
+enum { UPS = 160 };
+static struct { int bank, x, y, w, h; uint32_t crc; } ups[UPS]; /* a car's uploads while its textures load */
+static int nups, capturing;
+/* (gpu.c) every CPU upload, bank 0 the VRAM's: kept while a car's textures load; a car's bank written over (a fade): its
+ * texture the PS1's while its pixels or palette differ, the picture again once they are back */
+void hdtex_upload(int bank, int x, int y, int w, int h, const uint16_t *pix)
+{
+    if (capturing && nups < UPS && w > 0 && h > 0) {
+        ups[nups].bank = bank, ups[nups].x = x, ups[nups].y = y, ups[nups].w = w, ups[nups].h = h;
+        ups[nups++].crc = hd_crc32((const uint8_t *)pix, (size_t)w * h * 2);
+    }
+    if (!bank) return;
+    for (int i = 0; i < nslots; i++) {
+        Slot *s = &slots[i];
+        if (s->bank != bank) continue;
+        int hit = overlaps(x, y, w, h, s->x, s->y, s->w16, s->h), hitc = s->cw && overlaps(x, y, w, h, s->cx, s->cy, s->cw, s->ch);
+        if (!hit && !hitc) continue;
+        int same = bank_crc(bank, s->x, s->y, s->w16, s->h) == s->pix_crc && (!s->cw || bank_crc(bank, s->cx, s->cy, s->cw, s->ch) == s->clut_crc);
+        if (same == s->on) continue;
+        s->on = same;
+        if (shown && same) set_slot(i);
+        else if (shown) Psyz_VideoClearTextureHD(FIRST_SLOT + i);
+    }
+}
+void hdtex_car_begin(void) /* (vplus/fixes.c) a car's textures load now */
+{
+    capturing = 1, nups = 0;
+}
+static int find_up(int bank, int w, int h, uint32_t crc) /* the upload of these pixels, -1 */
+{
+    for (int i = nups - 1; i >= 0; i--)
+        if ((bank < 0 || ups[i].bank == bank) && ups[i].w == w && ups[i].h == h && ups[i].crc == crc) return i;
+    return -1;
+}
+/* (vplus/fixes.c) car n's textures loaded from its container at buf: name, the export's folder (a car's or a mod's id);
+ * dir, its mod's folder (a skin or a character: its hd_<key>.bmp), else NULL */
+void hdtex_car_parsed(uint32_t buf, int n, const char *name, const char *dir)
+{
+    capturing = 0;
+    int packs = 0;
+    for (int i = 0; i < mods_count(); i++) packs += mods_get(i)->kind == MOD_TEXTURES && mod_on(mods_get(i));
+    char cars[80];
+    snprintf(cars, sizeof cars, "cars/%s", name && name[0] ? name : "car");
+    const char *out = NULL;
+    if (export_folder_named("cars")) out = export_folder_named(cars);
+    if ((!packs && !dir && !out) || mem_r32(&M.cpu, buf) != 0x50535854u) return;
+    for (int i = 0; i < nslots; i++) /* (car n loaded again, mid-match: its old ones gone) */
+        if (slots[i].car == n && slots[i].on) {
+            slots[i].on = 0;
+            if (shown) Psyz_VideoClearTextureHD(FIRST_SLOT + i);
+        }
+    uint32_t count = mem_r32(&M.cpu, buf + 12), at = buf + 16 + 4 * count;
+    static uint8_t tim[0x30000];
+    const int first = nslots;
+    int found = 0, none = 0;
+    for (uint32_t k = 0; k < count && k < 64; k++) {
+        uint32_t size = mem_r32(&M.cpu, at), t = at + 4;
+        at = t + (size & ~3u);
+        if (mem_r32(&M.cpu, t) != 0x10) continue;
+        uint32_t flags = mem_r32(&M.cpu, t + 4), p = t + 8, clut_len = 0;
+        int bpp = (flags & 3) == 0 ? 4 : (flags & 3) == 1 ? 8 : 16, cw = 0, ch = 0;
+        if (!(flags & 8) || bpp == 16) continue;
+        clut_len = mem_r32(&M.cpu, p);
+        cw = mem_r16(&M.cpu, p + 8), ch = mem_r16(&M.cpu, p + 10);
+        p += clut_len;
+        uint32_t pix_len = mem_r32(&M.cpu, p);
+        int w16 = mem_r16(&M.cpu, p + 8), h = mem_r16(&M.cpu, p + 10);
+        uint32_t need = 12 + (uint32_t)w16 * (uint32_t)h * 2, bytes = 8 + clut_len + (pix_len > need ? pix_len : need);
+        if (bytes > sizeof tim || w16 <= 0 || h <= 0 || cw * ch < 1 << bpp) continue;
+        for (uint32_t i = 0; i < bytes; i++) tim[i] = (uint8_t)mem_r8(&M.cpu, t + i);
+        static uint8_t both[sizeof tim];
+        size_t nc = (size_t)cw * ch * 2, np = (size_t)w16 * h * 2;
+        memcpy(both, tim + 8 + 12, nc), memcpy(both + nc, tim + 8 + clut_len + 12, np);
+        uint32_t key = hd_crc32(both, nc + np);
+        if (out) export_one(out, key, tim + 8 + 12, tim + 8 + clut_len + 12, w16, h, bpp);
+        const Pic *pic = NULL;
+        if (dir) {
+            char path[800];
+            snprintf(path, sizeof path, "%shd_%08x.bmp", dir, key);
+            if (SDL_GetPathInfo(path, NULL)) pic = pic_file(key, path);
+        }
+        if (!pic && packs) pic = pack_pic(key);
+        if (!pic) continue;
+        found++;
+        /* where its upload put it: the pixels, then the palette's first row (16 or 256 colors) in the same bank */
+        uint32_t pix_crc = hd_crc32(tim + 8 + clut_len + 12, np), clut_crc = hd_crc32(tim + 8 + 12, (size_t)cw * 2);
+        int up = find_up(-1, w16, h, pix_crc), uc = up < 0 ? -1 : find_up(ups[up].bank, cw, 1, clut_crc);
+        if (up < 0 || uc < 0 || nslots >= SLOTS) {
+            if (getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "hd textures: car %d's %08x: no upload of it (shared, or kept)\n", n, key);
+            none++;
+            continue;
+        }
+        int x = ups[up].x, y = ups[up].y, cx = ups[uc].x, cy = ups[uc].y, tpw = 16 / bpp;
+        int page_x = x & ~63, page_y = y & ~255, u0 = (x - page_x) * tpw, v0 = y - page_y;
+        if (u0 + w16 * tpw > 256 || v0 + h > 256) continue;
+        Slot one = {1, x, y, w16, h, cx, cy, cw, 1, pix_crc, clut_crc, page_x, page_y, cy * 64 + cx / 16, u0, v0,
+                    u0 + w16 * tpw, v0 + h, pic, 1, ups[up].bank, n};
+        slots[nslots++] = one;
+    }
+    int unshown = 0;
+    for (int i = first; i < nslots; i++) unshown += !set_slot(i);
+    if (nslots > first) shown = 1;
+    if (found) fprintf(stderr, "hd textures: car %d (%s): %d of its textures%s%s\n", n, name ? name : "", nslots - first,
+                       none ? " (some not placed)" : "", unshown ? " (some not shown: no room)" : "");
 }

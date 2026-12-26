@@ -14,7 +14,7 @@
 - The user's decisions (2026-10-25): Select cycles a car's looks in every car select (skins out of Left/Right; mod cars
   at the end of Left/Right); a skin's own name, portraits (`portrait_1/2.bmp`) and CAR INFO (`carinfo.bmp`, 640 x 480);
   Options > Mods split by kind with On/Off (`[mods]` in tm2pc.ini by uid) and a grayed mod's reason; online: the
-  server's mods downloaded on joining after a pop-up, a size limit (default 50 MB) in Online Settings. (Built on branch
+  server's mods downloaded on joining after a pop-up, a size limit (default 100 MB; 50 before v1.1.34) in Online Settings. (Built on branch
   mods-select-and-page: untested until the user's playtest ends.)
 - Online (branch mods-select-and-page): `src/mods/mod_files.c` (each kind's allowed file names, content checks: DXSP /
   TXSP / BMP / WAV / text, size limits, FNV-1a fingerprints, the receiver's staging folder; `tm2pc --test-mod-download
@@ -161,7 +161,7 @@ character's target panel name: its first 15). Keep the start of a long name mean
 ## 3. Turning mods on: Options > Mods
 
 - The page lists every mod found in `mods/`, a page per kind (characters, skins, arenas, tournaments), with an on/off
-  switch each, its author and version. A page shows up to 127 mods; past that its last row says more did not fit.
+  switch each, its author and version. A page shows up to 519 mods (127 before v1.1.34); past that its last row says more did not fit.
 - A mod with a problem is listed grayed with the reason ("missing car model", "stats out of range", "needs
   tm1-suburbs"), and cannot be turned on. The game checks every file when it starts (section 9).
 - **On** means it shows up everywhere its kind does:
@@ -181,6 +181,7 @@ character's target panel name: its first 15). Keep the start of a long name mean
 |---|---|---|
 | `mod.ini` | manifest (section 2) and `[character]`: name, base car, special template, stats, colors | section 4.2 |
 | `car.dmd`, `car.tms` | the car's model and textures, the game's own formats (as on the disc) | a converter from common 3D formats is a tool to write (section 10) |
+| `hd_0123abcd.bmp` (optional, skins too, since v1.1.34) | sharper pictures of the car's textures: each named `hd_` and the key of the texture it is for, as a texture pack's (section 8.3; `mods/textures/_EXPORT` writes each car's into `cars/<id>`). BMP, 24-bit, up to 512 x 512; twice or four times the original is best. 100 at most | only the colors change: see-through places stay the original's. They travel with the mod online (each player then sees them), and count toward its size. A team car's repainted body keeps the original's colors; while a car fades (invisibility) its original shows. Before a texture pack's picture for the same texture (`vplus/hd_textures.c`) |
 | `carselect.dmd`, `carselect.tms` | the turning car in car select (optional: the in-game model is used) | the port draws mod cars turning in car select, loading only the one shown, so any number of mods can be on |
 | `portrait_1.bmp`, `portrait_2.bmp` | the two car-select portraits, 64 x 128 | as `ui/cars/<car>_<n>.bmp` (Dark Tooth's are the first) |
 | `carinfo.bmp` | the CAR INFO screen, 640 x 480: a picture the modder draws (ratings and story) | required for a character (the user, 2026-10-27); a skin may keep its car's |
@@ -287,7 +288,8 @@ games (Mr. Grimm without his sidecar, TM1's Sweet Tooth...) is a skin (section 5
 ## 5. Skins
 
 - A skin replaces only the **look** of an existing car: the in-game model and textures, and optionally the car-select
-  model, portraits, Car Info art and its name ("Mr. Grimm (TM1)").
+  model, portraits, Car Info art and its name ("Mr. Grimm (TM1)"). Since v1.1.34 it may also carry sharper pictures of
+  its textures (`hd_0123abcd.bmp`, as a character's: section 4.1).
 - **Everything else stays the car's**: stats, special, sounds, and the **hit box** (built from the stats, not the
   model), so a skin never changes balance and is allowed online like any mod.
 - **Size:** a skin's model may be somewhat bigger or smaller than the original (the guide will say about 15%). The hit
@@ -800,11 +802,12 @@ route walk our generators' validators run, so a modder sees "section 12 cannot r
 ## 8.3 Texture packs
 
 `mods/textures/<pack>/` (guide: `assets/mods/textures/_TEMPLATE/GUIDE.txt`; code: `src/vplus/hd_textures.c`): pictures for
-the arenas' textures, each named by its key (the CRC-32 of the texture's palette and pixels: `0123abcd.bmp`), and
+the arenas' and (since v1.1.34) the cars' textures, each named by its key (the CRC-32 of the texture's palette and pixels: `0123abcd.bmp`), and
 `hole.bmp`, the windshield's bullet holes. Only on the player's own screen: a server's mods never turn one on or off, and
 none travels. See-through places stay the original's. With a folder `mods/textures/_EXPORT`, each arena that loads writes
-its textures there. `start = off` in a mod's `[mod]` keeps it off until the player turns it on. Later: the cars' and the
-HUD's pictures.
+its textures there, and each car its own into `cars/<car>` (a skin's or character's into `cars/<its id>`). A skin's own
+`hd_` pictures (section 4.1) come before a pack's. `start = off` in a mod's `[mod]` keeps it off until the player turns it
+on. Later: the HUD's pictures.
 
 ## 9. Checks the game makes (and a modder's tool)
 
@@ -837,6 +840,12 @@ A failed mod is listed with the reason and stays off. The same checks as a comma
 
 - **The host's mods:** a server lists the mods it runs (ids, versions, and a hash of every file). The server browser
   shows them.
+- **How many:** a server takes 256 mods (skins, vehicles, arenas, and tournaments that are on; 96 before v1.1.34, and
+  the ones past it were left out without a word), and of them 128 skins and vehicles (the decomp's
+  `TM2_PORT_MOD_CARS`: car select's most). Options > Mods' Online Mods row shows the count ("84/256"; "CARS 130/128"
+  when only the cars are over), red past the limit. Host Server has a Mods row with the same count that opens Options >
+  Mods; over the limit, Create server is gray (the user's 2026-12-25), and from there no more can be turned on past
+  it. Offline any number can be on.
 - **Joining:** missing or different mods are downloaded into `mods/` (only what the server lists, nothing else),
   checked, and turned on for that match. Everyone in a match runs exactly the same mods and version.
 - **Safe downloads:**

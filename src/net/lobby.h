@@ -32,7 +32,7 @@ typedef struct {
     uint8_t vote_round; /* of that vote (an older one's does not count) */
     uint8_t table[128]; /* their button table (action -> button: their layout and own buttons; every machine uses it) */
     uint8_t online_id[8]; /* their profile online (net/friends.h: a friend code; all 0: a guest) */
-    int8_t skin;    /* their car's skin: an index in the server's mod list (net/lobby_mods.c), -1 the car's own */
+    int16_t skin;   /* their car's skin: an index in the server's mod list (net/lobby_mods.c), -1 the car's own */
     int16_t picture; /* their profile's picture (the lobby's portrait), -1 none (their car's) */
 } LobbyPlayer;
 typedef struct {
@@ -83,7 +83,7 @@ typedef struct {
     uint8_t humans;                      /* every machine's players, in node order */
     uint8_t first[SES_MAX_NODES];        /* each machine's first player's human index (0xFF: none) */
     int8_t car[SES_MAX_NODES];           /* each human's car (the host's pick for a random one) */
-    int8_t skin[SES_MAX_NODES];          /* each human's skin (the server's mod list's index, -1 none) */
+    int16_t skin[SES_MAX_NODES];         /* each human's skin (the server's mod list's index, -1 none) */
     uint32_t spec;                       /* the humans (bit h) who only watch: a split screen's spectators, their cars
                                           * parked out at every round's start (vplus/fixes.c spectators_frame) */
 } LobbyStart;
