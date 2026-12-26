@@ -425,7 +425,7 @@ static void controls_write(FILE *f)
 }
 
 char settings_masters[512]; /* (empty: the game's own list, MASTERS_DEFAULT) */
-int settings_mod_download_mb = 100; /* (50 until v1.1.33, the user's 2026-12-25) */
+int settings_mod_download_mb = 100; /* (50 until v1.1.34, the user's 2026-12-25) */
 int settings_ping_assist = 1;
 int settings_discord = 1, settings_discord_join = 1;
 char settings_discord_app_id[32];
@@ -436,7 +436,7 @@ static void network_key(const char *key, const char *val)
     if (!strcmp(key, "discord_app_id")) snprintf(settings_discord_app_id, sizeof settings_discord_app_id, "%s", val);
     if (!strcmp(key, "high_ping_assist")) settings_ping_assist = strcmp(val, "off") != 0;
     if (!strcmp(key, "masters")) snprintf(settings_masters, sizeof settings_masters, "%s", val);
-    if (!strcmp(key, "mod_download_limit")) /* (before v1.1.33: every ini had it, most at the old default, 50: that one is
+    if (!strcmp(key, "mod_download_limit")) /* (before v1.1.34: every ini had it, most at the old default, 50: that one is
                                               * 100 now; mod_download_mb is the player's own choice since) */
         settings_mod_download_mb = !strcmp(val, "none") ? 0 : atoi(val) > 0 && atoi(val) != 50 ? atoi(val) : 100;
     if (!strcmp(key, "mod_download_mb")) settings_mod_download_mb = !strcmp(val, "none") ? 0 : atoi(val) > 0 ? atoi(val) : 100;

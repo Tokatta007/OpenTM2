@@ -105,7 +105,7 @@ static void fail(const char *text)
 static int read_list(const uint8_t *d, int len, LobbyMod *out) /* an LM_LIST / LM_OFFER: its mods; how many */
 {
     const uint8_t *r = d + 3, *end = d + len;
-    int n = len >= 3 ? d[1] | d[2] << 8 : 0, got = 0; /* (the count: 2 bytes since v1.1.33) */
+    int n = len >= 3 ? d[1] | d[2] << 8 : 0, got = 0; /* (the count: 2 bytes since v1.1.34) */
     for (int i = 0; i < n && i < LOBBY_MODS_MAX; i++) {
         LobbyMod *m = &out[got];
         if (end - r < 1 + 32 + 8 + 4) break;

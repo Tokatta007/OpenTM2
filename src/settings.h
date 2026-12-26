@@ -119,7 +119,7 @@ extern int settings_ping_assist;    /* [network] high_ping_assist: auto 1, off 0
 extern int settings_discord;        /* [network] discord: your status on Discord (on 1, off 0; net/discord.c) */
 extern int settings_discord_join;   /* [network] discord_join: friends can join your server from Discord (on 1, off 0) */
 extern char settings_discord_app_id[32]; /* [network] discord_app_id: another Discord application's id (empty: the game's) */
-extern int settings_mod_download_mb; /* [network] mod_download_mb (mod_download_limit before v1.1.33): the most a server's mods may download, MB (0: no limit) */
+extern int settings_mod_download_mb; /* [network] mod_download_mb (mod_download_limit before v1.1.34): the most a server's mods may download, MB (0: no limit) */
 /* [update]: the check at start (on / off) and where it asks: a GitHub Releases "latest" answer (runtime/update.h; the
  * releases' repository is the user's to make public) */
 #define UPDATE_URL_DEFAULT "https://api.github.com/repos/Tokatta007/OpenTM2/releases/latest"

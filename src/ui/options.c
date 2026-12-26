@@ -528,7 +528,7 @@ static const char *const tournament_arenas[13] = {"", "Los Angeles", "Moscow", "
                                                   "Antarctica", "Holland", "Hong Kong", "", "Suicide Swamp", "Cyburbia",
                                                   "Roof Tops"}; /* (by the game's level: 10..12 the secret ones) */
 
-enum { ROWS_MAX = 520 }; /* a page's rows (mods: long lists, MODS_MAX of a kind; 128 until v1.1.33): the last one then says more did not fit */
+enum { ROWS_MAX = 520 }; /* a page's rows (mods: long lists, MODS_MAX of a kind; 128 until v1.1.34): the last one then says more did not fit */
 static int rows_overflow; /* rows dropped from this page (the last row says so) */
 static Row rows[ROWS_MAX];
 /* the lobbies' cells (lobby_rows): who is in each player slot, for the drawing (draw_lobby_screen) */
@@ -1600,7 +1600,7 @@ static int arena_choices(void) { return BATTLE_ARENAS + 1 + profile_secret_level
 /* Mod arenas (mods/mod_arena.c; the user's 2026-11-13): after the secret arenas, as mod cars come last; the arena mods
  * that are on (Options > Mods), in the mods' order, or online the server's list's order (every machine the same: a
  * match's arena ARENA_MOD_BASE + k is the same mod everywhere). Random picks among them too. */
-enum { ARENA_MOD_BASE = 100, ARENA_MODS_MAX = 150 }; /* (48 until v1.1.33; 100 + 150 fits the listing's byte) */
+enum { ARENA_MOD_BASE = 100, ARENA_MODS_MAX = 150 }; /* (48 until v1.1.34; 100 + 150 fits the listing's byte) */
 static void upper(char *t); /* (below) */
 static int mod_arenas(int *out) /* their indexes (mods_get) */
 {
@@ -16454,7 +16454,7 @@ static int net_next_match(void)
 extern int main_dedicated; /* main.c */
 static struct { char name[40]; int max_players, lan, pool, port, loaded, lobby_minutes, mods_mb; char claims[512]; } ded = {
     "OpenTM2 dedicated server", 16, 0, 0, 0, 0, 20, /* (the lobby time: 20 minutes, the user's 2026-12-10) */
-    100, /* (its host's mods sent up: 100 MB at most; 50 until v1.1.33, the user's 2026-12-25) */
+    100, /* (its host's mods sent up: 100 MB at most; 50 until v1.1.34, the user's 2026-12-25) */
 #ifdef _WIN32
     ""
 #else

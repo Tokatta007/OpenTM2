@@ -31,7 +31,7 @@ port = 27520
 - `lan`: 1 for the LAN list only, 0 for the internet's.
 - `pool`: 1 to offer it to players who host (the shared pool, below). 0: an ordinary server in the list.
 - `port`: its UDP port. Each server on one machine needs its own.
-- `mods_mb`: how many MB of mods its host may send up to it (below). 100 if not set (50 before v1.1.33); 0 turns it off.
+- `mods_mb`: how many MB of mods its host may send up to it (below). 100 if not set (50 before v1.1.34); 0 turns it off.
 - `lobby_minutes` (pool servers): minutes in the lobby with no match before everyone goes back to the server list.
   20 if not set; 0 turns it off.
 - `claims` (pool servers): a folder the servers on one machine share, so a player hosts only one of them. On Linux
