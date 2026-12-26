@@ -1,0 +1,13 @@
+--- a/psyz/src/platform/sdl3_gpu.c	2026-12-26 01:38:46.772062300 -0500
++++ b/psyz/src/platform/sdl3_gpu.c	2026-12-26 01:38:46.991137600 -0500
+@@ -2620,7 +2620,9 @@
+     }
+     SDL_UnmapGPUTransferBuffer(device, hd_table_xfer);
+     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+-    const SDL_GPUTextureTransferInfo src = {.transfer_buffer = hd_table_xfer, .pixels_per_row = HD_ATLAS, .rows_per_layer = 1};
++    // (the row as wide as the region: D3D12 without unrestricted copy pitch, older drivers, copies pixels_per_row of
++    // it into a buffer sized by the region's width; HD_ATLAS there wrote past it, the crash at car select in v1.1.32)
++    const SDL_GPUTextureTransferInfo src = {.transfer_buffer = hd_table_xfer, .pixels_per_row = 4u * n, .rows_per_layer = 1};
+     const SDL_GPUTextureRegion dst = {.texture = hd_atlas, .y = HD_ATLAS - 1, .w = 4u * n, .h = 1, .d = 1};
+     SDL_UploadToGPUTexture(copy, &src, &dst, false);
+     SDL_EndGPUCopyPass(copy);
