@@ -344,6 +344,9 @@ def profiles(extra):
         cbp = [l.strip() for l in os.environ.get('CB_PROFILE_CONTROLS', '').split(';') if l.strip()]
         if name == 'CBTest' and cbp:  # (CB_PROFILE_CONTROLS="machine_gun = c2_cross": CBTest's own [controls] lines)
             mine['controls'] = list(mine.get('controls', [])) + cbp
+        cbh = [l.strip() for l in os.environ.get('CB_PROFILE_HUD', '').split(';') if l.strip()]
+        if name == 'CBTest' and cbh:  # (CB_PROFILE_HUD="hud_enemy_markers = on": CBTest's [hud] lines)
+            mine['hud'] = list(mine.get('hud', [])) + cbh
         for section, lines in mine.items():
             keys = {l.split('=')[0].strip() for l in lines}
             if section == 'hud':

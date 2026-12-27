@@ -35,6 +35,9 @@ typedef struct {
     int hud_no_target;    /* the targeted car's name and health hidden */
     int hud_no_messages;  /* the top messages ("Enemies: N") hidden */
     int hud_msg_classic;  /* the message text where the game has it in its bar (else the bar a unit up: centered on it) */
+    int hud_msg_feed;     /* the messages as a feed: no bar, each its own line, newest on top, fading (Boxes's TM2012 idea) */
+    int hud_no_damage_numbers; /* each hit's damage over the car hit (vplus/hud_styles.c) hidden */
+    int hud_no_damage_text;    /* your hits in the messages ("FIRE MISSILE 10") hidden */
     int hud_no_turbo;     /* the turbo count (or a style's turbo bar) hidden (adaptive layout) */
     int hud_no_speed;     /* the speedometer hidden (adaptive layout) */
     int hud_no_lives;     /* the "Lives: N" text hidden (adaptive layout) */
@@ -79,6 +82,7 @@ typedef struct {
     int no_radar, full_weapons, no_target, no_messages, no_turbo, no_speed, no_lives;
     int style, buttons, mirror, low_top, layout, size, no_energy, turbo_bar;
     int markers, no_marker_health, marker_names, reticle, mirror_height, no_team_score, team_smile, camera, cockpit, bullet_holes;
+    int no_damage_numbers, no_damage_text;
 } HudSettings;
 extern HudSettings hud_players[4];
 void hud_select(int p);

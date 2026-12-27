@@ -130,3 +130,20 @@ int wm_hit_lately(int attacker, int victim, uint64_t window)
     return now >= at && now - at < window;
 }
 void wm_hits_clear(void) { memset(hit_gv, 0, sizeof hit_gv); }
+
+#define DMG_N 64
+static WmDamage dmg[DMG_N];
+static int dmg_next;
+void wm_note_damage(int attacker, int victim, int attack, int amount)
+{
+    extern int killcam_replaying, rbs_resimulating; /* (a replay, steps run again: shown once already) */
+    if (killcam_replaying || rbs_resimulating || amount <= 0 || attacker < 0 || attacker == victim) return;
+    int h = vp_slot_human(attacker), lane = 0;
+    if (h < 0) return;
+    for (int i = 0; i < DMG_N; i++)
+        if (dmg[i].amount && dmg[i].victim == victim && dmg[i].human == h && M.vblanks - dmg[i].at < 24) lane++;
+    WmDamage d = {victim, amount, attack, h, M.vblanks, lane % 5};
+    dmg[dmg_next] = d;
+    dmg_next = (dmg_next + 1) % DMG_N;
+}
+int wm_damage_list(const WmDamage **out) { *out = dmg; return DMG_N; }

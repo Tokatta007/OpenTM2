@@ -1146,7 +1146,7 @@ static void set_hud_slot(int a, int v)
     rebuild_page = 1;
 }
 static const char *const hud_turbo_values[] = {"NUMBER", "BAR"};
-static const char *const hud_msg_values[] = {"CENTERED", "CLASSIC"};
+static const char *const hud_msg_values[] = {"CENTERED", "CLASSIC", "FEED"};
 static int get_hud(int a)
 {
     switch (a) {
@@ -1161,7 +1161,9 @@ static int get_hud(int a)
     case 9: return !settings_video.hud_no_lives;
     case 10: return !settings_video.hud_no_energy;
     case 11: return settings_video.hud_turbo_bar;
-    case 12: return settings_video.hud_msg_classic;
+    case 12: return settings_video.hud_msg_feed ? 2 : settings_video.hud_msg_classic;
+    case 22: return !settings_video.hud_no_damage_numbers;
+    case 23: return !settings_video.hud_no_damage_text;
     case 13: return settings_video.hud_markers;
     case 14: return !settings_video.hud_no_marker_health;
     case 15: return settings_video.hud_marker_names % 3;
@@ -1188,7 +1190,9 @@ static void set_hud(int a, int v)
     case 9: settings_video.hud_no_lives = !v; break;
     case 10: settings_video.hud_no_energy = !v; break;
     case 11: settings_video.hud_turbo_bar = v; break;
-    case 12: settings_video.hud_msg_classic = v; break;
+    case 12: settings_video.hud_msg_classic = v == 1; settings_video.hud_msg_feed = v == 2; break;
+    case 22: settings_video.hud_no_damage_numbers = !v; break;
+    case 23: settings_video.hud_no_damage_text = !v; break;
     case 13: settings_video.hud_markers = v; break;
     case 14: settings_video.hud_no_marker_health = !v; break;
     case 15: settings_video.hud_marker_names = v; break;
@@ -7965,8 +7969,12 @@ static void build(PageId page)
         add_choice("Target", "The name and health of the car you are aimed at.", get_hud, set_hud, 2, onoff_values, 2)->small = 1;
         add_choice("Messages", "The messages at the top: enemies left, pickups and more.", get_hud, set_hud, 3, onoff_values, 2)
             ->small = 1;
-        add_choice("Message text", "Centered in its bar (the letters a little lower), or Classic: a little high, as the PlayStation has it.", get_hud, set_hud,
-                   12, hud_msg_values, 2)->small = 1;
+        add_choice("Message text", "Centered in its bar, Classic: a little high, as the PlayStation. Feed: no bar, each "
+                   "message its own line, fading.", get_hud, set_hud, 12, hud_msg_values, 3)->small = 1;
+        add_choice("Damage numbers", "Each of your hits' damage over the car you hit, in the weapon's color.", get_hud, set_hud, 22,
+                   onoff_values, 2)->small = 1;
+        add_choice("Damage messages", "Your hits in the messages: FIRE MISSILE 10. Machine gun and fire hits add up.", get_hud,
+                   set_hud, 23, onoff_values, 2)->small = 1;
         add_choice("Enemy markers", "A triangle over each car in its radar color, red while your missiles are locked on it.",
                    get_hud, set_hud, 13,
                    onoff_values, 2)->small = 1;
