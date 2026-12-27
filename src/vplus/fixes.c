@@ -9654,6 +9654,9 @@ void vp_damage_message(int attacker_slot, int attack, int amount, int car) /* (c
     dmg_until[p] = M.vblanks + 90;
     const char *what = attack == 12 && car >= 0 && car < 15 && specials[car] ? specials[car] : names[attack];
     snprintf(dmg_text[p], sizeof dmg_text[0], "%s %d DAMAGE", what, dmg_sum[p]); /* (the user's word after it) */
+    if (strlen(dmg_text[p]) > (hudlay_wk() > 1.2f ? 30u : 19u)) /* (4:3: about 19 letters clear the radar; longer, "DMG":
+                                                                   * the user's) */
+        snprintf(dmg_text[p], sizeof dmg_text[0], "%s %d DMG", what, dmg_sum[p]);
 }
 static int flash_skip = -1; /* the player the flash is not for (the new Juggernaut: their own message instead) */
 static const char *port_message(int view);
