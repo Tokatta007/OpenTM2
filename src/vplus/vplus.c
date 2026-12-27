@@ -38,9 +38,11 @@ const VpChangeId vp_menu_order[VP_COUNT] = {
     VP_GLACIER_FIRE,
     VP_FIRE_KILLS, VP_NO_WALL_DAMAGE,
     VP_BAL_ROADKILL, VP_BAL_TWISTER, VP_BAL_AXEL, VP_BAL_SHADOW, VP_BAL_HAMMERHEAD, VP_BAL_OUTLAW2, VP_BAL_GRIMM, VP_BAL_GRASSHOPPER,
-    VP_BAL_THUMPER, VP_BAL_SLAM, VP_BAL_MINION,
+    VP_BAL_THUMPER, VP_BAL_SLAM, VP_BAL_MINION, VP_BAL_WARTHOG, VP_BAL_INVIS, VP_BAL_NAPALM, VP_BAL_AI_PC,
 };
 
+static const char *const pc_three_values[3] = {"off", "on", "pc"}; /* (OFF / OPENTM2 / VANILLA PC) */
+static const char *const pc_two_values[2] = {"off", "pc"};          /* (PS1 / VANILLA PC) */
 static const char *const carsel_multi_values[3] = {"original", "split", "shared"};
 /* the tournament's lives: for the run (a loaded save starts with all of them again), at every level's start, or for the whole
  * tournament (a save keeps how many were left: Noopy's and the user's 2026-12-21); an older "off": per run, "on": per level */
@@ -117,8 +119,8 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_BAL_FREEZE] = { "bal_freeze", "Freeze diminishing returns", VP_CAT_BALANCING,
         "A car frozen again while frozen, or within a second of thawing, is frozen half as long as the last time." },
     [VP_BAL_RICOCHET] = { "bal_ricochet", "Safe ricochet launch", VP_CAT_BALANCING,
-        "A ricochet bomb fired at high speed doesn't hit your own car, and one that "
-        "can't be fired (too many out) isn't used up." },
+        "OpenTM2: a bomb fired at speed doesn't hit you, and one that can't be fired isn't used up. "
+        "Vanilla PC: safe for 3 seconds, harder bombs.", pc_three_values, 3, 1 },
     [VP_BAL_GUNS] = { "bal_guns", "No chance machine guns", VP_CAT_BALANCING,
         "Every machine-gun bullet that connects does damage; the original flipped a coin per bullet. The same damage on average." },
     [VP_BAL_HAMMERHEAD] = { "bal_hammerhead", "Hammerhead balancing", VP_CAT_CHARACTERS,
@@ -128,17 +130,20 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_BAL_MINION] = { "bal_minion", "Minion balancing", VP_CAT_CHARACTERS,
         "No automatic 15 damage on each ram (Hammerhead's special for free). Minion's rams do 10% more damage. Recharge 18 to 30 seconds." },
     [VP_BAL_TWISTER] = { "bal_twister", "Twister balancing", VP_CAT_CHARACTERS,
-        "No weapons while her tornado spins, no ram damage to her during it, recharge 18 to 30 seconds, the last hit throws." },
+        "OpenTM2: no weapons or ram damage during her tornado, recharge 18 to 30 seconds, the last hit throws. "
+        "Vanilla PC: a longer tornado.", pc_three_values, 3, 1 },
     [VP_BAL_GRASSHOPPER] = { "bal_grasshopper", "Grasshopper balancing", VP_CAT_CHARACTERS,
-        "Damage 15 to 20. Her special pushes the car it hits. Takes no ram damage while using her special. Lands cleanly. Jumps cost no energy." },
+        "OpenTM2: damage 15 to 20, pushes, no ram damage during it, clean landing, free jumps. "
+        "Vanilla PC: damage 20, quicker homing.", pc_three_values, 3, 1 },
     [VP_BAL_OUTLAW2] = { "bal_outlaw2", "Outlaw 2 balancing", VP_CAT_CHARACTERS,
-        "A taser shot that missed can still connect while it lasts (one hit of 10). Recharge 55 to 45 seconds." },
+        "OpenTM2: a missed taser shot can still connect (one hit of 10), recharge 55 to 45 seconds. "
+        "Vanilla PC: arcs hit once, on contact.", pc_three_values, 3, 1 },
     [VP_BAL_GRIMM] = { "bal_grimm", "Mr. Grimm balancing", VP_CAT_CHARACTERS,
         "Special recharges in 60 seconds instead of 70." },
     [VP_BAL_THUMPER] = { "bal_thumper", "Thumper balancing", VP_CAT_CHARACTERS,
-        "Special recharges in 75 seconds instead of 80. No second special while his flame still burns (it cost energy for nothing)." },
+        "OpenTM2: recharge 80 to 75 seconds, no second special while his flame burns. Vanilla PC: a longer flame.", pc_three_values, 3, 1 },
     [VP_BAL_SHADOW] = { "bal_shadow", "Shadow balancing", VP_CAT_CHARACTERS,
-        "Special recharges in 30 seconds instead of 20. Fixes his special doing extra damage on slopes (25 at most, as originally)." },
+        "OpenTM2: recharge 20 to 30 seconds, no extra damage on slopes (25 at most). Vanilla PC: a shorter, faster coffin.", pc_three_values, 3, 1 },
     [VP_TASER_LOW] = { "taser_low", "Taser Visual Fix", VP_CAT_BUG_FIX,
         "Outlaw 2's taser starts lower, from her light bar, so it connects with her car." },
     [VP_CAMERA_WALLS] = { "camera_walls", "Camera inside the arena", VP_CAT_BUG_FIX,
@@ -152,7 +157,15 @@ const VpChange vp_changes[VP_COUNT] = {
         "His boomerang does 12 damage going out (was 10) and 40 coming back, and "
         "always returns its charge when it reaches his car." },
     [VP_BAL_GUN_RANGE] = { "bal_gun_range", "Machine gun range", VP_CAT_BALANCING,
-        "Machine-gun bullets fly 25% farther before they fade, as in the PC version." },
+        "Machine-gun bullets fly 25% farther before they fade. Vanilla PC: 25% for players, 33% for computer cars.", pc_three_values, 3, 1 },
+    [VP_BAL_WARTHOG] = { "bal_warthog", "Warthog balancing", VP_CAT_CHARACTERS,
+        "Vanilla PC: his special recharges in 60 seconds instead of 35.", pc_two_values, 2, 0 },
+    [VP_BAL_INVIS] = { "bal_invisibility", "Invisibility", VP_CAT_BALANCING,
+        "Vanilla PC: it fades in and out faster, so a car stays fully hidden longer.", pc_two_values, 2, 0 },
+    [VP_BAL_NAPALM] = { "bal_napalm", "Napalm steering", VP_CAT_BALANCING,
+        "Vanilla PC: a player's napalm steers twice as hard.", pc_two_values, 2, 0 },
+    [VP_BAL_AI_PC] = { "bal_ai_pc", "Computer car attacks", VP_CAT_BALANCING,
+        "Vanilla PC: computer cars fire less often and put out fires sooner.", pc_two_values, 2, 0 },
     [VP_BAL_PICKUP_PASS] = { "bal_pickup_pass", "Shots through pickups", VP_CAT_BALANCING,
         "Ricochet bombs, missiles, bullets, and Dark Tooth's swoop pass through "
         "pickups, so bombs can't get stuck behind one." },
@@ -188,15 +201,63 @@ const VpChange vp_changes[VP_COUNT] = {
 };
 
 static unsigned char enabled[VP_COUNT];
-static int preset_vanilla_plus = 1;
+static int preset_vanilla_plus = VP_PRESET_PLUS; /* (VP_PRESET_x) */
 static int initialized;
 
 static void init(void)
 {
     if (!initialized) {
         initialized = 1;
-        vp_preset(1);
+        vp_preset(VP_PRESET_PLUS);
     }
+}
+
+int vp_pc_row(int id)
+{
+    if (id < 0 || id >= VP_COUNT) return 0;
+    return vp_changes[id].values == pc_three_values ? 1 : vp_changes[id].values == pc_two_values ? 2 : 0;
+}
+static int is_balance(int id) { return vp_changes[id].category == VP_CAT_BALANCING || vp_changes[id].category == VP_CAT_CHARACTERS; }
+/* OpenTM2's fixes among the balancing rows: kept by Vanilla PC and Vanilla PS1 (the user's 2026-12-27) */
+static int is_fix(int id)
+{
+    return id == VP_SPAWN_SPACING || id == VP_GLACIER_FIRE || id == VP_BAL_PICKUPS || id == VP_AI_UNJAM || id == VP_BAL_PICKUP_PASS;
+}
+/* a balancing row's value in a rules preset: OpenTM2 (every OpenTM2 change on, the PC's off), Vanilla PC (the PC's
+ * where it has one), Vanilla PS1 (all off); the fixes on in all three */
+static int rules_value(int rules, int id)
+{
+    if (is_fix(id)) return 1;
+    int row = vp_pc_row(id);
+    if (rules == VP_RULES_OPENTM2) return row == 2 ? 0 : 1;
+    if (rules == VP_RULES_PC) return row == 1 ? 2 : row == 2 ? 1 : 0;
+    return 0;
+}
+int vp_preset_value(int preset, int id)
+{
+    if (preset == VP_PRESET_ORIGINAL) return 0;
+    if (preset == VP_PRESET_PC && is_balance(id)) return rules_value(VP_RULES_PC, id);
+    return vp_changes[id].values ? vp_changes[id].plus_value : !vp_changes[id].plus_off;
+}
+/* online (or its replay): the host's Rules over this machine's rows (-1: a change the online rules don't set) */
+static int online_value(int id)
+{
+    if (id == VP_TEAM_TRAILS) return 1; /* (always on online) */
+    if (!is_balance(id)) return -1;
+    const MatchSetup *m = battle_match();
+    int rules = m && m->rules > 0 && m->rules < VP_RULES_COUNT ? m->rules : VP_RULES_OPENTM2;
+    return rules_value(rules, id);
+}
+static int value_now(int id) /* the row's value: online the Rules', else this machine's */
+{
+    int v = vp_online_rules() ? online_value(id) : -1;
+    return v >= 0 ? v : enabled[id];
+}
+int vp_pc(VpChangeId id)
+{
+    init();
+    int row = vp_pc_row(id);
+    return row && !vp_retired(id) && value_now(id) == (row == 1 ? 2 : 1); /* (three-way: 2, PS1 / VANILLA PC: 1) */
 }
 
 /* A change taken out of the game (its code kept, to try again later): never on, not in the options or the ini, an old
@@ -227,6 +288,8 @@ int vp_on(VpChangeId id)
         if (id == VP_NO_ROUND_RESTARTS && vp_online_rules()) return 1; /* (an online battle: a respawn, the same everywhere) */
     }
     if (id == VP_FINAL_KILL_CAM && ui_net_kill_cam() >= 0) return ui_net_kill_cam() > 0;
+    if (id < VP_COUNT && vp_pc_row(id)) return vp_pc_row(id) == 1 && value_now(id) == 1; /* (OPENTM2's change) */
+    if (id < VP_COUNT && vp_online_rules() && online_value(id) >= 0) return online_value(id) != 0;
     /* Duplicate cars: only with the decomp's car groups in the build (request 32 step 1: every car its own group
      * and key). Without them two cars of one type share one model's per-type tables (decomp SURVIVAL.md 2): one
      * of them is not drawn, not hit and not solid. */
@@ -249,14 +312,11 @@ void vp_set(VpChangeId id, int on)
     if (id == VP_HEALTH_HEART) hdtex_setting_changed();
 }
 
-void vp_preset(int vanilla_plus)
+void vp_preset(int preset)
 {
     initialized = 1;
-    preset_vanilla_plus = vanilla_plus;
-    memset(enabled, vanilla_plus ? 1 : 0, sizeof enabled);
-    for (int i = 0; i < VP_COUNT && vanilla_plus; i++)
-        if (vp_changes[i].values) enabled[i] = (unsigned char)vp_changes[i].plus_value;
-        else if (vp_changes[i].plus_off) enabled[i] = 0;
+    preset_vanilla_plus = preset;
+    for (int i = 0; i < VP_COUNT; i++) enabled[i] = (unsigned char)vp_preset_value(preset, i);
     void hdtex_setting_changed(void);
     hdtex_setting_changed();
 }
@@ -283,8 +343,9 @@ void vp_ini_key(const char *key, const char *val)
 {
     int b;
     if (!strcmp(key, "preset")) {
-        if (!strcmp(val, "original")) vp_preset(0);
-        else if (!strcmp(val, "vanilla_plus")) vp_preset(1);
+        if (!strcmp(val, "original")) vp_preset(VP_PRESET_ORIGINAL);
+        else if (!strcmp(val, "vanilla_plus")) vp_preset(VP_PRESET_PLUS);
+        else if (!strcmp(val, "vanilla_pc")) vp_preset(VP_PRESET_PC);
         return;
     }
     for (int i = 0; i < VP_COUNT; i++) {
@@ -312,8 +373,9 @@ void vp_ini_write(FILE *f)
 {
     init();
     fprintf(f, "[vanilla_plus]\n"
-               "; vanilla_plus: all changes on; original: all off. Lines below override single changes.\n"
-               "preset = %s\n", preset_vanilla_plus ? "vanilla_plus" : "original");
+               "; vanilla_plus: all changes on; original: all off; vanilla_pc: the balancing as the PC version's. Lines below\n"
+               "; override single changes (a balancing row with the PC version's: off, on, or pc).\n"
+               "preset = %s\n", preset_vanilla_plus == VP_PRESET_PC ? "vanilla_pc" : preset_vanilla_plus ? "vanilla_plus" : "original");
     for (int cat = 0; cat < VP_CAT_COUNT; cat++)
         for (int k = 0; k < VP_COUNT; k++) {
             int i = vp_menu_order[k];
@@ -347,10 +409,9 @@ unsigned vp_balance_word(void)
         {VP_BAL_ROADKILL, 0x10000000}, /* (request 95, BALANCE.md 21: the boomerang caught within 20 of its thrower) */
     };
     unsigned w = 0;
-    int netplay_in_match(void); /* net/game_tm2.c */
-    int online = vp_online_rules(); /* (online: every balancing rule, one ruleset for all, the user's; local play: each switch) */
+    /* (online: the host's Rules, one ruleset for all, the user's; local play: each row; vp_on has both) */
     for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++)
-        if (online || vp_on(map[i].id)) w |= map[i].bits;
+        if (vp_on(map[i].id)) w |= map[i].bits;
     w |= 0x40000000u; /* bit 30 always (request 102, BALANCE.md 23): an explosion far from the last one heard sounds too,
                        * inside the arena-wide cooldown (the user's missing explosion sounds, 2026-11-04): a fix, no option */
     if (getenv("TM2PC_TEST_PRE42")) w &= 0x3DFF; /* tests: the rules before requests 41-42 (the old baselines) */
@@ -358,11 +419,26 @@ unsigned vp_balance_word(void)
     return w;
 }
 
+/* The decomp's portBalancePC bits 2..14 (request 142, BALANCE.md 33) from the rows with a VANILLA PC value (online: the
+ * host's Rules). Bits 0 and 1 (Physics) and 4 (the shield's 9 s) are the match's and the game type's (fixes.c
+ * vp_physics_word). Written at each match's load (four.c), with those. */
+unsigned vp_pc_word(void)
+{
+    static const struct { VpChangeId id; unsigned bits; } map[] = {
+        {VP_BAL_RICOCHET, 0x0004}, {VP_BAL_WARTHOG, 0x0008}, {VP_BAL_OUTLAW2, 0x0020}, {VP_BAL_GRASSHOPPER, 0x0040},
+        {VP_BAL_GUN_RANGE, 0x0080}, {VP_BAL_TWISTER, 0x0100}, {VP_BAL_THUMPER, 0x0200}, {VP_BAL_SHADOW, 0x0400},
+        {VP_BAL_INVIS, 0x0800}, {VP_BAL_NAPALM, 0x1000}, {VP_BAL_AI_PC, 0x6000},
+    };
+    unsigned w = 0;
+    for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++)
+        if (vp_pc(map[i].id)) w |= map[i].bits;
+    return w;
+}
+
 /* The decomp's portBalance2 bits (request 124, BALANCE.md 26): bit 0 every shot passes pickups 401..480. Online always. */
 unsigned vp_balance_word2(void)
 {
-    int netplay_in_match(void); /* net/game_tm2.c */
-    unsigned w = vp_online_rules() || vp_on(VP_BAL_PICKUP_PASS) ? 0x3u : 0u; /* (bit 1, request 125: Dark Tooth's swoop too) */
+    unsigned w = vp_on(VP_BAL_PICKUP_PASS) ? 0x3u : 0u; /* (bit 1, request 125: Dark Tooth's swoop too) */
     /* bits 2, 3 (request 127, BALANCE.md 27): a mine removed 15 s after it was laid (2) or after its owner's car was
      * destroyed (3, the default), or neither: it stays (MINES_NEVER, the user's 2026-11-27; with the Original preset's
      * portBalance bit 2 clear, retail's own countdown still removes it). The game type's (a server's for everyone);
@@ -377,9 +453,9 @@ unsigned vp_balance_word2(void)
     int ui_custom_tour_on(void); /* ui/options.c */
     int vp_game_mode(void); /* vplus/fixes.c: the game's mode (1, 2 its tournament) */
     int mode = vp_game_mode(), tournament = mode == 1 || mode == 2 || ui_custom_tour_on();
-    if (!tournament && (vp_online_rules() || vp_on(VP_BAL_AI_LAVA))) w |= 0x10u;
+    if (!tournament && vp_on(VP_BAL_AI_LAVA)) w |= 0x10u;
     /* bit 5 (request 132, BALANCE.md): a ricochet fired with every slot taken is refused at no cost (the bomb kept) */
-    if (vp_online_rules() || vp_on(VP_BAL_RICOCHET)) w |= 0x20u;
+    if (vp_on(VP_BAL_RICOCHET)) w |= 0x20u;
     if (getenv("TM2PC_BAL2_OFF")) w &= ~(unsigned)strtoul(getenv("TM2PC_BAL2_OFF"), NULL, 16); /* tests: these bits off (hex) */
     return w;
 }

@@ -91,6 +91,11 @@ typedef enum {
     VP_CAM_TIGHT,           /* Far and Farthest come in toward the normal view where there's no room (four.c; SG's) */
     VP_FIRST_PERSON,        /* a fourth camera on Select + Up: first person (four.c; the user's) */
     VP_TEAM_TRAILS,         /* team games: Mr. Grimm's skull trail in his team's color (mod_specials.c; online always) */
+    /* the PC release's rules with no OpenTM2 row (decomp request 142, portBalancePC: vp_pc_word): PS1 / VANILLA PC */
+    VP_BAL_WARTHOG,         /* Warthog's recharge 1200 (bit 3) */
+    VP_BAL_INVIS,           /* invisibility fades over 8 frames (bit 11) */
+    VP_BAL_NAPALM,          /* a player's napalm steers at 15 (bit 12) */
+    VP_BAL_AI_PC,           /* computer cars fire less and put out fires sooner (bits 13, 14) */
     VP_COUNT
 } VpChangeId;
 
@@ -109,8 +114,16 @@ extern const VpChange vp_changes[VP_COUNT];
 extern const VpChangeId vp_menu_order[VP_COUNT]; /* the Options page's (and tm2pc.ini's) order inside each category */
 extern const char *const vp_category_names[VP_CAT_COUNT];
 
-int vp_on(VpChangeId id);
+int vp_on(VpChangeId id);   /* a change on (a row with a VANILLA PC value: OPENTM2's change on) */
+int vp_pc(VpChangeId id);   /* a row with a VANILLA PC value set to it (online: the Rules preset's) */
+int vp_pc_row(int id);      /* 1: OFF / OPENTM2 / VANILLA PC, 2: PS1 / VANILLA PC, 0: neither */
 int vp_online_rules(void); /* an online match, or a replay of one: the online rules */
+/* the rules presets (the user's 2026-12-27): online the host's Rules row (MatchSetup.rules), locally the Balancing
+ * page's Mode (vp_preset). Vanilla PC and Vanilla PS1 turn off OpenTM2's balance, never its fixes */
+enum { VP_RULES_OPENTM2, VP_RULES_PC, VP_RULES_PS1, VP_RULES_COUNT };
+enum { VP_PRESET_ORIGINAL, VP_PRESET_PLUS, VP_PRESET_PC }; /* vp_preset's */
+int vp_preset_value(int preset, int id); /* a change's value in that preset */
+unsigned vp_pc_word(void);  /* the decomp's portBalancePC bits 2..14 (request 142) from the rows */
 int vp_retired(int id); /* taken out of the game: never on, not offered */
 unsigned vp_balance_word(void);
 unsigned vp_balance_word2(void); /* the decomp's portBalance2 bits (request 124) */ /* the balancing rules on, as the decomp's portBalance bits (requests 40-41) */
@@ -122,7 +135,7 @@ void vp_jugg_car_unbind(void); /* four.c: before every bind */
 void vp_jugg_car_bound(void);  /* after every bind */
 int vp_value(VpChangeId id);        /* for a change with values (0 = the original) */
 void vp_set(VpChangeId id, int on);
-void vp_preset(int vanilla_plus);   /* 1: all on, 0: Original (all off) */
+void vp_preset(int preset);         /* VP_PRESET_x: Vanilla Plus all on, Original all off, Vanilla PC (balance as the PC's) */
 
 /* The [vanilla_plus] section of the settings file (settings.c). */
 /* Car select's carousel: the car it is on, -1 when not known (fixes.c). */

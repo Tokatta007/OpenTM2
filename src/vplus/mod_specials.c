@@ -866,7 +866,7 @@ void mod_specials_shot(uint32_t car, int human, int idx)
         int vp_slot_team(int slot); /* vplus/fixes.c: a team game's team, else -1 */
         const int team = own >= 0 ? vp_slot_team(own) : -1;
         static const unsigned char team_rgb[4][3] = {{0xE4, 0x18, 0x24}, {0x32, 0x6E, 0xEB}, {0x32, 0xBE, 0x46}, {0xF5, 0xDC, 0x28}}; /* (fixes.c's team colors) */
-        const int team_trail = team >= 0 && team < 4 && (vp_online_rules() || vp_on(VP_TEAM_TRAILS));
+        const int team_trail = team >= 0 && team < 4 && vp_on(VP_TEAM_TRAILS);
         if (!model && team_trail && !keep && own >= 0 && own < SKIN_SHOTS && in_ram(obj) && mem_r32(&M.cpu, obj + 0x11C)) {
             trail_n = 1, trail_colors = &team_rgb[team]; /* (the stock shot, its trail in the team's color) */
             uint32_t kept = skin_shot_with_trail(own, mem_r32(&M.cpu, obj + 0x11C), 0);

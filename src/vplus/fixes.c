@@ -543,7 +543,7 @@ void F_800D1C70_orig(CPU *c);
 void vp_WorldLoadStartObjects(CPU *c)
 {
     int netplay_in_match(void); /* net/game_tm2.c */
-    if ((vp_on(VP_GLACIER_FIRE) || vp_online_rules()) && (int)guest_call(GA(0x80129AF8u), 0, 0, 0, 0) == 6) {
+    if (vp_on(VP_GLACIER_FIRE) && (int)guest_call(GA(0x80129AF8u), 0, 0, 0, 0) == 6) {
         uint32_t a0 = c->r[4], a1 = c->r[5]; /* (guest_call may use the argument registers) */
         int moved = glacier_fire_move(c);
         c->r[4] = a0, c->r[5] = a1;
@@ -668,7 +668,7 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
                     (int8_t)mem_r8(c, ROUTE_NODES + 24u * (uint32_t)i + 22));
     }
     if (getenv("TM2PC_SPAWN_TRACE")) fprintf(stderr, "spawn: the game picked node %d (from %08X)\n", id, pick_ra);
-    if (!(vp_on(VP_SPAWN_SPACING) || vp_online_rules()) || id < 0 || n <= 0 || n > 400 || count <= 0 || count > 15) return;
+    if (!vp_on(VP_SPAWN_SPACING) || id < 0 || n <= 0 || n > 400 || count <= 0 || count > 15) return;
     int32_t x, y;
     /* the decomp's start along a route link (request 85, portStartLink: set, x, y, ...): the car's start puts it there,
      * the pick's node its first; kept */
@@ -1873,7 +1873,7 @@ static uint32_t fight_back_car; /* (the car whose freeze is lifted now; 0 none) 
 uint16_t humans_held(int h); /* vplus/humans.c */
 static int fight_back(CPU *c, uint32_t car, int human)
 {
-    return human && (vp_online_rules() || vp_on(VP_BAL_HELD_SHIELD)) && mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) &&
+    return human && vp_on(VP_BAL_HELD_SHIELD) && mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) &&
            !mem_r16(c, car + 0x168) && (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2));
 }
 /* The game types' infinite weapons, energy, and turbo, each on its own (the user's 2026-12-16). The game's cheat flag
@@ -1976,7 +1976,7 @@ static void energy_attack(CPU *c)
      * the shield worked only once the freeze ran out mid-grab (players' "inconsistent", 2026-11-30). Their freeze is
      * lifted for this call only (case 103 never reads it; the hold goes on); an ice freeze (+0x168) or a dead car not */
     int netplay_in_match(void);
-    int held = asked && (vp_online_rules() || vp_on(VP_BAL_HELD_SHIELD)) && (int8_t)mem_r8(c, car + 0x7D4) == 103 &&
+    int held = asked && vp_on(VP_BAL_HELD_SHIELD) && (int8_t)mem_r8(c, car + 0x7D4) == 103 &&
                mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) && !mem_r16(c, car + 0x168) &&
                (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2));
     /* (caught: the jump refused as the game refuses it, the car frozen for this call) */
@@ -2052,7 +2052,7 @@ int vp_slam_active(uint32_t car) /* a player's Mr. Slam's special under way */
 }
 void vp_slam_started(uint32_t car) /* (profile/feat_hooks.c feat_Special) a player's Mr. Slam's special just started */
 {
-    int rear = (vp_online_rules() || vp_on(VP_BAL_SLAM)) && mem_r8(&M.cpu, car + 0x7CD);
+    int rear = vp_on(VP_BAL_SLAM) && mem_r8(&M.cpu, car + 0x7CD);
     mem_w8(&M.cpu, car + SLAM_REAR, (uint8_t)rear);
     if (rear) mem_w8(&M.cpu, car + 0x7CD, 0);
 }
@@ -2062,7 +2062,7 @@ static int slam_toss_hold, slam_toss_done; /* (within one call: the forward rele
 void vp_SlamGrabUpdate(CPU *c) /* weaponSlamGrabUpdate(car, side): side 1 a player's car */
 {
     uint32_t car = c->r[4], st = (c->r[5] & 0xFF) ? mem_r32(c, car + 0x810) : 0; /* (the slam record: weapons.slam) */
-    int toss = st && (vp_online_rules() || vp_on(VP_BAL_SLAM)) && mem_r8(c, car + SLAM_REAR) /* (started with the rear fire) */
+    int toss = st && vp_on(VP_BAL_SLAM) && mem_r8(c, car + SLAM_REAR) /* (started with the rear fire) */
                && mem_r8(c, st + 2) && !mem_r8(c, st + 6) && mem_r8(c, st + 8) && !mem_r8(c, st + 3) &&
                !mem_r8(c, st + 0xA) && (int16_t)mem_r16(c, st + 0xC) == 1; /* (grab, lifted, not lifting again, last hit) */
     uint16_t target = toss ? mem_r16(c, st + 0xE) : 0;
@@ -2112,7 +2112,7 @@ void vp_WeaponBlockInit(CPU *c) /* weaponBlockInit(record, weapons, human) */
     F_800FDCAC_orig(c);
     /* Shadow balancing (the user's 2026-12-11, v1.1.20): his special recharges in 30 s, not 20 (600 frames, not the
      * table's 400; a mod character's own recharge stays). (car and human read before the call: it uses the registers) */
-    if ((vp_online_rules() || vp_on(VP_BAL_SHADOW)) && mem_r32(c, car + (human ? 0x90u : 0x30u)) == 0xD0 &&
+    if (vp_on(VP_BAL_SHADOW) && mem_r32(c, car + (human ? 0x90u : 0x30u)) == 0xD0 &&
         (int16_t)mem_r16(c, weap + 0x2C) == 400)
         mem_w16(c, weap + 0x2C, 600);
     const GameType *t = battle_rules();
@@ -6842,7 +6842,7 @@ static int spam_ai(uint32_t car, int human)
     if (human || car < AI_REC(0) || (car - AI_REC(0)) % AI_REC_SIZE) return -1;
     int k = (int)((car - AI_REC(0)) / AI_REC_SIZE);
     if (k >= CARS_MAX || mem_r32(&M.cpu, car + 0x30) == 0xF0u) return -1;
-    return vp_online_rules() || vp_on(VP_BAL_AI_SPAM) ? k : -1;
+    return vp_on(VP_BAL_AI_SPAM) ? k : -1;
 }
 int vp_ai_spam_full(uint32_t car, int human, int which)
 {
