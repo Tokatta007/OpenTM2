@@ -476,6 +476,8 @@ int bind_ini_key(const char *key, const char *val)
         if (!strcmp(key + 3, "no_backwards_steering")) { steer_keep[p] = on; return 1; }
         if (!strcmp(key + 3, "energy_codes")) { codes_on[p] = on; return 1; }
     }
+    int input_ini_key(const char *key, const char *val); /* runtime/input.c: Controllers per player */
+    if (input_ini_key(key, val)) return 1;
     if (!strncmp(key, "player", 6) && key[6] >= '1' && key[6] <= '4' && !strcmp(key + 7, "_controller")) {
         input_set_wanted(key[6] - '1', val);
         return 1;
@@ -579,6 +581,8 @@ void bind_ini_write(FILE *f)
     fprintf(f, "; each player's controller: auto (in the order found), none, or its name\n");
     fprintf(f, "player1_controller = %s\nplayer2_controller = %s\nplayer3_controller = %s\nplayer4_controller = %s\n",
             input_wanted(0), input_wanted(1), input_wanted(2), input_wanted(3));
+    void input_ini_write(FILE *f); /* runtime/input.c */
+    input_ini_write(f);
     fprintf(f, "; the button names shown for each player: auto, playstation or xbox\n");
     fprintf(f, "player1_type = %s\nplayer2_type = %s\n", pad_type_keys[pad_type[0]], pad_type_keys[pad_type[1]]);
     fprintf(f, "; the menus' button hints: controller (its buttons) or keyboard (the keys)\n");

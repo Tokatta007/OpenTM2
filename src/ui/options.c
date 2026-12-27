@@ -670,6 +670,20 @@ static int device_free(int a, int v) { return v >= device_total || input_control
 
 static int get_device_player(int a) { return input_controller_player(a) + 1; }
 static const char *const device_player_values[] = {"-", "PLAYER 1", "PLAYER 2", "PLAYER 3", "PLAYER 4"};
+/* Controllers per player (Boxes's arcade cabinet, the user's 2026-12-27): the count, each connected controller's
+ * player (the Connected list, choosable then), and what the extra controllers' buttons are */
+static const char *const per_player_values[4] = {"1", "2", "3", "4"};
+static int rebuild_page; /* (below: the page built again, its rows depend on the count) */
+static int get_per_player(int a) { (void)a; return input_per_player() - 1; }
+static void set_per_player(int a, int v) { (void)a; input_set_per_player(v + 1); changed |= SAVE_CONTROLS; rebuild_page = 1; }
+static void set_device_player(int a, int v) { input_set_controller_owner(a, v - 1); changed |= SAVE_CONTROLS; }
+enum { EXTRA_BTNS = 16 };
+static const char *const extra_ps[EXTRA_BTNS + 2] = {"UNCHANGED", "CROSS", "CIRCLE", "SQUARE", "TRIANGLE", "L1", "R1", "L2", "R2", "L3", "R3",
+                                                     "SELECT", "START", "UP", "DOWN", "LEFT", "RIGHT", "OFF"};
+static const char *const extra_xbox[EXTRA_BTNS + 2] = {"UNCHANGED", "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "LS", "RS", "VIEW",
+                                                       "MENU", "UP", "DOWN", "LEFT", "RIGHT", "OFF"};
+static int get_extra_btn(int a) { return input_extra_map(a / EXTRA_BTNS, a % EXTRA_BTNS); }
+static void set_extra_btn(int a, int v) { input_set_extra_map(a / EXTRA_BTNS, a % EXTRA_BTNS, v); changed |= SAVE_CONTROLS; }
 
 /* Controls: the player whose controls the page shows */
 static int edit_player, rebuild_page;
@@ -8197,14 +8211,29 @@ static void build(PageId page)
             r->small = 1;
             r->allowed = device_free;
         }
+        add_choice("Controllers per player", "2: controllers 1 and 2 are player 1, 3 and 4 player 2 (arcade cabinets).",
+                   get_per_player, set_per_player, 0, per_player_values, 4)->small = 1;
         add(ROW_HEADER, "Connected", NULL);
         if (!device_total)
             add_choice("No controllers", NULL, get_zero, set_none, 0, device_player_values, 1)->info = 1, rows[row_count - 1].tiny = 1;
         for (int i = 0; i < device_total; i++) {
-            Row *r = add_choice(device_names[i], NULL, get_device_player, set_none, i, device_player_values, 5);
+            int several = input_per_player() > 1; /* (then choosable: which player it drives) */
+            Row *r = add_choice(device_names[i], several ? "Which player this controller drives. Press a button on it to light it up." : NULL,
+                                get_device_player, several ? set_device_player : set_none, i, device_player_values, 5);
             r->tiny = 1;
-            r->info = 1;
+            r->info = !several;
             r->light = i + 1;
+        }
+        for (int k = 0; k < input_per_player() - 1; k++) { /* the extra controllers' buttons, as the main one's */
+            static const char *const heads[3] = {"Second controller's buttons", "Third controller's buttons", "Fourth controller's buttons"};
+            const char *const *names = input_player_pad_kind(0) == 2 ? extra_xbox : extra_ps;
+            add(ROW_HEADER, heads[k], NULL);
+            for (int i = 0; i < EXTRA_BTNS; i++) {
+                static char labels[3][EXTRA_BTNS][24];
+                snprintf(labels[k][i], sizeof labels[k][i], "%s", names[i + 1]);
+                add_choice(labels[k][i], "The button it presses for the player. UNCHANGED: the same button.", get_extra_btn, set_extra_btn,
+                           k * EXTRA_BTNS + i, names, EXTRA_BTNS + 2)->tiny = 1;
+            }
         }
         add_page("Recheck controllers", PAGE_ACTION, "Look again for controllers plugged in while the game runs.");
         rows[row_count - 1].act = ACT_RECHECK_PADS;

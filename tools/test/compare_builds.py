@@ -330,6 +330,8 @@ def dev_ini(video=(), music=()):
             lines += list(music)
         if line.strip() == '[vanilla_plus]':  # (CB_VPLUS="bal_mines = off;bal_axel = off": every scenario, e.g. the
             lines += vplus  # balance off)
+        if line.strip() == '[controls]':  # (CB_CONTROLS="controllers_per_player = 2;...": the controls' lines)
+            lines += [l.strip() for l in os.environ.get('CB_CONTROLS', '').split(';') if l.strip()]
     lines += ['[update]', 'check = off']
     for name in INI_NAMES:  # (both names: a build from v1.0.25 reads OpenTM2.ini, an older one tm2pc.ini)
         (DEV / name).write_text('\n'.join(lines) + '\n', encoding='utf-8')
