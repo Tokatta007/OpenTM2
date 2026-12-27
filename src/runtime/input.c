@@ -61,6 +61,8 @@ static uint16_t menu_key_bits(const bool *keys)
 }
 
 #define STICK_DEADZONE 12000
+#define STEER_DEADZONE 6554 /* a stick's left / right in a battle: 20%, the PC version's joystick (the user's 2026-12-27);
+                             * menus and up / down keep STICK_DEADZONE */
 #define TRIGGER_THRESHOLD 8000
 #define MAX_PADS 8
 
@@ -469,7 +471,8 @@ static bool stick_held(SDL_Gamepad *g, int b)
     int left = b >= BIND_LSTICK, d = b - (left ? BIND_LSTICK : BIND_STICK);
     int v = SDL_GetGamepadAxis(g, d < 2 ? (left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)
                                         : (left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX));
-    return d == 0 || d == 2 ? v < -STICK_DEADZONE : v > STICK_DEADZONE;
+    int dz = d >= 2 && feats_in_battle() ? STEER_DEADZONE : STICK_DEADZONE; /* (steering: 20%) */
+    return d == 0 || d == 2 ? v < -dz : v > dz;
 }
 /* an extra control's button (1..21) held on a pad (bits: its gamepad_bits) */
 static bool extra_button_held(SDL_Gamepad *g, uint16_t bits, int b)
@@ -789,8 +792,8 @@ int input_steer_amount(int p)
         return 4096;
     int x = SDL_GetGamepadAxis(pads[p], SDL_GAMEPAD_AXIS_LEFTX);
     if (x < 0) x = -x;
-    if (x <= STICK_DEADZONE) return 4096; /* not the stick: no steering from it */
-    int a = (int)((x - STICK_DEADZONE) * 4096L / (32767 - STICK_DEADZONE));
+    if (x <= STEER_DEADZONE) return 4096; /* not the stick: no steering from it */
+    int a = (int)((x - STEER_DEADZONE) * 4096L / (32767 - STEER_DEADZONE));
     return a < 400 ? 400 : a > 4096 ? 4096 : a;
 }
 /* How far a trigger is pressed, for the analog throttle (decomp request 121, ANALOG_STEERING.md 6.4): b a button's number
@@ -811,7 +814,7 @@ int input_trigger_amount(int p, int b)
         v = SDL_GetGamepadAxis(g, d < 2 ? (left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)
                                               : (left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX));
         v = d == 0 || d == 2 ? -v : v;
-        from = STICK_DEADZONE;
+        from = d >= 2 ? STEER_DEADZONE : STICK_DEADZONE; /* (left / right: 20%, as stick_held) */
     } else {
         return -1;
     }
@@ -835,7 +838,7 @@ int input_steer_amount_of(int p, int b) /* button b's amount for steering (0..40
         v = SDL_GetGamepadAxis(g, d < 2 ? (left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)
                                               : (left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX));
         v = d == 0 || d == 2 ? -v : v;
-        from = STICK_DEADZONE;
+        from = d >= 2 ? STEER_DEADZONE : STICK_DEADZONE; /* (left / right: 20%) */
     } else {
         return -1;
     }
