@@ -1996,7 +1996,6 @@ static int get_gun_special(int t) { return (int)(edit_gt.gun_specials >> t) & 1;
 static void set_gun_special(int t, int v) { edit_gt.gun_specials = v ? edit_gt.gun_specials | (1u << t) : edit_gt.gun_specials & ~(1u << t); }
 enum { SHIELD_STEPS = 6, PCT_STEPS = 6 };
 static const int shield_steps[SHIELD_STEPS] = {0, 1, 2, 3, 4, 5}, pct_steps[PCT_STEPS] = {100, 125, 150, 200, 300, 400};
-static const char *const energy_shield_values[2] = {"3 SECONDS", "9 SECONDS"};
 static const char *const shield_values[SHIELD_STEPS] = {"NONE", "1 SECOND", "2 SECONDS", "3 SECONDS", "4 SECONDS", "5 SECONDS"};
 static const char *const pct_values[PCT_STEPS] = {"100%", "125%", "150%", "200%", "300%", "400%"};
 enum { RESPAWN_STEPS = 7 };
@@ -2150,6 +2149,15 @@ static void set_gt_flag(int a, int v)
 }
 static int get_gt_energy(int a) { return (int)(edit_gt.energy >> a) & 1; }
 static void set_gt_energy(int a, int v) { edit_gt.energy = v ? edit_gt.energy | 1u << a : edit_gt.energy & ~(1u << a); }
+/* the Shield row: 0 off, 1 on for 3 s, 2 on for 9 s (the energy bit and energy_shield, as saved) */
+static const char *const shield_row_values[3] = {"OFF", "3 SECONDS", "9 SECONDS"};
+static int get_gt_shield(int a) { (void)a; return !get_gt_energy(ENERGY_SHIELD) ? 0 : edit_gt.energy_shield ? 2 : 1; }
+static void set_gt_shield(int a, int v)
+{
+    (void)a;
+    set_gt_energy(ENERGY_SHIELD, v > 0);
+    if (v > 0) edit_gt.energy_shield = v == 2; /* (off keeps its time: on again, the same) */
+}
 /* the match's own rules (Drivers, Opponents > CPU logic, Arena hazards: the user's 2026-10-29, from the game type's pages):
  * the match's, its game type's until first changed */
 static MatchSetup *match_rules(void)
@@ -2278,6 +2286,7 @@ static int rules_lines(const GameType *t, char lines[][48], int max)
     if (t->ai_targets == AI_TARGETS_HUMANS) LINE("CPU logic: only target humans");
     if (t->respawn) LINE("Respawn: %d s more", t->respawn);
     if (t->spawn_shield != d.spawn_shield) LINE("Spawn shield: %d s", t->spawn_shield);
+    if (t->energy_shield && (t->energy >> ENERGY_SHIELD & 1u)) LINE("Shield: 9 s");
     if (t->mines == MINES_AFTER_LAID) LINE("Mines: 15 s after laid");
     if (t->mines == MINES_NEVER) LINE("Mines: stay");
     if (t->turbo_random && t->turbo) LINE("Turbo in random");
@@ -2670,14 +2679,16 @@ static void build_battle(PageId page)
                 add_locked(energy_names[e], "Always off online.", "OFF");
                 continue;
             }
+            if (e == ENERGY_SHIELD) { /* one row: off, the PS1's 3 s, the PC's 9 s (the user's 2026-12-27; were Shield and Shield time) */
+                add_choice(energy_names[e], "Off, or how long the energy shield lasts: 3 seconds (as on the PS1) or 9 (as on "
+                           "the PC), for the same energy.", get_gt_shield, set_gt_shield, 0, shield_row_values, 3);
+                continue;
+            }
             add_choice(energy_names[e], e == ENERGY_TRADE ? "Down, Up, Right, Left, Up, Up, Down, Down: your weapons traded "
                        "for health (3 a weapon, at most 30)."
                        : e == ENERGY_VOLLEY ? "Up, Down, Up, Up: any car's volley (always off online)."
                        : e == ENERGY_INVISIBILITY ? "This energy attack on or off (always off online)." : "This energy attack on or off.",
                        get_gt_energy, set_gt_energy, e, onoff_values, 2);
-            if (e == ENERGY_SHIELD) /* (beside the shield, the user's 2026-12-26: the PC version's lasts 9 s) */
-                add_choice("Shield time", "How long the energy shield lasts: 3 seconds (as on the PS1) or 9 (as on the PC), for "
-                           "the same energy.", get_gt_flag, set_gt_flag, GT_ENERGY_SHIELD, energy_shield_values, 2);
             if (e == ENERGY_MINES) /* (beside the mines, the user's 2026-11-26) */
                 add_choice("Mine timer", "How long mines stay: 15 seconds after their owner is destroyed, 15 seconds "
                                          "after they're dropped, or until driven over.", get_gt_flag, set_gt_flag, GT_MINES, mines_values, MINES_COUNT);
