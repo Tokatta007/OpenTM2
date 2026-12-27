@@ -78,6 +78,25 @@ static const char *const button_keys[BIND_BUTTONS_ALL + 1] = {
     "ls_up", "ls_down", "ls_left", "ls_right", "touchpad", "guide",
 };
 
+static const char *button_key(int b) /* a button's ini name (another controller's: "c2_cross") */
+{
+    static char buf[4][24];
+    static int n;
+    if (b >= 0 && b <= BIND_BUTTONS_ALL) return button_keys[b];
+    if (b > BIND_IDS) return "none";
+    char *o = buf[n++ & 3];
+    snprintf(o, sizeof buf[0], "c%d_%s", bind_id_pad(b) + 1, button_keys[bind_id_base(b)]);
+    return o;
+}
+static int button_from_key(const char *val) /* a button's id from its ini name (0 "default"), -1 none of them */
+{
+    for (int b = 0; b <= BIND_BUTTONS_ALL; b++)
+        if (!strcmp(val, button_keys[b])) return b;
+    if (val[0] == 'c' && val[1] >= '2' && val[1] <= '4' && val[2] == '_')
+        for (int b = 1; b <= BIND_BUTTONS_ALL; b++)
+            if (!strcmp(val + 3, button_keys[b])) return (val[1] - '1') * BIND_BUTTONS_ALL + b;
+    return -1;
+}
 const char *const bind_extra_names[BIND_EXTRAS] = {"Next song", "Previous song", "Push to talk", "Scoreboard", "Quit game",
                                                    "In-game chat"};
 static const char *const extra_keys[BIND_EXTRAS] = {"next_song", "previous_song", "push_to_talk", "scoreboard", "quit_game",
@@ -161,7 +180,7 @@ int bind_energy_button(int player, int i)
  * Darkside's 2026-12-09, a cleared one came back as its D-pad direction) */
 void bind_set_energy_button(int player, int i, int button)
 {
-    if (player >= 0 && player <= 3 && i >= 0 && i < BIND_ENERGY && button >= 0 && button <= BIND_BUTTONS_ALL)
+    if (player >= 0 && player <= 3 && i >= 0 && i < BIND_ENERGY && button >= 0 && button <= BIND_IDS)
         energy_button[player][i] = i < 4 && button == 5 + i ? 0 /* (its D-pad direction: the default) */
                                  : i < 4 && !button ? BIND_NONE : button;
 }
@@ -198,7 +217,7 @@ int bind_pad_button(int player, int which, int col)
 }
 int bind_set_pad_button(int player, int which, int col, int button)
 {
-    if (player < 0 || player > 3 || which < 0 || which >= BIND_PADS || col < 0 || col > 1 || button < 0 || button > BIND_BUTTONS_ALL)
+    if (player < 0 || player > 3 || which < 0 || which >= BIND_PADS || col < 0 || col > 1 || button < 0 || button > BIND_IDS)
         return 0;
     if (!button && which == BIND_START && !col) return 0; /* (Start's own: never none) */
     int def = col ? 0 : which == BIND_START ? 2 : 1;
@@ -227,16 +246,14 @@ int bind_alt_button(int player, int action)
 }
 void bind_set_alt_button(int player, int action, int button)
 {
-    if (player < 0 || player > 3 || action < 0 || action >= BIND_ACTIONS || button < 0 || button > BIND_BUTTONS_ALL) return;
+    if (player < 0 || player > 3 || action < 0 || action >= BIND_ACTIONS || button < 0 || button > BIND_IDS) return;
     alt_chosen[player][action] = (unsigned char)(button == alt_default(action) ? 0 : button ? button : BIND_NONE);
 }
-static const char *chosen_key(int v) { return v == BIND_NONE ? "none" : button_keys[v]; }
+static const char *chosen_key(int v) { return v == BIND_NONE ? "none" : button_key(v); }
 static int chosen_of(const char *val) /* (a saved button: none, default, or a button's name) */
 {
     if (!strcmp(val, "none")) return BIND_NONE;
-    for (int b = 0; b <= BIND_BUTTONS_ALL; b++)
-        if (!strcmp(val, button_keys[b])) return b;
-    return -1;
+    return button_from_key(val);
 }
 int bind_action_code(int action) { return action >= 0 && action < BIND_ACTIONS ? actions[action].action : 0; }
 void bind_clear(int player, int action)
@@ -501,8 +518,9 @@ int bind_ini_key(const char *key, const char *val)
         size_t n = strlen(name);
         if (strncmp(key, name, n)) continue;
         if (!key[n]) {
-            for (int b = 0; b <= BIND_BUTTONS_ALL; b++)
-                if (!strcmp(val, b ? button_keys[b] : "none")) extra_button[i] = b;
+            int b = !strcmp(val, "none") ? 0 : button_from_key(val);
+            if (b > 0 && b <= BIND_BUTTONS_ALL) extra_button[i] = b;
+            else if (!b) extra_button[i] = 0;
             return 1;
         }
         if (!strcmp(key + n, "_key")) {
@@ -516,8 +534,8 @@ int bind_ini_key(const char *key, const char *val)
         size_t n = strlen(energy_keys[i]);
         if (strncmp(key + 3, energy_keys[i], n)) continue;
         if (!key[3 + n]) {
-            for (int b = 0; b <= BIND_BUTTONS_ALL; b++)
-                if (!strcmp(val, b ? button_keys[b] : "none")) energy_button[p][i] = b;
+            int b = !strcmp(val, "none") ? 0 : button_from_key(val);
+            if (b >= 0) energy_button[p][i] = b;
             if (i < 4 && !strcmp(val, "off")) energy_button[p][i] = BIND_NONE; /* (no button, not even the D-pad's) */
             return 1;
         }
@@ -553,7 +571,7 @@ static void write_energy(FILE *f, int p, const char *prefix, int with_keys)
     fprintf(f, "; (freeze, rear fire, mines, shield: none is their D-pad direction; off is no button at all)\n");
     for (int i = 0; i < BIND_ENERGY; i++) {
         int b = energy_button[p][i];
-        fprintf(f, "%s%s = %s\n", prefix, energy_keys[i], b == BIND_NONE ? "off" : b ? button_keys[b] : "none");
+        fprintf(f, "%s%s = %s\n", prefix, energy_keys[i], b == BIND_NONE ? "off" : b ? button_key(b) : "none");
         if (with_keys)
             fprintf(f, "%s%s_key = %s\n", prefix, energy_keys[i],
                     bind_key_ini(energy_key[p][i]));

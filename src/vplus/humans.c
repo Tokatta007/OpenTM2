@@ -195,6 +195,9 @@ static int held_by(int L, int a, uint32_t mine) /* action a (the game's number) 
     int b = own[L][a], c = alt_of[L][a];
     return (b >= 1 && b <= BIND_BUTTONS_ALL && (mine & button_bit[b])) || (c >= 1 && c <= BIND_BUTTONS_ALL && (mine & button_bit[c]));
 }
+static int kb_only; /* (codes_watch: the keyboard's alone, no controller's) */
+int input_id_held(int p, int b);          /* runtime/input.c: any controller's button (Controllers per player's too) */
+int input_extra_action_bits(int p);       /* the actions on another controller's button, held */
 static uint16_t as_standard(int L, uint32_t mine) /* (mine: bits 16-19 the right stick, 20-23 the left) */
 {
     if (L < 0 || L > 3 || !own_ok[L] || !bare_ok) return (uint16_t)mine;
@@ -208,6 +211,11 @@ static uint16_t as_standard(int L, uint32_t mine) /* (mine: bits 16-19 the right
     for (int i = 0; nk && i < BIND_ACTIONS; i++) {
         int s = bare[bind_action_code(i)];
         if ((nk >> i & 1) && s >= 1 && s <= 14) out |= (uint16_t)button_bit[s];
+    }
+    int xa = kb_only ? 0 : input_extra_action_bits(L); /* (Controllers per player: an action on another controller) */
+    for (int i = 0; xa && i < BIND_ACTIONS; i++) {
+        int s = bare[bind_action_code(i)];
+        if ((xa >> i & 1) && s >= 1 && s <= 14) out |= (uint16_t)button_bit[s];
     }
     return out;
 }
@@ -226,6 +234,13 @@ static uint32_t throttle_of(int L, uint32_t mine)
     static const uint8_t drive[4] = {0x18, 0x19, 0x1A, 0x1B};
     for (int i = 0; i < 4; i++) {
         int b = own[L][drive[i]], c = alt_of[L][drive[i]];
+        for (int x = 0; x < 2; x++) { /* (on another controller: Controllers per player; its trigger or stick, the same) */
+            int e = x ? c : b;
+            if (e > BIND_BUTTONS_ALL && e <= BIND_IDS && input_id_held(L, e)) {
+                int a = input_trigger_amount(L, e);
+                return a < 0 ? 4096u : (uint32_t)a;
+            }
+        }
         if (b >= 1 && b <= BIND_BUTTONS_ALL && (mine & button_bit[b])) { /* (a trigger, a stick direction: its amount) */
             int a = input_trigger_amount(L, b);
             return a < 0 ? 4096u : (uint32_t)a;
@@ -250,6 +265,13 @@ static uint32_t steer_of(int L, uint32_t mine)
     static const uint8_t steer[2] = {0x17, 0x16};
     for (int i = 0; i < 2; i++) {
         int b = own[L][steer[i]], c = alt_of[L][steer[i]];
+        for (int x = 0; x < 2; x++) { /* (on another controller: Controllers per player; its D-pad full, a stick its tilt) */
+            int e = x ? c : b, base = bind_id_base(e);
+            if (e > BIND_BUTTONS_ALL && e <= BIND_IDS && input_id_held(L, e)) {
+                int a = base >= 5 && base <= 8 ? -1 : input_steer_amount_of(L, e);
+                return a < 0 ? 4096u : (uint32_t)a;
+            }
+        }
         if (b >= 1 && b <= BIND_BUTTONS_ALL && (mine & button_bit[b])) {
             if (b >= 5 && b <= 8) /* the D-pad (the left stick's own directions bindings of their own: full) */
                 return bind_lstick_mask(L) & 0xC ? 4096u : (uint32_t)input_steer_amount(L);
@@ -330,7 +352,9 @@ uint16_t input_key_pad_bits(int p); /* runtime/input.c: the keyboard's buttons a
 static void codes_watch(int L, uint16_t d)
 {
     uint8_t kb = 0;
+    kb_only = 1;
     uint16_t kbstd = L < 2 ? (uint16_t)(as_standard(L, input_key_pad_bits(L)) & d) : 0;
+    kb_only = 0;
     for (int i = 0; i < 4; i++)
         if (kbstd & code_bit(i)) kb |= (uint8_t)(1u << i);
     for (int i = 0; i < 4; i++)

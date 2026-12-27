@@ -1286,27 +1286,8 @@ static int binding_clear(Row *r, int col) /* (Triangle, or Delete while capturin
     else bind_clear(p, a);
     return 1;
 }
-/* Controllers per player: a button of the player's no action, energy attack or Start / Select has, nor an extra
- * controller's (the next one taken from the main controller's least used), 0 none */
-static int binding_free_button(int p)
-{
-    static const int order[] = {15, 16, 4, 10, 3, 9, 11, 13, 14, 12}; /* L3, R3, L2, R2, L1, R1, Triangle, Square, Circle, Cross */
-    for (unsigned n = 0; n < sizeof order / sizeof order[0]; n++) {
-        int b = order[n], used = input_extra_of(p, b) != 0;
-        for (int a = 0; a < BIND_ACTIONS && !used; a++) used = bind_button(p, a) == b || bind_alt_button(p, a) == b;
-        for (int i = 0; i < BIND_ENERGY && !used; i++) used = bind_energy_button(p, i) == b;
-        for (int w = 0; w < BIND_PADS && !used; w++) used = bind_pad_button(p, w, 0) == b || bind_pad_button(p, w, 1) == b;
-        for (int i = 0; p == 0 && i < BIND_EXTRAS && !used; i++) used = bind_extra_button(i) == b;
-        if (!used) return b;
-    }
-    return 0;
-}
 static void binding_set_button(Row *r, int col, int button) /* (button: 1.., as the capture's) */
 {
-    if (!r->extra && !r->energy && !r->padrow && col <= 1) { /* (the action's old button: no extra controller's presses it now) */
-        int old = col == 1 ? bind_alt_button(r->arg / 16, r->arg % 16) : bind_button(r->arg / 16, r->arg % 16);
-        if (old != button) input_extra_unbind(r->arg / 16, old);
-    }
     if (col == 1 && r->padrow) {
         bind_set_pad_button(r->arg / 16, r->arg % 16, 1, button);
         changed |= SAVE_CONTROLS;
@@ -8689,6 +8670,18 @@ static void draw_button(const View *v, int button, int cx, int cy, int size, Tex
 {
     int cap_top, cap_h;
     text_caps(size, &cap_top, &cap_h);
+    if (button > BIND_BUTTONS_ALL && button <= BIND_IDS) { /* another controller's (Controllers per player): "2:" before it */
+        char pre[8];
+        int base = bind_id_base(button);
+        snprintf(pre, sizeof pre, "%d:", bind_id_pad(button) + 1);
+        int pw = text_width(pre, size), gap = cap_h / 2;
+        int gw = base >= 11 && base <= 14 ? cap_h * 15 / 10
+               : text_width((kind == 2 ? bind_button_names_xbox : bind_button_names)[base], size);
+        int left = cx - (pw + gap + gw) / 2;
+        text_draw(v->c, pre, left, text_top_for_center(cy, size), size, color);
+        draw_button(v, base, left + pw + gap + gw / 2, cy, size, color, kind);
+        return;
+    }
     if (button >= 11 && button <= 14) {
         if (kind == 2) draw_xbox_face(v, button, cx, cy, cap_h * 15 / 10, size);
         else draw_ps_symbol(v, button, cx, cy, cap_h * 13 / 10);
@@ -11721,7 +11714,9 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                     cy = Y(&v, y + pitch / 2);
                 int ty = text_top_for_center(cy, size);
                 /* a plain value, and the label fitted beside it (long controller names) */
-                const char *plain = !r->keys && !r->music && r->kind == ROW_CHOICE && r->values ? r->values[r->get(r->arg)] : NULL;
+                int pv = r->kind == ROW_CHOICE && r->get ? r->get(r->arg) : -1; /* (a binding to another controller's
+                                                                     * button: past the names, Controllers per player) */
+                const char *plain = !r->keys && !r->music && r->kind == ROW_CHOICE && r->values && pv >= 0 && (!r->press || pv < r->count) ? r->values[pv] : NULL;
                 char label[160], value[160] = "";
                 int slide = slide_dx(&v, i); /* the game's menus: items sliding in from the sides */
                 int gap = S(&v, 16), right = X(&v, list_right(page)), left = X(&v, LIST_X) + slide;
@@ -11795,13 +11790,9 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                             if (col == 2) draw_bar(&v, right - text_width(key, size) - pad, right + pad, cy, size);
                             else draw_bar(&v, cx - bw / 2 - pad, cx + bw / 2 + pad, cy, size);
                         }
-                        /* (Start's own button: never cleared, in a color of its own: the user's). An extra controller's
-                         * button pressing it (Controllers per player): its name, "2: CROSS" */
-                        int ex = action ? input_extra_of(p_of, button) : 0, ex_alt = action ? input_extra_of(p_of, alt) : 0;
-                        if (ex) { const char *t = input_extra_name(ex); text_draw(c, t, X(&v, PAD_COLUMN) - text_width(t, size) / 2, ty, size, vc); }
-                        else draw_button(&v, button, X(&v, PAD_COLUMN), cy, size, r->padrow == BIND_START + 1 ? PALE : vc, glyph_kind);
-                        if (ex_alt) { const char *t = input_extra_name(ex_alt); text_draw(c, t, X(&v, ALT_COLUMN) - text_width(t, size) / 2, ty, size, vc); }
-                        else if (action || r->padrow) draw_button(&v, alt, X(&v, ALT_COLUMN), cy, size, vc, glyph_kind);
+                        /* (Start's own button: never cleared, in a color of its own: the user's) */
+                        draw_button(&v, button, X(&v, PAD_COLUMN), cy, size, r->padrow == BIND_START + 1 ? PALE : vc, glyph_kind);
+                        if (action || r->padrow) draw_button(&v, alt, X(&v, ALT_COLUMN), cy, size, vc, glyph_kind);
                         if (has_keys) text_draw(c, key, right - text_width(key, size), ty, size, vc);
                     }
                 } else if (r->music) {
@@ -12567,17 +12558,12 @@ static int run(PageId start)
             else key = 0;                /* (a controller's: only a button) */
             { /* Controllers per player: a press on one of the player's other controllers (the user's 2026-12-27: one list).
                * The action gets a button the player has free, and that controller's button presses it */
-                int cp = cr->arg / 16, press = input_extra_new_press(cp);
-                if (press && capturing >= 0 && ccol <= 1 && !cr->extra && !cr->energy && !cr->padrow) {
-                    int cur = ccol == 1 ? bind_alt_button(cp, cr->arg % 16) : bind_button(cp, cr->arg % 16);
-                    int b = binding_free_button(cp);
-                    if (!b) b = cur >= 1 && cur <= 16 && cur != 2 ? cur : 0; /* (none free: the one it has) */
-                    if (b) {
-                        binding_set_button(cr, ccol, b);
-                        input_extra_bind(cp, press, b);
-                        changed |= SAVE_CONTROLS;
-                        fprintf(stderr, "controls: player %d's %s on %s (as %s)\n", cp + 1, cr->label, input_extra_name(press), bind_button_names[b]);
-                    } else denied_sound();
+                int cp = cr->arg / 16, press = cr->extra ? 0 : input_extra_new_press(cp);
+                if (press && capturing >= 0 && ccol <= 1) {
+                    binding_set_button(cr, ccol, press);
+                    changed |= SAVE_CONTROLS;
+                    fprintf(stderr, "controls: player %d's %s on controller %d's %s\n", cp + 1, cr->label, bind_id_pad(press) + 1,
+                            bind_button_names[bind_id_base(press)]);
                     new_pads = 0;
                     capturing = -1;
                 }

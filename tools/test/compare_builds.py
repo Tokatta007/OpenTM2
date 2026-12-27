@@ -340,7 +340,11 @@ def dev_ini(video=(), music=()):
 def profiles(extra):
     for name in ('CBTest', 'Caesar'):
         text = (FIX / (name + '.ini')).read_text(encoding='utf-8')
-        for section, lines in extra.get(name, {}).items():
+        mine = dict(extra.get(name, {}))
+        cbp = [l.strip() for l in os.environ.get('CB_PROFILE_CONTROLS', '').split(';') if l.strip()]
+        if name == 'CBTest' and cbp:  # (CB_PROFILE_CONTROLS="machine_gun = c2_cross": CBTest's own [controls] lines)
+            mine['controls'] = list(mine.get('controls', [])) + cbp
+        for section, lines in mine.items():
             keys = {l.split('=')[0].strip() for l in lines}
             if section == 'hud':
                 text = text.rstrip('\n') + '\n\n[hud]\n' + '\n'.join(lines) + '\n'

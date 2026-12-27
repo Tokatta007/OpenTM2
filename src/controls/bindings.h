@@ -17,6 +17,11 @@ void bind_set_light_bar(int player, int v);
                              * machine turns them into the actions' Standard buttons (vplus/humans.c) */
 #define BIND_TOUCHPAD 25    /* the touchpad (PS4/PS5; Share on other pads) */
 #define BIND_GUIDE 26       /* the PS button (Xbox: Guide) (Joodeh's, 2026-12-08) */
+/* Controllers per player (the user's 2026-12-27): controllers 2-4 of a player have buttons of their own, ids 27-104:
+ * BIND_BUTTONS_ALL * (controller - 1) + the button (1-26 as above); "c2_cross" in the files, "2: CROSS" on Controls */
+#define BIND_IDS (BIND_BUTTONS_ALL * 4)
+static inline int bind_id_pad(int b) { return b > 0 ? (b - 1) / BIND_BUTTONS_ALL : 0; }  /* 0 the main controller, 1-3 */
+static inline int bind_id_base(int b) { return b > 0 ? (b - 1) % BIND_BUTTONS_ALL + 1 : 0; }
 
 /* The rebindable actions, in the order the Controls page lists them. */
 extern const char *const bind_action_names[BIND_ACTIONS];
