@@ -6582,6 +6582,7 @@ static int net_action(int act, int arg)
                     }
                     if (getenv("TM2PC_NET_COOP_RANKED")) net_server.coop_ranked = 1; /* (tests: the host's Ranked on) */
                 }
+                if (getenv("TM2PC_NET_RULES")) net_server.rules = SDL_clamp(atoi(getenv("TM2PC_NET_RULES")), 0, VP_RULES_COUNT - 1); /* (tests: the host's Rules) */
                 if (getenv("TM2PC_NET_PLAYLIST")) { /* tests: a playlist of N: the server's match on arenas 1..N */
                     net_pl.n = atoi(getenv("TM2PC_NET_PLAYLIST"));
                     if (net_pl.n > NET_PLAYLIST_MAX) net_pl.n = NET_PLAYLIST_MAX;

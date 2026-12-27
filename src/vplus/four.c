@@ -223,7 +223,7 @@ void vp_SessionLoad(CPU *c)
     uint32_t balance = port_sym("portBalance"); /* decomp requests 40-41: the balancing rules (latched by roundStart) */
     if (balance) {
         mem_w32(c, balance, vp_balance_word());
-        fprintf(stderr, "balance: %05X\n", vp_balance_word());
+        fprintf(stderr, "balance: %05X (rules %d%s)\n", vp_balance_word(), battle_match()->rules, vp_online_rules() ? ", online" : "");
     }
     uint32_t balance2 = port_sym("portBalance2"); /* decomp request 124: the second balancing word (shots through pickups) */
     if (balance2) mem_w32(c, balance2, vp_balance_word2());
