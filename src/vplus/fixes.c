@@ -4980,7 +4980,8 @@ static void message_line_draw(CPU *c, int p, int x, int y, uint32_t str)
 static void mfeed_view(CPU *c, int view, int x, int y, int game_id); /* (the feed: below, with port_message) */
 static int mfeed_dy[4], mfeed_rows[4]; /* the feed's lines past the first: the timer and team scores under the bar that much
                                         * lower (and with a line showing, not up in the bar's place) */
-#define FEED_ROWS(p) (settings_video.hud_msg_feed && !settings_video.hud_no_messages ? mfeed_rows[(p) & 3] : 0)
+#define FEED_ON (settings_video.hud_msg_feed && !settings_video.hud_no_messages)
+#define FEED_ROW_UP 3 /* (the feed: the timer's and team scores' row its top level with the radar's) */
 #define FEED_DY(p) (settings_video.hud_msg_feed && !settings_video.hud_no_messages ? mfeed_dy[(p) & 3] : 0)
 static void mfeed_line(CPU *c, int p, int x, int y, const char *text) /* a feed line: the bar's letters, no bar */
 {
@@ -5070,8 +5071,8 @@ static void vp_HudDrawSplitVertical_body(CPU *c)
         hudlay_force(G_TM);
         split_message_print(c, player, 77, 16);
         mode_status_print(c, player, 79, 28 + FEED_DY(player));
-        timer_print(c, player, 77, 28 + FEED_DY(player)); /* (the bar's centre: hud_layout.c's tm_c) */
-        team_score_print(c, player, 77, 28 + FEED_DY(player));
+        timer_print(c, player, 77, 28); /* (the bar's centre: hud_layout.c's tm_c) */
+        team_score_print(c, player, 77, 28);
         hudlay_force(G_BL);
         score_line_print(c, player, 11, 222, 1);
         hudlay_force(-1);
@@ -5141,8 +5142,8 @@ static void vp_HudDrawSplitHorizontal_body(CPU *c)
         hudlay_force(G_TM);
         split_message_print(c, who, 157, 16);
         mode_status_print(c, who, 159, 28 + FEED_DY(who));
-        timer_print(c, who, 157, 28 + FEED_DY(who));
-        team_score_print(c, who, 157, 28 + FEED_DY(who));
+        timer_print(c, who, 157, 28);
+        team_score_print(c, who, 157, 28);
         hudlay_force(G_BL);
         score_line_print(c, who, 11, h - 13, 2);
         hudlay_force(-1);
@@ -5207,8 +5208,8 @@ static void vp_HudDraw_body(CPU *c)
     hudlay_force(G_TM);
     if (settings_video.hud_msg_feed && !settings_video.hud_no_messages) mfeed_view(c, player, 147, 30, (int)cur);
     mode_status_print(c, player, 159, 48 + FEED_DY(player));
-    timer_print(c, player, 149, 44 + FEED_DY(player)); /* (the bar's centre in one view, x 149: hud_layout.c's tm_c) */
-    team_score_print(c, player, 149, 44 + FEED_DY(player));
+    timer_print(c, player, 149, 44); /* (the bar's centre in one view, x 149: hud_layout.c's tm_c) */
+    team_score_print(c, player, 149, 44);
     hudlay_force(G_BL);
     /* (the score line: the game's own lives print, its text swapped, vp_FontSpritePrintCentered) */
     hudlay_force(-1);
@@ -7460,7 +7461,8 @@ static void timer_print(CPU *c, int p, int x, int y)
     if (!up && sd < 0 && (!vp_dm() || m->time_limit <= 0 || dm_ended)) return;
     if (settings_video.hud_no_messages) return;
     int hudlay_bar_empty(void); /* hud_layout.c: no words in the bar (not drawn): the row up in its place */
-    if (hudlay_bar_empty() && !FEED_ROWS(p)) y -= BAR_ROW_UP;
+    if (hudlay_bar_empty() || FEED_ON) y -= BAR_ROW_UP + (FEED_ON ? FEED_ROW_UP : 0); /* (the feed: up in the bar's place,
+                                                     * level with the radar's top, the feed under it; the user's) */
     uint64_t total = 3600ull * (uint64_t)m->time_limit, gone = vp_gv() - dm_start;
     int secs = up ? vp_survival_seconds() : sd >= 0 ? sd : gone >= total ? 0 : (int)((total - gone + 59) / 60);
     char text[32], st[48];
@@ -7517,7 +7519,7 @@ static void team_score_print(CPU *c, int p, int x, int y)
     if (!teams_on() || teams < 2 || settings_video.hud_no_team_score || settings_video.hud_no_messages || ui_survival()) return;
     if (teams > BATTLE_TEAM_COLORS) teams = BATTLE_TEAM_COLORS;
     int hudlay_bar_empty(void);
-    if (hudlay_bar_empty() && !FEED_ROWS(p)) y -= BAR_ROW_UP; /* (as the timer's) */
+    if (hudlay_bar_empty() || FEED_ON) y -= BAR_ROW_UP + (FEED_ON ? FEED_ROW_UP : 0); /* (as the timer's) */
     const int timer = timer_shown(), font = 2;
     const uint32_t ot = DM_TEXT + 0x660, text = 0x80DF6B80u;
     hudlay_force(G_TM);
@@ -9629,12 +9631,12 @@ static uint64_t dmg_until[CARS_HUMANS_MAX];
 void vp_damage_message(int attacker_slot, int attack, int amount, int car) /* (car: a special's car, by the game's
                                                                          * order; -1 none or a mod car's own special) */
 {
-    static const char *const names[15] = {"HIT", "MACHINE GUN", "FIRE MISSILE", "HOMING MISSILE", "POWER MISSILE", "NAPALM",
-                                          "FREEZE", "REMOTE BOMB", "MINE", "RICOCHET", "LIGHTNING", "RAM", "SPECIAL WEAPON",
-                                          "HIT", "BURNING"};
+    static const char *const names[15] = {"HIT", "MACHINE GUN", "FIRE", "HOMING", "POWER", "NAPALM", "FREEZE", "REMOTE",
+                                          "MINE", "RICOCHET", "LIGHTNING", "RAM", "SPECIAL", "HIT", "BURNING"}; /* (short: the
+                                          * user's, no "missile", "bomb" or "weapon") */
     /* the specials by name where they have one (the user's 2026-12-27): Hammerhead, Outlaw 2, Warthog, Mr. Grimm,
      * Grasshopper, Thumper, Spectre, Roadkill, Twister, Axel, Mr. Slam, Shadow, Sweet Tooth, Minion, Dark Tooth */
-    static const char *const specials[15] = {"CRUSH", "TASER", "PATRIOT MISSILES", NULL, "LEAP", "FLAMETHROWER", "GHOST MISSILE",
+    static const char *const specials[15] = {"CRUSH", "TASER", "PATRIOTS", NULL, "LEAP N SLAM", "FLAMETHROWER", "GHOST",
                                              "BOOMERANG", "TORNADO", "SHOCKWAVE", "CLAW", "SHADOW STRIKE", NULL, NULL, NULL};
     extern int rbs_resimulating;
     if (killcam_replaying || rbs_resimulating || amount <= 0 || attack < 0 || attack >= 15) return;
@@ -9650,8 +9652,9 @@ void vp_damage_message(int attacker_slot, int attack, int amount, int car) /* (c
 }
 static int flash_skip = -1; /* the player the flash is not for (the new Juggernaut: their own message instead) */
 static const char *port_message(int view);
-/* The feed (Message text: Feed; Boxes's TM2012 idea, the user's 2026-12-27): no bar, each message its own line under the
- * last, the newest on top, each gone after 3.5 seconds; the enemies' count not always there: "3 ENEMIES LEFT" as a car
+/* The feed (Info Bar: Info Feed; Boxes's TM2012 idea, the user's 2026-12-27): no bar, each message its own line, the
+ * newest at the bottom pushing the older up (four lines, split screen three), each gone after 3.5 seconds; the timer
+ * and team scores in the bar's place, the lines under them; the enemies' count not always there: "3 ENEMIES LEFT" as a car
  * is destroyed. Its lines are taken from what the bar would show (the port's messages, the game's), each new one
  * added; a damage message adding up stays one line. This machine's drawing only */
 enum { MFEED_N = 4, MFEED_LIFE = 210 };
@@ -9702,12 +9705,12 @@ static void mfeed_view(CPU *c, int view, int x, int y, int game_id)
         mfeed_push(view, t, 0);
     }
     mfeed_left[view] = left;
-    int rows = 0, most = one_view() ? MFEED_N : 3; /* (split screen: three at most) */
-    for (int i = 0; i < MFEED_N && rows < most; i++) {
-        if (!mfeed[view][i].t[0] || M.vblanks - mfeed[view][i].at >= MFEED_LIFE || M.vblanks < mfeed[view][i].at) continue;
-        mfeed_line(c, view, x, y + 10 * rows++, mfeed[view][i].t);
-    }
-    mfeed_dy[view] = rows > 1 ? 10 * (rows - 1) : 0;
+    int shown[MFEED_N], rows = 0, most = one_view() ? MFEED_N : 3; /* (split screen: three at most) */
+    for (int i = 0; i < MFEED_N && rows < most; i++) /* (the newest ones) */
+        if (mfeed[view][i].t[0] && M.vblanks - mfeed[view][i].at < MFEED_LIFE && M.vblanks >= mfeed[view][i].at) shown[rows++] = i;
+    int top = y + (vp_hud_row_under_bar() ? BAR_ROW_UP - FEED_ROW_UP : 0); /* (under the timer's or team scores' row) */
+    for (int r = 0; r < rows; r++) mfeed_line(c, view, x, top + 10 * r, mfeed[view][shown[rows - 1 - r]].t); /* (the oldest first) */
+    mfeed_dy[view] = top - y + (rows > 1 ? 10 * (rows - 1) : 0);
     mfeed_rows[view] = rows;
 }
 static const char *port_message(int view) /* (view: this machine's player; the messages are its human's) */

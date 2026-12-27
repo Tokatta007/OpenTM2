@@ -1146,7 +1146,7 @@ static void set_hud_slot(int a, int v)
     rebuild_page = 1;
 }
 static const char *const hud_turbo_values[] = {"NUMBER", "BAR"};
-static const char *const hud_msg_values[] = {"CENTERED", "CLASSIC", "FEED"};
+static const char *const hud_msg_values[] = {"CENTERED", "CLASSIC", "INFO FEED"};
 static int get_hud(int a)
 {
     switch (a) {
@@ -7969,8 +7969,8 @@ static void build(PageId page)
         add_choice("Target", "The name and health of the car you are aimed at.", get_hud, set_hud, 2, onoff_values, 2)->small = 1;
         add_choice("Messages", "The messages at the top: enemies left, pickups and more.", get_hud, set_hud, 3, onoff_values, 2)
             ->small = 1;
-        add_choice("Message text", "Centered in its bar, Classic: a little high, as the PlayStation. Feed: no bar, each "
-                   "message its own line, fading.", get_hud, set_hud, 12, hud_msg_values, 3)->small = 1;
+        add_choice("Info bar", "Centered in its bar, Classic: a little high, as the PlayStation. Info Feed: no bar, a "
+                   "line each, the newest at the bottom.", get_hud, set_hud, 12, hud_msg_values, 3)->small = 1;
         add_choice("Damage numbers", "Each of your hits' damage over the car you hit, in the weapon's color.", get_hud, set_hud, 22,
                    onoff_values, 2)->small = 1;
         add_choice("Damage messages", "Your hits in the messages: FIRE MISSILE 10. Machine gun and fire hits add up.", get_hud,
