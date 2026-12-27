@@ -77,8 +77,9 @@ static int pad_taken(SDL_Gamepad *g, int except) /* another player has it */
 }
 /* Controllers per player (Boxes's arcade cabinet, the user's 2026-12-27): 2 to 4 controllers drive one player. A player's
  * main controller is pads[p] (its stick drives, its buttons bind as always); the others, extras[p], add their buttons,
- * each turned into one of the main's by extra_map (the Controllers page: "Second controller" ...), so every binding,
- * energy attack and menu works as it is. In order by default (2: controllers 1 + 2 player one, 3 + 4 player two); the
+ * each turned into one of the main's by extra_map, so every binding, energy attack and menu works as it is. The
+ * Controls page fills it: a press on an extra controller for an action (input_extra_bind) gives the action a button the
+ * player has free and that extra button presses it; the row shows "2: CROSS" (the user's 2026-12-27: one list). In order by default (2: controllers 1 + 2 player one, 3 + 4 player two); the
  * Connected list gives a controller (by its device path) to a player */
 #define EXTRAS 3
 #define EXTRA_BUTTONS 16
@@ -86,7 +87,7 @@ static int per_player = 1;
 static SDL_Gamepad *extras[PLAYERS][EXTRAS];
 static struct { char path[256]; int player; } owners[MAX_PADS];
 static int owner_n;
-static uint8_t extra_map[EXTRAS][EXTRA_BUTTONS]; /* each extra's buttons: 0 the same, 1..16 another (extra_bit's order), 17 none */
+static uint8_t extra_map[PLAYERS][EXTRAS][EXTRA_BUTTONS]; /* each extra's buttons: 0 the same, 1..16 another (extra_bit's order), 17 none */
 static const uint16_t extra_bit[EXTRA_BUTTONS] = {PSX_CROSS, PSX_CIRCLE, PSX_SQUARE, PSX_TRIANGLE, PSX_L1, PSX_R1, PSX_L2, PSX_R2,
                                                   PSX_L3, PSX_R3, PSX_SELECT, PSX_START, PSX_UP, PSX_DOWN, PSX_LEFT, PSX_RIGHT};
 static int owner_of(SDL_Gamepad *g) /* the player the Connected list gave it, -1 none */
@@ -139,7 +140,7 @@ static uint16_t extra_bits(int p) /* a player's extra controllers' buttons, as t
         uint16_t raw = extras[p][k] ? gamepad_bits_ex(extras[p][k], 1) : 0;
         for (int i = 0; raw && i < EXTRA_BUTTONS; i++) {
             if (!(raw & extra_bit[i])) continue;
-            int t = extra_map[k][i];
+            int t = extra_map[p][k][i];
             out |= t == 0 ? extra_bit[i] : t <= EXTRA_BUTTONS ? extra_bit[t - 1] : 0;
         }
     }
@@ -629,23 +630,21 @@ uint16_t input_key_pad_bits(int p) /* a player's PS1 buttons held on the keyboar
     if (p == 0) bits |= menu_key_bits(keys);
     return bits;
 }
-void input_poll(void)
+static uint16_t player_pad_bits(int p);
+static void test_hold(void) /* tests: the virtual gamepads' buttons (input_poll, and the menus' capture) */
 {
-    static int frames;
-    if (sticks_waiting() || ++frames % 60 == 0)
-        open_gamepads(); /* pick up controllers plugged in while running */
-    SDL_UpdateGamepads();
     static const char *vhold = (const char *)1; /* tests: TM2PC_TEST_GAMEPAD_HOLD=k:b, virtual pad k's SDL button b held from 3 s on;
                                                  * each player's buttons logged as they change */
     if (vhold == (const char *)1) vhold = getenv("TM2PC_TEST_GAMEPAD_HOLD");
-    if (vhold && SDL_GetTicks() > 3000) {
+    if (vhold && SDL_GetTicks() > (strchr(vhold, '@') ? (Uint64)atoi(strchr(vhold, '@') + 1) : 3000u)) { /* (k:b@ms: from then) */
         int k = atoi(vhold), b = strchr(vhold, ':') ? atoi(strchr(vhold, ':') + 1) : 0;
         char want[16];
         snprintf(want, sizeof want, "Test Pad %d", k);
         for (int i = 0; i < all_count; i++)
             if (!strcmp(SDL_GetGamepadName(all[i]), want)) {
                 static int told;
-                bool ok = SDL_SetJoystickVirtualButton(SDL_GetGamepadJoystick(all[i]), b, true);
+                bool ok = SDL_SetJoystickVirtualButton(SDL_GetGamepadJoystick(all[i]), b,
+                                                       !strchr(vhold, '~') || SDL_GetTicks() / 500 % 2); /* (k:b~: pressed every second) */
                 if (++told == 30) fprintf(stderr, "test pads: %s button %d held (%s), reads %d, pads off %d\n", want, b, ok ? "ok" : SDL_GetError(),
                                      SDL_GetGamepadButton(all[i], (SDL_GamepadButton)b), input_pads_off);
             }
@@ -656,6 +655,14 @@ void input_poll(void)
             was[p] = now;
         }
     }
+}
+void input_poll(void)
+{
+    static int frames;
+    if (sticks_waiting() || ++frames % 60 == 0)
+        open_gamepads(); /* pick up controllers plugged in while running */
+    SDL_UpdateGamepads();
+    test_hold();
     const bool *keys = input_keys(0);
     /* next / previous song (custom music set to random or order): their keys,
      * and their buttons on player 1's controller (Page Down / Up, R3 / L3) */
@@ -1153,12 +1160,70 @@ void input_set_controller_owner(int i, int player) /* controller i to player (0-
     }
     assign();
 }
-int input_extra_map(int k, int i) { return k >= 0 && k < EXTRAS && i >= 0 && i < EXTRA_BUTTONS ? extra_map[k][i] : 0; }
-void input_set_extra_map(int k, int i, int v)
+static void set_extra_map(int p, int k, int i, int v)
 {
-    if (k >= 0 && k < EXTRAS && i >= 0 && i < EXTRA_BUTTONS) extra_map[k][i] = (uint8_t)(v < 0 || v > EXTRA_BUTTONS + 1 ? 0 : v);
+    if (p >= 0 && p < PLAYERS && k >= 0 && k < EXTRAS && i >= 0 && i < EXTRA_BUTTONS)
+        extra_map[p][k][i] = (uint8_t)(v < 0 || v > EXTRA_BUTTONS + 1 ? 0 : v);
 }
-/* [controls] lines (controls/bindings.c): controllers_per_player, controller_owner = player|path, controllerN_buttons */
+static int extra_index(int bind_button) /* a binding's button (1-16) in extra_bit's order, -1 none */
+{
+    for (int i = 0; bind_button >= 1 && bind_button <= 16 && i < EXTRA_BUTTONS; i++)
+        if (extra_bit[i] == button_bits[bind_button]) return i;
+    return -1;
+}
+int input_extra_count(int player) /* the player's extra controllers connected */
+{
+    int n = 0;
+    for (int k = 0; player >= 0 && player < PLAYERS && k < EXTRAS; k++) n += extras[player][k] != 0;
+    return n;
+}
+int input_extra_new_press(int player) /* (the Controls page's capture) a button just pressed on one of the player's extra
+                                       * controllers: (k << 8) | (its index + 1), else 0 */
+{
+    static uint16_t before[PLAYERS][EXTRAS];
+    int got = 0;
+    test_hold();
+    SDL_UpdateGamepads();
+    for (int k = 0; player >= 0 && player < PLAYERS && k < EXTRAS; k++) {
+        uint16_t now = extras[player][k] ? gamepad_bits_ex(extras[player][k], 0) : 0, fresh = (uint16_t)(now & ~before[player][k]);
+        before[player][k] = now;
+        for (int i = 0; fresh && !got && i < EXTRA_BUTTONS; i++)
+            if (fresh & extra_bit[i]) got = k << 8 | (i + 1);
+    }
+    return got;
+}
+void input_extra_unbind(int player, int bind_button) /* no extra button presses it any more */
+{
+    int t = extra_index(bind_button);
+    for (int k = 0; t >= 0 && player >= 0 && player < PLAYERS && k < EXTRAS; k++)
+        for (int i = 0; i < EXTRA_BUTTONS; i++)
+            if (extra_map[player][k][i] == t + 1) extra_map[player][k][i] = 0;
+}
+void input_extra_bind(int player, int press, int bind_button) /* the extra button (input_extra_new_press's) presses it */
+{
+    int k = press >> 8, i = (press & 0xFF) - 1, t = extra_index(bind_button);
+    if (t < 0 || k < 0 || k >= EXTRAS || i < 0 || i >= EXTRA_BUTTONS) return;
+    input_extra_unbind(player, bind_button);
+    set_extra_map(player, k, i, t + 1);
+}
+int input_extra_of(int player, int bind_button) /* the extra button that presses it: (k << 8) | (index + 1), else 0 */
+{
+    int t = extra_index(bind_button);
+    for (int k = 0; t >= 0 && player >= 0 && player < PLAYERS && k < EXTRAS; k++)
+        for (int i = 0; i < EXTRA_BUTTONS; i++)
+            if (extra_map[player][k][i] == t + 1) return k << 8 | (i + 1);
+    return 0;
+}
+const char *input_extra_name(int press) /* "2: CROSS" (the Controls page) */
+{
+    static char out[24];
+    int k = press >> 8, i = (press & 0xFF) - 1, b = 1;
+    if (i < 0 || i >= EXTRA_BUTTONS) return "-";
+    while (b <= 16 && button_bits[b] != extra_bit[i]) b++;
+    snprintf(out, sizeof out, "%d: %s", k + 2, b <= 16 ? bind_button_names[b] : "?");
+    return out;
+}
+/* [controls] lines (controls/bindings.c): controllers_per_player, controller_owner = player|path, playerP_controllerN_buttons */
 int input_ini_key(const char *key, const char *val)
 {
     if (!strcmp(key, "controllers_per_player")) { per_player = atoi(val) < 1 ? 1 : atoi(val) > 4 ? 4 : atoi(val); return 1; }
@@ -1170,10 +1235,11 @@ int input_ini_key(const char *key, const char *val)
         }
         return 1;
     }
-    if (!strncmp(key, "controller", 10) && key[10] >= '2' && key[10] <= '4' && !strcmp(key + 11, "_buttons")) {
+    if (!strncmp(key, "player", 6) && key[6] >= '1' && key[6] <= '4' && !strncmp(key + 7, "_controller", 11) && key[18] >= '2' &&
+        key[18] <= '4' && !strcmp(key + 19, "_buttons")) {
         const char *q = val;
         for (int i = 0; i < EXTRA_BUTTONS && *q; i++) {
-            input_set_extra_map(key[10] - '2', i, atoi(q));
+            set_extra_map(key[6] - '1', key[18] - '2', i, atoi(q));
             while (*q && *q != ',') q++;
             if (*q == ',') q++;
         }
@@ -1184,17 +1250,18 @@ int input_ini_key(const char *key, const char *val)
 void input_ini_write(FILE *f)
 {
     fprintf(f, "; controllers per player (1-4: an arcade cabinet's sticks as one player); controller_owner = player|device path\n"
-               "; (the Connected list's); controllerN_buttons: what each of the Nth controller's buttons is (0 the same,\n"
-               "; 1-16 cross circle square triangle l1 r1 l2 r2 l3 r3 select start up down left right, 17 none)\n");
+               "; (the Connected list's); playerP_controllerN_buttons (set by Controls): what each of the Nth controller's buttons\n"
+               "; presses (0 the same, 1-16 cross circle square triangle l1 r1 l2 r2 l3 r3 select start up down left right, 17 none)\n");
     fprintf(f, "controllers_per_player = %d\n", per_player);
     for (int i = 0; i < owner_n; i++) fprintf(f, "controller_owner = %d|%s\n", owners[i].player + 1, owners[i].path);
-    for (int k = 0; k < EXTRAS; k++) {
-        int any = 0;
-        for (int i = 0; i < EXTRA_BUTTONS; i++) any |= extra_map[k][i] != 0;
-        if (!any) continue;
-        fprintf(f, "controller%d_buttons = ", k + 2);
-        for (int i = 0; i < EXTRA_BUTTONS; i++) fprintf(f, "%d%s", extra_map[k][i], i + 1 < EXTRA_BUTTONS ? "," : "\n");
-    }
+    for (int p = 0; p < PLAYERS; p++)
+        for (int k = 0; k < EXTRAS; k++) {
+            int any = 0;
+            for (int i = 0; i < EXTRA_BUTTONS; i++) any |= extra_map[p][k][i] != 0;
+            if (!any) continue;
+            fprintf(f, "player%d_controller%d_buttons = ", p + 1, k + 2);
+            for (int i = 0; i < EXTRA_BUTTONS; i++) fprintf(f, "%d%s", extra_map[p][k][i], i + 1 < EXTRA_BUTTONS ? "," : "\n");
+        }
 }
 
 int input_player_controller(int player)
