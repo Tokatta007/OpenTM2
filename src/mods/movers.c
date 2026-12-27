@@ -82,7 +82,7 @@ static int32_t seg_len(const MaMover *p, int s)
 {
     int64_t d = 0;
     for (int i = 0; i < 3; i++) {
-        int64_t v = p->pt[s + 1][i] - p->pt[s][i];
+        int64_t v = p->pt[(s + 1) % p->n][i] - p->pt[s][i];
         d += v * v;
     }
     int64_t l = isqrt(d);

@@ -62,9 +62,11 @@ card deal plays (`8012A910`, as before a tournament level; up to 9 cards for now
 | Teams | off / 2 / 3 / 4 (Red, Blue, Green, Gold); friendly fire on/off; homing never locks on teammates | game type (colors: match) |
 | Weapons | each pickup weapon: on/off, ammo per pickup (1-9), auto-refill time; infinite weapons; roulette (every N seconds, N of the weapon each switch, from the weapons on) | game type |
 | Energy attacks | each on/off: freeze, mines, napalm, shield, invisibility, Minion's volley (always off online). The jump is always on. | game type |
+| Shield time | 3 seconds (as on the PS1) or 9 (as on the PC); 9 is Unranked | game type |
 | Pickups | health on/off, turbo on/off, pickup respawn time (standard / faster / slower / never) | game type |
 | Arena hazards | the automatic ones: Antarctica's ice, Amazonia's lava, Hong Kong's vehicles | game type |
 | Arena destructibles | the ones players set off: LA quake, Eiffel Tower, Moscow dish, New York and Holland targets | game type |
+| Physics | PS1 or PC: the PC's faster smoothing after bumps, rolls, and jumps, and its sooner ground fires; PC is Unranked | match |
 
 Made 2026-10-14 (decomp request 38, `TM2_PORT_HAZARDS`, decomp `ARENA_SWITCHES.md`): the game type's **Hazards** and
 **Destructibles** rows (Arena page) write `portArenaOptions` at the load (bit 0 hazards off, bit 1 destructibles off;

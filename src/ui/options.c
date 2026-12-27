@@ -1802,7 +1802,9 @@ static int number_base(void) { return play_players > 1; } /* 2+ players: NONE fi
  * also FULL (each arena full). */
 static const char *number_shown[BATTLE_OPPONENT_SLOTS + 3];
 
-enum { BF_ARENA, BF_DIFFICULTY, BF_OPPONENTS, BF_LIVES, BF_TEAMS, BF_KILLS, BF_TIME, BF_POINTS, BF_HILL_POINTS };
+enum { BF_ARENA, BF_DIFFICULTY, BF_OPPONENTS, BF_LIVES, BF_TEAMS, BF_KILLS, BF_TIME, BF_POINTS, BF_HILL_POINTS, BF_PHYSICS };
+static const char *const physics_values[2] = {"PS1", "PC"};
+static int unranked_physics(int a, int v) { (void)a; return v > 0; } /* (UNRANKED: the PC version's physics) */
 enum { KILLS_STEPS = 8, TIME_STEPS = 7 };
 static const int kills_steps[KILLS_STEPS] = {0, 5, 10, 15, 20, 25, 30, 50}, time_steps[TIME_STEPS] = {0, 3, 5, 10, 15, 20, 30};
 static const char *const kills_values[KILLS_STEPS] = {"OFF", "5", "10", "15", "20", "25", "30", "50"};
@@ -1843,6 +1845,7 @@ static int get_battle(int a)
     if (a == BF_POINTS) return step_of(points_steps, POINTS_STEPS, m->points);
     if (a == BF_HILL_POINTS) return step_of(hill_points_steps, HILL_POINTS_STEPS, m->hill_points);
     if (a == BF_TIME) return step_of(time_steps, TIME_STEPS, m->time_limit);
+    if (a == BF_PHYSICS) return m->physics != 0;
     return a == BF_ARENA ? arena_list_index(m->arena) : a == BF_DIFFICULTY ? m->difficulty : a == BF_LIVES ? m->lives - 1
            : battle_opponents_shown() - 1 + number_base() < 0 ? 0 : battle_opponents_shown() - 1 + number_base();
 }
@@ -1853,6 +1856,7 @@ static void set_battle(int a, int v)
     else if (a == BF_POINTS) m->points = points_steps[v % POINTS_STEPS];
     else if (a == BF_HILL_POINTS) m->hill_points = hill_points_steps[v % HILL_POINTS_STEPS];
     else if (a == BF_TIME) m->time_limit = time_steps[v % TIME_STEPS];
+    else if (a == BF_PHYSICS) m->physics = v ? 1 : 0;
     else if (a == BF_TEAMS) { /* the cars split evenly, the players red and red the smaller (the user's 2026-10-29: 15 cars
                                * 7/8, 5/5/5, 3/4/4/4) */
         m->teams = v ? v + 1 : 0;
@@ -1972,7 +1976,7 @@ enum { GT_INFINITE, GT_HEALTH, GT_TURBO, GT_TURBO_RANDOM, GT_RESPAWN, GT_SPECIAL
        GT_GUN_ORDER, GT_GUN_INFINITE, GT_GUN_AMMO, GT_HUNTED_COUNT, GT_HUNTED_ATTACK, GT_KOTH_MOVE,
        GT_KOTH_HILLS, GT_KOTH_SPOTS, GT_HUNTED_TEAMS, GT_JUGG_INVISIBLE, GT_HAZARDS, GT_DESTRUCTIBLES, GT_SUDDEN,
        GT_SUDDEN_END, GT_MINES, GT_SUDDEN_START, GT_TEAM_LIVES, GT_SUPER, GT_SUPER_RARITY, GT_INFINITE_ENERGY, GT_INFINITE_TURBO,
-       GT_JUGG_WEAPON_EVERY, GT_KOTH_CONTESTED, GT_KOTH_PER_PLAYER };
+       GT_JUGG_WEAPON_EVERY, GT_KOTH_CONTESTED, GT_KOTH_PER_PLAYER, GT_ENERGY_SHIELD };
 /* how long a mine stays (decomp request 127; MINES_x: never back as a choice, the user's 2026-11-27) */
 static const char *const mines_values[MINES_COUNT] = {"AFTER DEATH", "AFTER LAID", "NEVER"};
 /* Last Car Standing's sudden death: its countdown once two cars are left (the user's 2026-11-25) */
@@ -1992,6 +1996,7 @@ static int get_gun_special(int t) { return (int)(edit_gt.gun_specials >> t) & 1;
 static void set_gun_special(int t, int v) { edit_gt.gun_specials = v ? edit_gt.gun_specials | (1u << t) : edit_gt.gun_specials & ~(1u << t); }
 enum { SHIELD_STEPS = 6, PCT_STEPS = 6 };
 static const int shield_steps[SHIELD_STEPS] = {0, 1, 2, 3, 4, 5}, pct_steps[PCT_STEPS] = {100, 125, 150, 200, 300, 400};
+static const char *const energy_shield_values[2] = {"3 SECONDS", "9 SECONDS"};
 static const char *const shield_values[SHIELD_STEPS] = {"NONE", "1 SECOND", "2 SECONDS", "3 SECONDS", "4 SECONDS", "5 SECONDS"};
 static const char *const pct_values[PCT_STEPS] = {"100%", "125%", "150%", "200%", "300%", "400%"};
 enum { RESPAWN_STEPS = 7 };
@@ -2088,7 +2093,7 @@ static int get_gt_flag(int a)
            : a == GT_KOTH_HILLS ? (edit_gt.koth_hills < 1 ? 0 : edit_gt.koth_hills - 1) : a == GT_KOTH_SPOTS ? edit_gt.koth_spots
            : a == GT_HUNTED_TEAMS ? edit_gt.hunted_teams : a == GT_JUGG_INVISIBLE ? edit_gt.jugg_invisible
            : a == GT_JUGG_WEAPON_EVERY ? jw_index(edit_gt.jugg_weapon_every) : a == GT_KOTH_CONTESTED ? edit_gt.koth_contested
-           : a == GT_KOTH_PER_PLAYER ? edit_gt.koth_per_player
+           : a == GT_KOTH_PER_PLAYER ? edit_gt.koth_per_player : a == GT_ENERGY_SHIELD ? edit_gt.energy_shield
            : a == GT_HAZARDS ? edit_gt.hazards != 0 : a == GT_DESTRUCTIBLES ? edit_gt.destructibles != 0 : edit_gt.pickup_respawn;
 }
 static void set_gt_flag(int a, int v)
@@ -2138,6 +2143,7 @@ static void set_gt_flag(int a, int v)
     else if (a == GT_JUGG_WEAPON_EVERY) { if (v < JW_STEPS - 1) edit_gt.jugg_weapon_every = jw_steps[v]; }
     else if (a == GT_KOTH_CONTESTED) edit_gt.koth_contested = v;
     else if (a == GT_KOTH_PER_PLAYER) edit_gt.koth_per_player = v;
+    else if (a == GT_ENERGY_SHIELD) edit_gt.energy_shield = v;
     else if (a == GT_HAZARDS) edit_gt.hazards = v ? (1u << HAZARD_COUNT) - 1 : 0; /* (all together for now; per arena later) */
     else if (a == GT_DESTRUCTIBLES) edit_gt.destructibles = v ? (1u << DEST_COUNT) - 1 : 0;
     else edit_gt.pickup_respawn = v;
@@ -2391,6 +2397,9 @@ static void build_battle(PageId page)
                  gt->hazards && gt->destructibles ? "ALL ON" : !gt->hazards && !gt->destructibles ? "ALL OFF" : "CUSTOM");
         add_page("Arena hazards", PAGE_BATTLE_HAZARDS, "The arenas' hazards and destructibles, and falling off the map.");
         rows[row_count - 1].text = battle_text[4];
+        add_choice("Physics", "How cars settle after bumps, rolls, and jumps: as on the PS1, or as on the PC (about twice as "
+                   "fast; ground fires catch sooner).", get_battle, set_battle, BF_PHYSICS, physics_values, 2)->unranked =
+            unranked_physics;
         if (gt->mode == MODE_LAST_CAR || gt->mode == MODE_DEATHMATCH || gt->mode == MODE_ODDBALL || gt->mode == MODE_KING_OF_THE_HILL) { /* a page: how many, and each car's team */
             snprintf(battle_text[2], sizeof battle_text[2], "%s", team_count_values[m->teams >= 2 && m->teams <= 4 ? m->teams - 1 : 0]);
             add_page("Teams", PAGE_MATCH_TEAMS, gt->mode == MODE_LAST_CAR ? "Off, or 2 to 4 teams: the last team with a car left "
@@ -2666,6 +2675,9 @@ static void build_battle(PageId page)
                        : e == ENERGY_VOLLEY ? "Up, Down, Up, Up: any car's volley (always off online)."
                        : e == ENERGY_INVISIBILITY ? "This energy attack on or off (always off online)." : "This energy attack on or off.",
                        get_gt_energy, set_gt_energy, e, onoff_values, 2);
+            if (e == ENERGY_SHIELD) /* (beside the shield, the user's 2026-12-26: the PC version's lasts 9 s) */
+                add_choice("Shield time", "How long the energy shield lasts: 3 seconds (as on the PS1) or 9 (as on the PC), for "
+                           "the same energy.", get_gt_flag, set_gt_flag, GT_ENERGY_SHIELD, energy_shield_values, 2);
             if (e == ENERGY_MINES) /* (beside the mines, the user's 2026-11-26) */
                 add_choice("Mine timer", "How long mines stay: 15 seconds after their owner is destroyed, 15 seconds "
                                          "after they're dropped, or until driven over.", get_gt_flag, set_gt_flag, GT_MINES, mines_values, MINES_COUNT);
@@ -4047,6 +4059,7 @@ static void ranked_rules_type(RankedRules *r, const GameType *t)
     r->specials = (uint8_t)t->specials, r->special_recharge = (uint8_t)t->special_recharge;
     r->special_pickups = (uint8_t)t->special_pickups, r->special_ammo = (uint8_t)t->special_ammo;
     r->mines = (uint8_t)t->mines;
+    r->pc_rules = (uint8_t)(t->energy_shield ? 2 : 0);
     r->jugg_health = (uint8_t)(t->jugg_health > 255 ? 255 : t->jugg_health), r->jugg_full_heal = (uint8_t)t->jugg_full_heal;
     r->jugg_weapon = (uint8_t)(t->jugg_weapon > 255 ? 255 : t->jugg_weapon), r->jugg_ram = (uint8_t)(t->jugg_ram > 255 ? 255 : t->jugg_ram);
     r->jugg_infinite = (uint8_t)t->jugg_infinite, r->jugg_force = (uint8_t)t->jugg_force, r->jugg_invisible = (uint8_t)t->jugg_invisible;
@@ -4126,6 +4139,7 @@ static int net_ranked_rules(RankedRules *r)
     r->falloff = (uint8_t)(m->rules_set ? m->falloff : t->falloff);
     r->drivers = (uint16_t)(m->rules_set ? m->drivers : t->drivers);
     r->teams = (uint8_t)(ns->teams >= 2);
+    if (m->physics && ns->game == NET_GAME_CHALLENGE) r->pc_rules |= 1; /* (the PC version's physics: Challenge Match's) */
     return 1;
 }
 static void net_scramble_teams(Lobby *l, int quiet); /* (below) */

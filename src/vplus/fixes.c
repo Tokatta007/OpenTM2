@@ -6297,6 +6297,19 @@ unsigned vp_arena_options(void) /* four.c, at the load: decomp request 38 (ARENA
     if (!t || ui_survival()) return 0;
     return (t->hazards ? 0u : 1u) | (t->destructibles ? 0u : 2u);
 }
+/* four.c, at the load: decomp requests 142 and 148's portBalancePC (BALANCE.md 33: bit 0 the PC version's smoothing, bit 1
+ * its ground fires, bit 4 its 9 s energy shield): a Challenge Match's (local or online), from its Physics (the match's) and Shield time (the game
+ * type's Energy page); a tournament or Survival: 0, the PlayStation's */
+unsigned vp_physics_word(void)
+{
+    const GameType *t = battle_rules();
+    int ui_any_tour_on(void);
+    static int test = -2; /* tests: TM2PC_TEST_PC_RULES=<word>, this word in every match */
+    if (test == -2) { const char *e = getenv("TM2PC_TEST_PC_RULES"); test = e ? (int)strtol(e, NULL, 0) : -1; }
+    if (test >= 0) return (unsigned)test;
+    if (!t || ui_survival() || ui_any_tour_on()) return 0;
+    return (battle_match()->physics ? 0x3u : 0u) | (t->energy_shield ? 0x10u : 0u);
+}
 unsigned vp_gun_specials(void) /* four.c, at the load: the special levels (bits type >> 4), 0 when not Gun Game */
 {
     const GameType *t = battle_rules();

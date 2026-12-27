@@ -120,6 +120,7 @@ int battle_type_playable(const GameType *t)
     a.jugg_weapon_every = b.jugg_weapon_every;
     a.koth_contested = b.koth_contested;
     a.koth_per_player = b.koth_per_player;
+    a.energy_shield = b.energy_shield;
     a.sudden_death = b.sudden_death;   /* made: sudden death (the user's 2026-11-25) */
     a.sudden_death_end = b.sudden_death_end;
     a.sudden_death_start = b.sudden_death_start;
@@ -502,6 +503,7 @@ static void type_key(GameType *t, const char *key, const char *val)
         {"jugg_weapon_every", offsetof(GameType, jugg_weapon_every), 0, 999},
         {"koth_contested", offsetof(GameType, koth_contested), 0, KOTH_CONTESTED_COUNT - 1},
         {"koth_per_player", offsetof(GameType, koth_per_player), 0, 1},
+        {"energy_shield", offsetof(GameType, energy_shield), 0, 1},
     };
     static const struct { const char *key; size_t at; unsigned all; } masks[] = {
         {"drivers", offsetof(GameType, drivers), ALL_DRIVERS},
@@ -587,6 +589,7 @@ void battle_key(const char *section, const char *key, const char *val)
         else if (!strcmp(key, "kills")) match.kills = clamp(atoi(val), 0, 99);
         else if (!strcmp(key, "points")) match.points = clamp(atoi(val), 0, 1000);
         else if (!strcmp(key, "hill_points")) match.hill_points = clamp(atoi(val), 0, 1000);
+        else if (!strcmp(key, "physics")) match.physics = clamp(atoi(val), 0, 1);
         else if (!strcmp(key, "time_limit")) match.time_limit = clamp(atoi(val), 0, 99);
         else if (!strcmp(key, "teams")) match.teams = atoi(val) >= 2 ? clamp(atoi(val), 2, BATTLE_TEAM_COLORS) : 0;
         else if (!strcmp(key, "opponent_teams")) ints(match.team, BATTLE_OPPONENT_SLOTS, val, 0, BATTLE_TEAM_COLORS - 1, 1);
@@ -642,6 +645,7 @@ void battle_write(FILE *f)
     write_ints(f, "opponent_cars", match.opponent, BATTLE_OPPONENT_SLOTS);
     fprintf(f, "difficulty = %d\nlives = %d\nkills = %d\npoints = %d\nhill_points = %d\ntime_limit = %d\n", match.difficulty,
             match.lives, match.kills, match.points, match.hill_points, match.time_limit);
+    fprintf(f, "; physics: 0 the PlayStation's, 1 the PC version's\nphysics = %d\n", match.physics);
     fprintf(f, "; teams: 0 off or 2..4; each opponent's and player's team: 0 red, 1 blue, 2 green, 3 gold\n"
                "teams = %d\n", match.teams);
     write_ints(f, "opponent_teams", match.team, BATTLE_OPPONENT_SLOTS);
@@ -718,6 +722,7 @@ static void type_write(FILE *f, const GameType *t)
         fprintf(f, "infinite_energy = %d\ninfinite_turbo = %d\n", t->infinite_energy, t->infinite_turbo);
         fprintf(f, "jugg_weapon_every = %d\nkoth_contested = %d\nkoth_per_player = %d\n", t->jugg_weapon_every,
                 t->koth_contested, t->koth_per_player);
+        fprintf(f, "energy_shield = %d\n", t->energy_shield);
     }
 }
 
@@ -742,6 +747,7 @@ static void playlist_match_key(MatchSetup *m, const char *key, const char *val)
     else if (!strcmp(key, "kills")) m->kills = clamp(atoi(val), 0, 99);
     else if (!strcmp(key, "points")) m->points = clamp(atoi(val), 0, 1000);
     else if (!strcmp(key, "hill_points")) m->hill_points = clamp(atoi(val), 0, 1000);
+    else if (!strcmp(key, "physics")) m->physics = clamp(atoi(val), 0, 1);
     else if (!strcmp(key, "time_limit")) m->time_limit = clamp(atoi(val), 0, 99);
     else if (!strcmp(key, "teams")) m->teams = atoi(val) >= 2 ? clamp(atoi(val), 2, BATTLE_TEAM_COLORS) : 0;
     else if (!strcmp(key, "opponent_teams")) ints(m->team, BATTLE_OPPONENT_SLOTS, val, 0, BATTLE_TEAM_COLORS - 1, 1);
@@ -788,6 +794,7 @@ static void playlist_write(FILE *f)
         write_ints(f, "opponent_cars", m->opponent, BATTLE_OPPONENT_SLOTS);
         fprintf(f, "difficulty = %d\nlives = %d\nkills = %d\npoints = %d\nhill_points = %d\ntime_limit = %d\nteams = %d\n",
                 m->difficulty, m->lives, m->kills, m->points, m->hill_points, m->time_limit, m->teams);
+        fprintf(f, "physics = %d\n", m->physics);
         write_ints(f, "opponent_teams", m->team, BATTLE_OPPONENT_SLOTS);
         write_ints(f, "player_teams", m->player_team, 16);
         fprintf(f, "friendly_fire = %s\nrules_set = %d\ndrivers = %04x\ndark_tooth = %d\nminion_random = %d\nai_targets = %d\n"
