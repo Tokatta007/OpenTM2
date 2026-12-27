@@ -9636,7 +9636,7 @@ void vp_damage_message(int attacker_slot, int attack, int amount, int car) /* (c
                                           * user's, no "missile", "bomb" or "weapon") */
     /* the specials by name where they have one (the user's 2026-12-27): Hammerhead, Outlaw 2, Warthog, Mr. Grimm,
      * Grasshopper, Thumper, Spectre, Roadkill, Twister, Axel, Mr. Slam, Shadow, Sweet Tooth, Minion, Dark Tooth */
-    static const char *const specials[15] = {"CRUSH", "TASER", "PATRIOT MISSILES", "SCREAMING SOUL", "LEAP N SLAM",
+    static const char *const specials[15] = {"CRUSH", "TASER", "PATRIOTS", "SCREAMING SOUL", "LEAP N SLAM",
                                              "FLAMETHROWER", "GHOST MISSILE", "BOOMERANG", "TORNADO", "SHOCKWAVE",
                                              "GRAB AND SLAM", "SOUL SHADOW", NULL, "MINIONS VOLLEY", "FLAMING HEAD"};
     extern int rbs_resimulating;
