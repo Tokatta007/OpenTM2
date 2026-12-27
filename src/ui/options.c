@@ -6504,6 +6504,7 @@ static int net_action(int act, int arg)
         for (char *tok = strtok(who, ","); tok && net_remote_n < NET_REMOTE_MAX; tok = strtok(NULL, ",")) {
             while (*tok == ' ') tok++;
             char *colon = strchr(tok, ':');
+            if (colon && colon[1] == 's') continue; /* (a spectator) */
             int team = colon ? atoi(colon + 1) % BATTLE_TEAM_COLORS : -1;
             if (colon) *colon = 0;
             unsigned h = 5381;
@@ -10528,6 +10529,19 @@ static void draw_server_browser(const View *v, int sel)
             snprintf(l[nl++], sizeof l[0], "ARENA: %s", server_arena(hl));
         snprintf(l[nl++], sizeof l[0], "PLAYERS: %d OF %d%s", hl->players, hl->max, hl->locked ? ", PASSWORD" : "");
         if (hl->spec_slots) snprintf(l[nl++], sizeof l[0], "SPECTATORS: %d OF %d", hl->specs, hl->spec_slots);
+        { /* their names ("name:s" in the players' list, the user's 2026-12-27) */
+            char all[256], line[64] = "";
+            snprintf(all, sizeof all, "%s", hl->who ? hl->who : "");
+            for (char *tok = strtok(all, ","); tok; tok = strtok(NULL, ",")) {
+                while (*tok == ' ') tok++;
+                char *colon = strchr(tok, ':');
+                if (!colon || colon[1] != 's') continue;
+                *colon = 0;
+                if (!line[0]) snprintf(line, sizeof line, "WATCHING: %s", tok);
+                else if (strlen(line) + strlen(tok) + 2 < sizeof line) strcat(line, ", "), strcat(line, tok);
+            }
+            if (line[0] && nl < 24) snprintf(l[nl++], sizeof l[0], "%s", line);
+        }
         if (hl->ranked) snprintf(l[nl++], sizeof l[0], "%s", hl->ranked == 1 ? "RANKED" : "UNRANKED"); /* (v1.1.0's stats) */
         static const char *const regions[][2] = {{"NA", "NORTH AMERICA"}, {"SA", "SOUTH AMERICA"}, {"EU", "EUROPE"},
                                                  {"AF", "AFRICA"}, {"AS", "ASIA"}, {"OC", "OCEANIA"}};
@@ -10559,6 +10573,7 @@ static void draw_server_browser(const View *v, int sel)
         for (char *tok = strtok(names, ","); tok && nw < 32; tok = strtok(NULL, ",")) {
             while (*tok == ' ') tok++;
             char *colon = strchr(tok, ':');
+            if (colon && colon[1] == 's') continue; /* (a spectator: the WATCHING line) */
             who[nw].team = colon ? atoi(colon + 1) % BATTLE_TEAM_COLORS : -1;
             if (colon) *colon = 0;
             snprintf(who[nw].name, sizeof who[nw].name, "%s", tok);

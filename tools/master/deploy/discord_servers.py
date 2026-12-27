@@ -86,11 +86,16 @@ def message(data, now):
             lines.append(head)
             detail = f"{what(s)}, {state}" + (f", {where}" if where else '') + (f" ({', '.join(marks)})" if marks else '')
             lines.append(detail)
-            who = [w.rsplit(':', 1)[0] if ':' in w else w for w in s['who'].split(', ') if w.strip()]
+            every = [w for w in s['who'].split(', ') if w.strip()]
+            # (a spectator: "name:s", since v1.1.36; the user's 2026-12-27: a row only when someone watches)
+            who = [w.rsplit(':', 1)[0] if ':' in w else w for w in every if not w.endswith(':s')]
+            watching = [w[:-2] for w in every if w.endswith(':s')]
             if who:
                 lines.append('Players: ' + ', '.join(plain(w) for w in who))
             elif s['host'].strip():
                 lines.append('Host: ' + plain(s['host']))
+            if watching:
+                lines.append('Spectators: ' + ', '.join(plain(w) for w in watching))
     lines.append('')
     lines.append(f'Updated <t:{int(now)}:R>')
     text = '\n'.join(lines)

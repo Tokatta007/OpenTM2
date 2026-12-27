@@ -1153,6 +1153,23 @@ static int listing_now(const Lobby *l, uint8_t *out) /* (host) the listing, its 
             at += strlen(one);
         }
     }
+    /* then the spectators, "name:s" (the user's 2026-12-27: the Discord list's Spectators row; an older game reads them as
+     * players on the first team) */
+    for (int k = SES_SPEC_FIRST; k < SES_MAX_NODES; k++) {
+        const char *nm = l->view.m[k].present ? lobby_node_name(l, k) : NULL;
+        if (!nm || !nm[0]) continue;
+        char one[48], name[24];
+        snprintf(name, sizeof name, "%s", nm);
+        for (char *q = name; *q; q++) if (*q == ',' || *q == ':') *q = ' ';
+        snprintf(one, sizeof one, "%s%s:s", at ? ", " : "", name);
+        if (at + strlen(one) >= sizeof s.who) break;
+        memcpy(s.who + at, one, strlen(one) + 1);
+        at += strlen(one);
+    }
+    static int log_who = -1; /* tests: TM2PC_LISTING_LOG=1, the names as listed whenever they change */
+    static char logged[sizeof s.who];
+    if (log_who < 0) log_who = getenv("TM2PC_LISTING_LOG") != NULL;
+    if (log_who && strcmp(logged, s.who)) memcpy(logged, s.who, sizeof logged), fprintf(stderr, "listing: who \"%s\"\n", s.who);
     return put_listing(out, &s);
 }
 static void master_send(Lobby *l, const uint8_t *m, int len) /* to every master (each keeps the list on its own) */
