@@ -9636,13 +9636,18 @@ void vp_damage_message(int attacker_slot, int attack, int amount, int car) /* (c
                                           * user's, no "missile", "bomb" or "weapon") */
     /* the specials by name where they have one (the user's 2026-12-27): Hammerhead, Outlaw 2, Warthog, Mr. Grimm,
      * Grasshopper, Thumper, Spectre, Roadkill, Twister, Axel, Mr. Slam, Shadow, Sweet Tooth, Minion, Dark Tooth */
-    static const char *const specials[15] = {"CRUSH", "TASER", "PATRIOTS", NULL, "LEAP N SLAM", "FLAMETHROWER", "GHOST",
-                                             "BOOMERANG", "TORNADO", "SHOCKWAVE", "CLAW", "SHADOW STRIKE", NULL, NULL, NULL};
+    static const char *const specials[15] = {"CRUSH", "TASER", "PATRIOT MISSILES", "SCREAMING SOUL", "LEAP N SLAM",
+                                             "FLAMETHROWER", "GHOST MISSILE", "BOOMERANG", "TORNADO", "SHOCKWAVE",
+                                             "GRAB AND SLAM", "SOUL SHADOW", NULL, "MINIONS VOLLEY", "FLAMING HEAD"};
     extern int rbs_resimulating;
     if (killcam_replaying || rbs_resimulating || amount <= 0 || attack < 0 || attack >= 15) return;
     int p = slot_human(attacker_slot);
     if (p < 0 || p >= CARS_HUMANS_MAX) return;
-    int adds = (attack == 1 || attack == 14) && dmg_attack[p] == attack && M.vblanks < dmg_until[p]; /* (machine gun, burn) */
+    static uint64_t dmg_last[CARS_HUMANS_MAX];
+    /* adding up (the user's 2026-12-27): machine gun and burn hits while the line shows; any other weapon's hits within
+     * half a second (a special or a blast hitting several cars at once, the total) */
+    int adds = dmg_attack[p] == attack && ((attack == 1 || attack == 14) ? M.vblanks < dmg_until[p] : M.vblanks < dmg_last[p] + 30);
+    dmg_last[p] = M.vblanks;
     dmg_sum[p] = adds ? dmg_sum[p] + amount : amount;
     if (!adds) dmg_serial[p]++; /* (the feed: a new line; added up, the same line) */
     dmg_attack[p] = attack;

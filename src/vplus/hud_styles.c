@@ -2255,7 +2255,10 @@ static void damage_numbers(int player, const WmView *v, float view_k)
             void vp_damage_message(int attacker_slot, int attack, int amount, int car);
             static const int weapons[10] = {2, 3, 4, 5, 6, 7, 9, 10, 11, 12};
             int a = t < 300 ? weapons[(t / 30) % 10] : 1, amount = t < 300 ? 8 + (int)(t / 30) * 3 : 2;
-            if (best >= 0) { wm_note_damage(cars[mine].slot, cars[best].slot, a, amount); vp_damage_message(cars[mine].slot, a, amount, a == 12 ? 4 : -1); }
+            static int test_car = -2; /* (TM2PC_TEST_DAMAGE_CAR=N: the special's car, 100 damage) */
+            if (test_car == -2) test_car = getenv("TM2PC_TEST_DAMAGE_CAR") ? atoi(getenv("TM2PC_TEST_DAMAGE_CAR")) : -1;
+            if (a == 12 && test_car >= 0) amount = 100;
+            if (best >= 0) { wm_note_damage(cars[mine].slot, cars[best].slot, a, amount); vp_damage_message(cars[mine].slot, a, amount, a == 12 ? (test_car >= 0 ? test_car : 4) : -1); }
         }
         last = M.vblanks;
     }
@@ -2277,7 +2280,8 @@ static void damage_numbers(int player, const WmView *v, float view_k)
         /* in the world (the user's 2026-12-27): at the car, its size the perspective's (as a sign 55 units high there:
          * nearer bigger, farther smaller), bigger for a bigger hit; rising a little as it goes */
         double hx = 0, hy = 0, dd = 0;
-        if (!wm_project(v, cars[i].x, cars[i].y, cars[i].z + WM_UP * 6, &hx, &hy, &dd) || dd > 20000) continue;
+        if (!wm_project(v, cars[i].x, cars[i].y, cars[i].z + WM_UP * 12, &hx, &hy, &dd) || dd > 20000) continue; /* (a little
+                                                     * above the car, beside it: the user's, not over it) */
         if (hx < -40 || hx > v->cx * 2 + 40 || hy < -40 || hy > v->cy * 2 + 40) continue;
         float px = (float)(55.0 * v->hy / dd); /* (its height in the view's pixels) */
         float k = px / 9.0f; /* (the font's letters: 9 high) */
@@ -2285,8 +2289,8 @@ static void damage_numbers(int player, const WmView *v, float view_k)
         k *= amt < 10 ? 1.0f : amt < 25 ? 1.15f : amt < 50 ? 1.3f : amt < 100 ? 1.45f : 1.6f;
         k = k < 0.4f ? 0.4f : k > 2.6f ? 2.6f : k;
         if (age > 45) k *= (float)(60 - age) / 15.0f * 0.4f + 0.6f; /* (the last quarter second: smaller, then gone) */
-        static const float lane_x[5] = {0, 1, -1, 2, -2};
-        float x = (float)hx + lane_x[d[j].lane % 5] * k * 14.0f * sq, y = (float)hy - (float)age * 0.35f * k;
+        static const float lane_x[5] = {1, -1, 1.9f, -1.9f, 2.8f}; /* (right of the car, then left, farther out) */
+        float x = (float)hx + lane_x[d[j].lane % 5] * (px * 0.8f + k * 6.0f) * sq, y = (float)hy - (float)age * 0.35f * k;
         (void)view_k;
         char t[12];
         snprintf(t, sizeof t, "%d", d[j].amount);
