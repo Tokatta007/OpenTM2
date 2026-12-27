@@ -9638,7 +9638,7 @@ void vp_damage_message(int attacker_slot, int attack, int amount, int car) /* (c
      * Grasshopper, Thumper, Spectre, Roadkill, Twister, Axel, Mr. Slam, Shadow, Sweet Tooth, Minion, Dark Tooth */
     static const char *const specials[15] = {"CRUSH", "TASER", "PATRIOTS", "SCREAMING SOUL", "LEAP N SLAM",
                                              "FLAMETHROWER", "GHOST MISSILE", "BOOMERANG", "TORNADO", "SHOCKWAVE",
-                                             "GRAB AND SLAM", "SOUL SHADOW", NULL, "MINIONS VOLLEY", "FLAMING HEAD"};
+                                             "GRAB N SLAM", "SOUL SHADOW", "NAPALM CONE", "MINIONS VOLLEY", "FLAMING HEAD"};
     extern int rbs_resimulating;
     if (killcam_replaying || rbs_resimulating || amount <= 0 || attack < 0 || attack >= 15) return;
     int p = slot_human(attacker_slot);
