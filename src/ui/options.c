@@ -593,7 +593,8 @@ static int changed;                   /* SAVE_x: sections to write when closing 
 static const char *const dithering_values[] = {"AUTO", "ON", "OFF"};
 static const char *const sides_values[] = {"EXTENSION", "BLUR", "BLACK"};
 static const char *const onoff_values[] = {"OFF", "ON"};
-static const char *const mode_values[] = {"ORIGINAL", "VANILLA PLUS", "VANILLA PC", "CUSTOM"}; /* (VP_PRESET_x, then custom) */
+static const char *const mode_values[] = {"ORIGINAL", "VANILLA PLUS", "CUSTOM"};
+static const char *const rules_mode_values[] = {"OPENTM2", "VANILLA PC", "VANILLA PS1", "CUSTOM"}; /* (VP_RULES_x, then custom) */
 static const char *const difficulty_values[] = {"EASY", "MEDIUM", "HARD"};
 /* CUSTOM is shown only (once a controller button is changed); Left/Right go on to the layouts */
 static const char *const keypad_values[] = {"STANDARD", "RUN 'N GUN", "CONTROL FREAK", "DEADLY FORCE", "CUSTOM"};
@@ -1356,14 +1357,16 @@ static void set_change(int a, int v) { vp_set((VpChangeId)a, v); changed |= SAVE
 static int get_mode(int a)
 {
     (void)a;
-    for (int p = VP_PRESET_ORIGINAL; p <= VP_PRESET_PC; p++) { /* each change as that preset has it */
+    for (int p = VP_PRESET_ORIGINAL; p <= VP_PRESET_PLUS; p++) { /* each change as that preset has it */
         int same = 1;
         for (int i = 0; i < VP_COUNT && same; i++) same = vp_retired(i) || vp_value((VpChangeId)i) == vp_preset_value(p, i);
         if (same) return p;
     }
-    return 3; /* (custom) */
+    return 2; /* (custom) */
 }
 static void set_mode(int a, int v) { (void)a; vp_preset(v); changed |= SAVE_VPLUS; }
+static int get_rules_mode(int a) { (void)a; int r = vp_rules_local(); return r < 0 ? VP_RULES_COUNT : r; }
+static void set_rules_mode(int a, int v) { (void)a; vp_rules_apply(v); changed |= SAVE_VPLUS; }
 
 static int grid_car(int column);
 
@@ -8209,8 +8212,10 @@ static void build(PageId page)
         break;
     case PAGE_VPLUS:
     case PAGE_BALANCING: /* (the user's 2026-12-18: the rules, always on online, on a page of their own; the Mode sets both) */
-        add_choice("Mode", "Sets Vanilla Plus and Balancing together. Vanilla PC: the balancing as the PC version's.", get_mode,
-                   set_mode, 0, mode_values, 3);
+        if (page == PAGE_BALANCING) /* (the user's 2026-12-27: as online's Rules) */
+            add_choice("Mode", "Sets every row below: OpenTM2's balancing, the PC version's, or the PS1's. Fixes stay on.",
+                       get_rules_mode, set_rules_mode, 0, rules_mode_values, VP_RULES_COUNT);
+        else add_choice("Mode", "Sets Vanilla Plus and Balancing together.", get_mode, set_mode, 0, mode_values, 2);
         for (int cat = 0; cat < VP_CAT_COUNT; cat++) {
             int any = 0;
             for (int i = 0; i < VP_COUNT; i++) any |= vp_changes[i].category == cat;

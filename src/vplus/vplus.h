@@ -119,9 +119,11 @@ int vp_pc(VpChangeId id);   /* a row with a VANILLA PC value set to it (online: 
 int vp_pc_row(int id);      /* 1: OFF / OPENTM2 / VANILLA PC, 2: PS1 / VANILLA PC, 0: neither */
 int vp_online_rules(void); /* an online match, or a replay of one: the online rules */
 /* the rules presets (the user's 2026-12-27): online the host's Rules row (MatchSetup.rules), locally the Balancing
- * page's Mode (vp_preset). Vanilla PC and Vanilla PS1 turn off OpenTM2's balance, never its fixes */
+ * page's Mode (vp_rules_apply). Vanilla PC and Vanilla PS1 turn off OpenTM2's balance, never its fixes */
 enum { VP_RULES_OPENTM2, VP_RULES_PC, VP_RULES_PS1, VP_RULES_COUNT };
-enum { VP_PRESET_ORIGINAL, VP_PRESET_PLUS, VP_PRESET_PC }; /* vp_preset's */
+enum { VP_PRESET_ORIGINAL, VP_PRESET_PLUS }; /* vp_preset's */
+int vp_rules_local(void);          /* the VP_RULES_x every balancing row is as, -1 custom */
+void vp_rules_apply(int rules);    /* every balancing row as that rules preset */
 int vp_preset_value(int preset, int id); /* a change's value in that preset */
 unsigned vp_pc_word(void);  /* the decomp's portBalancePC bits 2..14 (request 142) from the rows */
 int vp_retired(int id); /* taken out of the game: never on, not offered */
@@ -135,7 +137,7 @@ void vp_jugg_car_unbind(void); /* four.c: before every bind */
 void vp_jugg_car_bound(void);  /* after every bind */
 int vp_value(VpChangeId id);        /* for a change with values (0 = the original) */
 void vp_set(VpChangeId id, int on);
-void vp_preset(int preset);         /* VP_PRESET_x: Vanilla Plus all on, Original all off, Vanilla PC (balance as the PC's) */
+void vp_preset(int preset);         /* VP_PRESET_x: Vanilla Plus all on, Original all off */
 
 /* The [vanilla_plus] section of the settings file (settings.c). */
 /* Car select's carousel: the car it is on, -1 when not known (fixes.c). */

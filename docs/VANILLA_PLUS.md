@@ -95,8 +95,8 @@ each match's load with Physics and the shield's time (`vp_pc_word`, `vp_physics_
 
 - **Online**, the host's **Rules** row (Host Server): OpenTM2, Vanilla PC, or Vanilla PS1, presets only
   (`MatchSetup.rules`, sent with each match, kept in replays). Only OpenTM2 is Ranked.
-- **Locally**, the Balancing page's **Mode** has Vanilla PC beside Original and Vanilla Plus (`preset = vanilla_pc`),
-  and each related row can be changed on its own.
+- **Locally**, the Balancing page's **Mode**: OpenTM2, Vanilla PC, or Vanilla PS1, as online (`vp_rules_apply`: it
+  sets the balancing rows only; the rows are what the ini keeps), and each row can be changed on its own after.
 - Vanilla PC and Vanilla PS1 turn off OpenTM2's balance, never its fixes: Spread-out spawns, Computer cars unjam, No
   wasted pickup respawns, Shots through pickups, and Antarctica's fire missile stay on. Neither changes Physics or
   the shield's time; those are their own settings.

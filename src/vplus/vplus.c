@@ -236,8 +236,24 @@ static int rules_value(int rules, int id)
 int vp_preset_value(int preset, int id)
 {
     if (preset == VP_PRESET_ORIGINAL) return 0;
-    if (preset == VP_PRESET_PC && is_balance(id)) return rules_value(VP_RULES_PC, id);
     return vp_changes[id].values ? vp_changes[id].plus_value : !vp_changes[id].plus_off;
+}
+/* the Balancing page's Mode (the user's 2026-12-27: OpenTM2, Vanilla PC, Vanilla PS1, as online's Rules): the rules
+ * preset every balancing row is as, -1 none (custom); and the rows set as one */
+int vp_rules_local(void)
+{
+    init();
+    for (int r = 0; r < VP_RULES_COUNT; r++) {
+        int same = 1;
+        for (int i = 0; i < VP_COUNT && same; i++) same = !is_balance(i) || vp_retired(i) || enabled[i] == rules_value(r, i);
+        if (same) return r;
+    }
+    return -1;
+}
+void vp_rules_apply(int rules)
+{
+    init();
+    for (int i = 0; i < VP_COUNT; i++) if (is_balance(i)) enabled[i] = (unsigned char)rules_value(rules, i);
 }
 /* online (or its replay): the host's Rules over this machine's rows (-1: a change the online rules don't set) */
 static int online_value(int id)
@@ -345,7 +361,6 @@ void vp_ini_key(const char *key, const char *val)
     if (!strcmp(key, "preset")) {
         if (!strcmp(val, "original")) vp_preset(VP_PRESET_ORIGINAL);
         else if (!strcmp(val, "vanilla_plus")) vp_preset(VP_PRESET_PLUS);
-        else if (!strcmp(val, "vanilla_pc")) vp_preset(VP_PRESET_PC);
         return;
     }
     for (int i = 0; i < VP_COUNT; i++) {
@@ -373,9 +388,9 @@ void vp_ini_write(FILE *f)
 {
     init();
     fprintf(f, "[vanilla_plus]\n"
-               "; vanilla_plus: all changes on; original: all off; vanilla_pc: the balancing as the PC version's. Lines below\n"
-               "; override single changes (a balancing row with the PC version's: off, on, or pc).\n"
-               "preset = %s\n", preset_vanilla_plus == VP_PRESET_PC ? "vanilla_pc" : preset_vanilla_plus ? "vanilla_plus" : "original");
+               "; vanilla_plus: all changes on; original: all off. Lines below override single changes (a balancing row with\n"
+               "; the PC version's: off, on, or pc).\n"
+               "preset = %s\n", preset_vanilla_plus ? "vanilla_plus" : "original");
     for (int cat = 0; cat < VP_CAT_COUNT; cat++)
         for (int k = 0; k < VP_COUNT; k++) {
             int i = vp_menu_order[k];
