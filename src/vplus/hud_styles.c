@@ -2283,14 +2283,14 @@ static void damage_numbers(int player, const WmView *v, float view_k)
         if (!wm_project(v, cars[i].x, cars[i].y, cars[i].z + WM_UP * 12, &hx, &hy, &dd) || dd > 20000) continue; /* (a little
                                                      * above the car, beside it: the user's, not over it) */
         if (hx < -40 || hx > v->cx * 2 + 40 || hy < -40 || hy > v->cy * 2 + 40) continue;
-        float px = (float)(55.0 * v->hy / dd); /* (its height in the view's pixels) */
+        float px = (float)(150.0 * v->hy / dd); /* (its height in the view's pixels: as a sign 150 units high there) */
         float k = px / 9.0f; /* (the font's letters: 9 high) */
         int amt = d[j].amount;
         k *= amt < 10 ? 1.0f : amt < 25 ? 1.15f : amt < 50 ? 1.3f : amt < 100 ? 1.45f : 1.6f;
-        k = k < 0.4f ? 0.4f : k > 2.6f ? 2.6f : k;
+        k = k < 0.8f ? 0.8f : k > 1.6f ? 1.6f : k; /* (readable far off, not a wall up close) */
         if (age > 45) k *= (float)(60 - age) / 15.0f * 0.4f + 0.6f; /* (the last quarter second: smaller, then gone) */
         static const float lane_x[5] = {1, -1, 1.9f, -1.9f, 2.8f}; /* (right of the car, then left, farther out) */
-        float x = (float)hx + lane_x[d[j].lane % 5] * (px * 0.8f + k * 6.0f) * sq, y = (float)hy - (float)age * 0.35f * k;
+        float x = (float)hx + lane_x[d[j].lane % 5] * (px * 0.15f + k * 7.0f) * sq, y = (float)hy - (float)age * 0.35f * k;
         (void)view_k;
         char t[12];
         snprintf(t, sizeof t, "%d", d[j].amount);
