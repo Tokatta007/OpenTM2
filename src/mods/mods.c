@@ -567,13 +567,15 @@ static void check_kind(Mod *m, const Ini *ini)
         check_bmp(m, "carinfo.bmp", 640, 480, portraits);     /* (CAR INFO: its stats screen; a skin may keep its car's) */
         check_bmp(m, "plate.bmp", -128, -64, portraits);      /* (the line-up's and lobby's picture of the car) */
         if (m->kind == MOD_CHARACTER) check_stats(m, ini);   /* (a skin: its car's numbers, always) */
-        { /* its sounds (optional: else its base's; a skin's no engine): up to three specials and three screams, one played
-           * at random each time */
+        { /* its sounds (optional: else its base's; a skin's no engine): up to five specials and five screams (three before
+           * v1.1.36), one played at random each time */
             static const struct { const char *name; int seconds; } wavs[] = {{"engine", MOD_ENGINE_SECONDS}, {"special", MOD_SPECIAL_SECONDS},
                                                                      {"special_2", MOD_SPECIAL_SECONDS}, {"special_3", MOD_SPECIAL_SECONDS},
+                                                                     {"special_4", MOD_SPECIAL_SECONDS}, {"special_5", MOD_SPECIAL_SECONDS},
                                                                      {"scream", MOD_SCREAM_SECONDS}, {"scream_2", MOD_SCREAM_SECONDS},
-                                                                     {"scream_3", MOD_SCREAM_SECONDS}};
-            for (int k = m->kind == MOD_CHARACTER ? 0 : 1; k < 7; k++) {
+                                                                     {"scream_3", MOD_SCREAM_SECONDS}, {"scream_4", MOD_SCREAM_SECONDS},
+                                                                     {"scream_5", MOD_SCREAM_SECONDS}};
+            for (int k = m->kind == MOD_CHARACTER ? 0 : 1; k < (int)(sizeof wavs / sizeof wavs[0]); k++) {
                 char path[700], why[80], dup[100];
                 int got = mod_sound_file(m->dir, m->kind, wavs[k].name, path, sizeof path, dup, sizeof dup); /* (a label too) */
                 if (got < 0) { problem(m, "two files for one sound: %s", dup); continue; }

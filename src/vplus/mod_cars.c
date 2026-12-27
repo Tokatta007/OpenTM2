@@ -543,6 +543,8 @@ void mod_cars_load(int humans)
         if (spec_load && tpl >= 0x10 && tpl < 0x100 && (0x2B22u >> (tpl >> 4) & 1))
             mem_w32(&M.cpu, spec_load, mem_r32(&M.cpu, spec_load) | 1u << (tpl >> 4));
     }
+    void mod_sounds_preload(int mod); /* vplus/mod_sounds.c: their sounds read now, none mid-match (request 37) */
+    for (int r = 0; r < nread; r++) mod_sounds_preload(skin_mod[read[r].m]);
 }
 
 /* Car select's turning car for a mod car or Dark Tooth (decomp request 71, CAR_PROFILES.md 5-7): at each frame boundary,
