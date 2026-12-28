@@ -2288,6 +2288,7 @@ static void damage_numbers(int player, const WmView *v, float view_k)
         int amt = d[j].amount;
         k *= amt < 10 ? 1.0f : amt < 25 ? 1.15f : amt < 50 ? 1.3f : amt < 100 ? 1.45f : 1.6f;
         k = k < 0.8f ? 0.8f : k > 1.6f ? 1.6f : k; /* (readable far off, not a wall up close) */
+        k *= 0.6f; /* (Boxes's 2026-12-27: a third to a half smaller) */
         if (age > 45) k *= (float)(60 - age) / 15.0f * 0.4f + 0.6f; /* (the last quarter second: smaller, then gone) */
         static const float lane_x[5] = {1, -1, 1.9f, -1.9f, 2.8f}; /* (right of the car, then left, farther out) */
         float x = (float)hx + lane_x[d[j].lane % 5] * (px * 0.15f + k * 7.0f) * sq, y = (float)hy - (float)age * 0.35f * k;
