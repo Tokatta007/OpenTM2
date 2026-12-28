@@ -908,8 +908,11 @@ static int sky_round(uint32_t cam)
     for (uint32_t i = 0; sky && i < 2; i++) mem_w32(&M.cpu, sky + 0xA8 + 4 * i, mem_r32(&M.cpu, cam + 0xA8 + 4 * i));
     return 1;
 }
+static int shot_new, shot_tight; /* place_camera: a new shot (nothing eased over from the one before); the level pushed the eye onto the car */
+static uint64_t cine_cut[4]; /* each view's cinematic shot (0 none): two steps of different ones have a cut between them */
 int killcam_camera(int view)
 {
+    if (view >= 0 && view < 4) cine_cut[view] = 0;
     if (view < 0 || view > 3 || (view != 0 && (rw || state == 2))) return 0; /* (split screen: each watching view's cinematic) */
     uint32_t cam = mem_r32(&M.cpu, RB_viewCameraObjects + 4u * (uint32_t)view), parent = mem_r32(&M.cpu, RB_viewCameraObjectTable + 4u * (uint32_t)view);
     uint32_t wo = 0, oo = 0;
@@ -932,7 +935,12 @@ int killcam_camera(int view)
         int *shotp = &shots_v[view];
         uint64_t *atp = &shot_at_v[view], now = M.vblanks;
         int vp_cinema_held(int view); /* vplus/fixes.c: the view held (its shot kept) */
-        if (*shotp < 0 || (now >= *atp + 240 && !vp_cinema_held(view)) || wo != was_v[view]) {
+        /* a shot the level has pushed onto the car (a wall behind it: the eye was inside a wreck's wheel, 2026-12-28): cut
+         * to another one, one with room if any has */
+        static int tight_v[4];
+        int tries = 0;
+    again:
+        if (*shotp < 0 || tries || (tight_v[view] && now >= *atp + 40) || (now >= *atp + 240 && !vp_cinema_held(view)) || wo != was_v[view]) {
             int s;
             static int force = -2; /* tests: TM2PC_SPECT_SHOT=n, always that shot (5 the circling one, 6 and 7 the side ones) */
             if (force == -2) force = getenv("TM2PC_SPECT_SHOT") ? atoi(getenv("TM2PC_SPECT_SHOT")) : -1;
@@ -940,15 +948,18 @@ int killcam_camera(int view)
             *shotp = s;
             *atp = now;
             was_v[view] = wo;
+            shot_new = 1;
         }
         int shot = *shotp;
         uint64_t shot_at = *atp;
+        cine_cut[view] = shot_at + 1;
         static int tuned;
         if (!tuned && getenv("TM2PC_CIRCLE")) /* tests: the circling shot's numbers (above) */
             sscanf(getenv("TM2PC_CIRCLE"), "%lf,%lf,%lf,%lf,%lf", &circle_dist, &circle_pitch, &circle_seconds, &circle_start, &circle_look_up);
         tuned = 1;
         static double base_v[4];
         static uint64_t base_at[4] = {~0ull, ~0ull, ~0ull, ~0ull};
+        int fresh = base_at[view] != shot_at;
         if (base_at[view] != shot_at) { /* (the car's heading as the shot began: three quarters from its front) */
             int vp_cinema_heading(int view);
             int hd = vp_cinema_heading(view);
@@ -962,7 +973,7 @@ int killcam_camera(int view)
             int vp_cinema_heading(int view);
             int hd = vp_cinema_heading(view);
             double want = hd < 0 ? hd_v[view] : hd * 2 * M_PI / 4096, d = remainder(want - hd_v[view], 2 * M_PI);
-            hd_v[view] = now - hd_at[view] > 2 ? want : hd_v[view] + d * 0.3; /* (after a gap: at once) */
+            hd_v[view] = fresh || now - hd_at[view] > 2 ? want : hd_v[view] + d * 0.3; /* (after a gap: at once) */
             hd_at[view] = now;
             side_heading = hd_v[view];
             static int side_tuned;
@@ -978,6 +989,8 @@ int killcam_camera(int view)
         shot_secs = (double)(now - shot_at) / 60;
         kc_zoom = 1;
         place_camera(cam, shot, (int)(shot_at / 240) & 1 ? -1 : 1, v, k, (double)(now - shot_at) / 240 * 0.8);
+        tight_v[view] = shot_tight;
+        if (shot_tight && now == shot_at && tries++ < 8 && !getenv("TM2PC_SPECT_SHOT")) goto again;
         return 1;
     }
     double interp_step_offset(void); /* vplus/interp.c: an in-between frame's place, in steps from this one */
@@ -1123,7 +1136,13 @@ void killcam_spectate_blend(int phase)
 double interp_step_offset(void); /* vplus/interp.c (0: a step's own frame) */
 int interp_redrawing(void);
 enum { SH_N = 8 };
-static struct { int n; int have[SH_N]; int32_t e[SH_N][3]; int16_t a[SH_N][3]; uint32_t cam; } sh[4];
+static struct { int n; int have[SH_N]; uint64_t cut[SH_N]; int32_t e[SH_N][3]; int16_t a[SH_N][3]; uint32_t cam; } sh[4];
+int killcam_cinema_ready(void) /* view 1's cinematic camera on for the last steps: every frame shown is its own (tv/tv.c) */
+{
+    if (sh[0].n < 4) return 0;
+    for (int i = 0; i < 3; i++) if (!sh[0].cut[(sh[0].n - i) & (SH_N - 1)]) return 0;
+    return 1;
+}
 int killcam_spectate_flying(void) { return sb.saved; } /* (ui_ViewProc: the flight's camera put, this frame) */
 void killcam_spectate_steps(int view, int put)
 {
@@ -1135,6 +1154,7 @@ void killcam_spectate_steps(int view, int put)
         int at = ++sh[view].n & (SH_N - 1);
         uint32_t parent = mem_r32(&M.cpu, RB_viewCameraObjectTable + 4u * (uint32_t)view);
         int world = parent && !mem_r32(&M.cpu, parent + 0xA8) && !mem_r32(&M.cpu, parent + 0xAC) && !mem_r32(&M.cpu, parent + 0xB0);
+        sh[view].cut[at] = cine_cut[view];
         sh[view].have[at] = world ? 1 + put : 0; /* (1 the game's, 2 the port's; 0 not a world camera: not blended) */
         for (int i = 0; i < 3; i++) {
             sh[view].e[at][i] = (int32_t)mem_r32(&M.cpu, cam + 0xA8 + 4u * (uint32_t)i);
@@ -1149,6 +1169,8 @@ void killcam_spectate_steps(int view, int put)
      * or now: the steps' own, so the hand-over at a flight's end is as smooth) */
     if (!put && sh[view].have[a0] == 1 && sh[view].have[a1] == 1) return;
     double w = when - f0;
+    if (sh[view].cut[a0] != sh[view].cut[a1]) w = 1; /* a cut: the new shot at once (blended, the camera flew across the
+                                                      * arena in three frames: a flash at every cut, the user's 2026-12-28) */
     for (int i = 0; i < 3; i++) {
         double e = sh[view].e[a0][i] + ((double)sh[view].e[a1][i] - sh[view].e[a0][i]) * w;
         mem_w32(&M.cpu, cam + 0xA8 + 4u * (uint32_t)i, (uint32_t)(int32_t)lrint(e));
@@ -1316,10 +1338,10 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
     static double pull_s = 1, lift_s = 0;
     static int eased_shot = -1;
     static uint64_t eased_at;
-    int same = eased_shot == shot && M.vblanks - eased_at < 30 && !getenv("TM2PC_KILLCAM_NOEASE"); /* (a new shot, or after a gap: at once; tests: never) */
+    int same = !shot_new && eased_shot == shot && M.vblanks - eased_at < 30 && !getenv("TM2PC_KILLCAM_NOEASE"); /* (a new shot, or after a gap: at once; tests: never) */
     pull_s = same ? pull_s + (pull - pull_s) * 0.15 : pull;
     lift_s = same ? lift_s + (lift - lift_s) * 0.15 : lift;
-    eased_shot = shot, eased_at = M.vblanks;
+    eased_shot = shot, eased_at = M.vblanks, shot_new = 0;
     e[0] = look[0] + (p0[0] - look[0]) * pull_s;
     e[1] = look[1] + (p0[1] - look[1]) * pull_s;
     e[2] += lift_s;
@@ -1349,6 +1371,10 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
     for (int i = 0; i < 3; i++) e[i] = look[i] + (e[i] - look[i]) * wall_s;
     if (wall_s < 0.999) /* (nearer: the look's lead toward the other car less too, or the car watched left the picture) */
         for (int i = 0; i < 2; i++) look[i] = v[i] + (look[i] - v[i]) * wall_s;
+    { /* (nearer than any shot means to be, 260, and by the level: not its own place) */
+        double cx = e[0] - v[0], cy = e[1] - v[1], cz = e[2] - v[2];
+        shot_tight = wall_s * pull_s < 0.8 && shot != SHOT_CHASE && shot != SHOT_FLIGHT && cx * cx + cy * cy + cz * cz < 260.0 * 260;
+    }
     double fx = look[0] - e[0], fy = look[1] - e[1], fz = look[2] - e[2], h = sqrt(fx * fx + fy * fy);
     int yaw = (int)(atan2(fx, fy) * 4096 / (2 * M_PI)) & 4095, pitch = (int)(atan2(fz, h > 1 ? h : 1) * 4096 / (2 * M_PI));
     mem_w16(&M.cpu, cam + 0xA0, (uint16_t)(int16_t)-pitch); /* (the camera's x rotation: down positive) */

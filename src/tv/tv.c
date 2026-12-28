@@ -24,9 +24,9 @@ enum { FPS = 60, RATE = 44100, SAMPLES = RATE / FPS };
 
 static struct {
     char out[900], pictures[920], sound[920];
-    int on, failed;
+    int on, failed, warm;  /* warm: waiting for the cinematic camera, nothing written yet */
     uint64_t clock;   /* the video's time, ns, from the real time it began */
-    uint64_t begun, pictures_n;
+    uint64_t begun, pictures_n, dropped;
     SDL_Process *enc;
     SDL_IOStream *in;
     FILE *wav;
@@ -105,6 +105,14 @@ static void fail(const char *what)
     if (!T.failed) fprintf(stderr, "tv: %s\n", what);
     T.failed = 1;
 }
+static void drop(void) /* a picture before the show: its time goes by, its sound too */
+{
+    short pcm[SAMPLES * 2];
+    Psyz_AudioLock();
+    Psyz_SpuPullSamples(pcm, SAMPLES);
+    Psyz_AudioUnlock();
+    T.pictures_n++, T.dropped++;
+}
 static void picture(const unsigned char *px) /* one picture, and its sixtieth of a second of sound */
 {
     size_t n = (size_t)T.w * (size_t)T.h * 4, at = 0;
@@ -127,6 +135,12 @@ static void picture(const unsigned char *px) /* one picture, and its sixtieth of
 static void shown(const unsigned char *px, int w, int h, int bgr)
 {
     if (!T.on || T.failed) return;
+    int killcam_cinema_ready(void); /* vplus/killcam.c */
+    if (T.warm && !killcam_cinema_ready()) { /* (the loading screen's last frames, then the player's own view: a flash at the start) */
+        while (due() <= T.clock) drop();
+        return;
+    }
+    T.warm = 0;
     if (!T.in && !encoder_open(w, h, bgr)) { T.failed = 1; return; }
     if (w != T.w || h != T.h) { fail("the window changed its size"); return; }
     size_t n = (size_t)w * (size_t)h * 4;
@@ -154,7 +168,8 @@ void tv_start(void)
     picture_settings();
     Psyz_AudioPause(); /* (the sound: taken here, by the video's clock) */
     T.begun = T.clock = T.real_from = SDL_GetTicksNS();
-    T.on = 1;
+    T.on = T.warm = 1;
+    tv_director_reset();
     void rt_pace_restart(void); /* main.c */
     rt_pace_restart();
     Psyz_VideoSetPresentCallback(shown);
@@ -164,7 +179,7 @@ void tv_stop(const char *why)
     if (!T.on) return;
     T.on = 0;
     Psyz_VideoSetPresentCallback(NULL);
-    double real = (double)(SDL_GetTicksNS() - T.real_from) / 1e9, secs = (double)T.pictures_n / FPS;
+    double real = (double)(SDL_GetTicksNS() - T.real_from) / 1e9, secs = (double)(T.pictures_n - T.dropped) / FPS;
     fprintf(stderr, "tv: %s: %.1f s of video in %.1f s (%.1f pictures a second)\n", why, secs, real, real > 0 ? T.pictures_n / real : 0);
     wav_head();
     fclose(T.wav);

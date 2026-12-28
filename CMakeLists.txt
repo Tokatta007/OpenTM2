@@ -189,7 +189,7 @@ set(TM2_TARGET_SOURCES
     src/vplus/secret_routes.c
     src/vplus/killcam.c
     src/vplus/replay.c
-    src/tv/tv.c
+    src/tv/tv.c src/tv/director.c
     src/vplus/podium.c
     src/vplus/humans.c
     src/vplus/render_stats.c

@@ -9,6 +9,7 @@
 #include "runtime/rebase_table.h"
 #include "hud_layout.h"
 #include "cars.h" /* HUMAN_REC, AI_REC, the counts */
+#include "tv/tv.h" /* tv_wanted, tv_director */
 uint64_t vp_gv(void);    /* killcam.c: the gameplay clock (VBlanks; a kill cam replay sets it back) */
 uint32_t vp_rand(void);  /* killcam.c: random numbers kept in guest RAM (a replay draws the same) */
 int vp_spectator(int h);  /* a split screen's spectator (online), below */
@@ -4614,6 +4615,17 @@ static void watch_frame_one(int p)
         pressed = 0;
     }
     if (wv[p].free) return; /* (the free camera: the car watched stays as it was) */
+    if (tv_wanted() && wv[p].cinema) { /* OpenTM2 TV: its director's choice (tv/director.c) */
+        int alive[CARS_HUMANS_MAX + CARS_MAX] = {0}, cur = wv[p].human >= 0 ? wv[p].human : CARS_HUMANS_MAX + wv[p].ai;
+        for (int o = 0; o < CARS_HUMANS_MAX; o++) alive[o] = watch_eligible_human(p, o);
+        for (int k = 0; k < cars_ai_max() && k < CARS_MAX; k++) alive[CARS_HUMANS_MAX + k] = ai_alive(k);
+        int next = tv_director(cur, alive, vp_gv(), &wv[p].held);
+        if (next == cur) return;
+        wv[p].human = next < CARS_HUMANS_MAX ? next : -1;
+        if (next >= CARS_HUMANS_MAX) wv[p].ai = next - CARS_HUMANS_MAX;
+        watch_snap(p, "the director's");
+        return;
+    }
     if (lost || (pressed & 0x4000) || (wv[p].cinema && !wv[p].held && vp_gv() >= wv[p].switch_at)) {
         watch_step(p, 1);
         wv[p].switch_at = vp_gv() + 480;
@@ -4666,7 +4678,6 @@ static void replay_watch(void)
     int own = humans_view_human(0);
     watch_begin_view(0, own);
     if (own >= 0 && own < CARS_HUMANS_MAX && !mem_r8(&M.cpu, HUMAN_REC(own) + 0x9C)) wv[0].human = own; /* (their own car first) */
-    int tv_wanted(void); /* tv/tv.c */
     if (tv_wanted()) wv[0].cinema = 1, wv[0].hide = 2, wv[0].switch_at = vp_gv() + 480; /* (OpenTM2 TV: the cinematic camera, no HUD) */
 }
 static void watch_frame(void) /* the delayed starts of watching */

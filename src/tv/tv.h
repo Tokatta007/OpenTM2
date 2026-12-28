@@ -5,6 +5,8 @@
 int tv_wanted(void);               /* --tv given */
 void tv_want(const char *out);     /* main.c: --tv <replay> <video> */
 int tv_random(int n);             /* 0 .. n - 1: the same ones in every video of a replay (the camera's shots) */
+int tv_director(int cur, const int *alive, uint64_t now, int *hold); /* tv/director.c: the car to watch */
+void tv_director_reset(void);
 void tv_start(void);               /* vplus/replay.c: the battle's first frame in place: the video begins */
 void tv_stop(const char *why);     /* the battle over: the video finished, the game closed */
 int tv_on(void);                   /* being written now */
