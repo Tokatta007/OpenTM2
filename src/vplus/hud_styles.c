@@ -2256,10 +2256,13 @@ static void damage_numbers(int player, const WmView *v, float view_k)
             void vp_damage_message(int attacker_slot, int attack, int amount, int car);
             static const int weapons[10] = {2, 3, 4, 5, 6, 7, 9, 10, 11, 12};
             int a = t < 300 ? weapons[(t / 30) % 10] : 1, amount = t < 300 ? 8 + (int)(t / 30) * 3 : 2;
+            static int mixed = -1; /* (TM2PC_TEST_DAMAGE_MIXED=1: the gun and the flamethrower at once, a power missile among them) */
+            if (mixed < 0) mixed = getenv("TM2PC_TEST_DAMAGE_MIXED") != NULL;
+            if (mixed) a = t < 300 ? ((t / 30) == 5 ? 4 : (t / 30) & 1 ? 1 : 12) : ((t / 6) % 25 == 0 ? 4 : (t / 6) & 1 ? 1 : 12), amount = a == 4 ? 15 : 1;
             static int test_car = -2; /* (TM2PC_TEST_DAMAGE_CAR=N: the special's car, 100 damage) */
             if (test_car == -2) test_car = getenv("TM2PC_TEST_DAMAGE_CAR") ? atoi(getenv("TM2PC_TEST_DAMAGE_CAR")) : -1;
             if (a == 12 && test_car >= 0) amount = 100;
-            if (best >= 0) { wm_note_damage(cars[mine].slot, cars[best].slot, a, amount); vp_damage_message(cars[mine].slot, a, amount, a == 12 ? (test_car >= 0 ? test_car : 4) : -1); }
+            if (best >= 0) { wm_note_damage(cars[mine].slot, cars[best].slot, a, amount); vp_damage_message(cars[mine].slot, a, amount, a == 12 ? (test_car >= 0 ? test_car : mixed ? 5 : 4) : -1); }
         }
         last = M.vblanks;
     }
