@@ -658,8 +658,19 @@ static void check_kind(Mod *m, const Ini *ini)
         check_bmp(m, "lineup.bmp", -320, -240, 1); /* (the line-up's picture: 320 x 240 or larger, 4:3) */
         for (int k = 0; k < 2; k++) { /* its music and intro (optional; a label before the name too) */
             char path[700], dup[100];
-            if (mod_sound_file(m->dir, MOD_ARENA, k ? "intro" : "music", path, sizeof path, dup, sizeof dup) < 0)
-                problem(m, "two files for one sound: %s", dup);
+            int got = mod_sound_file(m->dir, MOD_ARENA, k ? "intro" : "music", path, sizeof path, dup, sizeof dup);
+            if (got < 0) problem(m, "two files for one sound: %s", dup);
+            FILE *f = got > 0 && verbose ? fopen(path, "rb") : NULL; /* (its size: the music sent online up to 32 MB) */
+            if (f) {
+                fseek(f, 0, SEEK_END);
+                long n = ftell(f);
+                fclose(f);
+                long most = k ? 16L * 1024 * 1024 : 32L * 1024 * 1024;
+                if (n > most)
+                    printf("  note: %s is %.1f MB: it plays here, but a server can't send the arena (%d MB at most)\n",
+                           strrchr(path, '/') ? strrchr(path, '/') + 1 : path, n / 1048576.0, (int)(most >> 20));
+                else if (!k) printf("  note: music: %.1f MB (32 MB at most to send online; 16 before v1.1.37)\n", n / 1048576.0);
+            }
         }
         check_arena(m);
         break;

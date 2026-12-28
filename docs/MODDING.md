@@ -391,7 +391,7 @@ game's "you won" video.
 pack's own, as it starts) or All Cars (the game's too).
 
 **After it**, optional: `credits.txt` rolls up, each line centered, over `credits.bmp`, and `music.wav` (or `.mp3`,
-`.ogg`, `.flac`; 16 MB at most) plays under the texts. The credits are on the pack's page too.
+`.ogg`, `.flac`; 32 MB at most) plays under the texts. The credits are on the pack's page too.
 
 `tools/tm1/tournament.py` makes one from a player's own Twisted Metal 1 disc, after `arenas.py` and `characters.py`.
 Then `tools/tm1/music.py` puts Twisted Metal 1's songs next to its arenas and in the tournament.
