@@ -42,7 +42,8 @@ static int debug(void)
 /* A node's places are in the units of its branch of the model: the file's own (its shift, 3 in every arena: plain world
  * units), or a scale node's (type 12, its shift) above it. The branch searched as dbscanHierarchy walks it (decomp
  * engine_clut_anim.c); -1 not in it. */
-#define FILE_SHIFT 0x80019C50u /* arena.dmd: its shift; +8 how many roots, +0xC the roots */
+#define FILE_SHIFT (mod_arena_level_base() + 0x10u) /* arena.dmd: its shift; +8 how many roots, +0xC the roots (built for
+                                                    * 0x80019C40: plus where it is, a big file's area) */
 static int part_shift(uint32_t node, uint32_t part, int shift, int deep)
 {
     CPU *c = &M.cpu;
@@ -71,7 +72,7 @@ static int part_fine(uint32_t part)
 {
     int file = (int)mem_r32(&M.cpu, FILE_SHIFT), n = (int)mem_r32(&M.cpu, FILE_SHIFT + 8);
     for (int i = 0; i < n && i < 256; i++) {
-        int shift = part_shift(mem_r32(&M.cpu, FILE_SHIFT + 0xC + 4 * (uint32_t)i), part, file, 0);
+        int shift = part_shift(mem_r32(&M.cpu, FILE_SHIFT + 0xC + 4 * (uint32_t)i) + (mod_arena_level_base() - 0x80019C40u), part, file, 0);
         if (shift >= 0 && shift - file >= -12 && shift - file <= 12) return shift - file;
     }
     return 0;

@@ -419,7 +419,11 @@ static void check_arena(Mod *m)
     long dmd = file_size(m, "arena.dmd"), pts = file_size(m, "arena.pts"), grp = file_size(m, "arena.grp");
     long rmp = file_size(m, "arena.rmp");
     long tms = file_size(m, "arena.tms");
-    if (dmd > 737300) problem(m, "arena.dmd is %ld bytes: at most 737,300 (the game's level memory)", dmd);
+    if (dmd > mod_arena_dmd_limit())
+        problem(m, "arena.dmd is %ld bytes: at most %s (the game's level memory)", dmd,
+                mod_arena_dmd_limit() > MOD_ARENA_DMD_LOW ? "2,097,152" : "737,300");
+    else if (dmd > MOD_ARENA_DMD_LOW && verbose)
+        printf("  note: arena.dmd is %ld bytes: past 737,300 it loads in the big level area (v1.1.37 and up)\n", dmd);
     if (tms > 737300) problem(m, "arena.tms is %ld bytes: at most 737,300 (it loads to the level memory first)", tms);
     if (pts > 0xD20) problem(m, "arena.pts is %ld bytes: at most 3360 (140 route points)", pts);
     if (grp > 0 && grp != 6036) problem(m, "arena.grp is %ld bytes, not 6036 (the game's GRP)", grp);

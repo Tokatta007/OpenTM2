@@ -98,6 +98,7 @@
   "801334C0": "wrap:vp_LevelStart",
   "800EF5D0": "wrap:vp_CarUpdateContacts",
   "8012CC10": "wrap:vp_CarAccept",
+  "8014D700": "wrap:vp_FileOpen",
   "8014DA30": "wrap:vp_FileLoad",
   "80120EF4": "wrap:vp_InstallImage",
   "801215EC": "wrap:vp_BitmapDisableTracking",

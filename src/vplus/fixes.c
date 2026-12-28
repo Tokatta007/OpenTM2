@@ -1523,6 +1523,23 @@ void vp_FourWayRun(CPU *c)
 #define SESSION_LOAD_START GA(0x8012BAFCu)
 #define SESSION_LOAD_END GA(0x8012BD94u)
 static uint32_t car_model_next, car_model_last; /* (0: CAR_MODEL_BASE) */
+void F_8014D700_orig(CPU *c);
+void vp_FileOpen(CPU *c) /* fileioOpenFile(name, &size): a mod arena's DMD or TMS is the mod's (no disc search: decomp
+                          * request 145's portLevelLoad asks a big arena.dmd's size first); fd 0, the size written */
+{
+    if (mod_arena_on()) {
+        char name[24];
+        for (int i = 0; i < 23; i++) if (!(name[i] = (char)mem_r8(c, c->r[4] + (uint32_t)i))) break;
+        name[23] = 0;
+        long n = mod_arena_file_size(name);
+        if (n >= 0) {
+            if (c->r[5]) mem_w32(c, c->r[5], (uint32_t)n);
+            c->r[2] = 0;
+            return;
+        }
+    }
+    F_8014D700_orig(c);
+}
 void F_8014DA30_orig(CPU *c);
 void vp_FileLoad(CPU *c) /* fileioLoadFileIntoRam(dest, name): the size */
 {

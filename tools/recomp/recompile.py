@@ -485,6 +485,12 @@ def main():
                 a, n = int(f[0], 16), int(f[1], 16)
                 if n and 0x80000000 <= a < 0x80C00000:
                     rows.append((a, n, f[3], f[4] == 'yes', f[5] == 'yes'))
+            # a big level file's area and its relocation marks (decomp request 145, BIG_LEVEL.md): out of the snapshot and
+            # the hash, as the level file at 0x80019C40 is: the fields a step writes in it are the dmd list's (the level's
+            # roots there), and the marks are only the load's; else every machine copied and hashed 2 MiB more each step
+            for a in pj.get("port_arrays", []):
+                if a["name"] in ('portLevelDmdArea', 'portLevelRelocMarks'):
+                    rows.append((int(a["address"], 16), int(a["size"]), 'symbol', False, False))
             for col, key in ((3, 'snap'), (4, 'hash')):
                 ranges = [(a, a + n) for a, n, kind, *yes in rows if kind == 'range' and yes[col - 3]]
                 inside = lambda a: any(r0 <= a < r1 for r0, r1 in ranges)

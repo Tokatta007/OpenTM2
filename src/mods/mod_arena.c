@@ -48,6 +48,7 @@
 #define RMP_BYTES 6300
 
 uint64_t vp_gv(void); /* vplus/killcam.c: the gameplay clock */
+uint32_t port_sym(const char *name); /* (the build's port symbols) */
 static void lightning_ram(void);
 static struct {
     char dir[600];
@@ -736,15 +737,56 @@ int mod_arena_file(CPU *c, uint32_t dest, const char *name)
     if (!chosen || SDL_strncasecmp(name + 4, "MODARENA.", 9)) return 0;
     const char *file = !SDL_strncasecmp(name, "DMD", 3) ? "arena.dmd" : !SDL_strncasecmp(name, "TMS", 3) ? "arena.tms" : NULL;
     if (!file) return 0;
-    int n = load_file(file, dest, 0x200000);
+    int n = load_file(file, dest, MOD_ARENA_BIG_DMD);
     if (file[6] == 'd') set_pieces_forget();
     c->r[2] = (uint32_t)(n > 0 ? n : 0);
     fprintf(stderr, "mod arena: %s, %d bytes at %08X\n", file, n, dest);
     return 1;
 }
+/* fileioOpenFile's size for DMD\MODARENA.DMD or TMS\MODARENA.TMS (none on the disc: the game would search it 300
+ * times): the mod's file's, -1 not one of them */
+long mod_arena_file_size(const char *name)
+{
+    if (!chosen || SDL_strncasecmp(name + 4, "MODARENA.", 9)) return -1;
+    const char *file = !SDL_strncasecmp(name, "DMD", 3) ? "arena.dmd" : !SDL_strncasecmp(name, "TMS", 3) ? "arena.tms" : NULL;
+    if (!file) return -1;
+    char path[700];
+    snprintf(path, sizeof path, "%s%s", ma.dir, file);
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fclose(f);
+    return n;
+}
+/* A big arena.dmd (decomp request 145, BIG_LEVEL.md; the Level Editor's request 31): past 737,300 bytes it loads in the
+ * build's own 2 MiB area (portLevelDmdArea, relocated as it loads), set by portLevelOptions bit 0 before the load. Only
+ * then: every other arena, the disc's and a mod's that fits, loads at 0x80019C40 as before. Every machine online has the
+ * same file, so the same place */
+static void level_area_set(void)
+{
+    static uint32_t opt = 1;
+    if (opt == 1) opt = port_sym("portLevelOptions");
+    if (!opt) return;
+    long n = mod_arena_on() ? mod_arena_file_size("DMD\\MODARENA.DMD") : -1;
+    uint32_t was = mem_r32(&M.cpu, opt), want = (was & ~1u) | (n > MOD_ARENA_DMD_LOW ? 1u : 0u);
+    if (want != was) mem_w32(&M.cpu, opt, want);
+    if (want & 1) fprintf(stderr, "mod arena: arena.dmd is %ld bytes: in the big level area\n", n);
+}
+int mod_arena_dmd_limit(void) { return port_sym("portLevelOptions") ? MOD_ARENA_BIG_DMD : MOD_ARENA_DMD_LOW; }
+/* where the level file is (portLevelDmdBase: the big area or 0x80019C40) */
+uint32_t mod_arena_level_base(void)
+{
+    static uint32_t at = 1;
+    if (at == 1) at = port_sym("portLevelDmdBase");
+    uint32_t b = at ? mem_r32(&M.cpu, at) : 0;
+    return b ? b : 0x80019C40u;
+}
+
 /* the level's file names (settingsLevelDmdFileName / TmsFileName, after the game's): level 13's, the mod's */
 void mod_arena_file_name(CPU *c, const char *dir, const char *ext)
 {
+    if (ext[0] == 'D') level_area_set();
     if (!mod_arena_on()) return;
     char name[32];
     snprintf(name, sizeof name, "%s\\MODARENA.%s", dir, ext);
