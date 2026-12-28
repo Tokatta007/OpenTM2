@@ -18488,6 +18488,11 @@ void ui_ViewProc(CPU *c)
     killcam_spectate_steps(view, put || (view == 0 && killcam_spectate_flying()));
     F_80155E80_orig(c);
     if (view == 0 && !put) killcam_spectate_blend(1); /* (the game's camera back) */
+    if (put) { /* the kill cam's broadcast shot zooming in (vplus/killcam.c): the view's scale, H, larger */
+        double killcam_zoom(int view);
+        double z = killcam_zoom(view);
+        if (z > 1.001) c->gte_ctrl[26] = (uint32_t)(int)((int32_t)(uint16_t)c->gte_ctrl[26] * z + 0.5);
+    }
     if (cl_offset >= 0) {
         int dx = shared_dx(cl_offset), dy = CL_DY;
         if (cl.split) {

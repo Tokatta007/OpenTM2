@@ -216,8 +216,15 @@ static uint64_t rw_frame;            /* rewinding: the frame about to run */
 static Snap rw_snaps[RW_SNAPS], rw_now;
 static uint64_t rw_last_gv, rw_target, rw_frame_gv[REC]; /* per frame: the gameplay clock at its start */
 /* the shots: three of them picked for each kill cam */
-enum { SHOT_ORBIT, SHOT_AERIAL, SHOT_CHASE, SHOT_FLIGHT, SHOT_LOW, SHOT_COUNT, SHOT_CIRCLE = SHOT_COUNT /* (spectating only) */,
-       SHOT_SIDE_FRONT, SHOT_SIDE_BACK, SHOT_SPECT_END };
+enum { SHOT_ORBIT, SHOT_AERIAL, SHOT_CHASE, SHOT_FLIGHT, SHOT_LOW, SHOT_COUNT, SHOT_CIRCLE = SHOT_COUNT,
+       SHOT_SIDE_FRONT, SHOT_SIDE_BACK, SHOT_SPECT_END,
+       /* the final kill cam's own (the user's 2026-12-28; spectating keeps the eight above): the TM2012 front shot on the
+        * victim (SIDE_FRONT and SIDE_BACK there are on the killer), from behind the victim at the killer, and a broadcast
+        * camera standing far off that zooms in on the kill */
+       SHOT_FRONT_VICTIM = SHOT_SPECT_END, SHOT_VICTIM_VIEW, SHOT_BROADCAST, SHOT_KC_END };
+static double shot_secs;  /* (seconds into the shot: the circling one's turn; set by the caller) */
+static double kc_zoom = 1; /* (the broadcast shot's zoom: the view's scale, H, times this; 1 none) */
+static double bc_dist; /* (the broadcast shot's eye from what it looks at, as placed: its zoom is set from it) */
 /* Spectating's two shots locked to the car, as Twisted Metal (2012)'s trailers (the user's, 2026-12-23): low by the
  * driver's side, from in front looking back along it (SIDE_FRONT) or from behind looking forward (SIDE_BACK), turning
  * with the car. Numbers (tests: TM2PC_SIDE_SHOT=ahead,out,up,look_ahead,look_out,look_up in their place):
@@ -239,8 +246,11 @@ static double side_heading; /* (radians: the car's heading, eased; set by the ca
  * side seen, only ground behind the car, the car a fifth of the screen wide, aimed at its middle) */
 static double circle_dist = 260, circle_pitch = 50, circle_seconds = 8, circle_start = 35, circle_look_up = 0;
 static double circle_base; /* (radians: the car's heading + start, as the shot began) */
-static const char *const shot_names[SHOT_COUNT] = {"around the wreck", "aerial", "chasing the killer",
-                                                  "the shot's path (killer, its fire, the victim)", "low beside the victim"};
+static const char *const shot_names[SHOT_KC_END] = {"around the wreck", "aerial", "chasing the killer",
+                                                  "the shot's path (killer, its fire, the victim)", "low beside the victim",
+                                                  "circling the wreck (TM3)", "beside the killer, from in front (TM2012)",
+                                                  "beside the killer, from behind (TM2012)", "beside the victim, from in front (TM2012)",
+                                                  "behind the victim, at the killer", "broadcast, zooming in"};
 static int shots[3];
 static uint64_t kill_frame, replay_frame, start_frame;
 static int pass, victim_slot = -1, killer_slot = -1;
@@ -856,12 +866,12 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
         state = 2;
         for (int i = 0; i < 3; i++) { /* three different shots, in a random order */
             int s;
-            do s = (int)SDL_rand(SHOT_COUNT); while ((i > 0 && s == shots[0]) || (i > 1 && s == shots[1]));
+            do s = (int)SDL_rand(SHOT_KC_END); while ((i > 0 && s == shots[0]) || (i > 1 && s == shots[1]));
             shots[i] = s;
         }
         if (getenv("TM2PC_KILLCAM_SHOTS")) sscanf(getenv("TM2PC_KILLCAM_SHOTS"), "%d,%d,%d", &shots[0], &shots[1], &shots[2]); /* tests */
-        fprintf(stderr, "final kill cam: shots %s, %s, %s\n", shot_names[shots[0] % SHOT_COUNT], shot_names[shots[1] % SHOT_COUNT],
-                shot_names[shots[2] % SHOT_COUNT]);
+        for (int i = 0; i < 3; i++) shots[i] = shots[i] < 0 || shots[i] >= SHOT_KC_END ? 0 : shots[i];
+        fprintf(stderr, "final kill cam: shots %s, %s, %s\n", shot_names[shots[0]], shot_names[shots[1]], shot_names[shots[2]]);
         fprintf(stderr, "final kill cam: replaying frames %llu..%llu (at VBlank %llu)\n", (unsigned long long)(kill_frame - BEFORE),
                 (unsigned long long)(kill_frame + AFTER), (unsigned long long)M.vblanks); /* (VBlank: tests cut the state log there) */
         start_pass();
@@ -883,6 +893,9 @@ static double ground_at(double x, double y, double z) /* the floor under (x, y),
     return (int32_t)guest_call(GA(0x800EF340u), POS_BUF, 0, 0, 0);
 }
 static void place_camera(uint32_t cam, int shot, int sign, const double v[3], const double k[3], double u);
+/* ui/options.c's ui_ViewProc, after the game's view set up: the kill cam's zoom (its broadcast shot), times the view's
+ * scale (H); 1 otherwise. Drawing only: the replay's RAM is put back around it */
+double killcam_zoom(int view) { return view == 0 && state == 2 && !rw ? kc_zoom : 1; }
 int vp_cinema_watch(int view, uint32_t *watched, uint32_t *other); /* vplus/fixes.c: a view watching with cinematic: the cars' objects */
 int vp_freecam(void);                       /* vplus/fixes.c: spectating with the free camera */
 int photo_freecam_put(uint32_t cam);        /* ui/photo.c */
@@ -961,6 +974,8 @@ int killcam_camera(int view)
             k[i] = oo ? (int32_t)mem_r32(&M.cpu, oo + 0xA8 + 4u * (uint32_t)i) : v[i];
         }
         /* (the shots look at the first car, with the second coming at it: here the one watched and its target) */
+        shot_secs = (double)(now - shot_at) / 60;
+        kc_zoom = 1;
         place_camera(cam, shot, (int)(shot_at / 240) & 1 ? -1 : 1, v, k, (double)(now - shot_at) / 240 * 0.8);
         return 1;
     }
@@ -992,9 +1007,38 @@ int killcam_camera(int view)
                 k[i] = hk[a0][i] + (hk[a1][i] - hk[a0][i]) * w;
             }
     }
-    place_camera(cam, shots[pass % 3] % SHOT_COUNT, pass & 1 ? -1 : 1, v, k, u);
+    int ks = shots[pass % 3];
+    shot_secs = t / 20; /* (steps: 20 a second) */
+    kc_zoom = 1;
+    if (ks == SHOT_SIDE_FRONT || ks == SHOT_SIDE_BACK || ks == SHOT_FRONT_VICTIM || ks == SHOT_CIRCLE) {
+        /* the shots locked to one car (the TM2012 ones: the killer's, or the victim's; the circling one: the wreck) */
+        int on_killer = ks == SHOT_SIDE_FRONT || ks == SHOT_SIDE_BACK;
+        double (*hp)[3] = on_killer ? hk : hv;
+        const double *c = on_killer ? k : v, *o = on_killer ? v : k;
+        /* its heading: where it was going over the last few steps (still: toward the other car), eased in */
+        int f = (int)replay_frame, a1 = f & (HIST - 1), a0 = (f - 3) & (HIST - 1);
+        double mx = 0, my = 0;
+        if (hf[a1] == f && hf[a0] == f - 3) mx = hp[a1][0] - hp[a0][0], my = hp[a1][1] - hp[a0][1];
+        double want = mx * mx + my * my > 30 * 30 ? atan2(mx, my) : atan2(o[0] - c[0], o[1] - c[1]);
+        static double hd;
+        static int hd_pass = -1;
+        static uint64_t hd_start;
+        if (hd_pass != pass || hd_start != start_frame) hd = want, hd_pass = pass, hd_start = start_frame;
+        else hd += remainder(want - hd, 2 * M_PI) * 0.15;
+        side_heading = hd;
+        if (ks == SHOT_CIRCLE && t < 1) circle_base = atan2(-(k[0] - v[0]), -(k[1] - v[1])) + circle_start * M_PI / 180;
+        place_camera(cam, ks == SHOT_FRONT_VICTIM ? SHOT_SIDE_FRONT : ks, pass & 1 ? -1 : 1, c, o, u);
+    } else {
+        place_camera(cam, ks, pass & 1 ? -1 : 1, v, k, u);
+        if (ks == SHOT_BROADCAST) { /* the zoom: wide, then in on the kill as a camera operator would (eased): at the end
+                                     * the victim as big as from 600 away, however far the camera stands */
+            double z = u < 0.55 ? 0 : u > 0.95 ? 1 : (u - 0.55) / 0.4, most = bc_dist / 600;
+            most = most < 1 ? 1 : most > 2.4 ? 2.4 : most; /* (more: the blast filled the picture) */
+            kc_zoom = 1 + (most - 1) * z * z * (3 - 2 * z);
+        }
+    }
     if (getenv("TM2PC_KILLCAM_CAMLOG")) /* tests: each frame's camera (pass, shot, time, place) */
-        fprintf(stderr, "kc cam: %d %d %.3f %d %d %d\n", pass, shots[pass % 3] % SHOT_COUNT, t,
+        fprintf(stderr, "kc cam: %d %d %.3f %d %d %d\n", pass, ks, t,
                 (int32_t)mem_r32(&M.cpu, cam + 0xA8), (int32_t)mem_r32(&M.cpu, cam + 0xAC), (int32_t)mem_r32(&M.cpu, cam + 0xB0));
     if (getenv("TM2PC_KILLCAM_DEBUG") && (replay_frame - start_frame) % 30 == 0)
         fprintf(stderr, "kill cam: pass %d victim %d at %.0f %.0f %.0f\n", pass, victim_slot, v[0], v[1], v[2]);
@@ -1113,6 +1157,30 @@ void killcam_spectate_steps(int view, int put)
     }
 }
 
+/* how far from `look` toward the eye `e` the camera can stand before the level's first wall (the decomp's chase
+ * camera's, portVisualCameraWall, its bit 5 on for the call): 1 all the way, less a wall in between */
+static double wall_room(const double look[3], const double e[3])
+{
+    static uint32_t wall_fn = 1, visual;
+    if (wall_fn == 1) { wall_fn = port_sym("portVisualCameraWall"); visual = port_sym("portVisual"); }
+    if (!wall_fn || !visual) return 1;
+    const uint32_t L = POS_BUF + 0x10, E = POS_BUF + 0x20;
+    for (int i = 0; i < 3; i++) {
+        mem_w32(&M.cpu, L + 4u * (uint32_t)i, (uint32_t)(int32_t)look[i]);
+        mem_w32(&M.cpu, E + 4u * (uint32_t)i, (uint32_t)(int32_t)e[i]);
+    }
+    uint32_t was = mem_r32(&M.cpu, visual);
+    mem_w32(&M.cpu, visual, was | 0x20u);
+    guest_call(wall_fn, L, E, 0, 0);
+    mem_w32(&M.cpu, visual, was);
+    double full = 0, got = 0;
+    for (int i = 0; i < 3; i++) {
+        double a = e[i] - look[i], b = (int32_t)mem_r32(&M.cpu, E + 4u * (uint32_t)i) - look[i];
+        full += a * a, got += b * b;
+    }
+    double wall = full > 1 ? sqrt(got / full) : 1;
+    return wall > 1 ? 1 : wall;
+}
 /* a shot's camera: v the car looked at, k the other (coming at it), u 0 .. 1 over the shot (1: the kill) */
 static void place_camera(uint32_t cam, int shot, int sign, const double v[3], const double k[3], double u)
 {
@@ -1144,7 +1212,7 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
         break;
     case SHOT_CIRCLE: { /* spectating: the car close, from a little above, slowly going round it (numbers above); u: 0.8
                          * a 4 s shot */
-        double a = circle_base + (u / 0.8 * 4) / circle_seconds * 2 * M_PI; /* (always the same way round) */
+        double a = circle_base + shot_secs / circle_seconds * 2 * M_PI; /* (always the same way round) */
         e[0] = v[0] + circle_dist * sin(a); e[1] = v[1] + circle_dist * cos(a);
         e[2] = v[2] + circle_look_up + circle_dist * tan(circle_pitch * M_PI / 180);
         look[2] = v[2] + circle_look_up;
@@ -1168,6 +1236,40 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
         e[0] = sx + (ex - sx) * w; e[1] = sy + (ey - sy) * w; e[2] = sz + (ez - sz) * w;
         break;
     }
+    case SHOT_VICTIM_VIEW: { /* the kill cam's: just behind the victim, low, looking past it at the killer coming */
+        double a = back + 0.25 * sign;
+        e[0] = v[0] + 240 * sin(a); e[1] = v[1] + 240 * cos(a); e[2] = v[2] + 75;
+        double r = d < 1200 ? 0.6 : 720 / d; /* (a far killer: the look stays near enough to keep the victim in the picture) */
+        look[0] = v[0] + (k[0] - v[0]) * r; look[1] = v[1] + (k[1] - v[1]) * r;
+        look[2] = v[2] + (k[2] - v[2]) * r * 0.5 + 35;
+        break;
+    }
+    case SHOT_BROADCAST: { /* the kill cam's: a camera standing far off to the side of the fight, still; it pans to keep the
+                            * victim in the picture and zooms in on the kill (kc_zoom, the caller's) */
+        static double be[3];
+        static int be_pass = -1;
+        static uint64_t be_start;
+        if (be_pass != pass || be_start != start_frame) { /* where it stands: off to one side of the fight, the most open
+                                                           * of both sides at a few distances (walls and floor tested) */
+            double mx = (v[0] + k[0]) / 2, my = (v[1] + k[1]) / 2, top = v[2] > k[2] ? v[2] : k[2];
+            double best = -1, aim[3] = {v[0], v[1], v[2] + 30};
+            static const double dists[3] = {1400, 1000, 700};
+            for (int di = 0; di < 3 && best < 0.97; di++)
+                for (int si = 0; si < 2; si++) {
+                    double s = si ? -sign : sign, sx = -dy * s, sy = dx * s, c[3];
+                    c[0] = mx + sx * dists[di] + dx * 250; c[1] = my + sy * dists[di] + dy * 250; c[2] = top + 120 + dists[di] * 0.2; /* (a shallow look down) */
+                    double g = ground_at(c[0], c[1], c[2] + 400);
+                    if (g <= v[2] - 250 && di < 2) continue; /* (over a drop or outside the map) */
+                    if (c[2] < g + 120) c[2] = g + 120;
+                    double got = wall_room(aim, c) * dists[di] / 1400; /* (the room it has, of the farthest) */
+                    if (got > best) { best = got; for (int i = 0; i < 3; i++) be[i] = c[i]; }
+                }
+            be_pass = pass, be_start = start_frame;
+        }
+        for (int i = 0; i < 3; i++) e[i] = be[i];
+        for (int i = 0; i < 3; i++) look[i] = T[i] + (i == 2 ? 30 : 0);
+        break;
+    }
     default: { /* low, beside the victim: on the far side, a little off the line */
         double a = back + 0.45;
         e[0] = v[0] + 340 * sin(a); e[1] = v[1] + 340 * cos(a); e[2] = v[2] + 40;
@@ -1178,7 +1280,7 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
         for (int i = 0; i < 3; i++) look[i] = T[i] + (i == 2 ? 30 : 0);
     /* the close shots 12% farther from what they look at (the user's 2026-11-03: "a bit too close", 10-15%); the aerial
      * one is far already */
-    if (shot != SHOT_AERIAL && shot != SHOT_CIRCLE && shot != SHOT_SIDE_FRONT && shot != SHOT_SIDE_BACK)
+    if (shot != SHOT_AERIAL && shot != SHOT_CIRCLE && shot != SHOT_SIDE_FRONT && shot != SHOT_SIDE_BACK && shot != SHOT_BROADCAST)
         for (int i = 0; i < 3; i++) e[i] = look[i] + (e[i] - look[i]) * 1.12;
     /* in the arena: over a floor near the victim's (not over a drop or outside the map: nearer then), above it; the pull
      * and the lift eased over a few frames, not jumped: over lava's and paths' edges the floor test flipped from frame
@@ -1210,29 +1312,9 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
      * camera's, portVisualCameraWall, its bit 5 on for the call). A shot ran into Suicide Swamp's canal wall: the
      * wall's inside filled the picture and the shot jumped out of it (the user's, 2026-10-29). In front at once, back
      * out eased, as the pull */
-    static uint32_t wall_fn = 1, visual;
-    if (wall_fn == 1) { wall_fn = port_sym("portVisualCameraWall"); visual = port_sym("portVisual"); }
     static double wall_s = 1;
-    double wall = 1;
-    if (wall_fn && visual) {
-        const uint32_t L = POS_BUF + 0x10, E = POS_BUF + 0x20;
-        for (int i = 0; i < 3; i++) {
-            mem_w32(&M.cpu, L + 4u * (uint32_t)i, (uint32_t)(int32_t)look[i]);
-            mem_w32(&M.cpu, E + 4u * (uint32_t)i, (uint32_t)(int32_t)e[i]);
-        }
-        uint32_t was = mem_r32(&M.cpu, visual);
-        mem_w32(&M.cpu, visual, was | 0x20u);
-        guest_call(wall_fn, L, E, 0, 0);
-        mem_w32(&M.cpu, visual, was);
-        double full = 0, got = 0;
-        for (int i = 0; i < 3; i++) {
-            double a = e[i] - look[i], b = (int32_t)mem_r32(&M.cpu, E + 4u * (uint32_t)i) - look[i];
-            full += a * a, got += b * b;
-        }
-        if (full > 1) wall = sqrt(got / full);
-        if (wall > 1) wall = 1;
-        if (wall < 0.99 && getenv("TM2PC_KILLCAM_WALL_LOG")) fprintf(stderr, "kc wall: shot %d eye pulled to %.2f\n", shot, wall);
-    }
+    double wall = wall_room(look, e);
+    if (wall < 0.99 && getenv("TM2PC_KILLCAM_WALL_LOG")) fprintf(stderr, "kc wall: shot %d eye pulled to %.2f\n", shot, wall);
     wall_s = !same || wall < wall_s ? wall : wall_s + (wall - wall_s) * 0.15;
     for (int i = 0; i < 3; i++) e[i] = look[i] + (e[i] - look[i]) * wall_s;
     double fx = look[0] - e[0], fy = look[1] - e[1], fz = look[2] - e[2], h = sqrt(fx * fx + fy * fy);
@@ -1241,6 +1323,7 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
     mem_w16(&M.cpu, cam + 0xA2, 0);
     mem_w16(&M.cpu, cam + 0xA4, (uint16_t)(int16_t)yaw);
     for (int i = 0; i < 3; i++) mem_w32(&M.cpu, cam + 0xA8 + 4u * (uint32_t)i, (uint32_t)(int32_t)e[i]);
+    if (shot == SHOT_BROADCAST) bc_dist = sqrt(fx * fx + fy * fy + fz * fz);
     static int clog = -1; /* tests: TM2PC_CIRCLE_LOG=1, each second the shot's eye, the car, and the pull (circling shot) */
     if (clog < 0) clog = getenv("TM2PC_CIRCLE_LOG") != NULL;
     if (clog && shot >= SHOT_CIRCLE && M.vblanks % 30 == 0)
