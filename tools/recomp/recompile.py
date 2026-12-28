@@ -548,6 +548,9 @@ def main():
     projectiles = 16  # fxRecords (980 bytes each): retail 16, the variant's TM2_MAX_PROJECTILES
     if args.port_json:
         projectiles = next((int(a["entries"]) for a in pj.get("port_arrays", []) if a["name"] == "fxRecords"), 16)
+    targets = 50  # targetPool's records (20 bytes each): retail 50, the variant's TM2_PORT_MANY_TARGETS (request 146)
+    if args.port_json:
+        targets = next((int(a["size"]) // 20 for a in pj.get("port_arrays", []) if a["name"] == "targetPool"), 50)
     shields = 4  # weaponShieldPool's entries: { objects[N]; records[N] } (retail 4; the variant's one per car)
     if args.port_json:
         shields = next((int(a["entries"]) for a in pj.get("port_arrays", []) if a["name"] == "weaponShieldPool"), 4)
@@ -562,6 +565,7 @@ def main():
             f"const unsigned rc_hud_radar_bytes = 0x{radar_bytes:X}u;",
             f"const unsigned rc_car_pair_stride = {pair_stride};",
             f"const unsigned rc_shield_count = {shields};",
+            f"const unsigned rc_target_count = {targets};",
             f"const unsigned rc_projectile_count = {projectiles};",
             "const struct { const char *name; uint32_t addr; } rc_port_symbols[] = {"]
     img += [f'    {{"{n}", 0x{a:08X}u}},' for n, a in sorted(psyms.items())] or ['    {"", 0},']

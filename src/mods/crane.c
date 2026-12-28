@@ -452,9 +452,9 @@ int crane_spot_open(int k)
     const MaCrane *q = cranes(&n);
     if (k < 0 || k >= n || !q[k].spot[3]) return 0;
     static uint32_t pool = 1;
-    if (pool == 1 && !(pool = port_sym("targetPool"))) pool = GA(0x801909D0u);
+    if (pool == 1) pool = targets_pool();
     const int64_t r = q[k].spot[3] + 250;
-    for (uint32_t t = pool; t < pool + 50 * 20; t += 20) {
+    for (uint32_t t = pool; t < pool + 20u * (uint32_t)targets_max(); t += 20) {
         if ((int16_t)mem_r16(&M.cpu, t + 4) <= 0) continue;
         int64_t dx = (int32_t)mem_r32(&M.cpu, t + 8) - q[k].spot[0], dy = (int32_t)mem_r32(&M.cpu, t + 12) - q[k].spot[1];
         int32_t dz = (int32_t)mem_r32(&M.cpu, t + 16) - q[k].spot[2];

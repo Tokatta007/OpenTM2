@@ -209,7 +209,7 @@ void vp_vblank(void)
     if (targets == (const char *)1) targets = getenv("TM2PC_TEST_TARGETS");
     long long tv = 0, tx = 0, ty = 0, tr = 0;
     if (targets && sscanf(targets, "%lld,%lld,%lld,%lld", &tv, &tx, &ty, &tr) == 4 && M.vblanks == (uint64_t)tv) {
-        for (uint32_t r = GA(0x801909D0u); r < GA(0x801909D0u) + 50 * 20; r += 20) {
+        for (uint32_t r = targets_pool(); r < targets_pool() + 20u * (uint32_t)targets_max(); r += 20) {
             int type = (int16_t)mem_r16(&M.cpu, r), inst = (int16_t)mem_r16(&M.cpu, r + 2), left = (int16_t)mem_r16(&M.cpu, r + 4);
             long long dx = (int32_t)mem_r32(&M.cpu, r + 8) - tx, dy = (int32_t)mem_r32(&M.cpu, r + 12) - ty;
             if (left <= 0 || dx * dx + dy * dy > tr * tr) continue;
@@ -220,9 +220,9 @@ void vp_vblank(void)
     static int target_log = -1; /* tests: TM2PC_TARGET_LOG, each breakable's counter change logged */
     if (target_log < 0) target_log = getenv("TM2PC_TARGET_LOG") != NULL;
     if (target_log) {
-        static int16_t last[50];
-        for (int i = 0; i < 50; i++) {
-            uint32_t r = GA(0x801909D0u) + 20u * (uint32_t)i;
+        static int16_t last[TARGETS_MAX];
+        for (int i = 0; i < targets_max(); i++) {
+            uint32_t r = targets_pool() + 20u * (uint32_t)i;
             int16_t left = (int16_t)mem_r16(&M.cpu, r + 4);
             if (left != last[i])
                 fprintf(stderr, "test: vblank %llu target %d/%d counter %d -> %d\n", (unsigned long long)M.vblanks,

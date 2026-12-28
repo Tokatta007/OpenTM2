@@ -16,6 +16,7 @@
 #include "mod_arena.h" /* (MOD_ARENA_SURFACES) */
 #include "voice.h"
 #include "skin_box.h"
+#include "vplus/cars.h" /* (targets_max) */
 #include "music/decoders.h" /* (music_parts: the song's length) */
 
 const char *const mod_kind_folders[MOD_KINDS] = {"characters", "skins", "arenas", "tournaments", "textures", "voices"};
@@ -414,11 +415,68 @@ static void check_manifest(Mod *m, const Ini *ini)
     else if (m->format > MODS_FORMAT) problem(m, "made for a newer game (game_version %d; this game reads %d)", m->format, MODS_FORMAT);
 }
 /* an arena's files and arena.ini against the game's limits (mod_arena.c loads them; docs/ARENA_LOADING.md) */
+/* arena.dmd's breakables (the level's objects 500-510 and 519-520: targetRegister's, the decomp's MANY_TARGETS.md): each
+ * node with such an id (the halfword at +2) as the game's load walks it from the file's roots (dbscanHierarchy: a node
+ * under two parents counts twice), the file built for 0x80019C40 as the disc's. -1: not readable */
+typedef struct { const uint8_t *b; long n; long visits; } DmdWalk;
+static uint32_t dmd_w32(const DmdWalk *w, uint32_t at) { return at + 4 <= (uint32_t)w->n ? (uint32_t)w->b[at] | w->b[at + 1] << 8 | w->b[at + 2] << 16 | (uint32_t)w->b[at + 3] << 24 : 0; }
+static int dmd_breakables_under(DmdWalk *w, uint32_t ptr, int deep)
+{
+    uint32_t o = ptr - 0x80019C40u;
+    if (deep > 40 || ptr < 0x80019C40u || (ptr & 3) || o + 40 > (uint32_t)w->n || ++w->visits > 2000000) return 0;
+    const uint8_t *p = w->b + o;
+    int id = p[2] | p[3] << 8, count = (id >= 500 && id <= 510) || id == 519 || id == 520;
+    uint32_t n = 0, at = 0, more = 0;
+    switch (p[0]) {
+    case 1: n = p[20], at = 24; break;
+    case 2: n = dmd_w32(w, o + 16), at = 20, more = 1; break;
+    case 3: n = p[11], at = 32; break;
+    case 4: n = p[18], at = 20; break;
+    case 5: n = p[38], at = 40; break;
+    case 9: n = p[6], at = 16; break;
+    case 11: n = 2, at = 8; break;
+    case 12: n = (uint32_t)(p[6] | p[7] << 8), at = 8; break;
+    }
+    for (uint32_t i = 0; i < n && i < 4096; i++) {
+        uint32_t to = dmd_w32(w, o + at + 4 * i);
+        if (more) to = to >= 0x80019C40u ? dmd_w32(w, to - 0x80019C40u + 8) : 0;
+        count += dmd_breakables_under(w, to, deep + 1);
+    }
+    return count;
+}
+static long dmd_breakables(Mod *m)
+{
+    char path[700];
+    snprintf(path, sizeof path, "%sarena.dmd", m->dir);
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t *b = n > 0x20 && n <= 0x400000 ? malloc((size_t)n) : NULL;
+    long got = b ? (long)fread(b, 1, (size_t)n, f) : 0;
+    fclose(f);
+    if (!b || got != n) { free(b); return -1; }
+    DmdWalk w = {b, n, 0};
+    uint32_t roots = dmd_w32(&w, 0x18);
+    long count = 0;
+    for (uint32_t i = 0; i < roots && i < 4096 && 0x1C + 4 * i + 4 <= (uint32_t)n; i++)
+        count += dmd_breakables_under(&w, dmd_w32(&w, 0x1C + 4 * i), 0); /* (the roots: built for 0x80019C40 too) */
+    free(b);
+    return count;
+}
+
 static void check_arena(Mod *m)
 {
     long dmd = file_size(m, "arena.dmd"), pts = file_size(m, "arena.pts"), grp = file_size(m, "arena.grp");
     long rmp = file_size(m, "arena.rmp");
     long tms = file_size(m, "arena.tms");
+    long breaks = dmd > 0 ? dmd_breakables(m) : -1; /* (decomp request 146: 256 with the build's TM2_PORT_MANY_TARGETS) */
+    if (breaks > targets_max())
+        problem(m, "arena.dmd has %ld breakables (objects 500-510, 519-520): at most %d (the game loads the first %d)", breaks,
+                targets_max(), targets_max());
+    else if (breaks > 50 && verbose)
+        printf("  note: arena.dmd has %ld breakables: past 50, v1.1.37 and up (older versions load the first 50)\n", breaks);
     if (dmd > mod_arena_dmd_limit())
         problem(m, "arena.dmd is %ld bytes: at most %s (the game's level memory)", dmd,
                 mod_arena_dmd_limit() > MOD_ARENA_DMD_LOW ? "2,097,152" : "737,300");

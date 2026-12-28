@@ -180,10 +180,10 @@ void ma_TargetDamage(CPU *c)
     const MaEvent *e;
     if (!mod_arena_events(&e) && !mod_arena_deaths()) { F_80125118_orig(c); return; }
     static uint32_t pool = 1;
-    if (pool == 1 && !(pool = port_sym("targetPool"))) pool = GA(0x801909D0u);
+    if (pool == 1) pool = targets_pool();
     int type = (int)c->r[4], instance = (int)c->r[5], found = 0;
     int32_t at[3] = {0};
-    for (uint32_t r = pool; r < pool + 50 * 20; r += 20)
+    for (uint32_t r = pool; r < pool + 20u * (uint32_t)targets_max(); r += 20)
         if ((int16_t)mem_r16(&M.cpu, r) == type && (int16_t)mem_r16(&M.cpu, r + 2) == instance && (int16_t)mem_r16(&M.cpu, r + 4) > 0) {
             for (uint32_t i = 0; i < 3; i++) at[i] = (int32_t)mem_r32(&M.cpu, r + 8 + 4 * i);
             found = 1;
@@ -201,10 +201,10 @@ void set_pieces_floor_hit(const int32_t at[3], int amount)
     int n = mod_arena_floors(&f);
     if (!n || amount <= 0) return;
     static uint32_t pool = 1;
-    if (pool == 1 && !(pool = port_sym("targetPool"))) pool = GA(0x801909D0u);
+    if (pool == 1) pool = targets_pool();
     for (int k = 0; k < n; k++) {
         if (f[k][3] <= 0 || abs(at[0] - f[k][0]) > f[k][3] || abs(at[1] - f[k][1]) > f[k][4] || at[2] < f[k][2] - 60 || at[2] > f[k][2] + 300) continue;
-        for (uint32_t r = pool; r < pool + 50 * 20; r += 20) {
+        for (uint32_t r = pool; r < pool + 20u * (uint32_t)targets_max(); r += 20) {
             if ((int16_t)mem_r16(&M.cpu, r + 4) <= 0) continue;
             int near_ = 1;
             for (uint32_t i = 0; i < 3; i++) if (abs((int32_t)mem_r32(&M.cpu, r + 8 + 4 * i) - f[k][i]) > 400) near_ = 0;
@@ -221,7 +221,7 @@ void set_pieces_floor_hit(const int32_t at[3], int amount)
         }
         static int listed;
         if (debug() && !listed++) /* (tests: once, where the breakables are) */
-            for (uint32_t r = pool; r < pool + 50 * 20; r += 20)
+            for (uint32_t r = pool; r < pool + 20u * (uint32_t)targets_max(); r += 20)
                 if ((int16_t)mem_r16(&M.cpu, r + 4) > 0)
                     fprintf(stderr, "set piece: floor %d: a breakable at %d, %d, %d (health %d)\n", k + 1, (int32_t)mem_r32(&M.cpu, r + 8),
                             (int32_t)mem_r32(&M.cpu, r + 12), (int32_t)mem_r32(&M.cpu, r + 16), (int16_t)mem_r16(&M.cpu, r + 4));
