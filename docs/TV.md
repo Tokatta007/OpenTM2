@@ -1,0 +1,20 @@
+# OpenTM2 TV
+
+Matches as video for a stream. First: replays drawn ahead of time into 60 FPS video files. Live matches later.
+
+    OpenTM2 --tv <replay.tm2r> <video.mp4>
+
+- `src/tv/tv.c`. The replay plays with the cinematic camera and no HUD (`replay_watch`, vplus/fixes.c), from the battle's
+  first frame to its end, then the game closes: 0 when the video is ready, 1 when there is none.
+- The video has its own clock (`rt_now_ns`): it stands still while a picture is drawn and goes on 1/60 s with each one
+  written. The pacing, the in-between pictures, and the cameras read it, so a slow computer takes longer and loses nothing.
+- The picture is what the window would show, overlays too, drawn off the screen at the window's size
+  (`Psyz_VideoSetPresentCallback`, third_party/patches/psyz-43).
+- The sound comes from the sound chip by the same clock, 735 samples a picture, not from the audio device. A mod arena's
+  own looping sounds and the voice chat have streams of their own and are not in it.
+- ffmpeg must be there (on the PATH, or `TM2PC_FFMPEG`): x264, crf 19, AAC 160k. The picture and the sound are joined at the
+  end; both working files are removed then.
+- A replay that does not play as it was recorded (another version's) gives no video.
+
+Not there yet: the sign-in passed without a script (`TM2PC_UI_SCRIPT`), more than the file's first battle, a director that
+leaves wrecks and quiet cars, the show's own graphics, choosing the replays, the stream itself.

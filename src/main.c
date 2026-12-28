@@ -22,6 +22,7 @@
 #include <unistd.h>
 #endif
 #include <SDL3/SDL.h>
+#include "tv/tv.h"
 #include "runtime/runtime.h"
 #include "runtime/gpu_backend.h"
 #include "vplus/vplus.h"
@@ -86,6 +87,7 @@ extern int64_t gpu_culled_prims;
 
 static double now_seconds(void)
 {
+    if (tv_on()) return (double)rt_now_ns() / 1e9; /* (a video being written: its own clock) */
 #ifdef _WIN32
     LARGE_INTEGER f, t;
     QueryPerformanceFrequency(&f);
@@ -404,6 +406,7 @@ int rt_speed = 100;  /* vplus/replay.c: a replay's speed (percent: 50, 100, 200,
 void rt_pace_wait(void);
 void rt_pace_vblank(void)
 {
+    tv_vblank();
     if (tape_by_vblank)
         set_pads_from_tape();
     for (int i = 0; i < shot_count; i++)
@@ -447,6 +450,7 @@ void rt_pace_vblank(void)
 /* the wait to the next VBlank's time (also an extra frame's: the kill cam's slow shot, vplus/interp.c, so the VBlanks
  * after it are not hurried to catch up and shown in the same refresh) */
 static double pace_next;
+void rt_pace_restart(void) { pace_next = 0; } /* (tv/tv.c: another clock from here) */
 /* (net/game_tm2.c) a step held for the other machines, `secs`: the VBlanks' times that much later. Without it the pacing took
  * the hold for its own lateness and ran the next VBlanks with no wait, so the next step came early and was held again: every
  * step's spare time went into the hold, where no in-between picture is drawn, for as long as the lateness stayed under the
@@ -473,7 +477,9 @@ void rt_pace_wait(void)
         next = t;
     next += 1.0 / NTSC_VBLANK_HZ;
     int interp_extra(double left); /* vplus/interp.c: uncapped, an in-between frame drawn and shown now */
-    while ((t = now_seconds()) < next) {
+    while (tv_on() && now_seconds() < next && tv_wait((uint64_t)(next * 1e9)))
+        if (!interp_extra((next - now_seconds()) * NTSC_VBLANK_HZ)) { tv_none((uint64_t)(next * 1e9)); break; }
+    while (!tv_on() && (t = now_seconds()) < next) {
         if (interp_extra((next - t) * NTSC_VBLANK_HZ)) continue;
 #ifdef _WIN32
         if (next - t > 0.002) Sleep(1);
@@ -803,7 +809,11 @@ int main(int argc, char **argv)
             return 0;
         }
         else if (!strcmp(argv[i], "--shot-dir") && i + 1 < argc) shot_dir = argv[++i];
-        else if (!strcmp(argv[i], "--ui-shot") && i + 1 < argc) ui_shot_arg = argv[++i];
+        else if (!strcmp(argv[i], "--tv") && i + 2 < argc) { /* a replay into a video (tv/tv.c) */
+            void replay_play_file(const char *path); /* vplus/replay.c */
+            replay_play_file(argv[++i]);
+            tv_want(argv[++i]);
+        } else if (!strcmp(argv[i], "--ui-shot") && i + 1 < argc) ui_shot_arg = argv[++i];
         else if (!strcmp(argv[i], "--upnp-check")) { /* tests: the router's UPnP found, nothing changed on it (net/upnp.c) */
             int upnp_check(void);
 #ifdef _WIN32

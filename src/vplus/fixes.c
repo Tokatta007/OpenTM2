@@ -4666,6 +4666,8 @@ static void replay_watch(void)
     int own = humans_view_human(0);
     watch_begin_view(0, own);
     if (own >= 0 && own < CARS_HUMANS_MAX && !mem_r8(&M.cpu, HUMAN_REC(own) + 0x9C)) wv[0].human = own; /* (their own car first) */
+    int tv_wanted(void); /* tv/tv.c */
+    if (tv_wanted()) wv[0].cinema = 1, wv[0].hide = 2, wv[0].switch_at = vp_gv() + 480; /* (OpenTM2 TV: the cinematic camera, no HUD) */
 }
 static void watch_frame(void) /* the delayed starts of watching */
 {

@@ -26,6 +26,7 @@
 #include "mods/mods.h"
 #include "mods/mod_arena.h"
 #include "vplus.h"
+#include "tv/tv.h"
 #include "miniz.h"
 #include "profile/battle.h"
 #include "net/spectate.h"
@@ -736,6 +737,7 @@ static int play_load(const char *path)
     return P.nb > 0;
 }
 int replay_playing(void) { return P.on; }
+uint64_t replay_parted(void) { return P.on ? P.parted : 0; } /* (tv/tv.c) the frame it began to differ from the recording, 0: as recorded */
 static void play_report(void);
 static void play_quit(const char *why);
 
@@ -884,6 +886,7 @@ static void play_quit(const char *why) /* the battle quits (as the pause menu's 
 {
     if (P.quit) return;
     P.quit = 1;
+    tv_stop(why);
     fprintf(stderr, "replay: %s: the battle quits\n", why);
     if (P.live) { void killcam_forget(void); killcam_forget(); } /* (no kill cam of the last kill on the way out) */
     guest_call(GA(0x800D181Cu), 2, 0, 0, 0);
@@ -943,6 +946,7 @@ static void play_frame(uint64_t frame)
         }
         fprintf(stderr, "replay: battle %d of %d, from frame %llu%s\n", P.cur + 1, P.nb, (unsigned long long)CB->key_frame,
                 P.online ? " (an online match's)" : "");
+        tv_start();
         return;
     }
     int ui_net_quit_take(void); /* ui/options.c: the online menu's Quit */
@@ -1218,6 +1222,7 @@ int replay_pending(void)
     if (P.on && P.live && P.cur < 0) return 1; /* (a match to watch) */
     return pending_play[0] != 0 || (getenv("TM2PC_REPLAY_PLAY") && !env_used);
 }
+void replay_play_file(const char *path) { snprintf(pending_play, sizeof pending_play, "%s", path); } /* (main.c: --tv) */
 void replay_select(const char *file) { replay_select_at(file, 0); }
 void replay_select_at(const char *file, int battle)
 {

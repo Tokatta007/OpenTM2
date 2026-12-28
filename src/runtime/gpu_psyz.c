@@ -18,6 +18,7 @@
 #include "android_gpu.h"
 #endif
 #include "gpu_backend.h"
+#include "tv/tv.h" /* rt_now_ns */
 #include "settings.h"
 #include <psyz/gpu.h>
 #include <psyz/video.h>
@@ -526,7 +527,7 @@ static void present_log(void) /* tests: TM2PC_PRESENT_LOG, the time between fram
     }
     static int on = -1;
     if (on < 0) on = getenv("TM2PC_PRESENT_LOG") != NULL;
-    uint64_t now = SDL_GetTicksNS();
+    uint64_t now = rt_now_ns();
     if (on && gpu_last_present_ns) fprintf(stderr, "present: %.1f ms\n", (double)(now - gpu_last_present_ns) / 1e6);
     if (gpu_last_present_ns && now - gpu_last_present_ns > 25000000ull) gpu_late++;
     gpu_last_present_ns = now;
@@ -555,7 +556,7 @@ static void vblank(void)
     if (!interp_owns_present()) {
         timed_vsync();
         present_log();
-    } else if (SDL_GetTicksNS() - gpu_last_present_ns > 33000000ull) {
+    } else if (rt_now_ns() - gpu_last_present_ns > 33000000ull) {
         /* Uncapped: the pacing wait shows the frames (interp_extra), but a VBlank over its time leaves no wait (and
          * tests' TM2PC_BENCH none at all). Nothing was shown then: every VBlank's drawing went into the same command
          * buffer, a frame shown only when the pacing clock gave up (a quarter second behind), and unpaced the buffer

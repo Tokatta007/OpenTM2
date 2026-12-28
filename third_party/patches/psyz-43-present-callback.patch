@@ -1,0 +1,158 @@
+diff --git a/psyz/include/psyz/video.h b/psyz/include/psyz/video.h
+index 6186fe1..34c83b5 100644
+--- a/psyz/include/psyz/video.h
++++ b/psyz/include/psyz/video.h
+@@ -272,6 +272,17 @@ void Psyz_VideoSetDisplayRGB24Fill(int on);
+  */
+ void Psyz_VideoSetOverlay(const unsigned char* rgb, int w, int h, const int* rects, int n);
+ 
++/**
++ * @brief Each finished picture given to the program instead of the window
++ *
++ * What a present would show (the scaled frame, the overlay on it) is drawn at
++ * the window's size off the screen and read back; the window stays as it is.
++ *
++ * @param cb called in each present: 4 bytes a pixel, blue first if bgr (else
++ *           red first), rows from the top; NULL: the window again
++ */
++void Psyz_VideoSetPresentCallback(void (*cb)(const unsigned char* px, int w, int h, int bgr));
++
+ /**
+  * @brief (OpenTM2) Rectangles of the overlay's picture drawn blended
+  *
+diff --git a/psyz/src/platform/sdl3_gpu.c b/psyz/src/platform/sdl3_gpu.c
+index deb526f..962469f 100644
+--- a/psyz/src/platform/sdl3_gpu.c
++++ b/psyz/src/platform/sdl3_gpu.c
+@@ -1111,6 +1111,9 @@ static int ov_brects[OVERLAY_BLEND_RECTS][4];
+ static SDL_GPUGraphicsPipeline* ov_pipe;
+ static SDL_GPUSampler* ov_sampler;
+ static int ov_pipe_failed;
++static SDL_GPUTextureFormat PresentFormat(void) { // the window's, or with none a plain one (Psyz_VideoSetPresentCallback)
++    return swapchain_ok ? SDL_GetGPUSwapchainTextureFormat(device, sdl3_window) : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
++}
+ static SDL_GPUGraphicsPipeline* OverlayPipeline(void) {
+     if (ov_pipe || ov_pipe_failed) {
+         return ov_pipe;
+@@ -1120,7 +1123,7 @@ static SDL_GPUGraphicsPipeline* OverlayPipeline(void) {
+     SDL_GPUShader* fs = CreateShader(overlay_frag, overlay_frag_len, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
+     if (vs && fs) {
+         const SDL_GPUColorTargetDescription target = {
+-            .format = SDL_GetGPUSwapchainTextureFormat(device, sdl3_window),
++            .format = PresentFormat(),
+             .blend_state =
+                 {
+                     .src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA,
+@@ -1338,11 +1341,69 @@ static SDL_GPUTexture* UploadOverlay(SDL_GPUCommandBuffer* cmd) {
+     return ov_tex;
+ }
+ 
++// (OpenTM2) each finished picture given to the program instead of the window
++static void (*present_cb)(const unsigned char* px, int w, int h, int bgr);
++static SDL_GPUTexture* cap_tex;
++static SDL_GPUTransferBuffer* cap_xfer;
++static Uint32 cap_w, cap_h;
++void Psyz_VideoSetPresentCallback(void (*cb)(const unsigned char*, int, int, int)) { present_cb = cb; }
++static SDL_GPUTexture* CaptureTarget(Uint32* w, Uint32* h) {
++    int ww = 0, wh = 0;
++    SDL_GetWindowSizeInPixels(sdl3_window, &ww, &wh);
++    if (ww <= 0 || wh <= 0) {
++        return NULL;
++    }
++    if (!cap_tex || cap_w != (Uint32)ww || cap_h != (Uint32)wh) {
++        if (cap_tex) {
++            SDL_ReleaseGPUTexture(device, cap_tex);
++        }
++        if (cap_xfer) {
++            SDL_ReleaseGPUTransferBuffer(device, cap_xfer);
++        }
++        cap_w = (Uint32)ww;
++        cap_h = (Uint32)wh;
++        const SDL_GPUTextureCreateInfo ti = {
++            .type = SDL_GPU_TEXTURETYPE_2D,
++            .format = PresentFormat(),
++            .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
++            .width = cap_w,
++            .height = cap_h,
++            .layer_count_or_depth = 1,
++            .num_levels = 1,
++        };
++        const SDL_GPUTransferBufferCreateInfo xi = {
++            .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,
++            .size = cap_w * cap_h * 4,
++        };
++        cap_tex = SDL_CreateGPUTexture(device, &ti);
++        cap_xfer = SDL_CreateGPUTransferBuffer(device, &xi);
++    }
++    *w = cap_w;
++    *h = cap_h;
++    return cap_xfer ? cap_tex : NULL;
++}
++static void CaptureRead(SDL_GPUCommandBuffer* cmd) {
++    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
++    const SDL_GPUTextureRegion from = {.texture = cap_tex, .w = cap_w, .h = cap_h, .d = 1};
++    const SDL_GPUTextureTransferInfo to = {
++        .transfer_buffer = cap_xfer, .pixels_per_row = cap_w, .rows_per_layer = cap_h};
++    SDL_DownloadFromGPUTexture(copy, &from, &to);
++    SDL_EndGPUCopyPass(copy);
++    SubmitCmdAndWait();
++    const unsigned char* px = SDL_MapGPUTransferBuffer(device, cap_xfer, false);
++    if (px) {
++        const SDL_GPUTextureFormat f = PresentFormat();
++        present_cb(px, (int)cap_w, (int)cap_h,
++                   f == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM || f == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB);
++        SDL_UnmapGPUTransferBuffer(device, cap_xfer);
++    }
++}
++
+ static void PlatformBackend_Present(void) {
+     if (!sdl3_window && !InitPlatform()) {
+         return;
+     }
+-    if (Sdl3Common_IsInBackground()) {
++    if (Sdl3Common_IsInBackground() && !present_cb) {
+         finish_time = SDL_GetPerformanceCounter();
+         return;
+     }
+@@ -1355,10 +1416,13 @@ static void PlatformBackend_Present(void) {
+     }
+     SDL_GPUTexture* display24 = UploadRgb24(cmd);
+     SDL_GPUTexture* overlay = UploadOverlay(cmd);
+-    if (swapchain_ok) {
++    SDL_GPUTexture* captured = NULL;
++    if (swapchain_ok || present_cb) {
+         SDL_GPUTexture* swapchain = NULL;
+         Uint32 sc_w = 0, sc_h = 0;
+-        if (!SDL_WaitAndAcquireGPUSwapchainTexture(
++        if (present_cb) {
++            swapchain = captured = CaptureTarget(&sc_w, &sc_h);
++        } else if (!SDL_WaitAndAcquireGPUSwapchainTexture(
+                 cmd, sdl3_window, &swapchain, &sc_w, &sc_h)) {
+             WARNF("SDL_WaitAndAcquireGPUSwapchainTexture: %s", SDL_GetError());
+         }
+@@ -1505,6 +1569,10 @@ static void PlatformBackend_Present(void) {
+         overlay_frame_cb();
+     }
+     finish_time = SDL_GetPerformanceCounter();
++    if (captured) {
++        CaptureRead(cmd);
++        return;
++    }
+     SubmitFrame();
+ }
+ 
+@@ -1536,6 +1604,14 @@ static void QuitPlatform(void) {
+             SDL_ReleaseGPUGraphicsPipeline(device, pipe_clear);
+             pipe_clear = NULL;
+         }
++        if (cap_tex) {
++            SDL_ReleaseGPUTexture(device, cap_tex);
++            cap_tex = NULL;
++        }
++        if (cap_xfer) {
++            SDL_ReleaseGPUTransferBuffer(device, cap_xfer);
++            cap_xfer = NULL;
++        }
+         if (vram_render) {
+             SDL_ReleaseGPUTexture(device, vram_render);
+             vram_render = NULL;

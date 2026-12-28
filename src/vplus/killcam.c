@@ -37,6 +37,7 @@
 #include "runtime/runtime.h"
 #include "runtime/rebase_table.h"
 #include "runtime/gpu_backend.h"
+#include "tv/tv.h" /* rt_now_ns */
 #include "vplus.h"
 #include "cars.h" /* the car records and counts */
 
@@ -1082,14 +1083,14 @@ void killcam_spectate_blend(int phase)
         sb.dur = 0.35 + sqrt(d) / 6000;
         sb.arc = sqrt(d) / 6 < 800 ? sqrt(d) / 6 : 800;
         if (sb.dur > 1) sb.dur = 1;
-        sb.t0 = SDL_GetTicksNS();
+        sb.t0 = rt_now_ns();
         sb.flying = 1;
         sb.ty = sb.yaw + wrap_turn(yaw - sb.yaw); /* (the shorter way round) */
     }
     sb.target = tg;
     sb.have = 1;
     if (sb.flying) sb.ty += wrap_turn(yaw - sb.ty), yaw = sb.ty; /* (the game's own turn followed, never the long way round) */
-    double s = sb.flying ? (double)(SDL_GetTicksNS() - sb.t0) / 1e9 / sb.dur : 1;
+    double s = sb.flying ? (double)(rt_now_ns() - sb.t0) / 1e9 / sb.dur : 1;
     if (s >= 1) {
         sb.flying = 0;
         memcpy(sb.le, e, sizeof e), sb.lyaw = wrap_turn(yaw), sb.lpitch = pitch, sb.lroll = roll;
