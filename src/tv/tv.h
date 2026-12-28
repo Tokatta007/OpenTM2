@@ -4,6 +4,7 @@
 #include <stdint.h>
 int tv_wanted(void);               /* --tv given */
 void tv_want(const char *out);     /* main.c: --tv <replay> <video> */
+int tv_random(int n);             /* 0 .. n - 1: the same ones in every video of a replay (the camera's shots) */
 void tv_start(void);               /* vplus/replay.c: the battle's first frame in place: the video begins */
 void tv_stop(const char *why);     /* the battle over: the video finished, the game closed */
 int tv_on(void);                   /* being written now */

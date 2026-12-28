@@ -17,6 +17,7 @@
 #include <psyz/spu.h>
 #include <psyz/video.h>
 #include "runtime/runtime.h"
+#include "settings.h"
 #include "tv/tv.h"
 
 enum { FPS = 60, RATE = 44100, SAMPLES = RATE / FPS };
@@ -39,6 +40,27 @@ static struct {
 int tv_wanted(void) { return T.out[0] != 0; }
 int tv_on(void) { return T.on; }
 void tv_want(const char *out) { snprintf(T.out, sizeof T.out, "%s", out); }
+int tv_random(int n)
+{
+    static uint32_t s = 2012;
+    s = s * 1103515245u + 12345u;
+    return n > 0 ? (int)((s >> 16) & 0x7FFF) % n : 0;
+}
+/* The video's picture settings, whatever this computer's are (for this run, not saved). Wobble None above all: at Smooth
+ * the close shots bent the textures, and what is nearer than half the lens's length is where the PS1 put it: Mr. Grimm's
+ * helmet flew off his shoulders (the user's 2026-12-28). Tests: TM2PC_TV_OWN_VIDEO=1, the file's settings kept */
+static void picture_settings(void)
+{
+    if (getenv("TM2PC_TV_OWN_VIDEO")) return;
+    settings_video.wobble = 2;
+    settings_video.depth = 1;
+    settings_video.frame_rate = 1;
+    settings_video.draw_distance = 2;
+    settings_video.widescreen = 1;
+    settings_video.textures = 0;
+    settings_video.dithering = 0;
+    settings_video.resolution = 0;
+}
 uint64_t rt_now_ns(void) { return T.on ? T.clock : SDL_GetTicksNS(); }
 static uint64_t due(void) { return T.begun + T.pictures_n * 1000000000ull / FPS; } /* the next picture's time */
 
@@ -129,6 +151,7 @@ void tv_start(void)
     T.wav = fopen(T.sound, "wb");
     if (!T.wav) { fprintf(stderr, "tv: %s can't be written\n", T.sound); exit(1); }
     wav_head();
+    picture_settings();
     Psyz_AudioPause(); /* (the sound: taken here, by the video's clock) */
     T.begun = T.clock = T.real_from = SDL_GetTicksNS();
     T.on = 1;

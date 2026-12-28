@@ -14,6 +14,8 @@ Matches as video for a stream. First: replays drawn ahead of time into 60 FPS vi
   own looping sounds and the voice chat have streams of their own and are not in it.
 - ffmpeg must be there (on the PATH, or `TM2PC_FFMPEG`): x264, crf 19, AAC 160k. The picture and the sound are joined at the
   end; both working files are removed then.
+- The picture settings are the video's own (Wobble None, 60 FPS, Farthest, the sharpest), whatever the computer's are, and
+  the cameras come in the same order each time: the same replay gives the same video.
 - A replay that does not play as it was recorded (another version's) gives no video.
 
 Not there yet: the sign-in passed without a script (`TM2PC_UI_SCRIPT`), more than the file's first battle, a director that

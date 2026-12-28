@@ -936,7 +936,7 @@ int killcam_camera(int view)
             int s;
             static int force = -2; /* tests: TM2PC_SPECT_SHOT=n, always that shot (5 the circling one, 6 and 7 the side ones) */
             if (force == -2) force = getenv("TM2PC_SPECT_SHOT") ? atoi(getenv("TM2PC_SPECT_SHOT")) : -1;
-            do s = force >= 0 ? force : (int)SDL_rand(SHOT_SPECT_END); while (force < 0 && s == *shotp);
+            do s = force >= 0 ? force : tv_wanted() ? tv_random(SHOT_SPECT_END) : (int)SDL_rand(SHOT_SPECT_END); while (force < 0 && s == *shotp);
             *shotp = s;
             *atp = now;
             was_v[view] = wo;
@@ -1182,6 +1182,20 @@ static double wall_room(const double look[3], const double e[3])
     double wall = full > 1 ? sqrt(got / full) : 1;
     return wall > 1 ? 1 : wall;
 }
+/* The floor under (x, y) for an eye at height z by a car at height cz. A roof over them both is no floor: in Los Angeles's
+ * tunnel the low side shots found its roof 330 over the car, went up over it, and were then pulled in close to the car
+ * from above (the user's OpenTM2 TV sample, 2026-12-28). A floor well over the car that has another one far enough under it,
+ * no deeper than the arena there, is left for the one under */
+static double floor_by(double x, double y, double z, double cz, double clear)
+{
+    double g = ground_at(x, y, z + 400);
+    for (int i = 0; i < 3 && g > cz + 150 && z < g + clear; i++) {
+        double under = ground_at(x, y, g - 160); /* (the game's own look starts about 100 over the height given) */
+        if (under <= cz - 250 || g - under < 180) break;
+        g = under;
+    }
+    return g;
+}
 /* a shot's camera: v the car looked at, k the other (coming at it), u 0 .. 1 over the shot (1: the kill) */
 static void place_camera(uint32_t cam, int shot, int sign, const double v[3], const double k[3], double u)
 {
@@ -1259,7 +1273,7 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
                 for (int si = 0; si < 2; si++) {
                     double s = si ? -sign : sign, sx = -dy * s, sy = dx * s, c[3];
                     c[0] = mx + sx * dists[di] + dx * 250; c[1] = my + sy * dists[di] + dy * 250; c[2] = top + 120 + dists[di] * 0.2; /* (a shallow look down) */
-                    double g = ground_at(c[0], c[1], c[2] + 400);
+                    double g = floor_by(c[0], c[1], c[2], v[2], 120);
                     if (g <= v[2] - 250 && di < 2) continue; /* (over a drop or outside the map) */
                     if (c[2] < g + 120) c[2] = g + 120;
                     double got = wall_room(aim, c) * dists[di] / 1400; /* (the room it has, of the farthest) */
@@ -1289,13 +1303,13 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
     double pull = 1, lift = 0, p0[2] = {e[0], e[1]};
     for (int tries = 0; tries < 4; tries++) {
         double x = look[0] + (p0[0] - look[0]) * pull, y = look[1] + (p0[1] - look[1]) * pull;
-        double g = ground_at(x, y, e[2] + 400);
         /* the side shots' least height over the ground: as low as keeps the floor drawn (lower, at Wobble Smooth the
          * ground near the eye is culled and shows as a flat gray band: on Los Angeles's flat plaza, in front and behind
          * alike, from 50 down; the user's ask, 2026-12-25). Tests: TM2PC_SIDE_CLEAR=n */
         static double side_clear = -1;
         if (side_clear < 0) side_clear = getenv("TM2PC_SIDE_CLEAR") ? atof(getenv("TM2PC_SIDE_CLEAR")) : 55;
         const double clear = shot == SHOT_SIDE_FRONT || shot == SHOT_SIDE_BACK ? side_clear : 70;
+        double g = floor_by(x, y, e[2], v[2], clear);
         if (g > v[2] - 250) { if (e[2] < g + clear) lift = g + clear - e[2]; break; } /* (lower: the view's bottom in the ground) */
         pull *= 0.5;
     }
@@ -1313,11 +1327,28 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
      * camera's, portVisualCameraWall, its bit 5 on for the call). A shot ran into Suicide Swamp's canal wall: the
      * wall's inside filled the picture and the shot jumped out of it (the user's, 2026-10-29). In front at once, back
      * out eased, as the pull */
-    static double wall_s = 1;
-    double wall = wall_room(look, e);
+    static double wall_s = 1, low_s = 1;
+    double wall = wall_room(look, e), low = 1;
+    /* something over the car in the way (a tunnel's roof): the eye lower, still as far out, before it comes nearer (the
+     * circling shot went from 400 away to 80 in Los Angeles's tunnel: 2026-12-28) */
+    if (wall < 0.9 && e[2] > look[2] + 100) {
+        static const double lows[3] = {0.65, 0.4, 0.2};
+        for (int i = 0; i < 3 && wall < 0.9; i++) {
+            double at[3] = {e[0], e[1], look[2] + (e[2] - look[2]) * lows[i]}, room = wall_room(look, at);
+            if (at[2] < v[2] + 60) break;
+            if (room > wall + 0.1) wall = room, low = lows[i];
+        }
+    }
+    low_s = same ? low_s + (low - low_s) * 0.15 : low;
+    if (low_s < 0.999) {
+        e[2] = look[2] + (e[2] - look[2]) * low_s;
+        wall = wall_room(look, e); /* (where it is on its way down) */
+    }
     if (wall < 0.99 && getenv("TM2PC_KILLCAM_WALL_LOG")) fprintf(stderr, "kc wall: shot %d eye pulled to %.2f\n", shot, wall);
     wall_s = !same || wall < wall_s ? wall : wall_s + (wall - wall_s) * 0.15;
     for (int i = 0; i < 3; i++) e[i] = look[i] + (e[i] - look[i]) * wall_s;
+    if (wall_s < 0.999) /* (nearer: the look's lead toward the other car less too, or the car watched left the picture) */
+        for (int i = 0; i < 2; i++) look[i] = v[i] + (look[i] - v[i]) * wall_s;
     double fx = look[0] - e[0], fy = look[1] - e[1], fz = look[2] - e[2], h = sqrt(fx * fx + fy * fy);
     int yaw = (int)(atan2(fx, fy) * 4096 / (2 * M_PI)) & 4095, pitch = (int)(atan2(fz, h > 1 ? h : 1) * 4096 / (2 * M_PI));
     mem_w16(&M.cpu, cam + 0xA0, (uint16_t)(int16_t)-pitch); /* (the camera's x rotation: down positive) */
@@ -1327,7 +1358,7 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
     if (shot == SHOT_BROADCAST) bc_dist = sqrt(fx * fx + fy * fy + fz * fz);
     static int clog = -1; /* tests: TM2PC_CIRCLE_LOG=1, each second the shot's eye, the car, and the pull (circling shot) */
     if (clog < 0) clog = getenv("TM2PC_CIRCLE_LOG") != NULL;
-    if (clog && shot >= SHOT_CIRCLE && M.vblanks % 30 == 0)
-        fprintf(stderr, "circle %llu: car %.0f %.0f %.0f eye %.0f %.0f %.0f pull %.2f lift %.0f wall %.2f heading %.2f %.2f\n", (unsigned long long)M.vblanks,
+    if (clog && M.vblanks % 30 == 0)
+        fprintf(stderr, "shot %d %llu: car %.0f %.0f %.0f eye %.0f %.0f %.0f pull %.2f lift %.0f wall %.2f heading %.2f %.2f\n", shot, (unsigned long long)M.vblanks,
                 v[0], v[1], v[2], e[0], e[1], e[2], pull_s, lift_s, wall_s, sin(side_heading), cos(side_heading));
 }
