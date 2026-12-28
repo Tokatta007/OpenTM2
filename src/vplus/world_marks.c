@@ -136,9 +136,10 @@ int wm_hit_lately(int attacker, int victim, uint64_t window)
 void wm_hits_clear(void) { memset(hit_gv, 0, sizeof hit_gv); memset(fight_gv, 0, sizeof fight_gv); }
 
 /* A mod arena's music parts (cd_audio.c, the Level Editor's request 40): the moment's mood each VBlank of a battle, from
- * this machine's players (split screen: any of them): fights while one hit or was hit in the last 8 seconds, driving
- * while one has moved in the last 4, else quiet; between driving and quiet a change waits 4 seconds after the last
- * (no flapping), a fight comes at once. This machine's hearing only: not game state */
+ * this machine's players (split screen: any of them): fights while one hit or was hit in the last 12 seconds, driving
+ * while one has moved in the last 10, else quiet. Unhurried (the user's 2026-12-28): a song once changed to stays a
+ * while, the fights' 20 seconds, the others 15 (a fight comes at once, but not within 10 seconds of the last change). This
+ * machine's hearing only: not game state */
 void cd_audio_music_mood(int mood); /* runtime/cd_audio.c */
 int feats_in_battle(void);          /* profile/feat_hooks.c */
 int four_views(void);               /* four.c */
@@ -146,20 +147,23 @@ int humans_view_human(int view);    /* humans.c */
 void wm_music_tick(void)
 {
     if (!feats_in_battle()) return;
-    static uint64_t last, moved[4], since, fought[4];
+    static uint64_t last, moved[4], since, held, fought[4]; /* (held: how long the song stays from since) */
     static double px[4], py[4];
     static int mood = 1, have[4];
     const uint64_t now = vp_gv(), S = 60; /* (gameplay VBlanks: a pause stops them) */
     if (now == last) return;
-    if (now < last) /* (a kill cam's replay, a new round) */
+    if (now < last) { /* (a new round: nothing held; a kill cam's replay: its song stays) */
         memset(have, 0, sizeof have), memset(moved, 0, sizeof moved), memset(fought, 0, sizeof fought), since = now;
+        if (now < 2 * S) mood = 1, held = 0;
+        else held = 20 * S;
+    }
     last = now;
     int views = four_views() ? four_views() : mem_r32(&M.cpu, GA(0x801809E4u)) ? 2 : 1, fight = 0, moving = 0;
     WmCar cars[24];
     int n = vp_mark_cars(cars, 24);
     for (int v = 0; v < views && v < 4; v++) {
         int h = humans_view_human(v), i = 0;
-        if (fought[v] && now - (fought[v] - 1) < 8 * S) fight = 1; /* (kept by the view: wrecked in the fight, it goes on) */
+        if (fought[v] && now - (fought[v] - 1) < 12 * S) fight = 1; /* (kept by the view: wrecked in the fight, it goes on) */
         while (i < n && cars[i].human != h) i++;
         if (i == n) continue; /* (wrecked: as it was) */
         const int slot = cars[i].slot;
@@ -169,15 +173,15 @@ void wm_music_tick(void)
             if (have[v] && dx * dx + dy * dy > 150.0 * 150.0) moved[v] = now + 1;
             px[v] = cars[i].x, py[v] = cars[i].y, have[v] = 1;
         }
-        if (moved[v] && now - (moved[v] - 1) < 4 * S) moving = 1;
+        if (moved[v] && now - (moved[v] - 1) < 10 * S) moving = 1;
     }
     int want = fight ? 0 : moving ? 1 : 2;
-    if (want != mood && (want == 0 || mood == 0 || now - since >= 4 * S)) {
+    if (want != mood && now - since >= (want == 0 && held > 10 * S ? 10 * S : held)) {
         static int dbg = -1;
         if (dbg < 0) dbg = getenv("TM2PC_MUSIC_DEBUG") != NULL;
         if (dbg) fprintf(stderr, "music mood: %s at VBlank %llu\n", want == 0 ? "a fight" : want == 1 ? "driving" : "quiet",
                          (unsigned long long)M.vblanks);
-        mood = want, since = now;
+        mood = want, since = now, held = (want == 0 ? 20 : 15) * S;
     }
     cd_audio_music_mood(mood);
 }

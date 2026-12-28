@@ -754,10 +754,11 @@ music_parts = 238.596-361.872, 0-236.750, 363.940-510.940    ; fights, driving, 
 
 - The parts may come in any order in the file and may touch. Two parts are fights and quiet (driving plays the quiet
   part). A part written without `-to` runs to the next part's start, or to the file's end.
-- Each part goes round by itself. A fight (a player hit a car or was hit in the last 8 seconds) starts the fight part
+- Each part goes round by itself. A fight (a player hit a car or was hit in the last 12 seconds) starts the fight part
   from its start, fading in over 2 seconds; the other changes are 1.5-second crossfades and pick up where that part
-  was. Driving is a player who moved in the last 4 seconds; with neither, quiet. Between driving and quiet a change
-  waits 4 seconds, so a short stop doesn't flip the music. In split screen any player's fight counts.
+  was. Driving is a player who moved in the last 10 seconds; with neither, quiet. The music doesn't hurry: a fight's song
+  plays at least 20 seconds, the others at least 15 (a fight can cut in after 10). In split screen any player's fight
+  counts.
 - It only applies to the arena's own song: another song set in Custom Music plays as usual. Each machine hears its
   own players' music: nothing about it is sent online.
 - Players can turn it off (Options › Audio › Dynamic music): the parts then play one after another, round and round, with
