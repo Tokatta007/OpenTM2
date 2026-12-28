@@ -24,6 +24,7 @@
 #include "runtime/runtime.h"
 #include "mods/mods.h"
 #include "mods/mod_files.h"
+#include "mods/skin_box.h"
 
 #define MOD_NAMES 0x80E60000u  /* 64 bytes a name (rollback's node list ends at 0x80E60000: net/rb_state.c) */
 #define MOD_TARGETS 0x80E62000u /* 32 bytes a target panel name (portCarProfile's) */
@@ -412,6 +413,8 @@ void mod_cars_human_number(int h, int number)
     mem_w16(&M.cpu, numbers + 2u * (uint32_t)h, (uint16_t)(number >= FIRST && mod_car_on(number) ? number : -1));
 }
 
+static uint32_t box_r32(void *ctx, uint32_t o) { return mem_r32(&M.cpu, (uint32_t)(uintptr_t)ctx + o); }
+static void box_w32(void *ctx, uint32_t o, uint32_t v) { mem_w32(&M.cpu, (uint32_t)(uintptr_t)ctx + o, v); }
 static uint32_t read_into(const char *dir, const char *name, uint32_t at, uint32_t end)
 {
     char path[700];
@@ -523,6 +526,10 @@ void mod_cars_load(int humans)
             uint32_t tms = at, tms_n = read_into(mod->dir, "car.tms", tms, MOD_FILES_END);
             uint32_t dmd = (tms + tms_n + 3) & ~3u, dmd_n = tms_n ? read_into(mod->dir, "car.dmd", dmd, MOD_FILES_END) : 0;
             if (!tms_n || !dmd_n) { fprintf(stderr, "mods: %s: its files did not fit (the car's own instead)\n", mod->name); continue; }
+            if (mod->kind == MOD_SKIN) { /* (a box some exporters wrote wrong: the car's own, as it plays the same: skin_box.c) */
+                SkinBoxIO io = {(void *)(uintptr_t)dmd, box_r32, box_w32};
+                if (skin_box_fix(&io, dmd_n, 1)) fprintf(stderr, "mods: %s: its collision box repaired\n", mod->id);
+            }
             read[nread].m = m, read[nread].tms = tms, read[nread].tms_n = tms_n, read[nread].dmd = dmd, read[nread].dmd_n = dmd_n;
             nread++;
             at = (dmd + dmd_n + 3) & ~3u;

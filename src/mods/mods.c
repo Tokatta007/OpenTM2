@@ -15,6 +15,7 @@
 #include "mod_files.h"
 #include "mod_arena.h" /* (MOD_ARENA_SURFACES) */
 #include "voice.h"
+#include "skin_box.h"
 
 const char *const mod_kind_folders[MOD_KINDS] = {"characters", "skins", "arenas", "tournaments", "textures", "voices"};
 static const char *const kind_names[MOD_KINDS] = {"character", "skin", "arena", "tournament", "textures", "voice"};
@@ -42,6 +43,29 @@ static void voice_problem(void *m, int is_problem, const char *text) /* a voice 
 {
     if (is_problem) problem(m, "%s", text);
     else if (verbose) printf("  note: %s\n", text);
+}
+
+/* --check-mod: a skin whose car.dmd has the collision box some exporters wrote wrong (mods/skin_box.c): the game
+ * repairs it as it loads, so it plays as its car; the note tells its maker to export it again */
+static uint32_t box_r32(void *ctx, uint32_t o)
+{
+    const uint8_t *b = ctx;
+    return (uint32_t)b[o] | (uint32_t)b[o + 1] << 8 | (uint32_t)b[o + 2] << 16 | (uint32_t)b[o + 3] << 24;
+}
+static void box_w32(void *ctx, uint32_t o, uint32_t v) { (void)ctx, (void)o, (void)v; }
+static void skin_box_note(const Mod *m)
+{
+    char path[1100];
+    snprintf(path, sizeof path, "%scar.dmd", m->dir); /* (dir: with its slash) */
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    static uint8_t buf[1 << 20];
+    size_t n = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    SkinBoxIO io = {buf, box_r32, box_w32};
+    if (n == sizeof buf || !skin_box_fix(&io, (uint32_t)n, 0)) return;
+    printf("  note: car.dmd's collision box was exported in the wrong format (its normals as 32-bit numbers). The game\n"
+           "        repairs it as it loads, so the skin plays as its car; export it again to fix the file itself.\n");
 }
 
 /* ---- mod.ini ---- */
@@ -557,6 +581,7 @@ static void check_kind(Mod *m, const Ini *ini)
         else if (driver) snprintf(m->driver, sizeof m->driver, "%s", driver);
         need_file(m, "car.dmd");
         need_file(m, "car.tms");
+        if (verbose && m->kind == MOD_SKIN) skin_box_note(m); /* (--check-mod: its collision box exported wrong) */
         if (file_size(m, "carselect.dmd") >= 0 || file_size(m, "carselect.tms") >= 0) { /* (optional, as a pair) */
             need_file(m, "carselect.dmd");
             need_file(m, "carselect.tms");
