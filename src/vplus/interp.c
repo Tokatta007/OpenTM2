@@ -143,10 +143,14 @@ static int rad_have[4], rad_swapped[4];
 static void radar_put_back(void); /* the pool, then each view's camera and its parent */
 enum { RING = 4 };
 static Poses early[RING], late[RING]; /* view 1's (before the world's step), the others' (after it): steps j-3 .. j (by step % RING) */
+/* Show each step right away (the user's 2026-12-28, TM2PC_SHOW_NOW=1 while tested): the in-between frames go from
+ * step j-1 to j, the newest, instead of j-2 to j-1 as the PS1 showed them, one step (50 ms) sooner; the first VBlank
+ * of a step's wait is a redraw too (its own frame would be j-2). Display only: the game steps the same. */
 static int blend_lag(void) /* the in-between frames go from step j-1-lag to j-lag (tests: TM2PC_INTERP_LAG) */
 {
     static int lag = -1;
-    if (lag < 0) lag = getenv("TM2PC_INTERP_LAG") ? atoi(getenv("TM2PC_INTERP_LAG")) : 1;
+    if (lag < 0) lag = getenv("TM2PC_INTERP_LAG") ? atoi(getenv("TM2PC_INTERP_LAG"))
+                       : getenv("TM2PC_SHOW_NOW") && atoi(getenv("TM2PC_SHOW_NOW")) ? 0 : 1;
     return lag < 0 ? 0 : lag > RING - 2 ? RING - 2 : lag;
 }
 #define SLOT_BACK(k) ((step_no + RING - (unsigned)(k)) % RING) /* step j-k's slot */
@@ -162,7 +166,7 @@ int four_humans(void);
 
 int interp_redrawing(void) { return redrawing; }
 double interp_redraw_t(void) { return redrawing ? redraw_t : 1.0; } /* (hud_styles.c: the marks between the shown step frames) */
-double interp_step_offset(void) { return redrawing ? redraw_t - 2 : 0; } /* vplus/killcam.c: its shots' time */
+double interp_step_offset(void) { return redrawing ? redraw_t - 1 - blend_lag() : 0; } /* vplus/killcam.c: its shots' time */
 int photo_open(void); /* ui/photo.c */
 int podium_scene_on(void); /* vplus/podium.c */
 static int enabled(void)
@@ -1091,8 +1095,8 @@ void interp_vsync(void)
         return;
     }
     if (!enabled() || !captured || redrawing || rt_fast_forward) return;
-    int n = ++vsyncs - 1; /* 0: step j-2's own frame shows at this VBlank */
-    if (n < 1 || n > 2) return;
+    int n = ++vsyncs - 1; /* 0: step j-2's own frame shows at this VBlank (showing steps right away: redrawn too) */
+    if (n < (blend_lag() ? 1 : 0) || n > 2) return;
     const Poses *ea = &early[POSE_A], *eb = &early[POSE_B]; /* j-2, j-1 */
     const Poses *la = &late[POSE_A], *lb = &late[POSE_B];
     if (!ea->valid || !eb->valid) return;
