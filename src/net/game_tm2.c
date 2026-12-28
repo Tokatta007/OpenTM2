@@ -1477,6 +1477,16 @@ static void frame_body(void)
     for (int j = 0; j < ng.count && ng.first + j < RB_MAX_SLOTS; j++) {
         uint32_t w[NG_KINDS];
         memcpy(w, ng.live[j], sizeof w);
+#ifdef __ANDROID__
+        /* An app switch must never latch the last throttle, stick or fire
+         * input. Keep the code history, as for an open player menu. */
+        if (SDL_GetHintBoolean("OPENTM2_BACKGROUND", false)) {
+            w[0] = 0xffffu;
+            w[1] = 4096u | (w[1] & 0xe000u);
+            w[2] = 0;
+            w[3] = 4096u;
+        }
+#endif
         /* (the host, the vote to go back to the lobby passed: a flag in its first player's input from now on, Start held;
          * every machine ends the match at the step it comes in: cb_advance) */
         /* (a dedicated server has no input of its own: every player's machine sets it, once told it passed) */
@@ -1842,6 +1852,9 @@ void netplay_leave(void)
     spec_leave();
     lobby_free(lob);
     lob = NULL;
+#ifdef __ANDROID__
+    SDL_ResetHint("OPENTM2_ONLINE");
+#endif
     fprintf(stderr, "network: left the server\n");
 }
 /* the internet: the master servers ([network] masters in the ini; TM2PC_MASTER for tests; none: no internet list,
@@ -1888,6 +1901,9 @@ int netplay_host(const char *server, int count, const char (*names)[LOBBY_NAME])
 {
     netplay_leave();
     lob = lobby_host(net_port(), net_loopback(), server, count, names);
+#ifdef __ANDROID__
+    if (lob) SDL_SetHint("OPENTM2_ONLINE", "1");
+#endif
     fprintf(stderr, lob ? "network: hosting \"%s\" on port %u\n" : "network: could not host \"%s\" (port %u taken?)\n", server,
             (unsigned)net_port());
     if (lob) lobby_mods_attach(lob); /* (its mods that are on: the server's) */
@@ -1914,6 +1930,9 @@ int netplay_join(const char *address, int count, const char (*names)[LOBBY_NAME]
     char *colon = strrchr(host, ':');
     if (colon) { *colon = 0; port = (uint16_t)atoi(colon + 1); }
     lob = host[0] ? lobby_join(host, port, net_loopback(), count, names) : NULL;
+#ifdef __ANDROID__
+    if (lob) SDL_SetHint("OPENTM2_ONLINE", "1");
+#endif
     fprintf(stderr, lob ? "network: joining %s port %u\n" : "network: %s port %u not found\n", host, (unsigned)port);
     if (lob) lobby_mods_attach(lob); /* (the server's list comes: the pop-up if some are missing) */
     if (lob) lobby_on_spec(lob, spec_message, lob);
@@ -2084,7 +2103,11 @@ void netplay_poll(void) /* each VBlank and each menu frame: the server's packets
     int input_ptt_held(void);                    /* runtime/input.c */
     unsigned ui_net_muted(void);                 /* ui/options.c: the machines this PC muted */
     int ui_net_voice_on(void);                   /* ui/options.c: the server's voice chat on */
-    voice_io_frame(lob, lob && ui_net_voice_on() ? input_ptt_held() : -1, ui_net_muted());
+    int allow_voice = lob && ui_net_voice_on();
+#ifdef __ANDROID__
+    if (SDL_GetHintBoolean("OPENTM2_BACKGROUND", false)) allow_voice = 0;
+#endif
+    voice_io_frame(lob, allow_voice ? input_ptt_held() : -1, ui_net_muted());
     if (ng.on && ng.ses && !ng.in_frame) { /* a match on, this machine not stepping (between a tournament's levels, a kill
                                             * cam's replay, loading): heard by the others (none takes it for gone), the
                                             * host's state acknowledged as it comes */
@@ -2115,7 +2138,12 @@ int netplay_online_count(void) /* (ui/options.c: the server list) the masters' l
     if (test == -2) test = getenv("TM2PC_TEST_ONLINE") ? atoi(getenv("TM2PC_TEST_ONLINE")) : -1;
     if (test >= 0) return test;
     int c = internet ? lobby_online_count(lan) : -1;
+#ifdef __ANDROID__
+    /* The phone shows the status of this request, even after switching networks. */
+    last = c;
+#else
     if (c >= 0) last = c;
+#endif
     return internet ? last : -1;
 }
 static void match_packet(void *ctx, int from, const uint8_t *data, int len, uint32_t t)

@@ -943,7 +943,9 @@ static void scan_one(int k, const char *folder, const char *pack, const char *pa
     ModFile files[MOD_FILES_MAX];
     m->fingerprint = 0;
     m->bytes = 0;
-    int nf = mod_package(m->dir, k, files, MOD_FILES_MAX, &m->fingerprint);
+    uint64_t fingerprint = 0;
+    int nf = mod_package(m->dir, k, files, MOD_FILES_MAX, &fingerprint);
+    m->fingerprint = fingerprint;
     for (int f = 0; f < nf; f++) m->bytes += files[f].size;
     count++;
 }

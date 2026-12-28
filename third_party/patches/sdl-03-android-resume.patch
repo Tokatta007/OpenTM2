@@ -1,0 +1,201 @@
+--- a/src/video/android/SDL_androidwindow.h
++++ b/src/video/android/SDL_androidwindow.h
+@@ -45,6 +45,8 @@
+ #endif
+     bool backup_done;
+     ANativeWindow *native_window;
++    // OpenTM2: odd between surfaceDestroyed and the replacement's surfaceChanged.
++    SDL_AtomicInt surfaceGeneration;
+ 
+ };
+ 
+--- a/src/core/android/SDL_android.c
++++ b/src/core/android/SDL_android.c
+@@ -1297,6 +1297,10 @@
+ #endif
+ 
+     if (Android_Window) {
++        SDL_WindowData *data = Android_Window->internal;
++        if (data->native_window && (SDL_GetAtomicInt(&data->surfaceGeneration) & 1)) {
++            SDL_AddAtomicInt(&data->surfaceGeneration, 1);
++        }
+         Android_RestoreScreenKeyboard(SDL_GetVideoDevice(), Android_Window);
+     }
+ 
+@@ -1314,6 +1318,11 @@
+ 
+     if (Android_Window) {
+         SDL_WindowData *data = Android_Window->internal;
++
++        // OpenTM2: invalidate the Vulkan target even on a same-size resume.
++        if (!(SDL_GetAtomicInt(&data->surfaceGeneration) & 1)) {
++            SDL_AddAtomicInt(&data->surfaceGeneration, 1);
++        }
+ 
+         // Wait for Main thread being paused and context un-activated to release 'egl_surface'
+         if ((Android_Window->flags & SDL_WINDOW_OPENGL) && !data->backup_done) {
+--- a/src/video/android/SDL_androidvulkan.c
++++ b/src/video/android/SDL_androidvulkan.c
+@@ -146,7 +146,14 @@
+                             " extension is not enabled in the Vulkan instance.");
+     }
+ 
+-    if (!windowData->native_window) {
++    // OpenTM2: the UI thread can release its native window during creation.
++    Android_LockActivityMutex();
++    ANativeWindow *native = windowData->native_window;
++    if (native) {
++        ANativeWindow_acquire(native);
++    }
++    Android_UnlockActivityMutex();
++    if (!native) {
+         // passing a NULL window violates Vulkan spec
+         return SDL_SetError("Android native window is not available for surface creation, usually because of backgrounding");
+     }
+@@ -155,8 +162,9 @@
+     createInfo.sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR;
+     createInfo.pNext = NULL;
+     createInfo.flags = 0;
+-    createInfo.window = windowData->native_window;
++    createInfo.window = native;
+     result = vkCreateAndroidSurfaceKHR(instance, &createInfo, allocator, surface);
++    ANativeWindow_release(native);
+     if (result != VK_SUCCESS) {
+         if (result == VK_ERROR_NATIVE_WINDOW_IN_USE_KHR) {
+             return SDL_SetError("vkCreateAndroidSurfaceKHR failed: %s, was the window created with SDL_WINDOW_VULKAN?", SDL_Vulkan_GetResultString(result));
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
+@@ -33,6 +33,9 @@
+ 
+ #include "../SDL_sysgpu.h"
+ #include "../../events/SDL_windowevents_c.h"
++#ifdef SDL_PLATFORM_ANDROID
++#include "../../video/android/SDL_androidwindow.h"
++#endif
+ 
+ // Global Vulkan Loader Entry Points
+ 
+@@ -679,6 +682,9 @@
+     SDL_GPUPresentMode presentMode;
+     bool needsSwapchainRecreate;
+     bool needsSurfaceRecreate;
++#ifdef SDL_PLATFORM_ANDROID
++    int surfaceGeneration;
++#endif
+     Uint32 swapchainCreateWidth;
+     Uint32 swapchainCreateHeight;
+ 
+@@ -9976,6 +9982,9 @@
+             return SDL_SetError("Video device does not implement Vulkan_CreateSurface");
+         }
+ 
++#ifdef SDL_PLATFORM_ANDROID
++        windowData->surfaceGeneration = SDL_GetAtomicInt(&window->internal->surfaceGeneration);
++#endif
+         // Each window must have its own surface.
+         if (!videoDevice->Vulkan_CreateSurface(
+                 videoDevice,
+@@ -9988,6 +9997,13 @@
+         }
+ 
+         Uint32 createSwapchainResult = VULKAN_INTERNAL_CreateSwapchain(renderer, windowData);
++#ifdef SDL_PLATFORM_ANDROID
++        // A zero-sized surface is still a claim. Register it for later acquisition.
++        if (createSwapchainResult == VULKAN_INTERNAL_TRY_AGAIN) {
++            windowData->needsSwapchainRecreate = true;
++            createSwapchainResult = 1;
++        }
++#endif
+         if (createSwapchainResult == 1) {
+             SDL_SetPointerProperty(SDL_GetWindowProperties(window), WINDOW_PROPERTY_DATA, windowData);
+ 
+@@ -10101,7 +10117,36 @@
+         }
+     }
+ 
+-#ifdef SDL_VIDEO_DRIVER_PRIVATE
++#ifdef SDL_PLATFORM_ANDROID
++    // OpenTM2: retire images and swapchain before the surface they refer to.
++    // Only the render thread touches Vulkan. Keep the device and game resources.
++    int generation = SDL_GetAtomicInt(&windowData->window->internal->surfaceGeneration);
++    windowData->needsSwapchainRecreate = true;
++    if (generation & 1) {
++        return VULKAN_INTERNAL_TRY_AGAIN;
++    }
++    if (windowData->needsSurfaceRecreate || generation != windowData->surfaceGeneration) {
++        SDL_VideoDevice *video = SDL_GetVideoDevice();
++        VULKAN_INTERNAL_DestroySwapchain(renderer, windowData);
++        if (windowData->surface) {
++            renderer->vkDestroySurfaceKHR(renderer->instance, windowData->surface, NULL);
++            windowData->surface = VK_NULL_HANDLE;
++        }
++        VkSurfaceKHR replacement = VK_NULL_HANDLE;
++        windowData->needsSurfaceRecreate = true;
++        if (!video || !video->Vulkan_CreateSurface ||
++            !video->Vulkan_CreateSurface(video, windowData->window, renderer->instance, NULL, &replacement)) {
++            return VULKAN_INTERNAL_TRY_AGAIN;
++        }
++        windowData->surface = replacement;
++        windowData->surfaceGeneration = generation;
++        windowData->needsSurfaceRecreate = false;
++        windowData->frameCounter = 0;
++        SDL_Log("OpenTM2: reattached Android Vulkan surface %d", generation);
++    } else {
++        VULKAN_INTERNAL_DestroySwapchainImage(renderer, windowData);
++    }
++#elif defined(SDL_VIDEO_DRIVER_PRIVATE)
+     // Private platforms also invalidate the window, so don't try to preserve the surface/swapchain
+     VULKAN_INTERNAL_DestroySwapchain(renderer, windowData);
+ #else
+@@ -10171,6 +10216,15 @@
+         return true;
+     }
+ 
++#ifdef SDL_PLATFORM_ANDROID
++    int generation = SDL_GetAtomicInt(&window->internal->surfaceGeneration);
++    if (generation & 1) {
++        return true; // No drawable yet. Keep pumping events.
++    }
++    if (generation != windowData->surfaceGeneration || windowData->needsSurfaceRecreate) {
++        windowData->needsSwapchainRecreate = true;
++    }
++#else
+     if (windowData->needsSurfaceRecreate) {
+         SDL_VideoDevice *videoDevice = SDL_GetVideoDevice();
+         SDL_assert(videoDevice);
+@@ -10188,6 +10242,7 @@
+             SET_STRING_ERROR_AND_RETURN("Failed to recreate Vulkan surface!", false);
+         }
+     }
++#endif
+ 
+     // If window data marked as needing swapchain recreate, try to recreate
+     if (windowData->needsSwapchainRecreate) {
+@@ -10258,6 +10313,12 @@
+             return true;
+         }
+ 
++#ifdef SDL_PLATFORM_ANDROID
++        if (acquireResult == VK_ERROR_OUT_OF_DATE_KHR) {
++            windowData->needsSwapchainRecreate = true;
++            return true; // Yield to the event pump instead of looping on a retiring window.
++        }
++#endif
+         // If acquisition is invalid, let's try to recreate
+         Uint32 recreateSwapchainResult = VULKAN_INTERNAL_RecreateSwapchain(renderer, windowData);
+         if (!recreateSwapchainResult) {
+@@ -10412,6 +10473,14 @@
+         SET_STRING_ERROR_AND_RETURN("Cannot set swapchain parameters on unclaimed window!", false);
+     }
+ 
++#ifdef SDL_PLATFORM_ANDROID
++    // Resume can reset vsync before the first acquire. Never query the retired surface.
++    if (windowData->needsSurfaceRecreate ||
++        windowData->surfaceGeneration != SDL_GetAtomicInt(&window->internal->surfaceGeneration)) {
++        windowData->needsSwapchainRecreate = true;
++        return false;
++    }
++#endif
+     if (!VULKAN_SupportsSwapchainComposition(driverData, window, swapchainComposition)) {
+         SET_STRING_ERROR_AND_RETURN("Swapchain composition not supported!", false);
+     }

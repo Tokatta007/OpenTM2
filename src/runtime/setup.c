@@ -407,12 +407,31 @@ int setup_pregame(const char *base, int forced, char *disc, size_t cap)
     return version > 0 || tools_made; /* (closed: the pictures there are kept; none: the game cannot start) */
 }
 
+#ifdef __ANDROID__
+#include <jni.h>
+static void android_progress(int pct)
+{
+    JNIEnv *env = SDL_GetAndroidJNIEnv();
+    if (!env) return;
+    jobject screen = SDL_GetAndroidActivity();
+    if (!screen) return;
+    jclass type = (*env)->GetObjectClass(env, screen);
+    jmethodID update = (*env)->GetMethodID(env,type,"showProgress","(I)V");
+    if (update) (*env)->CallVoidMethod(env,screen,update,(jint)pct);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env,type);
+    (*env)->DeleteLocalRef(env,screen);
+}
+#endif
 static void prepare_progress(int pct, const char *what, void *ctx)
 {
     (void)ctx;
     static int last = -1;
     if (pct == last) return;
     last = pct;
+#ifdef __ANDROID__
+    android_progress(pct);
+#endif
     printf("progress %.2f Making the menu pictures from your discs%s%s\n", pct / 100.0, what && *what ? ": " : "",
            what ? what : "");
     fflush(stdout);
@@ -443,6 +462,9 @@ int setup_prepare(const char *base, const char *ps1_in, const char *pc_in)
     else if (!(ok = ui_build(ps1, pc_path, ui_dir, prepare_progress, NULL)))
         printf("%s\n", ui_build_error());
     if (ok) {
+#ifdef __ANDROID__
+        android_progress(100);
+#endif
         settings_set_game_discs(ps1, pc_path ? pc_path : "");
         printf("progress 1.00 Done\n");
         fprintf(stderr, "setup: the pictures made (%s), without a window\n", pc_path ? "PlayStation and PC" : "PlayStation only");

@@ -1,0 +1,52 @@
+--- a/src/video/android/SDL_androidevents.c
++++ b/src/video/android/SDL_androidevents.c
+@@ -81,6 +81,9 @@
+ static bool Android_EventsInitialized;
+ static bool Android_BlockOnPause = true;
+ static bool Android_Paused;
++// OpenTM2 advances network frames on the event thread. Give a connected
++// player a short app switch without blocking that thread or drawing frames.
++static Uint64 Android_OnlineUntil;
+ static bool Android_PausedAudio;
+ static bool Android_Destroyed;
+ 
+@@ -112,6 +115,14 @@
+ 
+ static void Android_OnPause(void)
+ {
++    if (!Android_Paused) {
++        Android_OnlineUntil = SDL_GetHintBoolean("OPENTM2_ONLINE", false)
++            ? SDL_GetTicks() + 20000 : 0;
++        SDL_SetHint("OPENTM2_BACKGROUND", "1");
++        if (Android_OnlineUntil) {
++            SDL_Log("OpenTM2: online background grace started (20s)");
++        }
++    }
+     SDL_OnApplicationWillEnterBackground();
+     SDL_OnApplicationDidEnterBackground();
+ 
+@@ -139,6 +150,8 @@
+ static void Android_OnResume(void)
+ {
+     Android_Paused = false;
++    Android_OnlineUntil = 0;
++    SDL_SetHint("OPENTM2_BACKGROUND", "0");
+ 
+     SDL_OnApplicationWillEnterForeground();
+ 
+@@ -202,6 +215,15 @@
+ static Sint64 GetLifecycleEventTimeout(bool paused, Sint64 timeoutNS)
+ {
+     if (Android_Paused) {
++        if (Android_OnlineUntil && timeoutNS >= 0) {
++            if (SDL_GetTicks() < Android_OnlineUntil && SDL_GetHintBoolean("OPENTM2_ONLINE", false)) {
++                // Poll only. The normal SDL nonblocking pause still sleeps
++                // 100 ms per poll, slower than the 50 ms simulation step.
++                return 0;
++            }
++            Android_OnlineUntil = 0;
++            SDL_Log("OpenTM2: online background grace ended, pausing");
++        }
+         if (Android_BlockOnPause) {
+             timeoutNS = -1;
+         } else if (timeoutNS == 0) {

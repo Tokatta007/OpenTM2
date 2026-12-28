@@ -14,6 +14,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <SDL3/SDL.h>
+#ifdef __ANDROID__
+#include "android_gpu.h"
+#endif
 #include "gpu_backend.h"
 #include "settings.h"
 #include <psyz/gpu.h>
@@ -173,6 +176,15 @@ static void gpu_checked(void)
                              "to draw the game.\n\nTry updating the graphics driver (from NVIDIA, AMD or Intel's website). "
                              "If that doesn't help, the graphics card is too old for OpenTM2.",
                              NULL);
+    exit(1);
+#elif defined(__ANDROID__)
+    SDL_PropertiesID props = mobile_gpu_properties();
+    bool supported = SDL_InitSubSystem(SDL_INIT_VIDEO) && SDL_GPUSupportsProperties(props);
+    SDL_DestroyProperties(props);
+    if (supported) return;
+    fprintf(stderr, "Android Vulkan unavailable: %s\n", SDL_GetError());
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenTM2",
+        "This device's Vulkan driver couldn't start the renderer. Check the game log on the launch screen.",NULL);
     exit(1);
 #else
     /* macOS: Metal; Linux and others: Vulkan (SDL's choice, as PSY-Z asks: MSL or SPIR-V shaders) */
@@ -344,6 +356,9 @@ static void apply_resolution(void)
     if (n == 0) { /* auto: as many times the PS1's 240 lines as fit the window */
         PsyzSize s = Psyz_VideoGetDisplaySize();
         n = s.h / 240;
+#ifdef __ANDROID__
+        if (n > 3) n = 3; /* Limit automatic render-target memory on high-DPI screens. Manual settings still work. */
+#endif
     }
     if (n < 1) n = 1;
     if (n > PSYZ_INTERNAL_RES_MAX) n = PSYZ_INTERNAL_RES_MAX;

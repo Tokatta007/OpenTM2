@@ -69,6 +69,9 @@ foreach(patch ${SDL_PATCHES})
     message(STATUS "Applied ${patch}")
 endforeach()
 add_subdirectory(third_party/psyz/psyz EXCLUDE_FROM_ALL)
+if(ANDROID)
+    target_include_directories(psyz PRIVATE "${CMAKE_SOURCE_DIR}/src/runtime")
+endif()
 
 set(TM2_EXE "${CMAKE_SOURCE_DIR}/references/TM2-Decomp/bin/SCUS_94306R.EXE"
     CACHE FILEPATH "Retail SCUS-94306 executable")
@@ -128,15 +131,26 @@ execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD WORKING_DIRECTORY "${
                 OUTPUT_VARIABLE SIM_PSYZ OUTPUT_STRIP_TRAILING_WHITESPACE)
 string(TOUPPER "${CMAKE_BUILD_TYPE}" SIM_TYPE)
 list(APPEND SIM_INPUTS ${SIM_PATCHES})
-set(SIM_TEXT "text:psyz=${SIM_PSYZ}" "text:build_type=${CMAKE_BUILD_TYPE}" "text:c_flags=${CMAKE_C_FLAGS}"
-    "text:c_flags_type=${CMAKE_C_FLAGS_${SIM_TYPE}}")
+# (the flags that can change the game's math only: an Android NDK's own debug info, sections, stack protector, and
+# warnings don't, so a phone's build meets a PC's built from the same commit: Hura's Android port, 2026-12-28)
+function(sim_flags out flags)
+    separate_arguments(list UNIX_COMMAND "${flags}")
+    list(REMOVE_ITEM list -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong
+         -no-canonical-prefixes -D__BIONIC_NO_PAGE_SIZE_MACRO -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security)
+    list(JOIN list " " joined)
+    set(${out} "${joined}" PARENT_SCOPE)
+endfunction()
+sim_flags(SIM_C_FLAGS "${CMAKE_C_FLAGS}")
+sim_flags(SIM_C_FLAGS_TYPE "${CMAKE_C_FLAGS_${SIM_TYPE}}")
+set(SIM_TEXT "text:psyz=${SIM_PSYZ}" "text:build_type=${CMAKE_BUILD_TYPE}" "text:c_flags=${SIM_C_FLAGS}"
+    "text:c_flags_type=${SIM_C_FLAGS_TYPE}")
 add_custom_command(
     OUTPUT "${GEN}/sim_id.h"
     COMMAND Python3::Interpreter "${RECOMP}/sim_id.py" "${GEN}/sim_id.h" "${CMAKE_SOURCE_DIR}" ${SIM_INPUTS} ${SIM_TEXT}
     DEPENDS "${RECOMP}/sim_id.py" ${SIM_INPUTS}
     COMMENT "The simulation id")
 
-add_executable(tm2pc
+set(TM2_TARGET_SOURCES
     "${GEN}/sim_id.h"
     src/main.c
     src/runtime/core.c
@@ -241,6 +255,13 @@ add_executable(tm2pc
     src/mods/mod_arena.c
     third_party/miniz/miniz.c
     ${GEN_SOURCES})
+if(ANDROID)
+    add_library(tm2pc SHARED ${TM2_TARGET_SOURCES})
+    set_target_properties(tm2pc PROPERTIES OUTPUT_NAME main)
+    target_link_libraries(tm2pc PRIVATE log android m)
+else()
+    add_executable(tm2pc ${TM2_TARGET_SOURCES})
+endif()
 target_include_directories(tm2pc PRIVATE src src/runtime "${GEN}")
 target_link_libraries(tm2pc PRIVATE psyz)
 # Opus (third_party/opus, BSD, pinned v1.5.2): voice chat (net/voice.c), the library only
@@ -276,8 +297,11 @@ target_compile_options(tm2pc PRIVATE "SHELL:-include ${CMAKE_SOURCE_DIR}/src/run
 # code). -ffp-contract=off: no fused multiply-adds, so every PC computes the same floats (online's rollback compares
 # the machines' states); never -ffast-math or -march=native.
 if(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo" OR CMAKE_BUILD_TYPE STREQUAL "Release")
-    target_compile_options(tm2pc PRIVATE -O3 -ffp-contract=off -flto=thin)
-    target_link_options(tm2pc PRIVATE -flto=thin)
+    target_compile_options(tm2pc PRIVATE -O3 -ffp-contract=off)
+    if(NOT ANDROID) # (the NDK's linker: no ThinLTO here)
+        target_compile_options(tm2pc PRIVATE -flto=thin)
+        target_link_options(tm2pc PRIVATE -flto=thin)
+    endif()
 endif()
 # Music decoders (public domain single-file libraries, pinned in COMMIT files)
 target_include_directories(tm2pc PRIVATE third_party/dr_libs third_party/stb third_party/pl_mpeg)
