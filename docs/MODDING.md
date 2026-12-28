@@ -760,6 +760,9 @@ music_parts = 238.596-361.872, 0-236.750, 363.940-510.940    ; fights, driving, 
   waits 4 seconds, so a short stop doesn't flip the music. In split screen any player's fight counts.
 - It only applies to the arena's own song: another song set in Custom Music plays as usual. Each machine hears its
   own players' music: nothing about it is sent online.
+- Players can turn it off (Options › Audio › Dynamic music): the parts then play one after another, round and round, with
+  a 1.5-second fade, in the order they come in the file, or in yours: `music_order = driving, fights, quiet` (with two
+  parts, `fights` and `quiet`).
 - `--check-mod` lists the parts and fails a part past the song's end or under a second. Older versions of the game play
   the whole file through.
 

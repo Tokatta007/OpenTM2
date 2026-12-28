@@ -196,6 +196,10 @@ const char *mod_arena_music(void);      /* its own music file, "" none */
  * file's end. cd_audio.c plays the part that suits the moment, each going round by itself (Twisted Metal: Black's three
  * songs an arena) */
 int mod_arena_music_parts(double from[3], double to[3]); /* how many (0, 2, or 3); a to of -1: up to the next start */
+/* music_order = driving, fights, quiet: the parts' order one after another with Options > Audio > Dynamic music off;
+ * without it, as they come in the file. Fills order[] with music_parts' numbers (0..n-1), each once; 0: not valid */
+int mod_arena_parse_order(const char *val, int n, int order[3]);
+int mod_arena_music_order(int n, int order[3]); /* 0: the arena gives none (or a wrong one) */
 int mod_arena_parse_parts(const char *val, double from[3], double to[3]); /* (mods.c's check too) 0: not 2 or 3 parts */
 const char *mod_arena_intro(void);      /* its intro file, "" none */
 const char *mod_arena_dir(void);        /* its folder (a slash at the end), "" none */

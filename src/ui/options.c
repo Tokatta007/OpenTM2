@@ -1312,6 +1312,8 @@ static void set_volume(int a, int v)
     changed |= SAVE_AUDIO;
     apply_game_settings();
 }
+static int get_dynamic_music(int a) { (void)a; return settings_game.dynamic_music; }
+static void set_dynamic_music(int a, int v) { (void)a; settings_game.dynamic_music = v; changed |= SAVE_AUDIO; }
 static int get_level_songs(int a) { (void)a; return settings_game.level_songs; }
 static const char *const intro_values[3] = {"OFF", "TOURNAMENT", "EVERY MATCH"};
 static int get_intros(int a) { (void)a; return settings_game.intros; }
@@ -8005,6 +8007,8 @@ static void build(PageId page)
                    get_menu_sounds, set_menu_sounds, 0, onoff_values, 2);
         add_choice("Even out volumes", "Your music files play at about the loudness of the game's own music.",
                    get_level_songs, set_level_songs, 0, onoff_values, 2);
+        add_choice("Dynamic music", "Mod arenas made for it: the music changes with the fighting. Off: their songs play one after another.",
+                   get_dynamic_music, set_dynamic_music, 0, onoff_values, 2);
         if (from_title) add_page("Custom music", PAGE_MUSIC, "Choose the music for each arena and the menus.");
         load_mics();
         add(ROW_HEADER, "Voice chat", NULL);

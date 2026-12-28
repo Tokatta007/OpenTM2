@@ -149,6 +149,7 @@ static struct {
     int n;                         /* 0: none (the song plays through, looping) */
     size_t from[3], to[3], pos[3]; /* frames (44.1 kHz) */
     int cur, prev;                 /* the part playing, the one fading out */
+    int order[3];                  /* (Dynamic music off: one after another) */
     int fade, fade_len;            /* the crossfade's frames left, its length */
 } parts;
 static volatile int part_want = -1; /* (MOOD_*; -1 none asked yet) */
@@ -176,18 +177,41 @@ static void parts_set(int own, size_t frames) /* (the audio lock held) */
         }
         parts.from[k] = a, parts.to[k] = b, parts.pos[k] = a;
     }
+    if (!mod_arena_music_order(n, parts.order)) { /* (none given: as they come in the file) */
+        for (int k = 0; k < n; k++) {
+            int j = k;
+            for (; j > 0 && parts.from[parts.order[j - 1]] > parts.from[k]; j--) parts.order[j] = parts.order[j - 1];
+            parts.order[j] = k;
+        }
+    }
     parts.n = n;
-    parts.cur = part_of(MOOD_DRIVE), parts.fade = 0;
+    parts.cur = settings_game.dynamic_music ? part_of(MOOD_DRIVE) : parts.order[0], parts.fade = 0;
     part_want = -1;
     fprintf(stderr, "music: the arena's song in %d parts (fights, %s)\n", n, n == 3 ? "driving, quiet" : "quiet");
 }
 static short part_sample(int k, int c) { return cda.pcm[parts.pos[k] * 2 + (size_t)c]; }
 static void part_step(int k) { if (++parts.pos[k] >= parts.to[k]) parts.pos[k] = parts.from[k]; } /* (round by itself) */
+/* Dynamic music off (the user's 2026-12-28): the parts one after another, round and round, the next fading in over the end
+ * of the one before it (1.5 seconds; the next's start is heard, not cut) */
+static void parts_in_order(void)
+{
+    size_t len = parts.to[parts.cur] - parts.from[parts.cur], fade = 3 * 44100 / 2;
+    if (fade > len / 2) fade = len / 2;
+    if (parts.fade || parts.to[parts.cur] - parts.pos[parts.cur] > fade) return;
+    int at = 0;
+    while (at < parts.n - 1 && parts.order[at] != parts.cur) at++;
+    parts.prev = parts.cur, parts.cur = parts.order[(at + 1) % parts.n];
+    parts.pos[parts.cur] = parts.from[parts.cur];
+    parts.fade = parts.fade_len = (int)(parts.to[parts.prev] - parts.pos[parts.prev]);
+    if (parts_log) fprintf(stderr, "music: part %d -> %d (in order), at %.2f s of the song\n", parts.prev + 1, parts.cur + 1,
+                           parts.pos[parts.cur] / 44100.0);
+}
 static size_t parts_pull(short *out, size_t frames) /* (the audio thread) */
 {
     size_t n = 0;
     for (; n < frames; n++) {
-        int w = part_want;
+        int w = settings_game.dynamic_music ? part_want : -1;
+        if (!settings_game.dynamic_music) parts_in_order();
         if (w >= 0 && !parts.fade && part_of(w) != parts.cur) { /* a change: a crossfade */
             parts.prev = parts.cur, parts.cur = part_of(w);
             if (w == MOOD_FIGHT) parts.pos[parts.cur] = parts.from[parts.cur];

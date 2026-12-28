@@ -551,6 +551,10 @@ static void check_arena(Mod *m)
                     bad = 1;
                 }
             }
+            const char *ord = ini_get(ini, "arena", "music_order");
+            int order[3];
+            if (ord && !mod_arena_parse_order(ord, n, order))
+                problem(m, "[arena] music_order = %s: %s, each once, in any order", ord, n == 2 ? "fights and quiet" : "fights, driving, and quiet");
             if (!bad && verbose) {
                 printf("  note: music: %d parts:", n);
                 for (int k = 0; k < n; k++)

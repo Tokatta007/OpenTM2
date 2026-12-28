@@ -64,6 +64,7 @@ static struct {
     int heal, heal_x, heal_z;          /* health_spot = x, z (heal 1), none without it (2) */
     int exits[3][2], has_exit[3];      /* warpN_exit = spawn node, target node: a computer car leaving teleporter N */
     char music[700]; /* its own music file ("": none) */
+    char music_order[64];
     int music_parts; double part_from[3], part_to[3]; /* music_parts (request 40) */
     char intro[700]; /* its intro (intro.<ext>: played once as a match starts, the music after it), "" none */
     ArenaPerson person[6];             /* personN = walking, aiming, and dying pictures, gun, safe, jetpack, first way, ways (N 1..6) */
@@ -324,6 +325,7 @@ static int read_ini(const char *path)
                 if (k + 1 > ma.loops) ma.loops = k + 1;
             }
         }
+        else if (!SDL_strcasecmp(key, "music_order")) SDL_strlcpy(ma.music_order, val, sizeof ma.music_order);
         else if (!SDL_strcasecmp(key, "music_parts")) ma.music_parts = mod_arena_parse_parts(val, ma.part_from, ma.part_to);
         else if (!SDL_strncasecmp(key, "spinner", 7) && key[7] >= '1' && key[7] <= '9' &&
                  !SDL_strcasecmp(key + 7 + strspn(key + 7, "0123456789"), "_swing")) {
@@ -597,6 +599,25 @@ int mod_arena_parse_parts(const char *val, double from[3], double to[3])
     }
     return n == 2 || n == 3 ? n : 0;
 }
+int mod_arena_parse_order(const char *val, int n, int order[3])
+{
+    static const char *const names[] = {"fights", "driving", "quiet"};
+    int got = 0, seen = 0;
+    for (const char *v = val; *v;) {
+        while (*v == ' ' || *v == '\t' || *v == ',') v++;
+        size_t len = strcspn(v, ", \t");
+        if (!len) break;
+        int k = 0;
+        while (k < 3 && (strlen(names[k]) != len || SDL_strncasecmp(v, names[k], len))) k++;
+        if (k == 3 || (n == 2 && k == 1)) return 0; /* (two parts: fights and quiet) */
+        if (n == 2 && k == 2) k = 1;
+        if (seen & (1 << k)) return 0;
+        seen |= 1 << k, order[got++] = k;
+        v += len;
+    }
+    return got == n;
+}
+int mod_arena_music_order(int n, int order[3]) { return chosen && ma.music_order[0] && mod_arena_parse_order(ma.music_order, n, order); }
 int mod_arena_music_parts(double from[3], double to[3])
 {
     if (!chosen || !ma.music[0]) return 0;

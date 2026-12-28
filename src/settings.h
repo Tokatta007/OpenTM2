@@ -103,6 +103,7 @@ typedef struct {
     int keypad[2];      /* button layout per player: 0 standard, 1 run 'n gun, 2 control freak, 3 deadly force */
     int music, effects; /* volumes, 0-100 (cd_audio.c, PSY-Z's voice gain) */
     int menu_sounds;    /* the port's menus play the game's cursor and select sounds */
+    int dynamic_music;  /* a mod arena's music_parts follow the fighting; off: one after another (runtime/cd_audio.c) */
     int level_songs;    /* custom music files brought to the game's own music's loudness */
     int voice_mode;     /* online voice chat: 0 push to talk (Controls), 1 open mic (sends while you speak) */
     int voice_volume;   /* the other players' voices, 0-200 (100: as they come; over it boosted, a soft limit) */
