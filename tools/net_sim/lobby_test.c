@@ -344,8 +344,82 @@ static void spectators(void)
     check("20 come in and leave, one after another: each in a player's place", !wrong);
     for (int i = 0; i < N; i++) { lobby_free(lb[i]); lb[i] = NULL; }
 }
-int main(void)
+static Lobby *pr_join(int i, uint32_t machine, uint8_t profile) /* (profile 0: a guest) */
 {
+    static const char name[1][LOBBY_NAME] = {"Someone"};
+    uint8_t id[8] = {profile, 1, 2, 3, profile};
+    static const uint8_t none[8];
+    lb[i] = lobby_join("127.0.0.1", PORT + 12, 1, 1, name);
+    lobby_set_online_id(lb[i], 0, profile ? id : none);
+    lobby_test_machine(lb[i], machine);
+    return lb[i];
+}
+static int pr_who; /* (the one waited for) */
+static int pr_in(void) { return lobby_status(lb[pr_who]) == LOBBY_IN && lobby_view(lb[0] ? lb[0] : lb[1])->m[lobby_node(lb[pr_who])].present; }
+static int pr_refused(void) { return lobby_status(lb[pr_who]) == LOBBY_REFUSED_PROFILE; }
+static int pr_is_in(int i, int ms) { pr_who = i; return wait_for(pr_in, ms); }
+static int pr_is_refused(int i, int ms) { pr_who = i; return wait_for(pr_refused, ms); }
+static int pr_host(void) { return lobby_is_host(lb[1]); }
+static void profiles(void) /* one profile on two devices: one of them plays in a server at a time */
+{
+    static const char hosts[1][LOBBY_NAME] = {"Host"};
+    const uint8_t hid[8] = {9, 1, 2, 3, 9};
+    lb[0] = lobby_host(PORT + 12, 1, "Profiles", 1, hosts);
+    lobby_set_online_id(lb[0], 0, hid);
+    lobby_set_spec_slots(lb[0], 2);
+    pr_join(1, 101, 1);
+    check("profiles: the first device in", pr_is_in(1, 5000));
+    pr_join(2, 102, 1), pr_join(3, 103, 9), pr_join(4, 104, 2), pr_join(5, 105, 0), pr_join(6, 106, 0);
+    check("another profile and two guests in", pr_is_in(4, 5000) && pr_is_in(5, 5000) && pr_is_in(6, 5000));
+    check("the same profile on a second device refused", pr_is_refused(2, 9000));
+    check("the host's own profile too", pr_is_refused(3, 9000));
+    check("the first device still in", pr_is_in(1, 100));
+    lobby_free(lb[2]), lobby_free(lb[3]);
+    lb[3] = NULL;
+    pr_join(2, 102, 1);
+    lobby_set_spectator(lb[2]);
+    check("the second device may watch", pr_is_in(2, 5000) && lobby_node(lb[2]) >= SES_SPEC_FIRST);
+    lobby_switch(lb[2], 0);
+    for (uint32_t t0 = now_ms(); now_ms() - t0 < 1500;) { poll_all(); nap(); }
+    check("but not take a player's place: it watches on", pr_is_in(2, 5000) && lobby_node(lb[2]) >= SES_SPEC_FIRST && !lobby_switching(lb[2]));
+    lobby_free(lb[2]);
+    /* two at once, neither in yet: one of them */
+    pr_join(2, 107, 3), pr_join(3, 108, 3);
+    for (uint32_t t0 = now_ms(); now_ms() - t0 < 8000;) { poll_all(); nap(); }
+    check("both asking at the same moment: one in, one refused",
+          (lobby_status(lb[2]) == LOBBY_IN && lobby_status(lb[3]) == LOBBY_REFUSED_PROFILE) ||
+          (lobby_status(lb[3]) == LOBBY_IN && lobby_status(lb[2]) == LOBBY_REFUSED_PROFILE));
+    lobby_free(lb[2]), lobby_free(lb[3]);
+    lb[2] = lb[3] = NULL;
+    /* a crash: the first device silent, its player back at once in a new run of the game */
+    Lobby *crashed = lb[4];
+    lb[4] = NULL;
+    pr_join(7, 109, 2);
+    check("a player whose game crashed comes back in", pr_is_in(7, 7000));
+    lobby_free(crashed);
+    /* the host leaves: the next one keeps the rule */
+    lobby_free(lb[0]);
+    lb[0] = NULL;
+    check("the host leaves: the first device is the host", wait_for(pr_host, 8000));
+    for (uint32_t t0 = now_ms(); now_ms() - t0 < 1000;) { poll_all(); nap(); }
+    char addr[48];
+    snprintf(addr, sizeof addr, "%s", "127.0.0.1");
+    static const char name[1][LOBBY_NAME] = {"Someone"};
+    const uint8_t two[8] = {2, 1, 2, 3, 2};
+    lb[8] = lobby_join(addr, lobby_port(lb[1]), 1, 1, name);
+    lobby_set_online_id(lb[8], 0, two);
+    lobby_test_machine(lb[8], 110);
+    check("the new host refuses a second device too", pr_is_refused(8, 9000));
+    for (int i = 0; i < N; i++) { lobby_free(lb[i]); lb[i] = NULL; }
+}
+int main(int argc, char **argv)
+{
+    if (argc > 1 && !strcmp(argv[1], "profiles")) { /* (this part alone) */
+        setvbuf(stdout, NULL, _IONBF, 0);
+        profiles();
+        printf("%s\n", fails ? "FAILED" : "all passed");
+        return fails != 0;
+    }
     const char host_names[1][LOBBY_NAME] = {"Host"};
     const char a_names[2][LOBBY_NAME] = {"A1", "A2"};
     setvbuf(stdout, NULL, _IONBF, 0); setvbuf(stderr, NULL, _IONBF, 0); /* (tests: every line out, a crash too) */
@@ -513,6 +587,7 @@ int main(void)
     spectators();
     switching();
     owner_watches();
+    profiles();
     /* a dedicated server: 16 players' machines and the server, which has no player; a player's server: 16 machines */
     for (int ded = 1; ded >= 0; ded--) {
         lb[0] = lobby_host((uint16_t)(PORT + 5 + ded), 1, "Full Server", 1, host_names);

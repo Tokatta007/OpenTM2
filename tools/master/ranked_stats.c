@@ -300,6 +300,14 @@ static int numbers_possible(const uint8_t *pl, int count, int nk) /* 0: impossib
      * counted, plus a computer car or guest each, is made up) */
     return kills <= deaths + 64;
 }
+/* the same online id twice in a list (stride bytes apart): one profile on two devices. The lobby lets only one in
+ * (net/lobby.c profile_here), so an older game or a changed one: the match is not counted */
+static int id_twice(const uint8_t *ids, int count, int stride)
+{
+    for (int i = 0; i < count; i++)
+        for (int k = 0; k < i; k++) if (!memcmp(ids + i * stride, ids + k * stride, MASTER_ID_BYTES)) return 1;
+    return 0;
+}
 static uint32_t u32(const uint8_t *p) { return (uint32_t)(p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24); }
 static void apply(const uint8_t *p, const uint8_t *kb, int nk)
 {
@@ -313,6 +321,7 @@ static void apply(const uint8_t *p, const uint8_t *kb, int nk)
     int t = v.table - RANK_MAIN, vi = version_index(p + O_VER), count = p[O_COUNT];
     const uint8_t *pl = p + O_PLAYERS;
     if (!numbers_possible(pl, count, nk)) { flag("a report with impossible numbers refused (%s)", vers[vi]); return; }
+    if (id_twice(pl, count, MASTER_REPORT_PLAYER_BYTES)) { flag("a match with one profile twice not counted (%s)", vers[vi]); return; }
     group_check(pl, count);
     for (int i = 0; i < count; i++) {
         int car = pl[i * MASTER_REPORT_PLAYER_BYTES + 10];
@@ -511,6 +520,7 @@ void ranked_record(const uint8_t *d, int n, uint32_t now)
     for (int k = 0; k < pd->ns; k++) agree += pd->s[k].h == s->h && pd->s[k].p0n == len && !memcmp(pd->s[k].p0, b, (size_t)len);
     if (agree < need) return;
     pd->done = 1;
+    if (id_twice(b + BODY, count, MASTER_ID_BYTES)) { flag("a record with one profile twice not counted (%s)", vers[version_index(b + 2)]); return; }
     RankedVerdict v = ranked_judge(&r);
     if (versus) { /* a Versus Tournament's end: its winners (the level and round bytes' mask) and their cars */
         if (v.table != RANK_MAIN || r.kind != RK_VERSUS) { fprintf(stderr, "ranked: a Versus end agreed on but not counted (%s)\n", v.why ? v.why : "not ranked"); return; }

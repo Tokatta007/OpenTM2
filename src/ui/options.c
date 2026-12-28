@@ -4806,7 +4806,8 @@ static int net_sync(void)
                                           "The server cannot be reached.", "You were removed from the server.",
                                           "Wrong password. This server is private: type its password.",
                                           "You already host a dedicated server. One per player.",
-                                          "No spectator slot is free on this server."};
+                                          "No spectator slot is free on this server.",
+                                          "This profile is already in this server."};
         if (st >= LOBBY_REFUSED_BUILD && why[st]) {
             const char *say = st == LOBBY_REFUSED_BUILD && update_state() == UPDATE_READY /* (updated, not restarted) */
                                   ? "The new version is in place: restart the game to play online." : why[st];
