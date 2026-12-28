@@ -135,6 +135,18 @@ static int numbers(const char *v, int *out, int max)
     }
     return n;
 }
+static int decimals(const char *v, double *out, int max) /* numbers with fractions, in order */
+{
+    int n = 0;
+    while (*v && n < max) {
+        char *end;
+        double x = SDL_strtod(v, &end);
+        if (end == v) { v++; continue; }
+        out[n++] = x;
+        v = end;
+    }
+    return n;
+}
 /* eventN's line: "", partM, ground, links, close, show, blastM, smoke */
 static int ticks_of(const char *v, int nth, int none) /* the nth number (0..) as seconds, in ticks; fractions allowed */
 {
@@ -310,11 +322,24 @@ static int read_ini(const char *path)
                 if (k + 1 > ma.loops) ma.loops = k + 1;
             }
         }
+        else if (!SDL_strncasecmp(key, "spinner", 7) && key[7] >= '1' && key[7] <= '9' &&
+                 !SDL_strcasecmp(key + 7 + strspn(key + 7, "0123456789"), "_swing")) {
+            int k = atoi(key + 7) - 1;
+            double d[7];
+            int n = decimals(val, d, 7);
+            if (k < 0 || k >= MOD_ARENA_SPINNERS || n < 6) continue;
+            MaSpinner *sn = &ma.spinner[k];
+            sn->from = (int)SDL_lround(d[0] * 4096 / 360), sn->to = (int)SDL_lround(d[1] * 4096 / 360);
+            sn->from = within(sn->from, -4096 * 4, 4096 * 4), sn->to = within(sn->to, -4096 * 4, 4096 * 4);
+            for (int i = 0; i < 4; i++) sn->t[i] = d[2 + i] < 0 ? 0 : d[2 + i] > 600 ? 36000 : (int)(d[2 + i] * 60 + 0.5);
+            sn->even = n > 6 && d[6] == 1;
+            sn->swing = sn->t[0] + sn->t[1] + sn->t[2] + sn->t[3] > 0;
+        }
         else if (!SDL_strncasecmp(key, "spinner", 7) && key[7] >= '1' && key[7] <= '9') {
             int k = atoi(key + 7) - 1, v[7];
             if (k < 0 || k >= MOD_ARENA_SPINNERS || key[7 + strspn(key + 7, "0123456789")] || numbers(val, v, 7) != 7) continue;
             if (!v[3] && !v[4] && !v[5]) continue; /* (no axis) */
-            MaSpinner *sn = &ma.spinner[k];
+            MaSpinner *sn = &ma.spinner[k]; /* (its _swing line may come first) */
             for (int i = 0; i < 3; i++) sn->at[i] = within(v[i], -60000, 60000), sn->axis[i] = within(v[3 + i], -60000, 60000);
             sn->speed = within(v[6], -100000, 100000);
             if (k + 1 > ma.spinners) ma.spinners = k + 1;

@@ -82,9 +82,18 @@ void movers_node(int k, uint32_t node, const int32_t place[3], int fine);
  * lands (default 20), the most seconds it holds one (default 8). Models: arena.dmd's nodes 4140 + 2 (N - 1) (the jib)
  * and 4141 + 2 (N - 1) (the magnet) */
 /* spinnerN = x, y, z, axis x, axis y, axis z, degrees a second: a model (arena.dmd's transform node 4150 + N - 1) turning
- * about the point (x, y, z) and the axis the whole match (spinners.c); a fan, a propeller, a disco ball */
+ * about the point (x, y, z) and the axis the whole match (spinners.c); a fan, a propeller, a disco ball.
+ * spinnerN_swing = from, to, out, wait, back, wait[, 1] (the Level Editor's request 38): instead of going round, it turns
+ * about the same point and axis from one angle to the other (degrees from how the model rests), in `out` seconds, waits,
+ * turns back in `back`, waits, and starts over (tenths of a second allowed); slowing toward each end, or at an even
+ * speed with the 7th number 1. Its line's speed is then not used. A gate, a boom, a crane's wrecking ball */
 #define MOD_ARENA_SPINNERS 16
-typedef struct { int at[3], axis[3], speed; } MaSpinner;
+typedef struct {
+    int at[3], axis[3], speed;
+    int swing, even;    /* (spinnerN_swing: 1 when it has one; its speed even) */
+    int from, to;       /* (its angles, 4096 a turn) */
+    int t[4];           /* (ticks, 60 a second: out, wait, back, wait) */
+} MaSpinner;
 int mod_arena_spinners(const MaSpinner **out); /* how many (the highest N with a line), 0 none */
 void spinners_node(int k, uint32_t node, const int32_t place[3], int fine);
 void spinners_step(void);

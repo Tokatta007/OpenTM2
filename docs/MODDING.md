@@ -733,6 +733,16 @@ spinner1 = -15840, -515, 120, 0, 0, 1, 790    ; x, y, z of the point it turns ab
 - Its hit boxes turn with it, but it hurts nobody: put a death spot round a fan in a pit to make falling in deadly.
 - From a TM3 turn each frame (4096 a turn, 30 frames a second): degrees a second = turn × 30 × 360 ÷ 4096 (Tokyo's fan,
   300: 791).
+- **Swinging** (since v1.1.37): instead of going round, it turns from one angle to another, waits, turns back, waits, and
+  starts over, for a gate, a boom, or a crane's wrecking ball. The `spinner1` line still gives the point and the axis (its
+  speed isn't used):
+
+  ```
+  spinner1_swing = 0, 63, 1.4, 1.6, 1.4, 1.2    ; from, to (degrees from how it's modeled), seconds out, wait, back, wait
+  ```
+
+  It slows toward each end; a seventh number, 1, gives it an even speed instead. Tenths of a second are fine. Older
+  versions of the game go round at the line's speed instead.
 
 **Death spots** (since v1.1.32; TM3's Tokyo pit, the level editor's request): a box where a car is destroyed at once.
 

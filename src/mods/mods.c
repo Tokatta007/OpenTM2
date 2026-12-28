@@ -449,6 +449,26 @@ static void check_arena(Mod *m)
         }
         if (n > 15) problem(m, "[arena] starts: %d, at most 15", n);
     }
+    for (int k = 1; k <= MOD_ARENA_SPINNERS; k++) { /* swinging spinners (mods/spinners.c; the Level Editor's request 38) */
+        char key[24];
+        snprintf(key, sizeof key, "spinner%d_swing", k);
+        if (!(v = ini_get(ini, "arena", key))) continue;
+        double d[7];
+        int n = 0;
+        for (const char *p = v; *p && n < 7;) {
+            char *end;
+            double x = SDL_strtod(p, &end);
+            if (end == p) { p++; continue; }
+            d[n++] = x, p = end;
+        }
+        snprintf(key, sizeof key, "spinner%d", k);
+        if (n < 6) problem(m, "[arena] spinner%d_swing = %s: from, to, out, wait, back, wait[, 1]", k, v);
+        else if (!ini_get(ini, "arena", key)) problem(m, "[arena] spinner%d_swing without a spinner%d line (its point and axis)", k, k);
+        else if (d[2] + d[3] + d[4] + d[5] <= 0) problem(m, "[arena] spinner%d_swing: its seconds are all 0", k);
+        else if (verbose)
+            printf("  note: spinner %d swings from %g to %g degrees: out %g s, wait %g, back %g, wait %g (%s)\n", k, d[0], d[1], d[2],
+                   d[3], d[4], d[5], n > 6 && d[6] == 1 ? "even speed" : "slowing at each end");
+    }
     for (int k = 1; k <= MOD_ARENA_LOOPS; k++) { /* sound loops' files (mods/sound_loops.c) */
         char key[24], why[80];
         snprintf(key, sizeof key, "loop%d_file", k);
