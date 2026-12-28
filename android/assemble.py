@@ -1,4 +1,4 @@
-"""Assemble an unsigned APK on Windows with Python 3.10+ and the Android SDK."""
+"""Assemble an unsigned APK (on Windows, Linux, or macOS) with Python 3.10+ and the Android SDK."""
 import os, subprocess, tempfile, zipfile, hashlib, json, sys
 from pathlib import Path
 base=Path(__file__).resolve().parent
@@ -9,7 +9,10 @@ sdkroot=Path(os.environ['ANDROID_SDK_ROOT'])
 sdk=sdkroot/'build-tools/35.0.0'
 android=sdkroot/'platforms/android-35/android.jar'
 jdk=Path(os.environ['JAVA_HOME'])/'bin'
-strip=Path(os.environ['ANDROID_NDK_HOME'])/'toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe'
+windows=os.name=='nt'
+exe='.exe' if windows else ''
+host='windows-x86_64' if windows else 'darwin-x86_64' if sys.platform=='darwin' else 'linux-x86_64'
+strip=Path(os.environ['ANDROID_NDK_HOME'])/('toolchains/llvm/prebuilt/'+host+'/bin/llvm-strip'+exe)
 src=base.parent
 sdl=src/'third_party/psyz/external/SDL'
 
@@ -18,7 +21,7 @@ def run(*args):
 
 def java(tool,*args):
     assert tool=='d8'
-    run(jdk/'java.exe','-cp',sdk/'lib/d8.jar','com.android.tools.r8.D8',*args)
+    run(jdk/('java'+exe),'-cp',sdk/'lib/d8.jar','com.android.tools.r8.D8',*args)
 
 with tempfile.TemporaryDirectory(dir=base,prefix='apk-temp-') as temp:
     t=Path(temp)
@@ -34,13 +37,13 @@ with tempfile.TemporaryDirectory(dir=base,prefix='apk-temp-') as temp:
     assert text.count(old)==1
     replacement=t/'SDLActivity.java'
     replacement.write_text(text.replace(old,'new Thread(null, new SDLMain(), "SDLThread", 16L << 20)'),encoding='utf8')
-    run(jdk/'javac.exe','-encoding','UTF-8','-source','8','-target','8','-bootclasspath',android,
+    run(jdk/('javac'+exe),'-encoding','UTF-8','-source','8','-target','8','-bootclasspath',android,
         '-classpath',sdk/'core-lambda-stubs.jar','-d',classes,*sources,replacement,*sorted((base/'java').glob('*.java')))
     jar=t/'input.jar'
     with zipfile.ZipFile(jar,'w') as z:
         for f in classes.rglob('*.class'):z.write(f,f.relative_to(classes).as_posix())
     java('d8','--min-api','28','--release','--lib',android,'--output',t,jar)
-    aapt=sdk/'aapt2.exe'
+    aapt=sdk/('aapt2'+exe)
     manifest=(base/'AndroidManifest.xml').read_text(encoding='utf8')
     # (the game's version, CMakeLists.txt's TM2PC_VERSION: versionName 1.1.37-android, versionCode 10137, so each
     # release's APK updates the one before it; ReleaseCheck compares the release's tag with the name)
@@ -81,5 +84,5 @@ with tempfile.TemporaryDirectory(dir=base,prefix='apk-temp-') as temp:
         for k,v in {'OpenTM2':src/'LICENSE','SDL':sdl/'LICENSE.txt','Opus':src/'third_party/opus/COPYING',
                     'PSY-Z':src/'third_party/psyz/LICENSE','miniz':src/'third_party/miniz/LICENSE'}.items():
             if v.is_file():z.write(v,'assets/notices/'+k+'.txt')
-    run(sdk/'zipalign.exe','-P','16','-f','4',t/'shell.apk',out)
+    run(sdk/('zipalign'+exe),'-P','16','-f','4',t/'shell.apk',out)
 print(out)
