@@ -26,7 +26,7 @@ uint16_t input_player_bits(int p);                          /* runtime/input.c *
 int input_steer_amount(int p);
 uint16_t input_easy_buttons(int p);
 int bind_layout(int player);                                /* controls/bindings.c */
-int bind_jump_combo(int player), bind_steer_keep(int player); /* controls/bindings.c */
+int bind_jump_combo(int player), bind_steer_keep(int player), bind_instant_steer(int player); /* controls/bindings.c */
 void bind_apply_as(int player);
 int feats_in_battle(void);
 
@@ -253,6 +253,16 @@ static uint32_t throttle_of(int L, uint32_t mine)
     }
     return 4096;
 }
+/* Instant steering (Controls, the user's 2026-12-28; the PC version's): a stick's or a trigger's amount is sent as 4097..8191
+ * (4096 + the amount) and vp_ThrottleSteer turns the car that far at once; 0..4096 is the game's build-up. The D-pad and
+ * the keys always build up, as on the PC version. In the input, so every machine and re-run the same. */
+static uint32_t at_once(int L, int a) { return bind_instant_steer(L) && a > 0 ? 4096u + (uint32_t)(a > 4095 ? 4095 : a) : (uint32_t)a; }
+static uint32_t stick_steer(int L)
+{
+    int input_steer_by_stick(int p); /* runtime/input.c */
+    return input_steer_by_stick(L) ? at_once(L, input_steer_amount(L)) : (uint32_t)input_steer_amount(L);
+}
+uint32_t humans_stick_steer(int L) { return stick_steer(L); } /* (vplus/fixes.c, without the humans' words) */
 /* local player L's steering amount (0..4096 of full lock): steer left / right (0x17 / 0x16) on the D-pad (and the left
  * stick while it is the D-pad's): the stick's tilt as always (input_steer_amount); on a stick direction or a trigger
  * given them in Controls: how far it is tilted or pressed; a button or a key: full. Analog steering off: full. Each
@@ -260,7 +270,7 @@ static uint32_t throttle_of(int L, uint32_t mine)
 static uint32_t steer_of(int L, uint32_t mine)
 {
     int input_steer_amount_of(int p, int b); /* runtime/input.c */
-    if (L < 0 || L > 3 || !own_ok[L]) return (uint32_t)input_steer_amount(L);
+    if (L < 0 || L > 3 || !own_ok[L]) return stick_steer(L);
     if (!bind_analog_steer(L)) return 4096;
     static const uint8_t steer[2] = {0x17, 0x16};
     for (int i = 0; i < 2; i++) {
@@ -269,23 +279,24 @@ static uint32_t steer_of(int L, uint32_t mine)
             int e = x ? c : b, base = bind_id_base(e);
             if (e > BIND_BUTTONS_ALL && e <= BIND_IDS && input_id_held(L, e)) {
                 int a = base >= 5 && base <= 8 ? -1 : input_steer_amount_of(L, e);
-                return a < 0 ? 4096u : (uint32_t)a;
+                return a < 0 ? 4096u : at_once(L, a);
             }
         }
         if (b >= 1 && b <= BIND_BUTTONS_ALL && (mine & button_bit[b])) {
             if (b >= 5 && b <= 8) /* the D-pad (the left stick's own directions bindings of their own: full) */
-                return bind_lstick_mask(L) & 0xC ? 4096u : (uint32_t)input_steer_amount(L);
+                return bind_lstick_mask(L) & 0xC ? 4096u : stick_steer(L);
             int a = input_steer_amount_of(L, b);
-            return a < 0 ? 4096u : (uint32_t)a;
+            return a < 0 ? 4096u : at_once(L, a);
         }
         if (c >= 1 && c <= BIND_BUTTONS_ALL && (mine & button_bit[c])) { /* the Alt one (the left stick's Left / Right:
                                                                        * its tilt as it always steered, input_steer_amount) */
-            int a = c >= 5 && c <= 8 ? 4096 : c == BIND_LSTICK + 2 || c == BIND_LSTICK + 3 ? input_steer_amount(L)
-                                                                                            : input_steer_amount_of(L, c);
-            return a < 0 ? 4096u : (uint32_t)a;
+            if (c >= 5 && c <= 8) return 4096;
+            if (c == BIND_LSTICK + 2 || c == BIND_LSTICK + 3) return stick_steer(L);
+            int a = input_steer_amount_of(L, c);
+            return a < 0 ? 4096u : at_once(L, a);
         }
     }
-    return (uint32_t)input_steer_amount(L);
+    return stick_steer(L);
 }
 void humans_controls_changed(void) { memset(own_ok, 0, sizeof own_ok); } /* (Controls: at once, from the next step) */
 
@@ -505,7 +516,7 @@ void humans_frame(void) /* each step (hle_SetFrameStart, after the kill cam's fr
         mem_w16(&M.cpu, a_pad + 2u * (uint32_t)h, (uint16_t)((held >> 8) | (held << 8))); /* padButtonsDecoded's half layout */
         uint32_t steer = killcam_input(1, h, L >= 0 ? steer_of(L, mine_all) | (L < 4 ? code_step(L) : 0) : 4096u);
         code_in[h] = (uint8_t)((steer >> 13) & 7); /* (the codes' press: bits 13-15; the tilt is 0..4096) */
-        steer &= 0x1FFFu;
+        steer &= 0x1FFFu; /* (4097 on: instant steering, at_once) */
         if (a_steer) mem_w16(&M.cpu, a_steer + 2u * (uint32_t)h, (uint16_t)steer);
         /* (bit 15: the weapons-for-health button, Easy Energy Attacks: the easy word has no bit left; the throttle is
          * 0..4096) */
@@ -538,11 +549,11 @@ void humans_frame(void) /* each step (hle_SetFrameStart, after the kill cam's fr
         if (a_control) mem_w8(&M.cpu, a_control + (uint32_t)h, (uint8_t)((mem_r8(&M.cpu, a_control + (uint32_t)h) & ~1u) | ((easy[h] >> 1) & 1)));
     }
 }
-int humans_steer(int h) /* human h's stick tilt this step (0..4096) */
+int humans_steer(int h) /* human h's stick tilt this step (0..4096; 4097..8191: at once, at_once) */
 {
     if (!syms() || !a_steer || h < 0 || h >= HUMANS_MAX) return 4096;
     int s = (int16_t)mem_r16(&M.cpu, a_steer + 2u * (uint32_t)h);
-    return s <= 0 || s > 4096 ? 4096 : s;
+    return s <= 0 || s > 8191 ? 4096 : s;
 }
 uint16_t humans_easy(int h) { return h >= 0 && h < HUMANS_MAX ? easy[h] : 0; }
 int humans_trade(int h) { return h >= 0 && h < HUMANS_MAX ? trade[h] : 0; } /* (vplus/fixes.c) */

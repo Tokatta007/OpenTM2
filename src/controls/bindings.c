@@ -124,6 +124,7 @@ static int pad_type[4];                          /* 0 auto, 1 PlayStation, 2 Xbo
 static int jump_combo[4], easy_energy[4];         /* L1 + R1 jumps; the D-pad's energy attacks (steering on the stick) */
 static int analog_steer[4] = {1, 1, 1, 1};        /* the stick turns as far as it is tilted */
 static int analog_throttle[4] = {1, 1, 1, 1};     /* a trigger on accelerate or reverse: as fast as it is pressed */
+static int instant_steer[4];                      /* the stick turns the car at once, as the PC version (the poll of 2026-12-28; off: the game's build-up) */
 static int steer_keep[4] = {1, 1, 1, 1};          /* in reverse, Left still turns the nose left (decomp request 66, ANALOG_STEERING.md) */
 static int codes_on[4] = {1, 1, 1, 1};            /* with Easy Energy Attacks: the D-pad button codes still fire energy attacks
                                                    * (off: they can't go off by accident; Lt.Gonflette's 2026-12-22) */
@@ -134,6 +135,8 @@ int bind_analog_steer(int player) { return player >= 0 && player <= 3 && analog_
 void bind_set_analog_steer(int player, int on) { if (player >= 0 && player <= 3) analog_steer[player] = on != 0; }
 int bind_analog_throttle(int player) { return player >= 0 && player <= 3 && analog_throttle[player]; }
 void bind_set_analog_throttle(int player, int on) { if (player >= 0 && player <= 3) analog_throttle[player] = on != 0; }
+int bind_instant_steer(int player) { return player >= 0 && player <= 3 && instant_steer[player]; }
+void bind_set_instant_steer(int player, int on) { if (player >= 0 && player <= 3) instant_steer[player] = on != 0; }
 int bind_steer_keep(int player) { return player >= 0 && player <= 3 && steer_keep[player]; }
 void bind_set_steer_keep(int player, int on) { if (player >= 0 && player <= 3) steer_keep[player] = on != 0; }
 int bind_energy_codes(int player) { return player < 0 || player > 3 || !easy_energy[player] || codes_on[player]; }
@@ -490,6 +493,7 @@ int bind_ini_key(const char *key, const char *val)
         }
         if (!strcmp(key + 3, "analog_steering")) { analog_steer[p] = on; return 1; }
         if (!strcmp(key + 3, "analog_throttle")) { analog_throttle[p] = on; return 1; }
+        if (!strcmp(key + 3, "instant_steering")) { instant_steer[p] = on; return 1; }
         if (!strcmp(key + 3, "no_backwards_steering")) { steer_keep[p] = on; return 1; }
         if (!strcmp(key + 3, "energy_codes")) { codes_on[p] = on; return 1; }
     }
@@ -614,6 +618,8 @@ void bind_ini_write(FILE *f)
     fprintf(f, "p2_jump_l1_r1 = %s\np2_energy_dpad = %s\np2_analog_steering = %s\n", jump_combo[1] ? "yes" : "no",
             easy_energy[1] ? "yes" : "no", analog_steer[1] ? "yes" : "no");
     fprintf(f, "p2_analog_throttle = %s\n", analog_throttle[1] ? "yes" : "no");
+    fprintf(f, "; the stick turns the car right away, as the PC version (no: the turn builds up, as the original)\n"
+               "p2_instant_steering = %s\n", instant_steer[1] ? "yes" : "no");
     fprintf(f, "; in reverse, Left still turns the car's nose left on screen (no: backwards, as the original)\n"
                "p2_no_backwards_steering = %s\n", steer_keep[1] ? "yes" : "no");
     fprintf(f, "; with energy_dpad = yes: the D-pad button codes still fire energy attacks (no: only the easy buttons)\n"
@@ -649,6 +655,7 @@ void bind_player1_defaults(void)
     analog_steer[0] = 1;
     analog_throttle[0] = 1;
     steer_keep[0] = 1;
+    instant_steer[0] = 0;
     codes_on[0] = 1;
     extra_key[0] = SDL_SCANCODE_PAGEDOWN;
     extra_key[1] = SDL_SCANCODE_PAGEUP;
@@ -676,6 +683,7 @@ void bind_player2_defaults(void)
     analog_steer[1] = 1;
     analog_throttle[1] = 1;
     steer_keep[1] = 1;
+    instant_steer[1] = 0;
     codes_on[1] = 1;
 }
 
@@ -695,6 +703,8 @@ void bind_profile_write_p2(FILE *f)
     fprintf(f, "jump_l1_r1 = %s\nenergy_dpad = %s\nanalog_steering = %s\n", jump_combo[1] ? "yes" : "no",
             easy_energy[1] ? "yes" : "no", analog_steer[1] ? "yes" : "no");
     fprintf(f, "analog_throttle = %s\n", analog_throttle[1] ? "yes" : "no");
+    fprintf(f, "; the stick turns the car right away, as the PC version (no: the turn builds up, as the original)\n"
+               "instant_steering = %s\n", instant_steer[1] ? "yes" : "no");
     fprintf(f, "; in reverse, Left still turns the car's nose left on screen (no: backwards, as the original)\n"
                "no_backwards_steering = %s\n", steer_keep[1] ? "yes" : "no");
     fprintf(f, "; with energy_dpad = yes: the D-pad button codes still fire energy attacks (no: only the easy buttons)\n"
@@ -738,6 +748,7 @@ void bind_player_defaults(int p)
     analog_steer[p] = 1;
     analog_throttle[p] = 1;
     steer_keep[p] = 1;
+    instant_steer[p] = 0;
     codes_on[p] = 1;
 }
 int bind_profile_key_p(int p, const char *key, const char *val)
@@ -789,6 +800,8 @@ void bind_profile_write(FILE *f)
     fprintf(f, "jump_l1_r1 = %s\nenergy_dpad = %s\nanalog_steering = %s\n", jump_combo[0] ? "yes" : "no",
             easy_energy[0] ? "yes" : "no", analog_steer[0] ? "yes" : "no");
     fprintf(f, "analog_throttle = %s\n", analog_throttle[0] ? "yes" : "no");
+    fprintf(f, "; the stick turns the car right away, as the PC version (no: the turn builds up, as the original)\n"
+               "instant_steering = %s\n", instant_steer[0] ? "yes" : "no");
     fprintf(f, "; in reverse, Left still turns the car's nose left on screen (no: backwards, as the original)\n"
                "no_backwards_steering = %s\n", steer_keep[0] ? "yes" : "no");
     fprintf(f, "; with energy_dpad = yes: the D-pad button codes still fire energy attacks (no: only the easy buttons)\n"
