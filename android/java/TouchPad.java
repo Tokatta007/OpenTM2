@@ -14,6 +14,7 @@ final class TouchPad extends View {
         void buttons(int mask);
         void axes(long packed);
         void edit();
+        void shown(boolean on);
     }
     interface Editor {
         void select(int i);
@@ -61,6 +62,40 @@ final class TouchPad extends View {
     private final Runnable holdToggle=()->{
         if(toggle!=-1){release();performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);openEditor();}
     };
+    /** The controls and PAD hidden, and no controller to bring them back with: holding the screen 3 seconds does (a tap
+     *  shows how). With a controller connected the screen stays the game's alone. */
+    private boolean holding;
+    private final Runnable holdScreen=this::showAgain;
+    private void showAgain(){
+        if(!holding)return;
+        holding=false;
+        boolean any=false;
+        for(int i=0;i<=RIGHT;i++)if(i!=TOGGLE)any|=!items[i].hidden;
+        if(!any)for(Item t:items)t.hidden=false; // (every one hidden in the editor)
+        visible=true;out.shown(true);
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        invalidate();
+    }
+    private boolean lockedOut(){
+        if(!hidden(TOGGLE))return false;
+        if(visible)for(int i=0;i<=RIGHT;i++)if(i!=TOGGLE && !items[i].hidden)return false;
+        for(int id:InputDevice.getDeviceIds()){
+            InputDevice d=InputDevice.getDevice(id);
+            if(d!=null && !d.isVirtual() && ((d.getSources()&InputDevice.SOURCE_GAMEPAD)==InputDevice.SOURCE_GAMEPAD ||
+                    (d.getSources()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK))return false;
+        }
+        return true;
+    }
+    private boolean holdTouch(int action){
+        if(action==MotionEvent.ACTION_DOWN && lockedOut()){holding=true;postDelayed(holdScreen,3000);return true;}
+        if(!holding)return false;
+        if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL){
+            holding=false;removeCallbacks(holdScreen);
+            if(action==MotionEvent.ACTION_UP)
+                android.widget.Toast.makeText(getContext(),"Hold to show touch controls",android.widget.Toast.LENGTH_SHORT).show();
+        }
+        return true;
+    }
     private void openEditor(){if(out!=null)out.edit();}
     static void useFullDisplay(Window window){
         WindowManager.LayoutParams p=window.getAttributes();
@@ -333,13 +368,14 @@ final class TouchPad extends View {
     @Override public boolean onTouchEvent(MotionEvent e){
         if(editor!=null)return editTouch(e);
         int a=e.getActionMasked(),idx=e.getActionIndex();
+        if(holdTouch(a))return true;
         if(a==MotionEvent.ACTION_CANCEL){release();return true;}
         if(a==MotionEvent.ACTION_DOWN && !hidden(TOGGLE) && inside(TOGGLE,e.getX(),e.getY())){
             release();toggle=e.getPointerId(0);postDelayed(holdToggle,550);return true;
         }
         if(toggle!=-1){
             if(a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_POINTER_DOWN){
-                if(a==MotionEvent.ACTION_UP && inside(TOGGLE,e.getX(),e.getY()))visible=!visible;
+                if(a==MotionEvent.ACTION_UP && inside(TOGGLE,e.getX(),e.getY())){visible=!visible;out.shown(visible);}
                 release();
             }
             return true;
@@ -373,6 +409,7 @@ final class TouchPad extends View {
     void release(){
         removeCallbacks(liftSelect);selectUntil=0;
         removeCallbacks(holdToggle);
+        removeCallbacks(holdScreen);holding=false;
         held=0;packed=0;drag=toggle=finger[0]=finger[1]=-1;
         java.util.Arrays.fill(axis,0f);
         if(out!=null)out.buttons(-1);

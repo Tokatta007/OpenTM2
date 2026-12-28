@@ -1,11 +1,9 @@
 package com.badalibi.opentm2;
 
 import android.app.Activity;
-import android.graphics.*;
 import android.os.Bundle;
 import android.os.Process;
 import android.view.*;
-import android.widget.*;
 import java.io.File;
 import org.libsdl.app.SDLActivity;
 
@@ -13,7 +11,11 @@ public final class GameActivity extends SDLActivity {
     private static native void setButtons(int mask);
     private static native void setAxes(long axes);
     private TouchPad pad;
-    private TextView loading;
+    private MenuView loading; // the first start: the menus' pictures being made
+    private static MenuArt.Screen making(int percent){
+        MenuArt.Screen m=Menus.progress("MAKING THE MENUS","From your disc, the first time only.",percent,true);
+        m.rows.clear();return m;
+    }
     private android.app.AlertDialog exitDialog;
     @Override protected String[] getArguments(){
         return new String[]{"--game="+new File(getFilesDir(),"Disc/game.cue").getAbsolutePath()};
@@ -23,20 +25,16 @@ public final class GameActivity extends SDLActivity {
         if(mBrokenLibraries || mLayout==null)return;
         TouchPad.useFullDisplay(getWindow());
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        pad=new TouchPad(this,getIntent().getBooleanExtra("touch",true),new TouchPad.Output(){
+        pad=new TouchPad(this,getPreferences(0).getBoolean("touch",true),new TouchPad.Output(){
             public void buttons(int mask){setButtons(mask);}
             public void axes(long packed){setAxes(packed);}
+            public void shown(boolean on){getPreferences(0).edit().putBoolean("touch",on).apply();}
             public void edit(){startActivityForResult(new android.content.Intent(GameActivity.this,LayoutActivity.class),451);}
         });
         mLayout.addView(pad,new ViewGroup.LayoutParams(-1,-1));
         if(!new File(getFilesDir(),"ui/setup.txt").exists()){
-            loading=new TextView(this);
-            loading.setTextColor(0xffffab66);
-            loading.setBackgroundColor(0xff111215);
-            loading.setGravity(Gravity.CENTER);
-            loading.setTextSize(19);
-            loading.setTypeface(Typeface.DEFAULT_BOLD);
-            loading.setText("Preparing OpenTM2…");
+            try{loading=new MenuView(this,id->{});loading.show(making(0));}
+            catch(java.io.IOException e){throw new IllegalStateException(e);} // (the package's own file)
             mLayout.addView(loading,new ViewGroup.LayoutParams(-1,-1));
         }
         immersive();
@@ -45,7 +43,7 @@ public final class GameActivity extends SDLActivity {
         runOnUiThread(()->{
             if(loading==null)return;
             if(percent>=100){loading.setVisibility(View.GONE);loading=null;}
-            else loading.setText("Preparing menus    "+percent+"%");
+            else loading.show(making(Math.max(0,percent)));
         });
     }
     private void immersive(){

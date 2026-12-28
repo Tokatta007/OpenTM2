@@ -103,15 +103,33 @@ static int pad_used(SDL_Gamepad *g) /* a main or an extra of anyone */
     }
     return 0;
 }
+/* The touchscreen (Android; Boxes's test, the user's 2026-12-28): its controls are a controller of their own, a virtual
+ * gamepad named "Touchscreen": listed in Controllers, given to any player, bound in Controls, its D-pad and its sticks
+ * apart (Easy Energy Attacks; before, they were added to player 1's buttons, and the D-pad always steered).
+ * - Player 1 on Auto plays with whichever was used last, the touchscreen or their controller; that controller stays theirs
+ *   meanwhile (touch_partner), and no Auto player but the first ever gets the touchscreen.
+ * - It works the menus whoever has it, and with no controller connected it is player 1's whatever was chosen: turning it
+ *   off in Controllers can't lock anyone out. */
+#define TOUCH_NAME "Touchscreen"
+static SDL_Gamepad *touch_pad;     /* (among all) */
+static SDL_Gamepad *touch_partner; /* the controller player 1 had before the touchscreen */
+static SDL_Gamepad *partner(void)
+{
+    if (!touch_pad || pads[0] != touch_pad || wanted[0][0] || per_player > 1) return NULL;
+    for (int i = 0; i < all_count; i++) if (all[i] == touch_partner && !pad_taken(all[i], 0)) return all[i];
+    for (int i = 0; i < all_count; i++) if (all[i] != touch_pad && !pad_taken(all[i], 0)) return all[i];
+    return NULL;
+}
 static SDL_Gamepad *auto_pick(int p) /* an auto player's main controller */
 {
+    SDL_Gamepad *kept = p ? partner() : NULL;
     if (per_player <= 1) {
-        for (int i = 0; i < all_count; i++) if (!pad_taken(all[i], p)) return all[i];
-        return NULL;
+        for (int i = 0; i < all_count; i++) if (!pad_taken(all[i], p) && all[i] != touch_pad && all[i] != kept) return all[i];
+        return p == 0 && !pad_taken(touch_pad, 0) ? touch_pad : NULL;
     }
     for (int i = 0; i < all_count; i++) if (!pad_taken(all[i], p) && owner_of(all[i]) == p) return all[i];
-    for (int i = p * per_player; i < all_count; i++) if (!pad_taken(all[i], p) && owner_of(all[i]) < 0) return all[i];
-    return NULL;
+    for (int i = p * per_player; i < all_count; i++) if (!pad_taken(all[i], p) && owner_of(all[i]) < 0 && all[i] != touch_pad) return all[i];
+    return p == 0 && !pad_taken(touch_pad, 0) ? touch_pad : NULL;
 }
 static void assign_extras(void)
 {
@@ -125,7 +143,7 @@ static void assign_extras(void)
             for (int i = pass ? from + 1 : 0; i < all_count && k < per_player - 1; i++) {
                 int o = owner_of(all[i]);
                 if (pass && i >= (from / per_player + 1) * per_player && owner_of(pads[p]) < 0) break;
-                if (pad_used(all[i]) || (pass ? o >= 0 : o != p)) continue;
+                if (pad_used(all[i]) || (pass ? o >= 0 || all[i] == touch_pad : o != p)) continue;
                 extras[p][k++] = all[i];
             }
     }
@@ -202,6 +220,7 @@ static void assign(void)
     }
     for (int p = 0; p < PLAYERS; p++)
         if (!pads[p] && !wanted[p][0]) pads[p] = auto_pick(p);
+    if (!pads[0] && touch_pad && all_count == 1 && !pad_taken(touch_pad, 0)) pads[0] = touch_pad; /* (no other way to play) */
     SDL_Gamepad *extras_before[PLAYERS][EXTRAS];
     memcpy(extras_before, extras, sizeof extras);
     assign_extras();
@@ -352,9 +371,122 @@ static void add_mappings(void)
     SDL_free(ids);
 }
 
+/* The touch controls' state, written by Android's screen thread (android/java/TouchPad.java; tests: TM2PC_TEST_TOUCH) */
+#include <stdatomic.h>
+static atomic_uint touch_held, touch_presses; /* its buttons, one bit each (touch_map's order); those pressed since last read */
+static _Atomic uint64_t touch_axes;           /* LX, LY, RX, RY, signed 16 bits each */
+static SDL_JoystickID touch_id;
+void input_touch_buttons(int mask) /* (-1: all let go) */
+{
+    if (mask < 0) {
+        atomic_store(&touch_axes, 0);
+        atomic_store(&touch_held, 0);
+        atomic_store(&touch_presses, 0);
+        return;
+    }
+    unsigned was = atomic_exchange(&touch_held, (unsigned)mask);
+    atomic_fetch_or(&touch_presses, (unsigned)mask & ~was);
+}
+void input_touch_axes(uint64_t axes) { atomic_store(&touch_axes, axes); }
+#ifdef __ANDROID__
+#include <jni.h>
+JNIEXPORT void JNICALL Java_com_badalibi_opentm2_GameActivity_setButtons(JNIEnv *env, jclass cls, jint mask)
+{
+    (void)env; (void)cls;
+    input_touch_buttons(mask);
+}
+JNIEXPORT void JNICALL Java_com_badalibi_opentm2_GameActivity_setAxes(JNIEnv *env, jclass cls, jlong axes)
+{
+    (void)env; (void)cls;
+    input_touch_axes((uint64_t)axes);
+}
+static const char *touch_test(void) { return NULL; }
+static int touch_wanted(void) { return 1; }
+#else
+static const char *touch_test(void) /* tests: TM2PC_TEST_TOUCH="V:mask:lx,.." the touch controls from VBlank V on (hex
+                                    * mask); TM2PC_TEST_TOUCH_MS: from millisecond V on (the menus stop the VBlanks) */
+{
+    static const char *t = (const char *)1;
+    if (t == (const char *)1) t = getenv("TM2PC_TEST_TOUCH");
+    return t;
+}
+static int touch_wanted(void) { return touch_test() != NULL; }
+#endif
+static void touch_attach(void)
+{
+    if (touch_id || !touch_wanted()) return;
+    if (touch_test()) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); /* (the test window has no focus) */
+    SDL_VirtualJoystickDesc d;
+    SDL_INIT_INTERFACE(&d);
+    d.type = SDL_JOYSTICK_TYPE_GAMEPAD, d.vendor_id = 0x1209, d.product_id = 0x7A60, d.name = TOUCH_NAME; /* (an id no mapping knows) */
+    d.naxes = SDL_GAMEPAD_AXIS_COUNT, d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    d.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1u, d.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1u;
+    touch_id = SDL_AttachVirtualJoystick(&d);
+    if (!touch_id) fprintf(stderr, "controllers: no touchscreen controller: %s\n", SDL_GetError());
+}
+/* The touch controls into their controller, and player 1's on Auto the one used last. A tap shorter than a game step is
+ * held for one (60 ms). */
+static void pads_update(void)
+{
+    static const signed char touch_map[16] = {
+        SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_GAMEPAD_BUTTON_START,
+        SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_LEFT,
+        -1, -1, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, /* (-1: L2, R2, axes) */
+        SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_WEST};
+    if (!touch_pad) { SDL_UpdateGamepads(); return; }
+    if (touch_test()) { /* (tests) */
+        unsigned mask = 0;
+        int lx = 0;
+        static int by_ms = -1;
+        if (by_ms < 0) by_ms = getenv("TM2PC_TEST_TOUCH_MS") != NULL;
+        uint64_t at = by_ms ? SDL_GetTicks() : M.vblanks;
+        for (const char *q = touch_test(); q; q = strchr(q, ',') ? strchr(q, ',') + 1 : NULL) {
+            int v = 0, x = 0;
+            unsigned m = 0;
+            if (sscanf(q, "%d:%x:%d", &v, &m, &x) >= 2 && (uint64_t)v <= at) mask = m, lx = x;
+        }
+        input_touch_buttons((int)mask);
+        input_touch_axes((uint16_t)lx);
+    }
+    static Uint64 until[16];
+    Uint64 now = SDL_GetTicks();
+    unsigned held = atomic_load(&touch_held), fresh = atomic_exchange(&touch_presses, 0);
+    uint64_t axes = atomic_load(&touch_axes);
+    SDL_Joystick *j = SDL_GetGamepadJoystick(touch_pad);
+    int used = 0;
+    for (int b = 0; b < 16; b++) {
+        if (fresh >> b & 1) until[b] = now + 60;
+        int down = (held >> b & 1) || now < until[b];
+        used |= down;
+        if (touch_map[b] >= 0) SDL_SetJoystickVirtualButton(j, touch_map[b], down);
+        else SDL_SetJoystickVirtualAxis(j, b == 8 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, down ? 32767 : -32768);
+    }
+    for (int a = 0; a < 4; a++) {
+        int v = (int16_t)(axes >> (16 * a));
+        used |= abs(v) > STEER_DEADZONE;
+        SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTX + a, (Sint16)v);
+    }
+    SDL_UpdateGamepads();
+    if (wanted[0][0] || per_player > 1 || pad_taken(touch_pad, 0)) return;
+    SDL_Gamepad *to = NULL, *other = partner();
+    if (used && pads[0] != touch_pad) to = touch_pad;
+    else if (!used && other) {
+        int busy = 0;
+        for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) busy |= SDL_GetGamepadButton(other, (SDL_GamepadButton)b);
+        for (int a = 0; a < SDL_GAMEPAD_AXIS_COUNT; a++) busy |= abs(SDL_GetGamepadAxis(other, (SDL_GamepadAxis)a)) > STICK_DEADZONE;
+        if (busy) to = other;
+    }
+    if (!to) return;
+    if (to == touch_pad) touch_partner = pads[0];
+    pads[0] = to;
+    fprintf(stderr, "player 1: %s (used last)\n", SDL_GetGamepadName(to));
+    mark_players();
+}
+
 static void open_gamepads(void)
 {
     add_mappings();
+    touch_attach();
     int n = 0;
     SDL_JoystickID *ids = SDL_GetGamepads(&n);
     for (int i = 0; i < all_count;) /* drop the unplugged */
@@ -380,6 +512,10 @@ static void open_gamepads(void)
         }
     }
     SDL_free(ids);
+    touch_pad = NULL;
+    for (int i = 0; i < all_count; i++) if (touch_id && SDL_GetGamepadID(all[i]) == touch_id) touch_pad = all[i];
+    for (int i = 0; touch_pad && i + 1 < all_count; i++) /* (last in the list: the controllers' order as without it) */
+        if (all[i] == touch_pad) { all[i] = all[i + 1]; all[i + 1] = touch_pad; }
     assign();
 }
 
@@ -411,6 +547,8 @@ void input_recheck(void)
     all_count = 0;
     for (int p = 0; p < PLAYERS; p++) pads[p] = NULL;
     memset(extras, 0, sizeof extras);
+    touch_id = 0; /* (attached again: open_gamepads) */
+    touch_pad = touch_partner = NULL;
     SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     SDL_PumpEvents();
@@ -427,68 +565,6 @@ void input_init(void)
 
 int input_pads_off;  /* (ui/options.c: "QUIT OPENTM2?" open) the controllers read as nothing, but by it */
 static int pads_raw; /* (input_pad_buttons_raw: the question's own read) */
-#ifdef __ANDROID__
-#include <jni.h>
-#include <stdatomic.h>
-static atomic_uint android_held, android_presses;
-/* Both touch sticks arrive in one sample (LX, LY, RX, RY, signed 16-bit).
- * Keep these independent of SDL's physical controller assignments. */
-static _Atomic uint64_t android_axes;
-JNIEXPORT void JNICALL Java_com_badalibi_opentm2_GameActivity_setAxes(JNIEnv *env, jclass cls, jlong axes)
-{
-    (void)env; (void)cls;
-    atomic_store(&android_axes, (uint64_t)axes);
-}
-static int touch_axis(int i)
-{
-    if (i < 0 || i >= 4 || (input_pads_off && !pads_raw)) return 0;
-    return (int16_t)(atomic_load(&android_axes) >> (16 * i));
-}
-static int touch_directions(int left)
-{
-    int x = touch_axis(left ? 0 : 2), y = touch_axis(left ? 1 : 3);
-    const int horizontal = feats_in_battle() ? STEER_DEADZONE : STICK_DEADZONE;
-    return (y < -STICK_DEADZONE) | ((y > STICK_DEADZONE) << 1) |
-           ((x < -horizontal) << 2) | ((x > horizontal) << 3);
-}
-static uint16_t touch_navigation(void)
-{
-    int d = touch_directions(1);
-    return (d & 1 ? PSX_UP : 0) | (d & 2 ? PSX_DOWN : 0) |
-           (d & 4 ? PSX_LEFT : 0) | (d & 8 ? PSX_RIGHT : 0);
-}
-JNIEXPORT void JNICALL Java_com_badalibi_opentm2_GameActivity_setButtons(JNIEnv *env, jclass cls, jint mask)
-{
-    (void)env; (void)cls;
-    if (mask < 0) {
-        atomic_store(&android_axes, 0);
-        atomic_store(&android_held, 0);
-        atomic_store(&android_presses, 0);
-        return;
-    }
-    unsigned was = atomic_exchange(&android_held, (unsigned)mask);
-    atomic_fetch_or(&android_presses, (unsigned)mask & ~was);
-}
-static uint16_t touch_buttons(void)
-{
-    unsigned tap = atomic_exchange(&android_presses, 0);
-    if (input_pads_off && !pads_raw) return 0;
-    return (uint16_t)(tap | atomic_load(&android_held));
-}
-#define TOUCH_PLAYER(p, b) ((p) == 0 && (b) > 0 && (b) <= BIND_BUTTONS_ALL)
-#else
-#define TOUCH_PLAYER(p, b) 0 /* (no touch controls: a player with no controller has no analog amounts, as before) */
-#define touch_buttons() 0
-#define touch_axis(i) 0
-#define touch_navigation() 0
-#define touch_directions(left) 0
-#endif
-static int player_axis(int p, SDL_Gamepad *pad, SDL_GamepadAxis axis)
-{
-    int a = pad ? SDL_GetGamepadAxis(pad, axis) : 0;
-    int t = p == 0 ? touch_axis((int)axis) : 0;
-    return abs(t) > abs(a) ? t : a;
-}
 static uint16_t gamepad_bits_ex(SDL_Gamepad *g, int stick_dpad)
 {
     static const struct { SDL_GamepadButton b; uint16_t bits; } map[] = {
@@ -565,7 +641,7 @@ static const bool *input_keys(int *n);
 int input_stick_bits(int p)
 {
     if (p < 0 || p >= PLAYERS || input_pads_off) return 0;
-    int m = p == 0 ? (touch_directions(0) | (touch_directions(1) << 4)) : 0;
+    int m = 0;
     for (int d = 0; d < 10; d++) if (stick_held(pads[p], BIND_STICK + d)) m |= 1 << d; /* (bits 4-7: the left stick's; 8 the touchpad, 9 PS) */
     const bool *keys = p < 2 ? input_keys(NULL) : NULL;
     for (int a = 0; keys && a < BIND_ACTIONS; a++) {
@@ -754,7 +830,7 @@ void input_poll(void)
     static int frames;
     if (sticks_waiting() || ++frames % 60 == 0)
         open_gamepads(); /* pick up controllers plugged in while running */
-    SDL_UpdateGamepads();
+    pads_update();
     test_hold();
     const bool *keys = input_keys(0);
     /* next / previous song (custom music set to random or order): their keys,
@@ -771,11 +847,8 @@ void input_poll(void)
     uint16_t p2 = player_pad_bits(1) | action_key_bits(keys, 1);
     p1 |= menu_key_bits(keys);
     if (input_mouse_left > 0) { p1 |= input_mouse_pad; input_mouse_left--; } /* (the game's car select: a click, ui/options.c) */
+    if (touch_pad && pads[0] != touch_pad && !feats_in_battle()) p1 |= gamepad_bits(touch_pad); /* (the game's own screens) */
     p1 = start_select_bits(0, p1, 1); /* (in a match: Start and Select as Controls has them) */
-    p1 |= touch_buttons();
-    /* The retail core has no port human binding table. Feed it directions
-     * directly, while a port build uses its independent stick bindings. */
-    if (!rc_port_config || !feats_in_battle()) p1 |= touch_navigation();
     p2 = start_select_bits(1, p2, 0);
     M.pad_connected[1] = pads[1] != 0 || bind_player_has_keys(1); /* keys can change on the Controls page */
     M.pad_buttons[0] = (uint16_t)~one_direction(0, p1);
@@ -853,10 +926,10 @@ uint16_t input_player_bits(int p)
  * steering on), else 4096 (the D-pad, the keyboard: full lock as the game's). */
 int input_steer_amount(int p)
 {
-    if (p < 0 || p > 3 || !bind_analog_steer(p) || input_pads_off) return 4096;
-    if (pads[p] && (SDL_GetGamepadButton(pads[p], SDL_GAMEPAD_BUTTON_DPAD_LEFT) || SDL_GetGamepadButton(pads[p], SDL_GAMEPAD_BUTTON_DPAD_RIGHT)))
+    if (p < 0 || p > 3 || !pads[p] || !bind_analog_steer(p) || input_pads_off) return 4096;
+    if (SDL_GetGamepadButton(pads[p], SDL_GAMEPAD_BUTTON_DPAD_LEFT) || SDL_GetGamepadButton(pads[p], SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
         return 4096;
-    int x = player_axis(p, pads[p], SDL_GAMEPAD_AXIS_LEFTX);
+    int x = SDL_GetGamepadAxis(pads[p], SDL_GAMEPAD_AXIS_LEFTX);
     if (x < 0) x = -x;
     if (x <= STEER_DEADZONE) return 4096; /* not the stick: no steering from it */
     int a = (int)((x - STEER_DEADZONE) * 4096L / (32767 - STEER_DEADZONE));
@@ -869,16 +942,15 @@ int input_steer_amount(int p)
 int input_trigger_amount(int p, int b)
 {
     SDL_Gamepad *g = id_pad(p, b); /* (the id's own controller: Controllers per player) */
-    int touch = TOUCH_PLAYER(p, b); /* (Android: player 1's touch controls, as a controller) */
     b = bind_id_base(b);
-    if (p < 0 || p > 3 || (!g && !touch) || input_pads_off) return -1;
+    if (p < 0 || p > 3 || !g || input_pads_off) return -1;
     int v, from;
     if (b == 4 || b == 10) { /* L2, R2 */
-        v = player_axis(touch ? 0 : -1, g, b == 4 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+        v = SDL_GetGamepadAxis(g, b == 4 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
         from = TRIGGER_THRESHOLD;
     } else if (b >= BIND_STICK && b <= BIND_LSTICK + 3) { /* a stick direction: how far it is tilted that way */
         int left = b >= BIND_LSTICK, d = b - (left ? BIND_LSTICK : BIND_STICK);
-        v = player_axis(touch ? 0 : -1, g, d < 2 ? (left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)
+        v = SDL_GetGamepadAxis(g, d < 2 ? (left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)
                                               : (left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX));
         v = d == 0 || d == 2 ? -v : v;
         from = d >= 2 ? STEER_DEADZONE : STICK_DEADZONE; /* (left / right: 20%, as stick_held) */
@@ -894,16 +966,15 @@ int input_steer_amount_of(int p, int b) /* button b's amount for steering (0..40
                                          * not analog (a button, a key) */
 {
     SDL_Gamepad *g = id_pad(p, b); /* (the id's own controller: Controllers per player) */
-    int touch = TOUCH_PLAYER(p, b); /* (Android: player 1's touch controls, as a controller) */
     b = bind_id_base(b);
-    if (p < 0 || p > 3 || (!g && !touch) || input_pads_off) return -1;
+    if (p < 0 || p > 3 || !g || input_pads_off) return -1;
     int v, from;
     if (b == 4 || b == 10) {
-        v = player_axis(touch ? 0 : -1, g, b == 4 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+        v = SDL_GetGamepadAxis(g, b == 4 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
         from = TRIGGER_THRESHOLD;
     } else if (b >= BIND_STICK && b <= BIND_LSTICK + 3) {
         int left = b >= BIND_LSTICK, d = b - (left ? BIND_LSTICK : BIND_STICK);
-        v = player_axis(touch ? 0 : -1, g, d < 2 ? (left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)
+        v = SDL_GetGamepadAxis(g, d < 2 ? (left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)
                                               : (left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX));
         v = d == 0 || d == 2 ? -v : v;
         from = d >= 2 ? STEER_DEADZONE : STICK_DEADZONE; /* (left / right: 20%) */
@@ -990,14 +1061,13 @@ uint16_t input_menu_buttons(int *menu_key)
 {
     static int calls;
     if (sticks_waiting() || ++calls % 60 == 0) open_gamepads(); /* plugged in while a menu is up (as input_poll in the game) */
-    SDL_UpdateGamepads();
+    pads_update();
     const bool *keys = input_keys(0);
     uint16_t bits = 0;
     static uint16_t held[MAX_PADS];
     *menu_key = keys && keys[SDL_SCANCODE_F1];
-    if (menu_player == 0) bits |= touch_buttons() | touch_navigation();
     for (int i = 0; i < all_count; i++) { /* only the menu player's controller (player 1's; player 2's in a pause they opened) */
-        if (all[i] != pads[menu_player] && pads[menu_player]) continue;
+        if (all[i] != pads[menu_player] && pads[menu_player] && all[i] != touch_pad) continue; /* (the touchscreen: always) */
         uint16_t g = gamepad_bits(all[i]);
         if (g & ~held[i]) last_menu_pad = i;
         held[i] = g;
@@ -1026,7 +1096,7 @@ int input_ptt_held(void)
     static long long test = -2; /* tests: TM2PC_TEST_PTT=V, held from VBlank V on */
     if (test == -2) test = getenv("TM2PC_TEST_PTT") ? atoll(getenv("TM2PC_TEST_PTT")) : -1;
     if (test >= 0 && M.vblanks >= (uint64_t)test) return 1;
-    SDL_UpdateGamepads();
+    pads_update();
     return input_extra_held(BIND_PTT, input_keys(0), gamepad_bits(pads[0]));
 }
 /* The scoreboard in a battle: its key (Tab by default) or its button (the touchpad by default; player 1's Controls) held
@@ -1036,7 +1106,7 @@ int input_scoreboard_held(void)
     static long long test = -2; /* tests: TM2PC_TEST_SCOREBOARD=V, held from VBlank V on */
     if (test == -2) test = getenv("TM2PC_TEST_SCOREBOARD") ? atoll(getenv("TM2PC_TEST_SCOREBOARD")) : -1;
     if (test >= 0 && M.vblanks >= (uint64_t)test) return 1;
-    SDL_UpdateGamepads();
+    pads_update();
     const bool *keys = input_keys(0);
     int k = bind_extra_key(BIND_SCOREBOARD), b = bind_extra_button(BIND_SCOREBOARD);
     if (keys && k > 0 && k < SDL_SCANCODE_COUNT && keys[k]) return 1;
@@ -1051,7 +1121,7 @@ int input_text_chat_held(void)
     static long long test = -2; /* tests: TM2PC_TEST_TEXT_CHAT=V, held for 6 VBlanks from VBlank V */
     if (test == -2) test = getenv("TM2PC_TEST_TEXT_CHAT") ? atoll(getenv("TM2PC_TEST_TEXT_CHAT")) : -1;
     if (test >= 0 && M.vblanks >= (uint64_t)test && M.vblanks < (uint64_t)test + 6) return 1;
-    SDL_UpdateGamepads();
+    pads_update();
     return input_extra_held(BIND_TEXT_CHAT, input_keys(0), gamepad_bits_ex(pads[0], 0));
 }
 
@@ -1074,10 +1144,10 @@ int input_pad_touchpad(void)
 /* The PS1 buttons held on the gamepads only (no keyboard). */
 uint16_t input_pad_buttons(void)
 {
-    SDL_UpdateGamepads();
+    pads_update();
     uint16_t bits = 0;
     for (int i = 0; i < all_count; i++) bits |= gamepad_bits(all[i]);
-    return bits | touch_buttons();
+    return bits;
 }
 /* The same with the keyboard's menu keys (X, C, Enter ...): what skips a kill cam or a video (Joodeh's, 2026-12-08: the
  * keyboard never skipped one). None while a chat message is typed. */
@@ -1092,19 +1162,19 @@ uint16_t input_skip_buttons(void)
 }
 int input_pad_lstick_any(void) /* (the Controls page's capture) any controller's left stick: bit d, BIND_LSTICK + d tilted */
 {
-    SDL_UpdateGamepads();
+    pads_update();
     int m = 0;
     for (int i = 0; i < all_count; i++)
         for (int d = 0; d < 4; d++) if (stick_held(all[i], BIND_LSTICK + d)) m |= 1 << d;
-    return m | touch_directions(1);
+    return m;
 }
 int input_pad_stick_any(void) /* (the Controls page's capture) any controller's right stick: bit d, BIND_STICK + d tilted */
 {
-    SDL_UpdateGamepads();
+    pads_update();
     int m = 0;
     for (int i = 0; i < all_count; i++)
         for (int d = 0; d < 4; d++) if (stick_held(all[i], BIND_STICK + d)) m |= 1 << d;
-    return m | touch_directions(0);
+    return m;
 }
 uint16_t input_pad_buttons_raw(void) /* (the quit question) the same, while input_pads_off holds them from everything else */
 {
@@ -1120,7 +1190,7 @@ int input_quit_button_pressed(void)
     int b = bind_extra_button(BIND_QUIT), held = 0;
     if (b != last_b) { last_b = b; was = 1; } /* (just set in Controls, by this very press: not until let go) */
     if (b) {
-        SDL_UpdateGamepads();
+        pads_update();
         pads_raw = 1;
         for (int i = 0; i < all_count && !held; i++)
             held = extra_button_held(all[i], b >= BIND_TOUCHPAD ? 0 : gamepad_bits_ex(all[i], 0), b);
@@ -1152,7 +1222,7 @@ int input_controller_count(void) { return all_count; }
 /* One controller's PS1 buttons (the split-screen sign-in reads each). */
 uint16_t input_controller_buttons(int i)
 {
-    SDL_UpdateGamepads();
+    pads_update();
     return i >= 0 && i < all_count ? gamepad_bits(all[i]) : 0;
 }
 
@@ -1171,10 +1241,10 @@ void input_player_axes(int player, int ax[6]) /* photo mode: LX LY RX RY LT RT o
                                             SDL_GAMEPAD_AXIS_RIGHTY, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER};
     /* every controller (as photo mode's buttons): each axis the one pushed furthest. Player 1's alone read nothing for
      * the user (the controller showing up twice, its sticks on the other) */
-    SDL_UpdateGamepads();
+    pads_update();
     (void)photo_pad;
     for (int i = 0; i < 6; i++) {
-        int best = player == 0 ? touch_axis(i) : 0;
+        int best = 0;
         for (int k = 0; k < all_count; k++) {
             int v = SDL_GetGamepadAxis(all[k], axes[i]);
             if (abs(v) > abs(best)) best = v;
@@ -1189,8 +1259,8 @@ void input_player_axes(int player, int ax[6]) /* photo mode: LX LY RX RY LT RT o
  * camera) and for player 1 the keyboard's menu keys */
 uint16_t input_player_dpad_buttons(int player)
 {
-    SDL_UpdateGamepads();
-    uint16_t bits = player == 0 ? touch_buttons() : 0;
+    pads_update();
+    uint16_t bits = 0;
     for (int k = 0; k < all_count; k++) bits |= gamepad_bits_ex(all[k], 0); /* (every controller, as the buttons) */
     const bool *keys = input_keys(0);
     for (unsigned i = 0; player == 0 && keys && i < sizeof menu_keys / sizeof menu_keys[0]; i++)
@@ -1199,26 +1269,28 @@ uint16_t input_player_dpad_buttons(int player)
 }
 uint16_t input_player_pad_buttons(int player)
 {
-    SDL_UpdateGamepads();
-    return player >= 0 && player < PLAYERS ? gamepad_bits(pads[player]) | extras_menu_bits(player) | (player == 0 ? touch_buttons() : 0) : 0;
+    pads_update();
+    return player >= 0 && player < PLAYERS ? gamepad_bits(pads[player]) | extras_menu_bits(player) : 0;
 }
 
 /* A player's menu buttons: their controller, and for player 1 the keyboard's
  * menu keys too. */
 uint16_t input_player_menu_buttons(int player)
 {
-    SDL_UpdateGamepads();
+    pads_update();
     uint16_t bits = player >= 0 && player < PLAYERS ? gamepad_bits(pads[player]) | extras_menu_bits(player) : 0;
+    if (player == 0 && touch_pad && pads[0] != touch_pad) bits |= gamepad_bits(touch_pad); /* (the menus: always) */
     const bool *keys = input_keys(0);
     for (unsigned i = 0; player == 0 && keys && i < sizeof menu_keys / sizeof menu_keys[0]; i++)
         if (keys[menu_keys[i].key]) bits |= menu_keys[i].bits;
-    return start_select_bits(player, bits, 1) | (player == 0 ? (touch_buttons() | touch_navigation()) : 0); /* (in a match, the online menu's: Start and Select as Controls has them) */
+    return start_select_bits(player, bits, 1); /* (in a match, the online menu's: Start and Select as Controls has them) */
 }
 
 /* What a player's controller is: 1 PlayStation, 2 Xbox, 0 other or none. */
 int input_player_pad_kind(int player)
 {
     if (player < 0 || player >= PLAYERS || !pads[player]) return 0;
+    if (pads[player] == touch_pad) return 1; /* (its buttons are drawn as PlayStation's) */
     switch (SDL_GetGamepadType(pads[player])) {
     case SDL_GAMEPAD_TYPE_PS3: case SDL_GAMEPAD_TYPE_PS4: case SDL_GAMEPAD_TYPE_PS5: return 1;
     case SDL_GAMEPAD_TYPE_XBOX360: case SDL_GAMEPAD_TYPE_XBOXONE: return 2;
@@ -1279,7 +1351,7 @@ int input_extra_new_press(int player) /* (the Controls page's capture) a button 
     static uint32_t before[PLAYERS][EXTRAS];
     int got = 0;
     test_hold();
-    SDL_UpdateGamepads();
+    pads_update();
     for (int k = 0; player >= 0 && player < PLAYERS && k < EXTRAS; k++) {
         uint32_t now = 0;
         for (int base = 1; extras[player][k] && base <= BIND_BUTTONS_ALL; base++)
