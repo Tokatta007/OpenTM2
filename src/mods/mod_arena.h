@@ -190,6 +190,13 @@ int mod_arena_on(void);                 /* the session's level is the chosen mod
 const char *mod_arena_name(void);
 const char *mod_arena_id(void);         /* its mod's id, "" none */
 const char *mod_arena_music(void);      /* its own music file, "" none */
+/* music_parts = from-to, from-to, from-to (the Level Editor's request 40): its own music file's parts, in seconds (tenths
+ * and more allowed), for fights, driving, and quiet, in that order on the line, anywhere in the file, touching or not; two
+ * parts: fights and quiet (driving plays quiet). A part without "-to" goes on to the next part's start, the last to the
+ * file's end. cd_audio.c plays the part that suits the moment, each going round by itself (Twisted Metal: Black's three
+ * songs an arena) */
+int mod_arena_music_parts(double from[3], double to[3]); /* how many (0, 2, or 3); a to of -1: up to the next start */
+int mod_arena_parse_parts(const char *val, double from[3], double to[3]); /* (mods.c's check too) 0: not 2 or 3 parts */
 const char *mod_arena_intro(void);      /* its intro file, "" none */
 const char *mod_arena_dir(void);        /* its folder (a slash at the end), "" none */
 const char *mod_arena_uid(void);        /* its mod's uid, "" none */

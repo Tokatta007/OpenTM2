@@ -63,6 +63,7 @@ static struct {
     int heal, heal_x, heal_z;          /* health_spot = x, z (heal 1), none without it (2) */
     int exits[3][2], has_exit[3];      /* warpN_exit = spawn node, target node: a computer car leaving teleporter N */
     char music[700]; /* its own music file ("": none) */
+    int music_parts; double part_from[3], part_to[3]; /* music_parts (request 40) */
     char intro[700]; /* its intro (intro.<ext>: played once as a match starts, the music after it), "" none */
     ArenaPerson person[6];             /* personN = walking, aiming, and dying pictures, gun, safe, jetpack, first way, ways (N 1..6) */
     int walks, walk[32][5];            /* walkN = x, y, to x, y, height (N 1..32) */
@@ -322,6 +323,7 @@ static int read_ini(const char *path)
                 if (k + 1 > ma.loops) ma.loops = k + 1;
             }
         }
+        else if (!SDL_strcasecmp(key, "music_parts")) ma.music_parts = mod_arena_parse_parts(val, ma.part_from, ma.part_to);
         else if (!SDL_strncasecmp(key, "spinner", 7) && key[7] >= '1' && key[7] <= '9' &&
                  !SDL_strcasecmp(key + 7 + strspn(key + 7, "0123456789"), "_swing")) {
             int k = atoi(key + 7) - 1;
@@ -572,6 +574,34 @@ int mod_arena_hills(const int32_t (**xyz)[3])
 const char *mod_arena_name(void) { return chosen ? ma.name : ""; }
 const char *mod_arena_id(void) { return chosen ? chosen_id : ""; }
 const char *mod_arena_music(void) { return chosen ? ma.music : ""; }
+int mod_arena_parse_parts(const char *val, double from[3], double to[3])
+{
+    int n = 0;
+    for (const char *v = val; *v;) {
+        while (*v == ' ' || *v == '\t' || *v == ',') v++;
+        if (!*v) break;
+        char *end;
+        double a = SDL_strtod(v, &end), b = -1;
+        if (end == v || a < 0 || n == 3) return 0;
+        v = end;
+        while (*v == ' ' || *v == '\t') v++;
+        if (*v == '-') {
+            b = SDL_strtod(v + 1, &end);
+            if (end == v + 1 || b <= a) return 0;
+            v = end;
+        }
+        from[n] = a, to[n] = b, n++;
+        while (*v == ' ' || *v == '\t') v++;
+        if (*v && *v != ',') return 0;
+    }
+    return n == 2 || n == 3 ? n : 0;
+}
+int mod_arena_music_parts(double from[3], double to[3])
+{
+    if (!chosen || !ma.music[0]) return 0;
+    for (int k = 0; k < ma.music_parts; k++) from[k] = ma.part_from[k], to[k] = ma.part_to[k];
+    return ma.music_parts;
+}
 const char *mod_arena_intro(void) { return chosen ? ma.intro : ""; }
 const int32_t *mod_arena_random(int i, uint32_t *mix)
 {

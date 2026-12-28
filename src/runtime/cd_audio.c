@@ -17,6 +17,7 @@
 #include <psyz/spu.h>
 #include <SDL3/SDL.h>
 #include "music/music.h"
+#include "mods/mod_arena.h"
 
 static struct {
     int playing, muted;
@@ -79,6 +80,7 @@ typedef struct PlayJob {
     int gen;
     short *pcm;
     size_t frames;
+    int own; /* (the arena's own file: its parts) */
 } PlayJob;
 static SDL_Mutex *load_mutex;   /* music.c's loads one at a time (the starts' and the skip's) */
 static SDL_Mutex *job_mutex;    /* ready */
@@ -101,7 +103,7 @@ static int SDLCALL play_thread(void *data)
     PlayJob *j = data;
     if (load_mutex) SDL_LockMutex(load_mutex);
     if (SDL_GetAtomicInt(&play_gen) == j->gen) /* (not dropped while waiting) */
-        j->pcm = music_load(j->slot, &j->frames);
+        j->pcm = music_load(j->slot, &j->frames), j->own = music_last_own();
     if (load_mutex) SDL_UnlockMutex(load_mutex);
     PlayJob *drop = j;
     SDL_LockMutex(job_mutex);
@@ -136,7 +138,80 @@ static void play_disc(int t, uint32_t lba)
     if (M.trace) fprintf(stderr, "CD audio: track %d from sector %u\n", t + 1, lba);
 }
 
-static void install_custom(short *pcm, size_t frames, int slot, uint32_t lba, int play)
+/* ---- a mod arena's music parts (its arena.ini's music_parts, the Level Editor's request 40) ----
+ * Its own file holds a song for fights, one for driving round, and one for quiet (Twisted Metal: Black's). The part
+ * that suits the moment plays (cd_audio_music_mood: the game's choice each VBlank of a battle, this machine's players),
+ * each going round inside its own from-to, and the change is a crossfade: into a fight 2 seconds, from the fight's own
+ * start each time (as Black fades its fighting song in from the top); otherwise 1.5 seconds, the part going on from
+ * where it was. Not game state: each machine hears its own. */
+enum { MOOD_FIGHT, MOOD_DRIVE, MOOD_QUIET };
+static struct {
+    int n;                         /* 0: none (the song plays through, looping) */
+    size_t from[3], to[3], pos[3]; /* frames (44.1 kHz) */
+    int cur, prev;                 /* the part playing, the one fading out */
+    int fade, fade_len;            /* the crossfade's frames left, its length */
+} parts;
+static volatile int part_want = -1; /* (MOOD_*; -1 none asked yet) */
+static int parts_log; /* (tests: TM2PC_MUSIC_DEBUG, each change) */
+void cd_audio_music_mood(int mood) { part_want = mood; }
+static int part_of(int mood) { return parts.n == 2 ? (mood == MOOD_FIGHT ? 0 : 1) : mood; } /* (two: fights, quiet) */
+static void parts_set(int own, size_t frames) /* (the audio lock held) */
+{
+    parts.n = 0;
+    parts_log = getenv("TM2PC_MUSIC_DEBUG") != NULL;
+    double from[3], to[3];
+    int n = own ? mod_arena_music_parts(from, to) : 0;
+    if (n < 2) return;
+    for (int k = 0; k < n; k++) {
+        double end = to[k];
+        if (end < 0) { /* (up to the next part's start, else the file's end) */
+            end = (double)frames / 44100;
+            for (int j = 0; j < n; j++) if (from[j] > from[k] && from[j] < end) end = from[j];
+        }
+        size_t a = (size_t)(from[k] * 44100 + 0.5), b = (size_t)(end * 44100 + 0.5);
+        if (b > frames) b = frames;
+        if (b < a + 44100) { /* (under a second, or past the file's end) */
+            fprintf(stderr, "music: music_parts' part %d is outside the %.1f s song: it plays through\n", k + 1, frames / 44100.0);
+            return;
+        }
+        parts.from[k] = a, parts.to[k] = b, parts.pos[k] = a;
+    }
+    parts.n = n;
+    parts.cur = part_of(MOOD_DRIVE), parts.fade = 0;
+    part_want = -1;
+    fprintf(stderr, "music: the arena's song in %d parts (fights, %s)\n", n, n == 3 ? "driving, quiet" : "quiet");
+}
+static short part_sample(int k, int c) { return cda.pcm[parts.pos[k] * 2 + (size_t)c]; }
+static void part_step(int k) { if (++parts.pos[k] >= parts.to[k]) parts.pos[k] = parts.from[k]; } /* (round by itself) */
+static size_t parts_pull(short *out, size_t frames) /* (the audio thread) */
+{
+    size_t n = 0;
+    for (; n < frames; n++) {
+        int w = part_want;
+        if (w >= 0 && !parts.fade && part_of(w) != parts.cur) { /* a change: a crossfade */
+            parts.prev = parts.cur, parts.cur = part_of(w);
+            if (w == MOOD_FIGHT) parts.pos[parts.cur] = parts.from[parts.cur];
+            parts.fade = parts.fade_len = w == MOOD_FIGHT ? 2 * 44100 : 3 * 44100 / 2;
+            if (parts_log) fprintf(stderr, "music: part %d -> %d (%s), at %.2f s of the song, VBlank %llu\n", parts.prev + 1, parts.cur + 1,
+                                   w == MOOD_FIGHT ? "a fight" : w == MOOD_DRIVE ? "driving" : "quiet", parts.pos[parts.cur] / 44100.0,
+                                   (unsigned long long)M.vblanks);
+        }
+        int l = part_sample(parts.cur, 0), r = part_sample(parts.cur, 1);
+        part_step(parts.cur);
+        if (parts.fade) {
+            int k = parts.fade_len - parts.fade; /* (equal-power would be fuller; a straight line is the game's own fade) */
+            l = (int)(((long long)l * k + (long long)part_sample(parts.prev, 0) * parts.fade) / parts.fade_len);
+            r = (int)(((long long)r * k + (long long)part_sample(parts.prev, 1) * parts.fade) / parts.fade_len);
+            part_step(parts.prev);
+            parts.fade--;
+        }
+        out[n * 2] = cda.muted ? 0 : (short)l, out[n * 2 + 1] = cda.muted ? 0 : (short)r;
+    }
+    cda.pcm_pos = parts.pos[parts.cur] - parts.from[parts.cur]; /* (cd_audio_position: inside the game's track) */
+    return n;
+}
+
+static void install_custom(short *pcm, size_t frames, int slot, uint32_t lba, int play, int own)
 {
     Psyz_AudioLock();
     short *old = cda.pcm;
@@ -147,6 +222,7 @@ static void install_custom(short *pcm, size_t frames, int slot, uint32_t lba, in
     cda.custom_start = lba;
     cda.custom = 1;
     cda.playing = play;
+    parts_set(own, frames);
     restart_output();
     Psyz_AudioUnlock();
     free(old);
@@ -169,7 +245,7 @@ static void play_vblank(void)
             fprintf(stderr, "music: custom slot %d decoded (%s, vblank %llu; the old music %s)\n", j->slot, j->pcm ? (pend.stopped ? "stopped" : "playing") : "failed",
                     (unsigned long long)M.vblanks, cda.playing ? "still playing" : "silent");
         if (j->pcm) {
-            install_custom(j->pcm, j->frames, j->slot, j->lba, !pend.stopped);
+            install_custom(j->pcm, j->frames, j->slot, j->lba, !pend.stopped, j->own);
             j->pcm = NULL;
         } else if (!pend.stopped) {
             play_disc(j->track, j->disc_lba); /* the file could not be loaded: the disc track plays */
@@ -264,7 +340,7 @@ void cd_audio_play(uint32_t lba)
         size_t frames = 0; /* no thread: decoded here, as before */
         short *pcm = music_load(slot, &frames);
         if (pcm) {
-            install_custom(pcm, frames, slot, lba, 1);
+            install_custom(pcm, frames, slot, lba, 1, music_last_own());
             return;
         }
         /* the file could not be loaded: the disc track plays */
@@ -281,7 +357,7 @@ int cd_audio_play_slot(int slot)
     if (!pcm) return 0;
     SDL_AddAtomicInt(&play_gen, 1); /* (a pending start dropped) */
     pend.active = 0;
-    install_custom(pcm, frames, slot, 0, 1);
+    install_custom(pcm, frames, slot, 0, 1, 0);
     return 1;
 }
 
@@ -638,6 +714,7 @@ static size_t cd_pull(short *out, size_t frames)
 static size_t music_pull(short *out, size_t frames)
 {
     size_t n = 0;
+    if (cda.custom && parts.n && cda.playing && cda.pcm) return parts_pull(out, frames); /* (its parts: no end) */
     if (cda.custom) {
         while (n < frames && cda.playing && cda.pcm_frames) {
             if (cda.pcm_pos >= cda.pcm_frames) {
@@ -696,13 +773,13 @@ static size_t music_pull(short *out, size_t frames)
  * next VBlank, fading in like any new start. */
 static SDL_AtomicInt skip_state; /* 0 idle, 1 decoding, 2 ready */
 /* (song_ended, set by the audio thread at a song's end with Next at end: the VBlank asks for the next song) */
-static struct { int slot, step; short *pcm; size_t frames; } skip_job;
+static struct { int slot, step; short *pcm; size_t frames; int own; } skip_job;
 
 static int SDLCALL skip_thread(void *unused)
 {
     (void)unused;
     if (load_mutex) SDL_LockMutex(load_mutex);
-    skip_job.pcm = music_load_next(skip_job.slot, skip_job.step, &skip_job.frames);
+    skip_job.pcm = music_load_next(skip_job.slot, skip_job.step, &skip_job.frames), skip_job.own = music_last_own();
     if (load_mutex) SDL_UnlockMutex(load_mutex);
     SDL_SetAtomicInt(&skip_state, 2);
     return 0;
@@ -730,6 +807,8 @@ void cd_audio_skip(int step)
 
 void cd_audio_skip_vblank(void)
 {
+    void wm_music_tick(void); /* vplus/world_marks.c: a mod arena's music parts, the moment's mood */
+    if (parts.n && cda.custom) wm_music_tick();
     play_vblank();
     if (song_ended && !SDL_GetAtomicInt(&skip_state)) {
         Psyz_AudioLock();
@@ -749,6 +828,7 @@ void cd_audio_skip_vblank(void)
             cda.pcm = skip_job.pcm;
             cda.pcm_frames = skip_job.frames;
             cda.pcm_pos = 0;
+            parts_set(skip_job.own, skip_job.frames);
             song_ended = 0;
             restart_output();
         } else {

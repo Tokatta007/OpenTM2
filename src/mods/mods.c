@@ -16,6 +16,7 @@
 #include "mod_arena.h" /* (MOD_ARENA_SURFACES) */
 #include "voice.h"
 #include "skin_box.h"
+#include "music/decoders.h" /* (music_parts: the song's length) */
 
 const char *const mod_kind_folders[MOD_KINDS] = {"characters", "skins", "arenas", "tournaments", "textures", "voices"};
 static const char *const kind_names[MOD_KINDS] = {"character", "skin", "arena", "tournament", "textures", "voice"};
@@ -448,6 +449,54 @@ static void check_arena(Mod *m)
             n++, p = end;
         }
         if (n > 15) problem(m, "[arena] starts: %d, at most 15", n);
+    }
+    if ((v = ini_get(ini, "arena", "music_parts"))) { /* its song's parts (runtime/cd_audio.c; the Level Editor's request 40) */
+        double from[3], to[3], len = -1;
+        int n = mod_arena_parse_parts(v, from, to);
+        char song[700], dup[100];
+        int got = mod_sound_file(m->dir, MOD_ARENA, "music", song, sizeof song, dup, sizeof dup);
+        if (got > 0) { /* (its length) */
+            int ch = 0, rate = 0;
+            size_t frames = 0;
+            const char *why = NULL;
+            short *pcm = music_decode(song, &ch, &rate, &frames, &why);
+            if (pcm && rate > 0) len = (double)frames / rate;
+            free(pcm);
+            SDL_AudioSpec spec;
+            Uint8 *wav = NULL;
+            Uint32 bytes = 0;
+            if (!pcm && !why && SDL_LoadWAV(song, &spec, &wav, &bytes) && spec.freq > 0 && spec.channels > 0)
+                len = (double)bytes / (SDL_AUDIO_BYTESIZE(spec.format) * spec.channels) / spec.freq;
+            SDL_free(wav);
+        }
+        if (got <= 0) problem(m, "[arena] music_parts, but the arena has no music file");
+        else if (!n) problem(m, "[arena] music_parts = %s: from-to, from-to[, from-to] (fights, driving, quiet; seconds)", v);
+        else {
+            static const char *two[] = {"fights", "quiet"}, *three[] = {"fights", "driving", "quiet"};
+            int bad = 0;
+            for (int k = 0; k < n; k++) {
+                double end = to[k];
+                if (end < 0) {
+                    end = len > 0 ? len : 1e9;
+                    for (int j = 0; j < n; j++) if (from[j] > from[k] && from[j] < end) end = from[j];
+                }
+                if (len > 0 && (from[k] >= len || end > len + 0.05)) {
+                    problem(m, "[arena] music_parts: the %s part (%.2f-%.2f) goes past the song's end (%.2f s)",
+                            (n == 2 ? two : three)[k], from[k], end, len);
+                    bad = 1;
+                } else if (end < from[k] + 1) {
+                    problem(m, "[arena] music_parts: the %s part is under a second", (n == 2 ? two : three)[k]);
+                    bad = 1;
+                }
+            }
+            if (!bad && verbose) {
+                printf("  note: music: %d parts:", n);
+                for (int k = 0; k < n; k++)
+                    if (to[k] < 0) printf("%s %s from %.2f s", k ? "," : "", (n == 2 ? two : three)[k], from[k]);
+                    else printf("%s %s %.2f-%.2f s", k ? "," : "", (n == 2 ? two : three)[k], from[k], to[k]);
+                printf(n == 2 ? " (driving plays the quiet part)\n" : "\n");
+            }
+        }
     }
     for (int k = 1; k <= MOD_ARENA_SPINNERS; k++) { /* swinging spinners (mods/spinners.c; the Level Editor's request 38) */
         char key[24];

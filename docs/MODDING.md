@@ -744,6 +744,25 @@ spinner1 = -15840, -515, 120, 0, 0, 1, 790    ; x, y, z of the point it turns ab
   It slows toward each end; a seventh number, 1, gives it an even speed instead. Tenths of a second are fine. Older
   versions of the game go round at the line's speed instead.
 
+**Music that follows the fighting** (since v1.1.37): the arena's own `music.*` file can hold three songs, one for
+fights, one for driving around, and one for quiet moments, as Twisted Metal: Black's arenas have. Give their places in
+the file, in seconds, in that order:
+
+```
+music_parts = 238.596-361.872, 0-236.750, 363.940-510.940    ; fights, driving, quiet (from-to, seconds)
+```
+
+- The parts may come in any order in the file and may touch. Two parts are fights and quiet (driving plays the quiet
+  part). A part written without `-to` runs to the next part's start, or to the file's end.
+- Each part goes round by itself. A fight (a player hit a car or was hit in the last 8 seconds) starts the fight part
+  from its start, fading in over 2 seconds; the other changes are 1.5-second crossfades and pick up where that part
+  was. Driving is a player who moved in the last 4 seconds; with neither, quiet. Between driving and quiet a change
+  waits 4 seconds, so a short stop doesn't flip the music. In split screen any player's fight counts.
+- It only applies to the arena's own song: another song set in Custom Music plays as usual. Each machine hears its
+  own players' music: nothing about it is sent online.
+- `--check-mod` lists the parts and fails a part past the song's end or under a second. Older versions of the game play
+  the whole file through.
+
 **Death spots** (since v1.1.32; TM3's Tokyo pit, the level editor's request): a box where a car is destroyed at once.
 
 ```
