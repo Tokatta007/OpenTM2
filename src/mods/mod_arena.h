@@ -82,9 +82,18 @@ void movers_node(int k, uint32_t node, const int32_t place[3], int fine);
  * lands (default 20), the most seconds it holds one (default 8). Models: arena.dmd's nodes 4140 + 2 (N - 1) (the jib)
  * and 4141 + 2 (N - 1) (the magnet) */
 /* spinnerN = x, y, z, axis x, axis y, axis z, degrees a second: a model (arena.dmd's transform node 4150 + N - 1) turning
- * about the point (x, y, z) and the axis the whole match (spinners.c); a fan, a propeller, a disco ball */
+ * about the point (x, y, z) and the axis the whole match (spinners.c); a fan, a propeller, a disco ball.
+ * spinnerN_swing = from, to, out, wait, back, wait[, 1] (the Level Editor's request 38): instead of going round, it turns
+ * about the same point and axis from one angle to the other (degrees from how the model rests), in `out` seconds, waits,
+ * turns back in `back`, waits, and starts over (tenths of a second allowed); slowing toward each end, or at an even
+ * speed with the 7th number 1. Its line's speed is then not used. A gate, a boom, a crane's wrecking ball */
 #define MOD_ARENA_SPINNERS 16
-typedef struct { int at[3], axis[3], speed; } MaSpinner;
+typedef struct {
+    int at[3], axis[3], speed;
+    int swing, even;    /* (spinnerN_swing: 1 when it has one; its speed even) */
+    int from, to;       /* (its angles, 4096 a turn) */
+    int t[4];           /* (ticks, 60 a second: out, wait, back, wait) */
+} MaSpinner;
 int mod_arena_spinners(const MaSpinner **out); /* how many (the highest N with a line), 0 none */
 void spinners_node(int k, uint32_t node, const int32_t place[3], int fine);
 void spinners_step(void);
@@ -181,11 +190,27 @@ int mod_arena_on(void);                 /* the session's level is the chosen mod
 const char *mod_arena_name(void);
 const char *mod_arena_id(void);         /* its mod's id, "" none */
 const char *mod_arena_music(void);      /* its own music file, "" none */
+/* music_parts = from-to, from-to, from-to (the Level Editor's request 40): its own music file's parts, in seconds (tenths
+ * and more allowed), for fights, driving, and quiet, in that order on the line, anywhere in the file, touching or not; two
+ * parts: fights and quiet (driving plays quiet). A part without "-to" goes on to the next part's start, the last to the
+ * file's end. cd_audio.c plays the part that suits the moment, each going round by itself (Twisted Metal: Black's three
+ * songs an arena) */
+int mod_arena_music_parts(double from[3], double to[3]); /* how many (0, 2, or 3); a to of -1: up to the next start */
+/* music_order = driving, fights, quiet: the parts' order one after another with Options > Audio > Dynamic music off;
+ * without it, as they come in the file. Fills order[] with music_parts' numbers (0..n-1), each once; 0: not valid */
+int mod_arena_parse_order(const char *val, int n, int order[3]);
+int mod_arena_music_order(int n, int order[3]); /* 0: the arena gives none (or a wrong one) */
+int mod_arena_parse_parts(const char *val, double from[3], double to[3]); /* (mods.c's check too) 0: not 2 or 3 parts */
 const char *mod_arena_intro(void);      /* its intro file, "" none */
 const char *mod_arena_dir(void);        /* its folder (a slash at the end), "" none */
 const char *mod_arena_uid(void);        /* its mod's uid, "" none */
 int mod_arena_test_level(void);         /* tests: TM2PC_TEST_MOD_ARENA=<id>: MOD_ARENA_LEVEL, else 0 */
 int mod_arena_file(struct CPU *c, uint32_t dest, const char *name);       /* (vp_FileLoad) */
+long mod_arena_file_size(const char *name);                               /* (vp_FileOpen) its size, -1 not a mod arena's */
+#define MOD_ARENA_DMD_LOW 737300   /* arena.dmd at 0x80019C40, up to the EXE */
+#define MOD_ARENA_BIG_DMD 0x200000 /* in the big level area (decomp request 145; the Level Editor's request 31): 2 MiB */
+int mod_arena_dmd_limit(void);     /* the build's: MOD_ARENA_BIG_DMD with the area, else MOD_ARENA_DMD_LOW */
+uint32_t mod_arena_level_base(void); /* where the level file is loaded (its header, its roots: the file's own words) */
 void mod_arena_file_name(struct CPU *c, const char *dir, const char *ext); /* (the level's DMD / TMS names) */
 /* its people (arena.ini's person, walk, and spot lines; vplus/arena_people.c) */
 typedef struct {

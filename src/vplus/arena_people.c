@@ -27,14 +27,14 @@ uint32_t vp_rand(void);
 int vp_round_frames(void), vp_round_serial(void);
 unsigned vp_arena_options(void);
 
-enum { OWNER = 900, GUN_LOOP = 96 /* (the gun sound's number: past every car's) */, GUN_FRAMES = 5, GUARDS = 50, GUARD_KIND = 501, GUARD_STEPS = 7, ACTORS = 6 };
+enum { OWNER = 900, GUN_LOOP = 96 /* (the gun sound's number: past every car's) */, GUN_FRAMES = 5, GUARDS = TARGETS_MAX, GUARD_KIND = 501, GUARD_STEPS = 7, ACTORS = 6 };
 enum { GUARD_REACH = 1200, GUARD_BACK = 900, WALK_FRAMES = 4, WALK_STEP = 6, SEES = 480, LOSES = 960, RUN_OVER = 80 };
 enum { WALKING, THROWN, GONE }; /* the game's byte +2: what hits one looks for a state other than GONE, and throws a WALKING one */
 enum { END = 1, AIMING = 2 };   /* (a walker's byte +1) */
 enum { JET_AWAY, JET_DOWN, JET_LANDED, JET_FIRING, JET_UP };
 
 #define ACTOR(i) (GA(0x80190E54u) + 60u * (uint32_t)(i))  /* targetActors */
-#define POOL(i) (GA(0x801909D0u) + 20u * (uint32_t)(i))   /* targetPool: type, instance, health (s16), place */
+#define POOL(i) (targets_pool() + 20u * (uint32_t)(i))   /* targetPool: type, instance, health (s16), place (the build's) */
 #define SCRATCH 0x80DF6C40u                               /* (the port's) */
 
 static struct { uint8_t state; int16_t wait; } guard[GUARDS]; /* (by its place in targetPool) */
@@ -156,8 +156,8 @@ static uint32_t guard_node(int i) /* targetPool i's switch, 0: not a guard */
 {
     uint32_t r = POOL(i);
     int n = r16s(r + 2);
-    if (r16s(r) != GUARD_KIND || n < 0 || n >= 50) return 0;
-    uint32_t sw = mem_r32(&M.cpu, GA(0x8018F784u) + 4u * (uint32_t)n); /* objRegTargetObjects */
+    if (r16s(r) != GUARD_KIND || n < 0 || n >= targets_max()) return 0;
+    uint32_t sw = mem_r32(&M.cpu, targets_objects() + 4u * (uint32_t)n); /* objRegTargetObjects */
     if (sw < 0x80000000u || sw >= 0x81000000u || (sw & 3) || mem_r8(&M.cpu, sw) != 9) return 0;
     return mem_r8(&M.cpu, sw + 6) >= GUARD_STEPS ? sw : 0;
 }
@@ -173,7 +173,7 @@ void F_80125118_orig(CPU *c);
 void ap_TargetDamage(CPU *c) /* targetDamage(type, instance, amount) */
 {
     if (mod_arena_on() && (int)c->r[4] == GUARD_KIND)
-        for (int i = 0; i < GUARDS; i++)
+        for (int i = 0; i < targets_max(); i++)
             if (r16s(POOL(i) + 2) == (int)c->r[5] && guard_node(i)) {
                 if (guard[i].state < 4 && r16s(POOL(i) + 4) > 0) guard_down(i);
                 c->r[2] = 1;
@@ -184,7 +184,7 @@ void ap_TargetDamage(CPU *c) /* targetDamage(type, instance, amount) */
 static void guards_frame(void)
 {
     int turn = vp_round_frames() % 6;
-    for (int i = 0; i < GUARDS; i++) {
+    for (int i = 0; i < targets_max(); i++) {
         uint32_t sw = guard_node(i);
         if (!sw) continue;
         int32_t at[3] = {r32(POOL(i) + 8), r32(POOL(i) + 12), r32(POOL(i) + 16)}, car[3];
@@ -446,7 +446,7 @@ void ap_TargetActorsUpdate(CPU *c)
     }
     guards_frame();
     if (log_on && vp_round_frames() % 20 == 0)
-        for (int i = 0; i < GUARDS; i++)
+        for (int i = 0; i < targets_max(); i++)
             if (guard_node(i) && guard[i].state)
                 fprintf(stderr, "people: frame %d guard %d at %d %d %d state %d wait %d\n", vp_round_frames(), i, r32(POOL(i) + 8), r32(POOL(i) + 12),
                         r32(POOL(i) + 16), guard[i].state, guard[i].wait);

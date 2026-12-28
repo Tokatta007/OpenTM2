@@ -132,7 +132,7 @@ void vp_ModelEmit(CPU *c)
                  * Taken for damaged until 2026-12-21: a roof missing, and the log's lines) */
                 static uint32_t roof = 1;
                 if (roof == 1) roof = port_sym("portHiddenRoof");
-                if (!bad && roof && mesh - roof < 0x58u) prims = 0;
+                if (!bad && roof && mesh - roof < 0xACu) prims = 0; /* (struct TM2PortHiddenRoof: its two headers at +0x54 and +0x80; the second one was taken for damaged until 2026-12-28) */
                 if (!bad && mesh - 0x80CFC000u < 0x1000u && prims - 0x80CFC000u < 0x1000u && prims > mesh) prims = 0;
                 /* (a skin's shot with its car's trail, mod_specials.c's SKIN_SHOT_RAM: copies of the stock shot's mesh
                  * headers, the primitives the stock mesh's own) */

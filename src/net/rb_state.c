@@ -22,6 +22,7 @@
 #include "rb_state.h"
 #include "runtime/rebase_table.h"
 #include "vplus/cars.h"
+#include "mods/mod_arena.h" /* (mod_arena_level_base) */
 
 extern const struct { uint32_t addr, size; } rc_rb_snap[], rc_rb_hash[];
 extern const unsigned rc_rb_snap_count, rc_rb_hash_count;
@@ -162,7 +163,8 @@ static int dmd_list(void)
      * which tells another file loaded where one was: a player coming back, their car's group loaded again) */
     uint32_t key = 2166136261u;
     for (uint32_t i = 0; i < 0x104; i++) key = (key ^ (a_images ? mem_r8(&M.cpu, a_images + i) : 0)) * 16777619u;
-    for (uint32_t i = 0; i < 128; i++) key = (key ^ mem_r8(&M.cpu, LEVEL_FILE + i)) * 16777619u;
+    const uint32_t level = mod_arena_level_base(); /* (LEVEL_FILE, or a big mod file's area) */
+    for (uint32_t i = 0; i < 128; i++) key = (key ^ mem_r8(&M.cpu, level + i)) * 16777619u;
     for (uint32_t g = 0; a_images && g < 64; g++) {
         uint32_t base = mem_r32(&M.cpu, a_images + 4u * g);
         if ((base & 0x1FFFFFFFu) >= GUEST_RAM_BYTES - 128 || !base) continue;

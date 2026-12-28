@@ -247,6 +247,18 @@ try:
     time.sleep(1.5)
     last = json.loads((WORK / 'tm2_ranked.json').read_text(encoding='utf-8'))['totals']['matches']
     check('machines that joined at different times: one match, counted', last == after + 1)
+    # 12. one profile on two devices: the match and the Survival run not counted, flagged
+    two = [player(ids[0], 0, 0, 7, 0xFF, 1, 1, 2, 0, 300), player(ids[0], 1, 1, 8, 0xFF, 2, 0, 0, 1, 50),
+           player(ids[1], 2, 2, 9, 0xFF, 3, 0, 0, 1, 20)]
+    for i in (0, 0, 1):
+        for part in reports(b'TWICE001', rules(), two, kills):
+            send(sock, i, REPORT, part)
+        send(sock, i, RECORD, record(b'TWICE002', 0, 2, 1, 1, 0, 10, 1, 500, (0, 0, 1), machines=2))
+    time.sleep(1.5)
+    now_r = json.loads((WORK / 'tm2_ranked.json').read_text(encoding='utf-8'))
+    tw = (WORK / 'tm2_flags.log').read_text(encoding='utf-8')
+    check('one profile twice: the match and the record not counted, flagged', now_r['totals']['matches'] == last and
+          len(now_r['records']['survival'][0]['runs']) == 2 and 'a match with one profile twice' in tw and 'a record with one profile twice' in tw)
     check('the same players 15 times in a day: flagged once, with their wins', flags.count('15 ranked matches together') == 1 and
           'Alpha' in flags and '15 wins' in flags)
 finally:

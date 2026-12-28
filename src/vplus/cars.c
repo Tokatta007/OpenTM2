@@ -1,6 +1,7 @@
 /* The cars of a match: counts and limits (cars.h). */
 #include "../runtime/runtime.h"
 #include "cars.h"
+#include "../runtime/rebase_table.h" /* (GA) */
 #include "../runtime/gpu_backend.h"
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +22,23 @@ const char *port_function_of(uint32_t addr) /* the port function (functions.tsv 
     for (unsigned i = 0; i < rc_port_function_count; i++)
         if (addr - rc_port_functions[i].addr < rc_port_functions[i].size) return rc_port_functions[i].name;
     return NULL;
+}
+
+uint32_t targets_pool(void)
+{
+    static uint32_t at;
+    if (!at && !(at = port_sym("targetPool"))) at = GA(0x801909D0u);
+    return at;
+}
+uint32_t targets_objects(void)
+{
+    static uint32_t at;
+    if (!at && !(at = port_sym("objRegTargetObjects"))) at = GA(0x8018F784u);
+    return at;
+}
+int targets_max(void) /* targetPool's records: 50, the variant's TM2_PORT_MANY_TARGETS (decomp request 146: 256) */
+{
+    return rc_target_count >= 50 && rc_target_count <= TARGETS_MAX ? (int)rc_target_count : 50;
 }
 
 int cars_ai_max(void) /* the game's aiCars[9]; the variant's TM2_MAX_AI_CARS (12 with TM2_PORT_CARS=16) */

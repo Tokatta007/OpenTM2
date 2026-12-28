@@ -58,6 +58,18 @@ void spinners_node(int k, uint32_t node, const int32_t place[3], int fine)
     }
     if (debug()) fprintf(stderr, "spinner %d: node %08X, placed at %d, %d, %d, 2^%d of its units a world unit\n", k + 1, node, place[0], place[1], place[2], fine);
 }
+/* a swinging one's angle (4096 a turn) at the battle's tick: out, wait, back, wait (whole numbers: every machine the same) */
+static int swing_angle(const MaSpinner *p)
+{
+    const int64_t round = (int64_t)p->t[0] + p->t[1] + p->t[2] + p->t[3];
+    int64_t at = sn.ticks % round, f; /* f: how far from `from` to `to`, 0 .. 4096 */
+    if (at < p->t[0]) f = at * 4096 / p->t[0];
+    else if ((at -= p->t[0]) < p->t[1]) f = 4096;
+    else if ((at -= p->t[1]) < p->t[2]) f = 4096 - at * 4096 / p->t[2];
+    else f = 0;
+    if (!p->even) f = f * f * (3 * 4096 - 2 * f) / (4096 * 4096); /* (slowing toward each end) */
+    return (int)(p->from + (p->to - p->from) * f / 4096);
+}
 static void put(int k, const MaSpinner *p)
 {
     const uint32_t node = sn.node[k];
@@ -66,7 +78,7 @@ static void put(int k, const MaSpinner *p)
     if (len < 1) return;
     ax = ax * 4096 / len, ay = ay * 4096 / len, az = az * 4096 / len;
     /* the angle: degrees a second, the ticks 1/60 s (4096 a turn) */
-    int angle = (int)(((int64_t)p->speed * sn.ticks * 4096 / (360 * 60)) & 4095);
+    int angle = (p->swing ? swing_angle(p) : (int)((int64_t)p->speed * sn.ticks * 4096 / (360 * 60))) & 4095;
     int32_t s = rsin(angle), c = rcos(angle), v = 4096 - c;
 #define M12(a, b) ((int32_t)(((int64_t)(a) * (b)) / 4096))
     const int32_t q[9] = {c + M12(M12(ax, ax), v), M12(M12(ax, ay), v) - M12(az, s), M12(M12(ax, az), v) + M12(ay, s),
@@ -101,7 +113,8 @@ void spinners_step(void) /* each step of a battle */
     if (!n) return;
     int ticks = (int32_t)guest_call(GA(0x8015531Cu), 0, 0, 0, 0); /* timerGetFrameTicks */
     if (ticks < 1) return;
-    sn.ticks = (sn.ticks + ticks) % (360 * 60 * 64); /* (a whole number of turns at any whole degrees a second: no jump) */
+    sn.ticks = (sn.ticks + ticks) % (360 * 60 * 64); /* (a whole number of turns at any whole degrees a second: no jump;
+                                                       * a swing jumps there, after 6.4 hours of battle) */
     for (int k = 0; k < n; k++) put(k, &p[k]);
     if (debug() && sn.node[0] && M.vblanks / 120 != (M.vblanks - (uint64_t)ticks) / 120)
         fprintf(stderr, "spinners: VBlank %llu, ticks %d; spinner 1 at %d, %d, %d (its own), its matrix's first row %d, %d, %d\n",

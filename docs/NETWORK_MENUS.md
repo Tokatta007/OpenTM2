@@ -113,3 +113,11 @@ Host, Challenge Match, Create server, car select, Edit game, Start, your page, L
 pages. Lobby pictures: `--ui-shot 46,...` with `TM2PC_TEST_SERVERS=1` and `TM2PC_LOBBY_HOST`, `_TEAMS`, `_FIXED`,
 `_MAX`, `_BOTS`, `_READY`, `_TYPING` (the keyboard open with that text), `_JOIN` (the sample server joined: 10 Hong Kong
 Showdown, 8 Holland Hunt).
+
+## One profile, one device
+
+A profile copied to another device keeps its online id. Only one of them plays in a server at a time: the second is told
+"This profile is already in this server." (`profile_here`, `src/net/lobby.c`); the one already there is not affected. A
+player whose game crashed or lost its connection comes back in: the old place is silent, and the joining game keeps asking
+for 6 seconds. A second device may spectate. The master servers do not count a match or record that lists one profile twice
+(`tools/master/ranked_stats.c`, `id_twice`). Tests: `lobby_test profiles`, `ranked_master_test.py`.

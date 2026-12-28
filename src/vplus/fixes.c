@@ -209,7 +209,7 @@ void vp_vblank(void)
     if (targets == (const char *)1) targets = getenv("TM2PC_TEST_TARGETS");
     long long tv = 0, tx = 0, ty = 0, tr = 0;
     if (targets && sscanf(targets, "%lld,%lld,%lld,%lld", &tv, &tx, &ty, &tr) == 4 && M.vblanks == (uint64_t)tv) {
-        for (uint32_t r = GA(0x801909D0u); r < GA(0x801909D0u) + 50 * 20; r += 20) {
+        for (uint32_t r = targets_pool(); r < targets_pool() + 20u * (uint32_t)targets_max(); r += 20) {
             int type = (int16_t)mem_r16(&M.cpu, r), inst = (int16_t)mem_r16(&M.cpu, r + 2), left = (int16_t)mem_r16(&M.cpu, r + 4);
             long long dx = (int32_t)mem_r32(&M.cpu, r + 8) - tx, dy = (int32_t)mem_r32(&M.cpu, r + 12) - ty;
             if (left <= 0 || dx * dx + dy * dy > tr * tr) continue;
@@ -220,9 +220,9 @@ void vp_vblank(void)
     static int target_log = -1; /* tests: TM2PC_TARGET_LOG, each breakable's counter change logged */
     if (target_log < 0) target_log = getenv("TM2PC_TARGET_LOG") != NULL;
     if (target_log) {
-        static int16_t last[50];
-        for (int i = 0; i < 50; i++) {
-            uint32_t r = GA(0x801909D0u) + 20u * (uint32_t)i;
+        static int16_t last[TARGETS_MAX];
+        for (int i = 0; i < targets_max(); i++) {
+            uint32_t r = targets_pool() + 20u * (uint32_t)i;
             int16_t left = (int16_t)mem_r16(&M.cpu, r + 4);
             if (left != last[i])
                 fprintf(stderr, "test: vblank %llu target %d/%d counter %d -> %d\n", (unsigned long long)M.vblanks,
@@ -1523,6 +1523,23 @@ void vp_FourWayRun(CPU *c)
 #define SESSION_LOAD_START GA(0x8012BAFCu)
 #define SESSION_LOAD_END GA(0x8012BD94u)
 static uint32_t car_model_next, car_model_last; /* (0: CAR_MODEL_BASE) */
+void F_8014D700_orig(CPU *c);
+void vp_FileOpen(CPU *c) /* fileioOpenFile(name, &size): a mod arena's DMD or TMS is the mod's (no disc search: decomp
+                          * request 145's portLevelLoad asks a big arena.dmd's size first); fd 0, the size written */
+{
+    if (mod_arena_on()) {
+        char name[24];
+        for (int i = 0; i < 23; i++) if (!(name[i] = (char)mem_r8(c, c->r[4] + (uint32_t)i))) break;
+        name[23] = 0;
+        long n = mod_arena_file_size(name);
+        if (n >= 0) {
+            if (c->r[5]) mem_w32(c, c->r[5], (uint32_t)n);
+            c->r[2] = 0;
+            return;
+        }
+    }
+    F_8014D700_orig(c);
+}
 void F_8014DA30_orig(CPU *c);
 void vp_FileLoad(CPU *c) /* fileioLoadFileIntoRam(dest, name): the size */
 {
@@ -9626,8 +9643,15 @@ static int mode_status(int p, char *out, size_t n);
  * a second and a half; machine gun and burn hits add into one growing number while it shows, each hit keeping it up.
  * This machine's drawing only (M.vblanks): not game state */
 static char dmg_text[CARS_HUMANS_MAX][32];
-static int dmg_attack[CARS_HUMANS_MAX], dmg_sum[CARS_HUMANS_MAX], dmg_serial[CARS_HUMANS_MAX];
+static int dmg_attack[CARS_HUMANS_MAX], dmg_sum[CARS_HUMANS_MAX];
 static uint64_t dmg_until[CARS_HUMANS_MAX];
+static void dmg_words(char *out, size_t n, const char *what, int sum)
+{
+    snprintf(out, n, "%s %d DAMAGE", what, sum); /* (the user's word after it) */
+    if (strlen(out) > (hudlay_wk() > 1.2f ? 30u : 19u)) /* (4:3: about 19 letters clear the radar; longer, "DMG": the user's) */
+        snprintf(out, n, "%s %d DMG", what, sum);
+}
+static void mfeed_damage(int p, const char *what, int amount); /* (the feed's own adding up, below) */
 void vp_damage_message(int attacker_slot, int attack, int amount, int car) /* (car: a special's car, by the game's
                                                                          * order; -1 none or a mod car's own special) */
 {
@@ -9649,14 +9673,11 @@ void vp_damage_message(int attacker_slot, int attack, int amount, int car) /* (c
     int adds = dmg_attack[p] == attack && ((attack == 1 || attack == 14) ? M.vblanks < dmg_until[p] : M.vblanks < dmg_last[p] + 30);
     dmg_last[p] = M.vblanks;
     dmg_sum[p] = adds ? dmg_sum[p] + amount : amount;
-    if (!adds) dmg_serial[p]++; /* (the feed: a new line; added up, the same line) */
     dmg_attack[p] = attack;
     dmg_until[p] = M.vblanks + 90;
     const char *what = attack == 12 && car >= 0 && car < 15 && specials[car] ? specials[car] : names[attack];
-    snprintf(dmg_text[p], sizeof dmg_text[0], "%s %d DAMAGE", what, dmg_sum[p]); /* (the user's word after it) */
-    if (strlen(dmg_text[p]) > (hudlay_wk() > 1.2f ? 30u : 19u)) /* (4:3: about 19 letters clear the radar; longer, "DMG":
-                                                                   * the user's) */
-        snprintf(dmg_text[p], sizeof dmg_text[0], "%s %d DMG", what, dmg_sum[p]);
+    dmg_words(dmg_text[p], sizeof dmg_text[0], what, dmg_sum[p]);
+    mfeed_damage(p, what, amount);
 }
 static int flash_skip = -1; /* the player the flash is not for (the new Juggernaut: their own message instead) */
 static const char *port_message(int view);
@@ -9664,17 +9685,39 @@ static const char *port_message(int view);
  * newest at the bottom pushing the older up (four lines, split screen three), each gone after 3.5 seconds; the timer
  * and team scores in the bar's place, the lines under them; the enemies' count not always there: "3 ENEMIES LEFT" as a car
  * is destroyed. Its lines are taken from what the bar would show (the port's messages, the game's), each new one
- * added; a damage message adding up stays one line. This machine's drawing only */
+ * added. Damage: one line a weapon (the user's 2026-12-28: the machine gun and the flamethrower filled it): while the
+ * weapon's line shows, its hits add to it, keep it up, and bring it back to the bottom. This machine's drawing only */
 enum { MFEED_N = 4, MFEED_LIFE = 210 };
-static struct { char t[32]; uint64_t at; int serial; } mfeed[4][MFEED_N];
+typedef struct { char t[32]; uint64_t at; const char *what; int sum; } FeedLine; /* what: a weapon's damage (its name), its sum */
+static FeedLine mfeed[4][MFEED_N];
 static char mfeed_port[4][32];
 static int mfeed_id[4] = {-1, -1, -1, -1}, mfeed_left[4] = {-1, -1, -1, -1};
-static void mfeed_push(int view, const char *t, int serial)
+static void mfeed_push(int view, const char *t)
 {
     memmove(&mfeed[view][1], &mfeed[view][0], sizeof mfeed[0][0] * (MFEED_N - 1));
     snprintf(mfeed[view][0].t, sizeof mfeed[0][0].t, "%s", t);
     mfeed[view][0].at = M.vblanks;
-    mfeed[view][0].serial = serial;
+    mfeed[view][0].what = NULL;
+    mfeed[view][0].sum = 0;
+}
+static void mfeed_damage(int p, const char *what, int amount)
+{
+    int humans_of_slot(int L);
+    if (settings_video.hud_no_damage_text) return;
+    for (int view = 0; view < 4; view++) {
+        if (humans_of_slot(view) != p) continue;
+        FeedLine *f = mfeed[view];
+        int i = 0;
+        while (i < MFEED_N && !(f[i].what && !strcmp(f[i].what, what) && M.vblanks >= f[i].at && M.vblanks - f[i].at < MFEED_LIFE)) i++;
+        if (i == MFEED_N) mfeed_push(view, ""), i = 0;
+        FeedLine line = f[i];
+        line.what = what, line.sum += amount, line.at = M.vblanks;
+        dmg_words(line.t, sizeof line.t, what, line.sum);
+        /* to the bottom, but not past a line under half a second old: two weapons hitting at once would trade places at
+         * every hit */
+        for (; i > 0 && M.vblanks - f[i - 1].at >= 30; i--) f[i] = f[i - 1];
+        f[i] = line;
+    }
 }
 static int mfeed_enemies(CPU *c, int view) /* the cars still to beat, -1 where the count is not shown */
 {
@@ -9688,29 +9731,23 @@ static void mfeed_view(CPU *c, int view, int x, int y, int game_id)
     view &= 3;
     int humans_of_slot(int L), p = humans_of_slot(view);
     const char *mine = port_message(view);
-    int serial = mine && p >= 0 && p < CARS_HUMANS_MAX && mine == dmg_text[p] ? dmg_serial[p] : 0;
-    if (mine && serial) { /* (a damage message: its own line again while it adds up) */
-        int i = 0;
-        while (i < MFEED_N && mfeed[view][i].serial != serial) i++;
-        if (i < MFEED_N) { snprintf(mfeed[view][i].t, sizeof mfeed[0][0].t, "%s", mine); mfeed[view][i].at = M.vblanks; }
-        else mfeed_push(view, mine, serial);
-        snprintf(mfeed_port[view], sizeof mfeed_port[0], "%s", mine);
+    if (mine && p >= 0 && p < CARS_HUMANS_MAX && mine == dmg_text[p]) { /* (damage: mfeed_damage's) */
     } else if (mine && strcmp(mine, mfeed_port[view])) {
-        mfeed_push(view, mine, 0);
+        mfeed_push(view, mine);
         snprintf(mfeed_port[view], sizeof mfeed_port[0], "%s", mine);
     } else if (!mine) mfeed_port[view][0] = 0;
     if (game_id > 12 && game_id < 37 && game_id != mfeed_id[view]) { /* (the game's: a pickup; 0-12 its "Enemies: N") */
         uint32_t str = mem_r32(c, GA(0x8016286Cu) + 4u * (uint32_t)game_id);
         char t[32] = "";
         for (int i = 0; str && i < 31 && (t[i] = (char)mem_r8(c, str + (uint32_t)i)); i++) t[i + 1] = 0;
-        if (t[0]) mfeed_push(view, t, 0);
+        if (t[0]) mfeed_push(view, t);
     }
     mfeed_id[view] = game_id;
     int left = mfeed_enemies(c, view);
     if (left >= 1 && mfeed_left[view] > left) { /* a car destroyed: how many are left */
         char t[32];
         snprintf(t, sizeof t, left == 1 ? "1 ENEMY LEFT" : "%d ENEMIES LEFT", left);
-        mfeed_push(view, t, 0);
+        mfeed_push(view, t);
     }
     mfeed_left[view] = left;
     int shown[MFEED_N], rows = 0, most = one_view() ? MFEED_N : 3; /* (split screen: three at most) */

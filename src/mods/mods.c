@@ -15,6 +15,9 @@
 #include "mod_files.h"
 #include "mod_arena.h" /* (MOD_ARENA_SURFACES) */
 #include "voice.h"
+#include "skin_box.h"
+#include "vplus/cars.h" /* (targets_max) */
+#include "music/decoders.h" /* (music_parts: the song's length) */
 
 const char *const mod_kind_folders[MOD_KINDS] = {"characters", "skins", "arenas", "tournaments", "textures", "voices"};
 static const char *const kind_names[MOD_KINDS] = {"character", "skin", "arena", "tournament", "textures", "voice"};
@@ -42,6 +45,29 @@ static void voice_problem(void *m, int is_problem, const char *text) /* a voice 
 {
     if (is_problem) problem(m, "%s", text);
     else if (verbose) printf("  note: %s\n", text);
+}
+
+/* --check-mod: a skin whose car.dmd has the collision box some exporters wrote wrong (mods/skin_box.c): the game
+ * repairs it as it loads, so it plays as its car; the note tells its maker to export it again */
+static uint32_t box_r32(void *ctx, uint32_t o)
+{
+    const uint8_t *b = ctx;
+    return (uint32_t)b[o] | (uint32_t)b[o + 1] << 8 | (uint32_t)b[o + 2] << 16 | (uint32_t)b[o + 3] << 24;
+}
+static void box_w32(void *ctx, uint32_t o, uint32_t v) { (void)ctx, (void)o, (void)v; }
+static void skin_box_note(const Mod *m)
+{
+    char path[1100];
+    snprintf(path, sizeof path, "%scar.dmd", m->dir); /* (dir: with its slash) */
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    static uint8_t buf[1 << 20];
+    size_t n = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    SkinBoxIO io = {buf, box_r32, box_w32};
+    if (n == sizeof buf || !skin_box_fix(&io, (uint32_t)n, 0)) return;
+    printf("  note: car.dmd's collision box was exported in the wrong format (its normals as 32-bit numbers). The game\n"
+           "        repairs it as it loads, so the skin plays as its car; export it again to fix the file itself.\n");
 }
 
 /* ---- mod.ini ---- */
@@ -389,12 +415,73 @@ static void check_manifest(Mod *m, const Ini *ini)
     else if (m->format > MODS_FORMAT) problem(m, "made for a newer game (game_version %d; this game reads %d)", m->format, MODS_FORMAT);
 }
 /* an arena's files and arena.ini against the game's limits (mod_arena.c loads them; docs/ARENA_LOADING.md) */
+/* arena.dmd's breakables (the level's objects 500-510 and 519-520: targetRegister's, the decomp's MANY_TARGETS.md): each
+ * node with such an id (the halfword at +2) as the game's load walks it from the file's roots (dbscanHierarchy: a node
+ * under two parents counts twice), the file built for 0x80019C40 as the disc's. -1: not readable */
+typedef struct { const uint8_t *b; long n; long visits; } DmdWalk;
+static uint32_t dmd_w32(const DmdWalk *w, uint32_t at) { return at + 4 <= (uint32_t)w->n ? (uint32_t)w->b[at] | w->b[at + 1] << 8 | w->b[at + 2] << 16 | (uint32_t)w->b[at + 3] << 24 : 0; }
+static int dmd_breakables_under(DmdWalk *w, uint32_t ptr, int deep)
+{
+    uint32_t o = ptr - 0x80019C40u;
+    if (deep > 40 || ptr < 0x80019C40u || (ptr & 3) || o + 40 > (uint32_t)w->n || ++w->visits > 2000000) return 0;
+    const uint8_t *p = w->b + o;
+    int id = p[2] | p[3] << 8, count = (id >= 500 && id <= 510) || id == 519 || id == 520;
+    uint32_t n = 0, at = 0, more = 0;
+    switch (p[0]) {
+    case 1: n = p[20], at = 24; break;
+    case 2: n = dmd_w32(w, o + 16), at = 20, more = 1; break;
+    case 3: n = p[11], at = 32; break;
+    case 4: n = p[18], at = 20; break;
+    case 5: n = p[38], at = 40; break;
+    case 9: n = p[6], at = 16; break;
+    case 11: n = 2, at = 8; break;
+    case 12: n = (uint32_t)(p[6] | p[7] << 8), at = 8; break;
+    }
+    for (uint32_t i = 0; i < n && i < 4096; i++) {
+        uint32_t to = dmd_w32(w, o + at + 4 * i);
+        if (more) to = to >= 0x80019C40u ? dmd_w32(w, to - 0x80019C40u + 8) : 0;
+        count += dmd_breakables_under(w, to, deep + 1);
+    }
+    return count;
+}
+static long dmd_breakables(Mod *m)
+{
+    char path[700];
+    snprintf(path, sizeof path, "%sarena.dmd", m->dir);
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t *b = n > 0x20 && n <= 0x400000 ? malloc((size_t)n) : NULL;
+    long got = b ? (long)fread(b, 1, (size_t)n, f) : 0;
+    fclose(f);
+    if (!b || got != n) { free(b); return -1; }
+    DmdWalk w = {b, n, 0};
+    uint32_t roots = dmd_w32(&w, 0x18);
+    long count = 0;
+    for (uint32_t i = 0; i < roots && i < 4096 && 0x1C + 4 * i + 4 <= (uint32_t)n; i++)
+        count += dmd_breakables_under(&w, dmd_w32(&w, 0x1C + 4 * i), 0); /* (the roots: built for 0x80019C40 too) */
+    free(b);
+    return count;
+}
+
 static void check_arena(Mod *m)
 {
     long dmd = file_size(m, "arena.dmd"), pts = file_size(m, "arena.pts"), grp = file_size(m, "arena.grp");
     long rmp = file_size(m, "arena.rmp");
     long tms = file_size(m, "arena.tms");
-    if (dmd > 737300) problem(m, "arena.dmd is %ld bytes: at most 737,300 (the game's level memory)", dmd);
+    long breaks = dmd > 0 ? dmd_breakables(m) : -1; /* (decomp request 146: 256 with the build's TM2_PORT_MANY_TARGETS) */
+    if (breaks > targets_max())
+        problem(m, "arena.dmd has %ld breakables (objects 500-510, 519-520): at most %d (the game loads the first %d)", breaks,
+                targets_max(), targets_max());
+    else if (breaks > 50 && verbose)
+        printf("  note: arena.dmd has %ld breakables: past 50, v1.1.37 and up (older versions load the first 50)\n", breaks);
+    if (dmd > mod_arena_dmd_limit())
+        problem(m, "arena.dmd is %ld bytes: at most %s (the game's level memory)", dmd,
+                mod_arena_dmd_limit() > MOD_ARENA_DMD_LOW ? "2,097,152" : "737,300");
+    else if (dmd > MOD_ARENA_DMD_LOW && verbose)
+        printf("  note: arena.dmd is %ld bytes: past 737,300 it loads in the big level area (v1.1.37 and up)\n", dmd);
     if (tms > 737300) problem(m, "arena.tms is %ld bytes: at most 737,300 (it loads to the level memory first)", tms);
     if (pts > 0xD20) problem(m, "arena.pts is %ld bytes: at most 3360 (140 route points)", pts);
     if (grp > 0 && grp != 6036) problem(m, "arena.grp is %ld bytes, not 6036 (the game's GRP)", grp);
@@ -424,6 +511,78 @@ static void check_arena(Mod *m)
             n++, p = end;
         }
         if (n > 15) problem(m, "[arena] starts: %d, at most 15", n);
+    }
+    if ((v = ini_get(ini, "arena", "music_parts"))) { /* its song's parts (runtime/cd_audio.c; the Level Editor's request 40) */
+        double from[3], to[3], len = -1;
+        int n = mod_arena_parse_parts(v, from, to);
+        char song[700], dup[100];
+        int got = mod_sound_file(m->dir, MOD_ARENA, "music", song, sizeof song, dup, sizeof dup);
+        if (got > 0) { /* (its length) */
+            int ch = 0, rate = 0;
+            size_t frames = 0;
+            const char *why = NULL;
+            short *pcm = music_decode(song, &ch, &rate, &frames, &why);
+            if (pcm && rate > 0) len = (double)frames / rate;
+            free(pcm);
+            SDL_AudioSpec spec;
+            Uint8 *wav = NULL;
+            Uint32 bytes = 0;
+            if (!pcm && !why && SDL_LoadWAV(song, &spec, &wav, &bytes) && spec.freq > 0 && spec.channels > 0)
+                len = (double)bytes / (SDL_AUDIO_BYTESIZE(spec.format) * spec.channels) / spec.freq;
+            SDL_free(wav);
+        }
+        if (got <= 0) problem(m, "[arena] music_parts, but the arena has no music file");
+        else if (!n) problem(m, "[arena] music_parts = %s: from-to, from-to[, from-to] (fights, driving, quiet; seconds)", v);
+        else {
+            static const char *two[] = {"fights", "quiet"}, *three[] = {"fights", "driving", "quiet"};
+            int bad = 0;
+            for (int k = 0; k < n; k++) {
+                double end = to[k];
+                if (end < 0) {
+                    end = len > 0 ? len : 1e9;
+                    for (int j = 0; j < n; j++) if (from[j] > from[k] && from[j] < end) end = from[j];
+                }
+                if (len > 0 && (from[k] >= len || end > len + 0.05)) {
+                    problem(m, "[arena] music_parts: the %s part (%.2f-%.2f) goes past the song's end (%.2f s)",
+                            (n == 2 ? two : three)[k], from[k], end, len);
+                    bad = 1;
+                } else if (end < from[k] + 1) {
+                    problem(m, "[arena] music_parts: the %s part is under a second", (n == 2 ? two : three)[k]);
+                    bad = 1;
+                }
+            }
+            const char *ord = ini_get(ini, "arena", "music_order");
+            int order[3];
+            if (ord && !mod_arena_parse_order(ord, n, order))
+                problem(m, "[arena] music_order = %s: %s, each once, in any order", ord, n == 2 ? "fights and quiet" : "fights, driving, and quiet");
+            if (!bad && verbose) {
+                printf("  note: music: %d parts:", n);
+                for (int k = 0; k < n; k++)
+                    if (to[k] < 0) printf("%s %s from %.2f s", k ? "," : "", (n == 2 ? two : three)[k], from[k]);
+                    else printf("%s %s %.2f-%.2f s", k ? "," : "", (n == 2 ? two : three)[k], from[k], to[k]);
+                printf(n == 2 ? " (driving plays the quiet part)\n" : "\n");
+            }
+        }
+    }
+    for (int k = 1; k <= MOD_ARENA_SPINNERS; k++) { /* swinging spinners (mods/spinners.c; the Level Editor's request 38) */
+        char key[24];
+        snprintf(key, sizeof key, "spinner%d_swing", k);
+        if (!(v = ini_get(ini, "arena", key))) continue;
+        double d[7];
+        int n = 0;
+        for (const char *p = v; *p && n < 7;) {
+            char *end;
+            double x = SDL_strtod(p, &end);
+            if (end == p) { p++; continue; }
+            d[n++] = x, p = end;
+        }
+        snprintf(key, sizeof key, "spinner%d", k);
+        if (n < 6) problem(m, "[arena] spinner%d_swing = %s: from, to, out, wait, back, wait[, 1]", k, v);
+        else if (!ini_get(ini, "arena", key)) problem(m, "[arena] spinner%d_swing without a spinner%d line (its point and axis)", k, k);
+        else if (d[2] + d[3] + d[4] + d[5] <= 0) problem(m, "[arena] spinner%d_swing: its seconds are all 0", k);
+        else if (verbose)
+            printf("  note: spinner %d swings from %g to %g degrees: out %g s, wait %g, back %g, wait %g (%s)\n", k, d[0], d[1], d[2],
+                   d[3], d[4], d[5], n > 6 && d[6] == 1 ? "even speed" : "slowing at each end");
     }
     for (int k = 1; k <= MOD_ARENA_LOOPS; k++) { /* sound loops' files (mods/sound_loops.c) */
         char key[24], why[80];
@@ -557,6 +716,7 @@ static void check_kind(Mod *m, const Ini *ini)
         else if (driver) snprintf(m->driver, sizeof m->driver, "%s", driver);
         need_file(m, "car.dmd");
         need_file(m, "car.tms");
+        if (verbose && m->kind == MOD_SKIN) skin_box_note(m); /* (--check-mod: its collision box exported wrong) */
         if (file_size(m, "carselect.dmd") >= 0 || file_size(m, "carselect.tms") >= 0) { /* (optional, as a pair) */
             need_file(m, "carselect.dmd");
             need_file(m, "carselect.tms");
@@ -633,8 +793,19 @@ static void check_kind(Mod *m, const Ini *ini)
         check_bmp(m, "lineup.bmp", -320, -240, 1); /* (the line-up's picture: 320 x 240 or larger, 4:3) */
         for (int k = 0; k < 2; k++) { /* its music and intro (optional; a label before the name too) */
             char path[700], dup[100];
-            if (mod_sound_file(m->dir, MOD_ARENA, k ? "intro" : "music", path, sizeof path, dup, sizeof dup) < 0)
-                problem(m, "two files for one sound: %s", dup);
+            int got = mod_sound_file(m->dir, MOD_ARENA, k ? "intro" : "music", path, sizeof path, dup, sizeof dup);
+            if (got < 0) problem(m, "two files for one sound: %s", dup);
+            FILE *f = got > 0 && verbose ? fopen(path, "rb") : NULL; /* (its size: the music sent online up to 32 MB) */
+            if (f) {
+                fseek(f, 0, SEEK_END);
+                long n = ftell(f);
+                fclose(f);
+                long most = k ? 16L * 1024 * 1024 : 32L * 1024 * 1024;
+                if (n > most)
+                    printf("  note: %s is %.1f MB: it plays here, but a server can't send the arena (%d MB at most)\n",
+                           strrchr(path, '/') ? strrchr(path, '/') + 1 : path, n / 1048576.0, (int)(most >> 20));
+                else if (!k) printf("  note: music: %.1f MB (32 MB at most to send online; 16 before v1.1.37)\n", n / 1048576.0);
+            }
         }
         check_arena(m);
         break;

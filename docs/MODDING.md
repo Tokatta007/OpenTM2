@@ -391,7 +391,7 @@ game's "you won" video.
 pack's own, as it starts) or All Cars (the game's too).
 
 **After it**, optional: `credits.txt` rolls up, each line centered, over `credits.bmp`, and `music.wav` (or `.mp3`,
-`.ogg`, `.flac`; 16 MB at most) plays under the texts. The credits are on the pack's page too.
+`.ogg`, `.flac`; 32 MB at most) plays under the texts. The credits are on the pack's page too.
 
 `tools/tm1/tournament.py` makes one from a player's own Twisted Metal 1 disc, after `arenas.py` and `characters.py`.
 Then `tools/tm1/music.py` puts Twisted Metal 1's songs next to its arenas and in the tournament.
@@ -402,7 +402,7 @@ Then `tools/tm1/music.py` puts Twisted Metal 1's songs next to its arenas and in
 
 | File | What | Notes |
 |---|---|---|
-| `arena.dmd`, `arena.tms` | geometry, objects and textures, the game's formats | pickups, breakables and pedestrians are objects in the DMD (ids 401-430, 500-520...); people: `arena.ini`'s `personN`, `walkN`, and `spotN` lines and the switches of kinds 514 and 501 (`src/vplus/arena_people.c`, the arena template's GUIDE.txt) |
+| `arena.dmd`, `arena.tms` | geometry, objects and textures, the game's formats | pickups, breakables and pedestrians are objects in the DMD (ids 401-430, 500-520...); people: `arena.ini`'s `personN`, `walkN`, and `spotN` lines and the switches of kinds 514 and 501 (`src/vplus/arena_people.c`, the arena template's GUIDE.txt). Sizes: `arena.tms` up to 737,300 bytes; `arena.dmd` up to 2,097,152 bytes since v1.1.37 (737,300 before): a bigger one loads in its own area, still built for 0x80019C40 as the disc's are (the game moves its pointers as it loads), and a smaller one loads where the disc's do, as before. More polygons than a view draws a frame are left out (about 30,000 with one view). Breakables (objects 500-510 and 519-520): up to 256 since v1.1.37 (50 before; an older version loads the first 50), and `--check-mod` counts them |
 | `arena.grp`, `arena.rmp` | sections (floors, edges) and ramps/raised surfaces | the GRP holds the computer cars' route tables too |
 | `arena.pts` | **route points for computer cars**: at most 140 points and 35 sections | without them computer cars cannot drive it; `tools/routes/` shows how ours were made |
 | `arena.ini` | name, start points (up to 15 route points), sky color and lighting, fall height, music track, cars it holds, King of the Hill's places (`hill1 = x, y, z`, up to 16), boss room | the game sets these per arena in code today: the mod's file replaces that |
@@ -733,6 +733,39 @@ spinner1 = -15840, -515, 120, 0, 0, 1, 790    ; x, y, z of the point it turns ab
 - Its hit boxes turn with it, but it hurts nobody: put a death spot round a fan in a pit to make falling in deadly.
 - From a TM3 turn each frame (4096 a turn, 30 frames a second): degrees a second = turn × 30 × 360 ÷ 4096 (Tokyo's fan,
   300: 791).
+- **Swinging** (since v1.1.37): instead of going round, it turns from one angle to another, waits, turns back, waits, and
+  starts over, for a gate, a boom, or a crane's wrecking ball. The `spinner1` line still gives the point and the axis (its
+  speed isn't used):
+
+  ```
+  spinner1_swing = 0, 63, 1.4, 1.6, 1.4, 1.2    ; from, to (degrees from how it's modeled), seconds out, wait, back, wait
+  ```
+
+  It slows toward each end; a seventh number, 1, gives it an even speed instead. Tenths of a second are fine. Older
+  versions of the game go round at the line's speed instead.
+
+**Music that follows the fighting** (since v1.1.37): the arena's own `music.*` file can hold three songs, one for
+fights, one for driving around, and one for quiet moments, as Twisted Metal: Black's arenas have. Give their places in
+the file, in seconds, in that order:
+
+```
+music_parts = 238.596-361.872, 0-236.750, 363.940-510.940    ; fights, driving, quiet (from-to, seconds)
+```
+
+- The parts may come in any order in the file and may touch. Two parts are fights and quiet (driving plays the quiet
+  part). A part written without `-to` runs to the next part's start, or to the file's end.
+- Each part goes round by itself. A fight (a player hit a car or was hit in the last 12 seconds) starts the fight part
+  from its start, fading in over 2 seconds; the other changes are 1.5-second crossfades and pick up where that part
+  was. Driving is a player who moved in the last 10 seconds; with neither, quiet. The music doesn't hurry: a fight's song
+  plays at least 20 seconds, the others at least 15 (a fight can cut in after 10). In split screen any player's fight
+  counts.
+- It only applies to the arena's own song: another song set in Custom Music plays as usual. Each machine hears its
+  own players' music: nothing about it is sent online.
+- Players can turn it off (Options › Audio › Dynamic music): the parts then play one after another, round and round, with
+  a 1.5-second fade, in the order they come in the file, or in yours: `music_order = driving, fights, quiet` (with two
+  parts, `fights` and `quiet`).
+- `--check-mod` lists the parts and fails a part past the song's end or under a second. Older versions of the game play
+  the whole file through.
 
 **Death spots** (since v1.1.32; TM3's Tokyo pit, the level editor's request): a box where a car is destroyed at once.
 

@@ -36,6 +36,9 @@ struct Lobby {
     SesVoiceFn voice;                           /* the voices as they come (voice_io.c) */
     void *voice_ctx;
     uint32_t pending_id[SES_MAX_NODES];         /* (host) the number each machine given a node said in its hello */
+    uint8_t pending_oid[SES_MAX_NODES][8];      /* (host) and its player 1's online id */
+    uint32_t test_machine;                      /* (tests) another number than this run's */
+    uint32_t twice_ms;                          /* (a machine) refused as its profile is here already: since when (0: not) */
     int rejoin;                                 /* (a machine) its start: a match on, to come back into */
     char master[MASTERS_MAX][48];               /* the master servers (an internet server's): their addresses, ports */
     uint16_t master_port[MASTERS_MAX];
@@ -933,14 +936,15 @@ const LobbyView *lobby_view(const Lobby *l) { return &l->view; }
 /* ---- the handshake ---- */
 static void hello_send(Lobby *l)
 {
-    uint8_t m[14 + LOBBY_PASSWORD + 1];
+    uint8_t m[14 + LOBBY_PASSWORD + 1 + 8];
     memcpy(m, MAGIC, 4);
     m[4] = HELLO;
     put32(m + 5, lobby_build_id());
     m[9] = (uint8_t)l->count;
-    put32(m + 10, lobby_machine_id()); /* (this machine's own number: known again if it drops and comes back) */
+    put32(m + 10, l->test_machine ? l->test_machine : lobby_machine_id()); /* (this machine's own number: known again if it drops and comes back) */
     memcpy(m + 14, l->password, LOBBY_PASSWORD); /* (a private server's: the one typed) */
     m[14 + LOBBY_PASSWORD] = (uint8_t)l->spectator; /* (in to watch: a spectator's slot) */
+    memcpy(m + 14 + LOBBY_PASSWORD + 1, l->mine[0].online_id, 8); /* (one profile, one device: profile_here) */
     send_ch(l, CH_HELLO, 0, m, (int)sizeof m);
 }
 enum { BAN_MS = 3u * 60u * 60u * 1000u };
@@ -958,6 +962,25 @@ static int banned_id(const Lobby *l, const uint8_t id[8])
     for (int i = 0; i < l->ban_n; i++)
         if ((int32_t)(l->ban[i].until - l->now) > 0)
             for (int k = 0; k < l->ban[i].nids; k++) if (!memcmp(l->ban[i].ids[k], id, 8)) return 1;
+    return 0;
+}
+/* A profile copied to another device keeps its online id: one of them plays in a server at a time (the user's
+ * 2026-12-28; both in a Ranked match counted twice for the one player). The newcomer is refused, never the one there:
+ * online ids are public (friend codes). A machine silent TWICE_QUIET_MS is one that crashed or lost its connection, its
+ * player coming back: let in as before; so is the same run of the game (its number). Spectators may be anyone. */
+enum { TWICE_QUIET_MS = 4000, TWICE_ASK_MS = 6000 }; /* (asking goes on that long: longer than a crash stays unnoticed) */
+static int profile_here(const Lobby *l, int from, uint32_t machine, const uint8_t id[8])
+{
+    static const uint8_t none[8];
+    if (!memcmp(id, none, 8)) return 0;
+    for (int n = 0; n < SES_SPEC_FIRST; n++) {
+        const LobbyMachine *mc = &l->view.m[n];
+        if (n == from) continue;
+        if (l->pending_ms[n] && l->pending_id[n] != machine && !memcmp(l->pending_oid[n], id, 8)) return 1;
+        if (!mc->present || (n != l->node && (mc->id == machine || !ses_present(l->ses, n) || ses_quiet_ms(l->ses, n, l->now) >= TWICE_QUIET_MS)))
+            continue;
+        for (int i = 0; i < mc->count && i < LOBBY_LOCAL_MAX; i++) if (!memcmp(mc->p[i].online_id, id, 8)) return 1;
+    }
     return 0;
 }
 static void host_hello(Lobby *l, int from, const char *addr, uint16_t port, const uint8_t *d, int len)
@@ -987,9 +1010,11 @@ static void host_hello(Lobby *l, int from, const char *addr, uint16_t port, cons
         for (int k = 0; k < SES_SPEC_FIRST; k++) empty &= k == l->node || (!l->view.m[k].present && !l->pending_ms[k]);
         owns_one = empty && l->claims(addr);
     }
-    if (id != lobby_build_id() || is_banned || wrong_password || owns_one) {
+    const uint8_t *oid = len >= 14 + LOBBY_PASSWORD + 1 + 8 ? d + 14 + LOBBY_PASSWORD + 1 : NULL;
+    int twice = oid && !spec && from < 0 && profile_here(l, from, machine, oid);
+    if (id != lobby_build_id() || is_banned || wrong_password || owns_one || twice) {
         reply[4] = REFUSED;
-        reply[5] = id != lobby_build_id() ? 1 : is_banned ? 3 : wrong_password ? 4 : 5;
+        reply[5] = id != lobby_build_id() ? 1 : is_banned ? 3 : wrong_password ? 4 : owns_one ? 5 : 7;
     } else if (spec) { /* a spectator: the first of its slots free; never one of the players' */
         int there = 0;
         for (int k = SES_SPEC_FIRST; k < SES_MAX_NODES; k++) there += ses_present(l->ses, k) || l->pending_ms[k];
@@ -999,6 +1024,7 @@ static void host_hello(Lobby *l, int from, const char *addr, uint16_t port, cons
                 udp_set_node(l->udp, node, addr, port);
                 l->pending_ms[node] = l->now ? l->now : 1;
                 l->pending_id[node] = machine;
+                memset(l->pending_oid[node], 0, 8);
             }
         reply[4] = node >= SES_SPEC_FIRST ? WELCOME : REFUSED;
         reply[5] = node >= SES_SPEC_FIRST ? (uint8_t)node : 6;
@@ -1023,6 +1049,8 @@ static void host_hello(Lobby *l, int from, const char *addr, uint16_t port, cons
                 l->pending_ms[node] = l->now ? l->now : 1;
                 const uint8_t *ri = d + 10;
                 l->pending_id[node] = len >= 14 ? get32(&ri) : 0; /* (its number: the machine's when it comes in) */
+                memset(l->pending_oid[node], 0, 8);
+                if (oid) memcpy(l->pending_oid[node], oid, 8);
             }
         }
         if (node < -1) node = -1;
@@ -1042,6 +1070,13 @@ static void client_hello(Lobby *l, const uint8_t *d, int len)
     if (d[4] == REFUSED && l->switching == 1) { /* (no place of that kind: its old kind again) */
         l->switching = 2;
         ask_in(l, !l->spectator);
+        return;
+    }
+    if (d[4] == REFUSED && d[5] == 7) { /* (its profile there already: perhaps this player's own, just crashed or cut off,
+                                         * not missed there yet: asked again a while before it is told) */
+        if (!l->twice_ms) l->twice_ms = l->now ? l->now : 1;
+        l->hello_first_ms = l->now ? l->now : 1; /* (answered: no giving up, no relay) */
+        if (l->now - l->twice_ms >= TWICE_ASK_MS) l->status = LOBBY_REFUSED_PROFILE;
         return;
     }
     if (d[4] == REFUSED) {
@@ -1687,6 +1722,7 @@ void lobby_set_match_on(Lobby *l, int on)
     l->dirty = 1;
     if (getenv("TM2PC_NET_DEBUG")) fprintf(stderr, "lobby: the host in a match: %d\n", on);
 }
+void lobby_test_machine(Lobby *l, uint32_t id) { l->test_machine = id; }
 uint32_t lobby_machine_id(void)
 {
     static uint32_t id;

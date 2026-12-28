@@ -197,7 +197,9 @@ PORT_DEFINES = ['--port-define', 'TM2_PORT_CAR_GROUPS', '--port-define', 'TM2_PO
                 '--port-define', 'TM2_PORT_SURFACES=512',  # (request 140, MOD_SURFACES.md: a mod arena's 512 ground surfaces, 16-bit section ranges)
                 '--port-define', 'TM2_PORT_MOVERS',  # (request 141, MOVERS.md: path movers ridden and hitting like a train, portMovers)
                 # (request 143's TM2_PORT_BIG_ARENA off for now: two stock tests, jugg_end and surv2, differ from the first frame with it)
-                '--port-define', 'TM2_PORT_MANY_PICKUPS=128']  # (request 144, MANY_PICKUPS.md: 128 map pickups an arena, the tables moved)
+                '--port-define', 'TM2_PORT_MANY_PICKUPS=128',  # (request 144, MANY_PICKUPS.md: 128 map pickups an arena, the tables moved)
+                '--port-define', 'TM2_PORT_BIG_LEVEL',  # (request 145, BIG_LEVEL.md: a mod arena.dmd past 737,300 bytes in its own 2 MiB area, portLevelOptions)
+                '--port-define', 'TM2_PORT_MANY_TARGETS']  # (request 146, MANY_TARGETS.md: 256 breakables an arena, targetPool moved)
 
 
 def port_units():

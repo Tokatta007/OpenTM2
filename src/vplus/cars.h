@@ -12,6 +12,10 @@ enum { CARS_MAX = 16 };       /* the most cars a match can hold, humans and comp
 enum { CARS_HUMANS_MAX = 16 }; /* human records (the variant's TM2_MAX_HUMANS=16: every player of a match, local or another machine's) */
 
 uint32_t car_slot_object(int slot); /* carSlotObjects 80187AD4: a car slot's world object, 0 out of range */
+#define TARGETS_MAX 1024 /* (decomp TM2_PORT_MANY_TARGETS' most) */
+int targets_max(void);        /* breakables the build has: targetPool's records (50 retail; 256 with decomp request 146) */
+uint32_t targets_pool(void);  /* targetPool (20 bytes a record: type, instance, health, place), the build's */
+uint32_t targets_objects(void); /* objRegTargetObjects (a word each: its level object, by instance), the build's */
 int cars_ai_max(void);   /* computer-car records the build has (9 today; 12 or more with request 32 step 2) */
 int cars_ai_count(void); /* the match's computer cars: aiCarTotal, at most cars_ai_max() */
 int cars_arena_room(int level);  /* cars an arena holds, players included (the game's limits today; 16 after step 2) */

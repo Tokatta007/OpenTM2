@@ -48,6 +48,7 @@
 #define RMP_BYTES 6300
 
 uint64_t vp_gv(void); /* vplus/killcam.c: the gameplay clock */
+uint32_t port_sym(const char *name); /* (the build's port symbols) */
 static void lightning_ram(void);
 static struct {
     char dir[600];
@@ -63,6 +64,8 @@ static struct {
     int heal, heal_x, heal_z;          /* health_spot = x, z (heal 1), none without it (2) */
     int exits[3][2], has_exit[3];      /* warpN_exit = spawn node, target node: a computer car leaving teleporter N */
     char music[700]; /* its own music file ("": none) */
+    char music_order[64];
+    int music_parts; double part_from[3], part_to[3]; /* music_parts (request 40) */
     char intro[700]; /* its intro (intro.<ext>: played once as a match starts, the music after it), "" none */
     ArenaPerson person[6];             /* personN = walking, aiming, and dying pictures, gun, safe, jetpack, first way, ways (N 1..6) */
     int walks, walk[32][5];            /* walkN = x, y, to x, y, height (N 1..32) */
@@ -131,6 +134,18 @@ static int numbers(const char *v, int *out, int max)
         long x = strtol(v, &end, 10);
         if (end == v) { v++; continue; }
         out[n++] = (int)x;
+        v = end;
+    }
+    return n;
+}
+static int decimals(const char *v, double *out, int max) /* numbers with fractions, in order */
+{
+    int n = 0;
+    while (*v && n < max) {
+        char *end;
+        double x = SDL_strtod(v, &end);
+        if (end == v) { v++; continue; }
+        out[n++] = x;
         v = end;
     }
     return n;
@@ -310,11 +325,26 @@ static int read_ini(const char *path)
                 if (k + 1 > ma.loops) ma.loops = k + 1;
             }
         }
+        else if (!SDL_strcasecmp(key, "music_order")) SDL_strlcpy(ma.music_order, val, sizeof ma.music_order);
+        else if (!SDL_strcasecmp(key, "music_parts")) ma.music_parts = mod_arena_parse_parts(val, ma.part_from, ma.part_to);
+        else if (!SDL_strncasecmp(key, "spinner", 7) && key[7] >= '1' && key[7] <= '9' &&
+                 !SDL_strcasecmp(key + 7 + strspn(key + 7, "0123456789"), "_swing")) {
+            int k = atoi(key + 7) - 1;
+            double d[7];
+            int n = decimals(val, d, 7);
+            if (k < 0 || k >= MOD_ARENA_SPINNERS || n < 6) continue;
+            MaSpinner *sn = &ma.spinner[k];
+            sn->from = (int)SDL_lround(d[0] * 4096 / 360), sn->to = (int)SDL_lround(d[1] * 4096 / 360);
+            sn->from = within(sn->from, -4096 * 4, 4096 * 4), sn->to = within(sn->to, -4096 * 4, 4096 * 4);
+            for (int i = 0; i < 4; i++) sn->t[i] = d[2 + i] < 0 ? 0 : d[2 + i] > 600 ? 36000 : (int)(d[2 + i] * 60 + 0.5);
+            sn->even = n > 6 && d[6] == 1;
+            sn->swing = sn->t[0] + sn->t[1] + sn->t[2] + sn->t[3] > 0;
+        }
         else if (!SDL_strncasecmp(key, "spinner", 7) && key[7] >= '1' && key[7] <= '9') {
             int k = atoi(key + 7) - 1, v[7];
             if (k < 0 || k >= MOD_ARENA_SPINNERS || key[7 + strspn(key + 7, "0123456789")] || numbers(val, v, 7) != 7) continue;
             if (!v[3] && !v[4] && !v[5]) continue; /* (no axis) */
-            MaSpinner *sn = &ma.spinner[k];
+            MaSpinner *sn = &ma.spinner[k]; /* (its _swing line may come first) */
             for (int i = 0; i < 3; i++) sn->at[i] = within(v[i], -60000, 60000), sn->axis[i] = within(v[3 + i], -60000, 60000);
             sn->speed = within(v[6], -100000, 100000);
             if (k + 1 > ma.spinners) ma.spinners = k + 1;
@@ -547,6 +577,53 @@ int mod_arena_hills(const int32_t (**xyz)[3])
 const char *mod_arena_name(void) { return chosen ? ma.name : ""; }
 const char *mod_arena_id(void) { return chosen ? chosen_id : ""; }
 const char *mod_arena_music(void) { return chosen ? ma.music : ""; }
+int mod_arena_parse_parts(const char *val, double from[3], double to[3])
+{
+    int n = 0;
+    for (const char *v = val; *v;) {
+        while (*v == ' ' || *v == '\t' || *v == ',') v++;
+        if (!*v) break;
+        char *end;
+        double a = SDL_strtod(v, &end), b = -1;
+        if (end == v || a < 0 || n == 3) return 0;
+        v = end;
+        while (*v == ' ' || *v == '\t') v++;
+        if (*v == '-') {
+            b = SDL_strtod(v + 1, &end);
+            if (end == v + 1 || b <= a) return 0;
+            v = end;
+        }
+        from[n] = a, to[n] = b, n++;
+        while (*v == ' ' || *v == '\t') v++;
+        if (*v && *v != ',') return 0;
+    }
+    return n == 2 || n == 3 ? n : 0;
+}
+int mod_arena_parse_order(const char *val, int n, int order[3])
+{
+    static const char *const names[] = {"fights", "driving", "quiet"};
+    int got = 0, seen = 0;
+    for (const char *v = val; *v;) {
+        while (*v == ' ' || *v == '\t' || *v == ',') v++;
+        size_t len = strcspn(v, ", \t");
+        if (!len) break;
+        int k = 0;
+        while (k < 3 && (strlen(names[k]) != len || SDL_strncasecmp(v, names[k], len))) k++;
+        if (k == 3 || (n == 2 && k == 1)) return 0; /* (two parts: fights and quiet) */
+        if (n == 2 && k == 2) k = 1;
+        if (seen & (1 << k)) return 0;
+        seen |= 1 << k, order[got++] = k;
+        v += len;
+    }
+    return got == n;
+}
+int mod_arena_music_order(int n, int order[3]) { return chosen && ma.music_order[0] && mod_arena_parse_order(ma.music_order, n, order); }
+int mod_arena_music_parts(double from[3], double to[3])
+{
+    if (!chosen || !ma.music[0]) return 0;
+    for (int k = 0; k < ma.music_parts; k++) from[k] = ma.part_from[k], to[k] = ma.part_to[k];
+    return ma.music_parts;
+}
 const char *mod_arena_intro(void) { return chosen ? ma.intro : ""; }
 const int32_t *mod_arena_random(int i, uint32_t *mix)
 {
@@ -681,15 +758,56 @@ int mod_arena_file(CPU *c, uint32_t dest, const char *name)
     if (!chosen || SDL_strncasecmp(name + 4, "MODARENA.", 9)) return 0;
     const char *file = !SDL_strncasecmp(name, "DMD", 3) ? "arena.dmd" : !SDL_strncasecmp(name, "TMS", 3) ? "arena.tms" : NULL;
     if (!file) return 0;
-    int n = load_file(file, dest, 0x200000);
+    int n = load_file(file, dest, MOD_ARENA_BIG_DMD);
     if (file[6] == 'd') set_pieces_forget();
     c->r[2] = (uint32_t)(n > 0 ? n : 0);
     fprintf(stderr, "mod arena: %s, %d bytes at %08X\n", file, n, dest);
     return 1;
 }
+/* fileioOpenFile's size for DMD\MODARENA.DMD or TMS\MODARENA.TMS (none on the disc: the game would search it 300
+ * times): the mod's file's, -1 not one of them */
+long mod_arena_file_size(const char *name)
+{
+    if (!chosen || SDL_strncasecmp(name + 4, "MODARENA.", 9)) return -1;
+    const char *file = !SDL_strncasecmp(name, "DMD", 3) ? "arena.dmd" : !SDL_strncasecmp(name, "TMS", 3) ? "arena.tms" : NULL;
+    if (!file) return -1;
+    char path[700];
+    snprintf(path, sizeof path, "%s%s", ma.dir, file);
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fclose(f);
+    return n;
+}
+/* A big arena.dmd (decomp request 145, BIG_LEVEL.md; the Level Editor's request 31): past 737,300 bytes it loads in the
+ * build's own 2 MiB area (portLevelDmdArea, relocated as it loads), set by portLevelOptions bit 0 before the load. Only
+ * then: every other arena, the disc's and a mod's that fits, loads at 0x80019C40 as before. Every machine online has the
+ * same file, so the same place */
+static void level_area_set(void)
+{
+    static uint32_t opt = 1;
+    if (opt == 1) opt = port_sym("portLevelOptions");
+    if (!opt) return;
+    long n = mod_arena_on() ? mod_arena_file_size("DMD\\MODARENA.DMD") : -1;
+    uint32_t was = mem_r32(&M.cpu, opt), want = (was & ~1u) | (n > MOD_ARENA_DMD_LOW ? 1u : 0u);
+    if (want != was) mem_w32(&M.cpu, opt, want);
+    if (want & 1) fprintf(stderr, "mod arena: arena.dmd is %ld bytes: in the big level area\n", n);
+}
+int mod_arena_dmd_limit(void) { return port_sym("portLevelOptions") ? MOD_ARENA_BIG_DMD : MOD_ARENA_DMD_LOW; }
+/* where the level file is (portLevelDmdBase: the big area or 0x80019C40) */
+uint32_t mod_arena_level_base(void)
+{
+    static uint32_t at = 1;
+    if (at == 1) at = port_sym("portLevelDmdBase");
+    uint32_t b = at ? mem_r32(&M.cpu, at) : 0;
+    return b ? b : 0x80019C40u;
+}
+
 /* the level's file names (settingsLevelDmdFileName / TmsFileName, after the game's): level 13's, the mod's */
 void mod_arena_file_name(CPU *c, const char *dir, const char *ext)
 {
+    if (ext[0] == 'D') level_area_set();
     if (!mod_arena_on()) return;
     char name[32];
     snprintf(name, sizeof name, "%s\\MODARENA.%s", dir, ext);
@@ -879,9 +997,9 @@ void F_80103FB8_orig(CPU *c);
 void ma_FireSelected(CPU *c)
 {
     uint32_t w = c->r[4] + ((c->r[5] & 0xFF) ? 0x7C8u : 0x808u);
-    static int give = -1, give_at, give_slot = 7; /* tests: TM2PC_TEST_LIGHTNING=N@V[:slot]: every human has N lightning (or that weapon), chosen, at gameplay VBlank V */
-    if (give < 0 && (give = 0, getenv("TM2PC_TEST_LIGHTNING"))) sscanf(getenv("TM2PC_TEST_LIGHTNING"), "%d@%d:%d", &give, &give_at, &give_slot);
-    if (give && (c->r[5] & 0xFF) && vp_gv() >= (uint64_t)give_at && vp_gv() < (uint64_t)give_at + 3) {
+    static int give = -1, give_at, give_slot = 7, give_for = 3; /* tests: TM2PC_TEST_LIGHTNING=N@V[:slot[+for]]: every human has N lightning (or that weapon), chosen, for a shot from gameplay VBlank V (3 VBlanks, or for) */
+    if (give < 0 && (give = 0, getenv("TM2PC_TEST_LIGHTNING"))) sscanf(getenv("TM2PC_TEST_LIGHTNING"), "%d@%d:%d+%d", &give, &give_at, &give_slot, &give_for);
+    if (give && (c->r[5] & 0xFF) && vp_gv() >= (uint64_t)give_at && vp_gv() < (uint64_t)(give_at + give_for)) {
         mem_w16(&M.cpu, w + 0x0E + 2u * (uint32_t)give_slot, (uint16_t)give);
         mem_w16(&M.cpu, w + 0x22, (uint16_t)(mem_r16(&M.cpu, w + 0x22) + give));
         mem_w8(&M.cpu, w + 0x0D, (uint8_t)give_slot);

@@ -1312,6 +1312,8 @@ static void set_volume(int a, int v)
     changed |= SAVE_AUDIO;
     apply_game_settings();
 }
+static int get_dynamic_music(int a) { (void)a; return settings_game.dynamic_music; }
+static void set_dynamic_music(int a, int v) { (void)a; settings_game.dynamic_music = v; changed |= SAVE_AUDIO; }
 static int get_level_songs(int a) { (void)a; return settings_game.level_songs; }
 static const char *const intro_values[3] = {"OFF", "TOURNAMENT", "EVERY MATCH"};
 static int get_intros(int a) { (void)a; return settings_game.intros; }
@@ -4806,7 +4808,8 @@ static int net_sync(void)
                                           "The server cannot be reached.", "You were removed from the server.",
                                           "Wrong password. This server is private: type its password.",
                                           "You already host a dedicated server. One per player.",
-                                          "No spectator slot is free on this server."};
+                                          "No spectator slot is free on this server.",
+                                          "This profile is already in this server."};
         if (st >= LOBBY_REFUSED_BUILD && why[st]) {
             const char *say = st == LOBBY_REFUSED_BUILD && update_state() == UPDATE_READY /* (updated, not restarted) */
                                   ? "The new version is in place: restart the game to play online." : why[st];
@@ -8004,6 +8007,8 @@ static void build(PageId page)
                    get_menu_sounds, set_menu_sounds, 0, onoff_values, 2);
         add_choice("Even out volumes", "Your music files play at about the loudness of the game's own music.",
                    get_level_songs, set_level_songs, 0, onoff_values, 2);
+        add_choice("Dynamic music", "Mod arenas made for it: the music changes with the fighting. Off: their songs play one after another.",
+                   get_dynamic_music, set_dynamic_music, 0, onoff_values, 2);
         if (from_title) add_page("Custom music", PAGE_MUSIC, "Choose the music for each arena and the menus.");
         load_mics();
         add(ROW_HEADER, "Voice chat", NULL);
@@ -11901,7 +11906,7 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
     static const char *const legend_back[] = {CIRCLE " = BACK"};
     static const char *const legend_press[] = {CROSS " = SET", ARROWS " = COLUMN", TRIANGLE " = CLEAR", CIRCLE " = BACK"};
     static const char *const legend_press_keys[] = {CROSS " = SET", ARROWS " = COLUMN", "DEL = CLEAR", CIRCLE " = BACK"}; /* (the keyboard's hints: Delete clears) */
-    static const char *const legend_waiting[] = {"PRESS A BUTTON OR KEY", "ESC = CANCEL", "DEL = CLEAR"};
+    static const char *const legend_waiting[] = {"PRESS A BUTTON", "ESC = CANCEL", "DEL = CLEAR"};
     static const char *const legend_music[] = {SQUARE " = PLAYBACK", ARROWS " = SONG", CIRCLE " = BACK"};
     static const char *const legend_profile[] = {CROSS " = SIGN IN", SQUARE " = EDIT", CIRCLE " = BACK"};
     if (sel >= 0 && rows[sel].profile) {
@@ -11944,7 +11949,8 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
         return;
     }
     if (capturing >= 0) {
-        draw_legend(&v, legend_waiting, 3);
+        static const char *const legend_waiting_key[] = {"PRESS A KEY", "ANY BUTTON = CANCEL", "DEL = CLEAR"}; /* (the keyboard's column) */
+        draw_legend(&v, capturing < row_count && binding_col(&rows[capturing]) == 2 ? legend_waiting_key : legend_waiting, 3);
         return;
     }
     if (sel >= 0 && rows[sel].press && !rows[sel].locked) {
@@ -12562,7 +12568,14 @@ static int run(PageId start)
                 if (esc && !capture_esc && capturing >= 0) { key = 0; new_pads = 0; capturing = -1; }
                 capture_esc = esc;
             }
-            if (ccol == 2) new_pads = 0; /* (the keyboard's column: only a key) */
+            if (ccol == 2) { /* (the keyboard's column: only a key; a controller's button gives it up: with no keyboard, on a
+                              * phone or a handheld, it waited for good, Boxes's 2026-12-28) */
+                if (new_pads && !key && capturing >= 0) {
+                    capturing = -1;
+                    fprintf(stderr, "controls: no key, given up by a button\n");
+                }
+                new_pads = 0;
+            }
             else key = 0;                /* (a controller's: only a button) */
             { /* Controllers per player: a press on one of the player's other controllers (the user's 2026-12-27: one list).
                * The action gets a button the player has free, and that controller's button presses it */
@@ -18479,6 +18492,11 @@ void ui_ViewProc(CPU *c)
     killcam_spectate_steps(view, put || (view == 0 && killcam_spectate_flying()));
     F_80155E80_orig(c);
     if (view == 0 && !put) killcam_spectate_blend(1); /* (the game's camera back) */
+    if (put) { /* the kill cam's broadcast shot zooming in (vplus/killcam.c): the view's scale, H, larger */
+        double killcam_zoom(int view);
+        double z = killcam_zoom(view);
+        if (z > 1.001) c->gte_ctrl[26] = (uint32_t)(int)((int32_t)(uint16_t)c->gte_ctrl[26] * z + 0.5);
+    }
     if (cl_offset >= 0) {
         int dx = shared_dx(cl_offset), dy = CL_DY;
         if (cl.split) {

@@ -117,13 +117,18 @@ int mod_file_allowed(int kind, const char *name)
     for (int i = 0; i < 4; i++) if (!strcmp(name, songs[i])) return 1;
     return !strcmp(name, "mod.ini") || (dot && (!strcmp(dot, ".txt") || !strcmp(dot, ".bmp") || !strcmp(dot, ".mpg")));
 }
-static long file_limit(const char *name) /* bytes */
+static long file_limit(const char *name) /* bytes (by its name alone: a tournament pack's music.wav is an arena's too) */
 {
     const char *dot = strrchr(name, '.');
     if (dot && (!strcmp(dot, ".ini") || !strcmp(dot, ".txt"))) return 64L * 1024;
     if (dot && (!strcmp(dot, ".dmd") || !strcmp(dot, ".tms") || !strcmp(dot, ".grp") || !strcmp(dot, ".rmp") || !strcmp(dot, ".pts")))
         return 4L * 1024 * 1024;
     if (dot && !strcmp(dot, ".mpg")) return MOD_FILE_MAX; /* (an ending's video: MODDING.md 6) */
+    /* an arena's or a tournament pack's song: 32 MB (the Level Editor's request 41, the user's 2026-12-28: Twisted Metal:
+     * Black's three songs an arena in one file, 8 to 10 minutes; before v1.1.37 16 MB, and an older game refuses the
+     * download: "music.wav is too big") */
+    char stem[MOD_FILE_NAME]; /* (an arena's may have a label before it: Label_music.ogg) */
+    if (mod_sound_of(MOD_ARENA, name, stem, sizeof stem) && !strcmp(stem, "music")) return 32L * 1024 * 1024;
     return 16L * 1024 * 1024;
 }
 

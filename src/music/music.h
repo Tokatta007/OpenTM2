@@ -59,3 +59,4 @@ void music_page_set(int i, const char *setting);
 int music_file_count(void);
 int music_file_name(int i, char *out, size_t n);
 const char *music_folder(void);
+int music_last_own(void); /* the song music_load / music_load_next just gave is the mod arena's own file (its parts apply) */

@@ -21,7 +21,8 @@ enum {
 };
 enum { LOBBY_CONNECTING, LOBBY_IN, LOBBY_REFUSED_BUILD, LOBBY_REFUSED_FULL, LOBBY_REFUSED_BANNED, LOBBY_LOST, LOBBY_KICKED,
        LOBBY_REFUSED_PASSWORD, LOBBY_REFUSED_OWNS /* (a pool's free dedicated server: this machine hosts another one) */,
-       LOBBY_REFUSED_SPECTATORS /* (asked in to spectate: no spectator slot free, or the host has none) */ };
+       LOBBY_REFUSED_SPECTATORS /* (asked in to spectate: no spectator slot free, or the host has none) */,
+       LOBBY_REFUSED_PROFILE /* (its player's online profile plays here already, on another device) */ };
 
 typedef struct {
     char name[LOBBY_NAME];
@@ -202,6 +203,7 @@ void lobby_set_match_on(Lobby *l, int on);
 void lobby_set_picture(Lobby *l, int i, int picture); /* this machine's player i's profile picture (before joining) */
 void lobby_set_online_id(Lobby *l, int i, const uint8_t id[8]); /* this machine's player i's profile online (net/friends.h) */ /* (host) in a match or back in the lobby: every machine told */
 uint32_t lobby_machine_id(void);        /* this run of the game's own number */
+void lobby_test_machine(Lobby *l, uint32_t id); /* (tools/net_sim/lobby_test: several machines in one process, each its number) */
 void lobby_kick(Lobby *l, int node);
 /* chat and the vote to kick (session.c); the chat's lines kept for the UI, the newest last */
 void lobby_chat(Lobby *l, const char *text);

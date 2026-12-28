@@ -592,7 +592,13 @@ static void level_song(short *pcm, size_t frames, const char *path)
 }
 
 static short *decode_as(int slot, const char *path, size_t *frames, int level);
-static short *decode(int slot, const char *path, size_t *frames) { return decode_as(slot, path, frames, 1); }
+static int last_own; /* the last song decoded was the mod arena's own file (its music_parts apply: cd_audio.c) */
+int music_last_own(void) { return last_own; }
+static short *decode(int slot, const char *path, size_t *frames)
+{
+    last_own = mod_arena_music()[0] && !strcmp(path, mod_arena_music());
+    return decode_as(slot, path, frames, 1);
+}
 /* a file by itself (a mod arena's intro), not leveled: 44.1 kHz stereo */
 short *music_load_file(const char *path, size_t *frames) { return decode_as(-1, path, frames, 0); }
 static short *decode_as(int slot, const char *path, size_t *frames, int level)

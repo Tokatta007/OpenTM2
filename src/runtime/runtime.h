@@ -145,6 +145,7 @@ extern const unsigned rc_projectile_count; /* fxRecords: 16 retail, 48 in the 16
 extern const unsigned rc_shield_count; /* weaponShieldPool's entries: 4 retail, 16 in the 16-car variant */
 extern const unsigned rc_car_pair_stride; /* the car-pair tables' row: 15 retail, 64 in the 16-car variant */
 extern const unsigned rc_ai_cars_max; /* the build's computer-car records (9 retail; 12 with decomp TM2_PORT_CARS=16) */
+extern const unsigned rc_target_count; /* the build's breakables, targetPool's records (50 retail; 256 with decomp TM2_PORT_MANY_TARGETS) */
 uint32_t port_sym(const char *name);
 const char *port_function_of(uint32_t addr); /* vplus/cars.c: the build's port function holding an address, or NULL */ /* vplus/cars.c: a port symbol of the build (decomp request 32), 0 if none */ /* the variant's far-LOD switch (decomp FAR_LOD.md), 0 if none */
 #define PCFG_AI_VS_AI 0x00 /* u8 */
