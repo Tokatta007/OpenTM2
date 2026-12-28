@@ -15,6 +15,7 @@ public final class LayoutActivity extends Activity implements TouchPad.Editor {
     private TextView control,visibility,percent,dock,hint;
     private SeekBar size;
     private boolean bottom;
+    private Lettering letters;
     private String original;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private GradientDrawable shape(int color,int radius){
@@ -22,15 +23,12 @@ public final class LayoutActivity extends Activity implements TouchPad.Editor {
         bg.setCornerRadius(dp(radius));bg.setColor(color);return bg;
     }
     private TextView cell(String text,float weight,boolean primary,View.OnClickListener onClick){
-        TextView t=new TextView(this);
-        t.setGravity(Gravity.CENTER);t.setText(text);t.setSingleLine(true);t.setHorizontallyScrolling(false);
-        t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        t.setAutoSizeTextTypeUniformWithConfiguration(9,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        t.setTextColor(primary?0xff191614:0xfffff4e6);
+        TextView t=new LetterCell(this,letters,dp(18),primary?Lettering.ORANGE:Lettering.WHITE);
+        t.setText(text);
         if(onClick!=null){
             t.setOnClickListener(onClick);t.setFocusable(true);
-            t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55ffd6aa),
-                shape(primary?0xffff914f:0xff30343e,7),null));
+            GradientDrawable box=shape(0xff0b0807,0);box.setStroke(dp(1),primary?0xffd67b29:0xff6b4a30);
+            t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55ffb060),box,null));
         }
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(44),weight);
         lp.leftMargin=dp(2);lp.rightMargin=dp(2);tools.addView(t,lp);
@@ -47,35 +45,42 @@ public final class LayoutActivity extends Activity implements TouchPad.Editor {
     }
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);TouchPad.useFullDisplay(getWindow());immersive();
+        MenuArt art;
+        try(java.io.InputStream in=getAssets().open("runtime/fonts/flexure.atlas")){letters=new Lettering(in);}
+        catch(java.io.IOException e){throw new IllegalStateException(e);} // (the package's own file)
+        art=new MenuArt(letters);art.pictures(new java.io.File(getFilesDir(),"ui"));
         FrameLayout root=new FrameLayout(this);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[]{0xff2b1d1a,0xff121721,0xff0b1118}));
+        Lettering.Image glass=new Lettering.Image(1280,576);
+        art.background(glass,false);
+        android.widget.ImageView back=new android.widget.ImageView(this);
+        back.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        back.setImageBitmap(Bitmap.createBitmap(glass.px,glass.w,glass.h,Bitmap.Config.ARGB_8888));
+        root.addView(back,new FrameLayout.LayoutParams(-1,-1));
         pad=new TouchPad(this,true,null);pad.editor=this;
         root.addView(pad,new FrameLayout.LayoutParams(-1,-1));
         try{
             original=pad.encode();
             if(saved!=null)pad.restore(saved.getString("draft",original));
         }catch(JSONException e){pad.reset(true);}
-        hint=new TextView(this);
+        hint=new LetterCell(this,letters,dp(17),Lettering.PLAIN);
         hint.setText("Drag a control to move it\nTap its name to find hidden controls");
-        hint.setGravity(Gravity.CENTER);hint.setTextColor(0xffc4c9d2);hint.setTextSize(13);
-        FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER);
+        FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(dp(420),dp(60),Gravity.CENTER);
         hp.bottomMargin=dp(62);root.addView(hint,hp);
         tools=new LinearLayout(this);tools.setGravity(Gravity.CENTER_VERTICAL);
         tools.setPadding(dp(4),dp(4),dp(4),dp(4));
-        GradientDrawable panel=shape(0xfa171a21,10);panel.setStroke(dp(1),0xff484855);
+        GradientDrawable panel=shape(0xf00b0807,0);panel.setStroke(dp(1),0xffd67b29);
         tools.setBackground(panel);tools.setElevation(dp(6));tools.setClickable(true);
         tools.setMotionEventSplittingEnabled(false);
         root.setMotionEventSplittingEnabled(false);
         root.addView(tools,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
-        dock=cell("↓",.68f,false,v->{bottom=!bottom;positionTools();});
+        dock=cell("",1.1f,false,v->{bottom=!bottom;positionTools();});
         control=cell("",2.00f,false,v->picker());
         control.setContentDescription("Choose a control, including hidden controls");
         size=new SeekBar(this);
         size.setContentDescription("Control size");
         size.setMax(150);
-        size.setProgressTintList(ColorStateList.valueOf(0xffff9552));
-        size.setThumbTintList(ColorStateList.valueOf(0xffffae6e));
+        size.setProgressTintList(ColorStateList.valueOf(0xffec7612));
+        size.setThumbTintList(ColorStateList.valueOf(0xffffce46));
         size.setPadding(dp(12),0,dp(12),0);
         tools.addView(size,new LinearLayout.LayoutParams(0,dp(46),2.65f));
         percent=cell("",.88f,false,null);
@@ -111,23 +116,23 @@ public final class LayoutActivity extends Activity implements TouchPad.Editor {
     private void positionTools(){
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)tools.getLayoutParams();
         lp.gravity=Gravity.CENTER_HORIZONTAL|(bottom?Gravity.BOTTOM:Gravity.TOP);
-        lp.width=pad.safe.width()>0?Math.min(dp(760),(int)pad.safe.width()):-1;
+        lp.width=pad.safe.width()>0?Math.min(dp(800),(int)pad.safe.width()):-1;
         lp.topMargin=(int)pad.safe.top;
         lp.bottomMargin=Math.max(0,(int)(pad.getHeight()-pad.safe.bottom));
         tools.setLayoutParams(lp);
-        dock.setText(bottom?"▲":"▼");
+        dock.setText(bottom?"To top":"To bottom");
         dock.setContentDescription(bottom?"Move toolbar to top":"Move toolbar to bottom");
     }
     private void picker(){
         String[] choices=TouchPad.names.clone();
-        for(int i=0;i<choices.length;i++)if(pad.hidden(i))choices[i]+="    ·    Hidden";
-        new AlertDialog.Builder(this).setTitle("Choose control")
+        for(int i=0;i<choices.length;i++)if(pad.hidden(i))choices[i]+=" (hidden)";
+        new AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert).setTitle("Choose control")
             .setSingleChoiceItems(choices,pad.selected,(dialog,i)->{
                 dialog.dismiss();select(i);dropped();
             }).setNegativeButton("Cancel",null).show();
     }
     private void resetMenu(){
-        new AlertDialog.Builder(this).setTitle("Restore defaults")
+        new AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert).setTitle("Restore defaults")
             .setItems(new String[]{"Reset "+TouchPad.names[pad.selected],"Reset all controls"},(dialog,i)->{
                 pad.reset(i==1);refresh();dropped();
             }).setNegativeButton("Cancel",null).show();
@@ -143,13 +148,13 @@ public final class LayoutActivity extends Activity implements TouchPad.Editor {
     }
     private void refresh(){
         int i=pad.selected;
-        control.setText(TouchPad.names[i]+"  ▾");
+        control.setText(TouchPad.names[i]);
         size.setProgress(pad.items[i].size-50);percent.setText(pad.items[i].size+"%");
         visibility.setText(pad.hidden(i)?"Show":"Hide");pad.invalidate();
     }
     @Override public void onBackPressed(){
         try{if(original.equals(pad.encode())){finish();return;}}catch(JSONException ignored){}
-        new AlertDialog.Builder(this).setTitle("Discard changes?")
+        new AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert).setTitle("Discard changes?")
             .setPositiveButton("Discard",(d,w)->finish()).setNegativeButton("Keep editing",null).show();
     }
 }

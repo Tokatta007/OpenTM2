@@ -52,7 +52,13 @@ with tempfile.TemporaryDirectory(dir=base,prefix='apk-temp-') as temp:
     assert n==1
     (t/'AndroidManifest.xml').write_text(manifest,encoding='utf-8')
     run(aapt,'compile','--dir','res','-o',t/'res.zip')
-    run(aapt,'link','-o',t/'shell.apk','--manifest',t/'AndroidManifest.xml','-I',android,t/'res.zip')
+    # (OPENTM2_ANDROID_ID: an app of its own beside the released one, for a test build)
+    other=os.environ.get('OPENTM2_ANDROID_ID')
+    if other:
+        text=(t/'AndroidManifest.xml').read_text(encoding='utf-8')
+        (t/'AndroidManifest.xml').write_text(text.replace('android:label="OpenTM2"','android:label="OpenTM2 Test"'),encoding='utf-8')
+    run(aapt,'link','-o',t/'shell.apk','--manifest',t/'AndroidManifest.xml','-I',android,
+        *(['--rename-manifest-package',other] if other else []),t/'res.zip')
     libs={'libSDL3.so':arm/'third_party/psyz/psyz/sdl/libSDL3.so','libmain.so':arm/'libmain.so'}
     defaults=b'[mods]\n'
     hashes={}

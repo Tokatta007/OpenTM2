@@ -59,7 +59,7 @@ final class MenuArt {
         x=Math.min(m.w-1,Math.max(0,x));y=Math.min(m.h-1,Math.max(0,y));
         return Lettering.mix(Lettering.mix(m.px[y*m.w+x],m.px[y*m.w+x1],fx),Lettering.mix(m.px[y1*m.w+x],m.px[y1*m.w+x1],fx),fy);
     }
-    private void background(Lettering.Image out,boolean setup){
+    void background(Lettering.Image out,boolean setup){
         boolean copper=setup || glass==null;
         if(backdrop==null || backdrop.w!=out.w || backdrop.h!=out.h || backdropSetup!=copper){
             backdrop=new Lettering.Image(out.w,out.h);backdropSetup=copper;
