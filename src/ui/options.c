@@ -11902,7 +11902,7 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
     static const char *const legend_back[] = {CIRCLE " = BACK"};
     static const char *const legend_press[] = {CROSS " = SET", ARROWS " = COLUMN", TRIANGLE " = CLEAR", CIRCLE " = BACK"};
     static const char *const legend_press_keys[] = {CROSS " = SET", ARROWS " = COLUMN", "DEL = CLEAR", CIRCLE " = BACK"}; /* (the keyboard's hints: Delete clears) */
-    static const char *const legend_waiting[] = {"PRESS A BUTTON OR KEY", "ESC = CANCEL", "DEL = CLEAR"};
+    static const char *const legend_waiting[] = {"PRESS A BUTTON", "ESC = CANCEL", "DEL = CLEAR"};
     static const char *const legend_music[] = {SQUARE " = PLAYBACK", ARROWS " = SONG", CIRCLE " = BACK"};
     static const char *const legend_profile[] = {CROSS " = SIGN IN", SQUARE " = EDIT", CIRCLE " = BACK"};
     if (sel >= 0 && rows[sel].profile) {
@@ -11945,7 +11945,8 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
         return;
     }
     if (capturing >= 0) {
-        draw_legend(&v, legend_waiting, 3);
+        static const char *const legend_waiting_key[] = {"PRESS A KEY", "ANY BUTTON = CANCEL", "DEL = CLEAR"}; /* (the keyboard's column) */
+        draw_legend(&v, capturing < row_count && binding_col(&rows[capturing]) == 2 ? legend_waiting_key : legend_waiting, 3);
         return;
     }
     if (sel >= 0 && rows[sel].press && !rows[sel].locked) {
@@ -12563,7 +12564,14 @@ static int run(PageId start)
                 if (esc && !capture_esc && capturing >= 0) { key = 0; new_pads = 0; capturing = -1; }
                 capture_esc = esc;
             }
-            if (ccol == 2) new_pads = 0; /* (the keyboard's column: only a key) */
+            if (ccol == 2) { /* (the keyboard's column: only a key; a controller's button gives it up: with no keyboard, on a
+                              * phone or a handheld, it waited for good, Boxes's 2026-12-28) */
+                if (new_pads && !key && capturing >= 0) {
+                    capturing = -1;
+                    fprintf(stderr, "controls: no key, given up by a button\n");
+                }
+                new_pads = 0;
+            }
             else key = 0;                /* (a controller's: only a button) */
             { /* Controllers per player: a press on one of the player's other controllers (the user's 2026-12-27: one list).
                * The action gets a button the player has free, and that controller's button presses it */
