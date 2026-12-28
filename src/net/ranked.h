@@ -51,7 +51,8 @@ typedef struct {
     uint8_t jugg_health, jugg_full_heal, jugg_weapon, jugg_ram, jugg_infinite, jugg_force, jugg_invisible;
     uint8_t mode_custom;       /* Hunted's or King of the Hill's own settings changed from the game's */
     uint8_t coop_ranked;       /* Co-op Tournament and Survival: the host's Ranked (off: not recorded, nothing said) */
-    uint8_t pc_rules;          /* (v1.1.35) the PC version's rules: bit 0 its physics, bit 1 its 9 s energy shield: Unranked
+    uint8_t pc_rules;          /* (v1.1.35) the PC version's rules: bit 0 its physics, bit 1 its 9 s energy shield; (v1.1.36)
+                                * bit 2 the Vanilla PC Rules, bit 3 Vanilla PS1: Unranked
                                 * (the user's 2026-12-26). A master from before reads 0 here, but the game never reports an
                                 * Unranked match */
 } RankedRules;
@@ -79,12 +80,16 @@ static inline RankedVerdict ranked_judge(const RankedRules *r)
         if (r->mod_cars) RK_NO("MOD CARS");
         if (r->private_server) RK_NO("PRIVATE SERVER");
         if (r->lan) RK_NO("LAN GAME");
+        if (r->pc_rules & 4) RK_NO("VANILLA PC RULES");
+        if (r->pc_rules & 8) RK_NO("VANILLA PS1 RULES");
         v.table = RANK_RECORDS;
         return v;
     }
     if (r->mode == RK_MODE_GUN_GAME) RK_NO("GUN GAME");
     if (r->pc_rules & 1) RK_NO("PC PHYSICS");
     if (r->pc_rules & 2) RK_NO("PC SHIELD TIME");
+    if (r->pc_rules & 4) RK_NO("VANILLA PC RULES");
+    if (r->pc_rules & 8) RK_NO("VANILLA PS1 RULES");
     if (r->private_server) RK_NO("PRIVATE SERVER");
     if (r->lan) RK_NO("LAN GAME");
     if (r->machines < 3) RK_NO("FEWER THAN 3 MACHINES");

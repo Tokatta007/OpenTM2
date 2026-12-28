@@ -180,6 +180,12 @@ int input_player_pad_kind(int player);
 const char *input_controller_name(int i);
 int input_controller_active(int i);
 int input_controller_player(int i);
+int input_per_player(void);                       /* Controllers per player, 1-4 */
+void input_set_per_player(int n);
+void input_set_controller_owner(int i, int player); /* the Connected list: controller i to player, -1 the order */
+int input_extra_count(int player);                /* the player's extra controllers connected */
+int input_extra_new_press(int player);            /* (Controls) a button just pressed on one of them: its bind id (27-104), 0 none */
+int input_id_held(int player, int bind_id);       /* any of the player's controllers' buttons held (bind ids 1-104) */
 int input_player_controller(int player);
 void input_set_player_controller(int player, int i);
 int input_last_menu_controller(void);   /* the gamepad last used in the port's menus, -1 none */

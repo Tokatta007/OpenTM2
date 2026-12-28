@@ -590,6 +590,7 @@ void battle_key(const char *section, const char *key, const char *val)
         else if (!strcmp(key, "points")) match.points = clamp(atoi(val), 0, 1000);
         else if (!strcmp(key, "hill_points")) match.hill_points = clamp(atoi(val), 0, 1000);
         else if (!strcmp(key, "physics")) match.physics = clamp(atoi(val), 0, 1);
+        else if (!strcmp(key, "rules")) match.rules = clamp(atoi(val), 0, 2);
         else if (!strcmp(key, "time_limit")) match.time_limit = clamp(atoi(val), 0, 99);
         else if (!strcmp(key, "teams")) match.teams = atoi(val) >= 2 ? clamp(atoi(val), 2, BATTLE_TEAM_COLORS) : 0;
         else if (!strcmp(key, "opponent_teams")) ints(match.team, BATTLE_OPPONENT_SLOTS, val, 0, BATTLE_TEAM_COLORS - 1, 1);
@@ -645,7 +646,8 @@ void battle_write(FILE *f)
     write_ints(f, "opponent_cars", match.opponent, BATTLE_OPPONENT_SLOTS);
     fprintf(f, "difficulty = %d\nlives = %d\nkills = %d\npoints = %d\nhill_points = %d\ntime_limit = %d\n", match.difficulty,
             match.lives, match.kills, match.points, match.hill_points, match.time_limit);
-    fprintf(f, "; physics: 0 the PlayStation's, 1 the PC version's\nphysics = %d\n", match.physics);
+    fprintf(f, "; physics: 0 the PlayStation's, 1 the PC version's; rules (online): 0 OpenTM2, 1 Vanilla PC, 2 Vanilla PS1\n"
+               "physics = %d\nrules = %d\n", match.physics, match.rules);
     fprintf(f, "; teams: 0 off or 2..4; each opponent's and player's team: 0 red, 1 blue, 2 green, 3 gold\n"
                "teams = %d\n", match.teams);
     write_ints(f, "opponent_teams", match.team, BATTLE_OPPONENT_SLOTS);
@@ -748,6 +750,7 @@ static void playlist_match_key(MatchSetup *m, const char *key, const char *val)
     else if (!strcmp(key, "points")) m->points = clamp(atoi(val), 0, 1000);
     else if (!strcmp(key, "hill_points")) m->hill_points = clamp(atoi(val), 0, 1000);
     else if (!strcmp(key, "physics")) m->physics = clamp(atoi(val), 0, 1);
+    else if (!strcmp(key, "rules")) m->rules = clamp(atoi(val), 0, 2);
     else if (!strcmp(key, "time_limit")) m->time_limit = clamp(atoi(val), 0, 99);
     else if (!strcmp(key, "teams")) m->teams = atoi(val) >= 2 ? clamp(atoi(val), 2, BATTLE_TEAM_COLORS) : 0;
     else if (!strcmp(key, "opponent_teams")) ints(m->team, BATTLE_OPPONENT_SLOTS, val, 0, BATTLE_TEAM_COLORS - 1, 1);
@@ -794,7 +797,7 @@ static void playlist_write(FILE *f)
         write_ints(f, "opponent_cars", m->opponent, BATTLE_OPPONENT_SLOTS);
         fprintf(f, "difficulty = %d\nlives = %d\nkills = %d\npoints = %d\nhill_points = %d\ntime_limit = %d\nteams = %d\n",
                 m->difficulty, m->lives, m->kills, m->points, m->hill_points, m->time_limit, m->teams);
-        fprintf(f, "physics = %d\n", m->physics);
+        fprintf(f, "physics = %d\nrules = %d\n", m->physics, m->rules);
         write_ints(f, "opponent_teams", m->team, BATTLE_OPPONENT_SLOTS);
         write_ints(f, "player_teams", m->player_team, 16);
         fprintf(f, "friendly_fire = %s\nrules_set = %d\ndrivers = %04x\ndark_tooth = %d\nminion_random = %d\nai_targets = %d\n"

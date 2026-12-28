@@ -61,6 +61,8 @@ static uint16_t menu_key_bits(const bool *keys)
 }
 
 #define STICK_DEADZONE 12000
+#define STEER_DEADZONE 6554 /* a stick's left / right in a battle: 20%, the PC version's joystick (the user's 2026-12-27);
+                             * menus and up / down keep STICK_DEADZONE */
 #define TRIGGER_THRESHOLD 8000
 #define MAX_PADS 8
 
@@ -75,6 +77,73 @@ static int pad_taken(SDL_Gamepad *g, int except) /* another player has it */
         if (q != except && pads[q] == g) return 1;
     return 0;
 }
+/* Controllers per player (Boxes's arcade cabinet, the user's 2026-12-27): 2 to 4 controllers drive one player, as one
+ * big controller. A player's main controller is pads[p]; the others, extras[p], have buttons of their own in the
+ * bindings (bind ids 27-104, controls/bindings.h: "2: CROSS"), none bound at first: Controls binds any action, energy
+ * attack, Start or Select to a press on any of them (the user's 2026-12-27: one list). In the menus they move as the
+ * main one. In order by default (2: controllers 1 + 2 player one, 3 + 4 player two); the Connected list gives a
+ * controller (by its device path) to a player */
+#define EXTRAS 3
+static int per_player = 1;
+static SDL_Gamepad *extras[PLAYERS][EXTRAS];
+static struct { char path[256]; int player; } owners[MAX_PADS];
+static int owner_n;
+static int owner_of(SDL_Gamepad *g) /* the player the Connected list gave it, -1 none */
+{
+    const char *path = g ? SDL_GetGamepadPath(g) : NULL;
+    for (int i = 0; path && i < owner_n; i++)
+        if (!strcmp(owners[i].path, path)) return owners[i].player;
+    return -1;
+}
+static int pad_used(SDL_Gamepad *g) /* a main or an extra of anyone */
+{
+    for (int q = 0; q < PLAYERS; q++) {
+        if (pads[q] == g) return 1;
+        for (int k = 0; k < EXTRAS; k++) if (extras[q][k] == g) return 1;
+    }
+    return 0;
+}
+static SDL_Gamepad *auto_pick(int p) /* an auto player's main controller */
+{
+    if (per_player <= 1) {
+        for (int i = 0; i < all_count; i++) if (!pad_taken(all[i], p)) return all[i];
+        return NULL;
+    }
+    for (int i = 0; i < all_count; i++) if (!pad_taken(all[i], p) && owner_of(all[i]) == p) return all[i];
+    for (int i = p * per_player; i < all_count; i++) if (!pad_taken(all[i], p) && owner_of(all[i]) < 0) return all[i];
+    return NULL;
+}
+static void assign_extras(void)
+{
+    memset(extras, 0, sizeof extras);
+    if (per_player <= 1) return;
+    for (int p = 0; p < PLAYERS; p++) {
+        if (!pads[p]) continue;
+        int k = 0, from = 0;
+        for (int i = 0; i < all_count; i++) if (all[i] == pads[p]) from = i;
+        for (int pass = 0; pass < 2; pass++) /* the Connected list's first, then the next ones in its group, in order */
+            for (int i = pass ? from + 1 : 0; i < all_count && k < per_player - 1; i++) {
+                int o = owner_of(all[i]);
+                if (pass && i >= (from / per_player + 1) * per_player && owner_of(pads[p]) < 0) break;
+                if (pad_used(all[i]) || (pass ? o >= 0 : o != p)) continue;
+                extras[p][k++] = all[i];
+            }
+    }
+}
+static uint16_t gamepad_bits_ex(SDL_Gamepad *g, int stick_dpad);
+static uint16_t extras_menu_bits(int p) /* (the menus only) a player's other controllers, as the main one */
+{
+    uint16_t out = 0;
+    for (int k = 0; p >= 0 && p < PLAYERS && k < EXTRAS; k++) out |= extras[p][k] ? gamepad_bits_ex(extras[p][k], 1) : 0;
+    return out;
+}
+/* the controller a bind id is on (the main one, or an extra's: ids 27-104), and the id as that controller's 1-26 */
+static SDL_Gamepad *id_pad(int p, int b)
+{
+    int k = bind_id_pad(b);
+    if (p < 0 || p >= PLAYERS || b <= 0 || b > BIND_IDS) return NULL;
+    return k == 0 ? pads[p] : extras[p][k - 1];
+}
 
 static void mark_players(void)
 {
@@ -83,7 +152,7 @@ static void mark_players(void)
      * answers each one, and SDL waits for it (30 ms, up to 100 a try): sent off and on again every second, the game stood
      * still 120 ms a second and the lights blinked (DerpSchnitzel's report) */
     for (int i = 0; i < all_count; i++)
-        if (!pad_taken(all[i], -1) && SDL_GetGamepadPlayerIndex(all[i]) >= 0) SDL_SetGamepadPlayerIndex(all[i], -1);
+        if (!pad_used(all[i]) && SDL_GetGamepadPlayerIndex(all[i]) >= 0) SDL_SetGamepadPlayerIndex(all[i], -1);
     /* the light bar: as a controller becomes a player's only. Each second (open_gamepads) put the player's color back over
      * the health's, which vplus/rumble.c sends once as it changes (Joodeh's DualShock 4, its light always the player's) */
     void rumble_light_again(int player); /* vplus/rumble.c */
@@ -91,6 +160,8 @@ static void mark_players(void)
     for (int p = 0; p < PLAYERS; p++) {
         SDL_JoystickID id = pads[p] ? SDL_GetGamepadID(pads[p]) : 0;
         if (pads[p] && SDL_GetGamepadPlayerIndex(pads[p]) != p) SDL_SetGamepadPlayerIndex(pads[p], p);
+        for (int k = 0; k < EXTRAS; k++)
+            if (extras[p][k] && SDL_GetGamepadPlayerIndex(extras[p][k]) != p) SDL_SetGamepadPlayerIndex(extras[p][k], p);
         if (id && id != lit[p]) {
             int off = bind_light_bar(p) == 2;
             SDL_SetGamepadLED(pads[p], off ? 0 : color[p][0], off ? 0 : color[p][1], off ? 0 : color[p][2]);
@@ -130,12 +201,17 @@ static void assign(void)
         }
     }
     for (int p = 0; p < PLAYERS; p++)
-        if (!pads[p] && !wanted[p][0])
-            for (int i = 0; i < all_count && !pads[p]; i++)
-                if (!pad_taken(all[i], p)) pads[p] = all[i];
-    for (int p = 0; p < PLAYERS; p++)
+        if (!pads[p] && !wanted[p][0]) pads[p] = auto_pick(p);
+    SDL_Gamepad *extras_before[PLAYERS][EXTRAS];
+    memcpy(extras_before, extras, sizeof extras);
+    assign_extras();
+    for (int p = 0; p < PLAYERS; p++) {
         if (pads[p] != before[p])
             fprintf(stderr, "player %d: %s\n", p + 1, pads[p] ? SDL_GetGamepadName(pads[p]) : "no controller");
+        for (int k = 0; k < EXTRAS; k++)
+            if (extras[p][k] != extras_before[p][k] && extras[p][k])
+                fprintf(stderr, "player %d: also %s (controller %d of %d)\n", p + 1, SDL_GetGamepadName(extras[p][k]), k + 2, per_player);
+    }
     mark_players();
 }
 
@@ -225,6 +301,21 @@ static void add_mappings(void)
             d.type = SDL_JOYSTICK_TYPE_UNKNOWN, d.vendor_id = 0x0079, d.product_id = 0x0006, d.name = "Generic   USB  Joystick";
             d.naxes = (Uint16)fa, d.nhats = (Uint16)fh, d.nbuttons = (Uint16)fb;
             if (!SDL_AttachVirtualJoystick(&d)) fprintf(stderr, "test: no virtual joystick: %s\n", SDL_GetError());
+        }
+    }
+    static int vpads = -1; /* tests (TM2PC_TEST_GAMEPADS=N): N virtual gamepads, "Test Pad 1".. (Controllers per player) */
+    if (vpads < 0) {
+        vpads = getenv("TM2PC_TEST_GAMEPADS") ? atoi(getenv("TM2PC_TEST_GAMEPADS")) : 0;
+        if (vpads) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); /* (the test window has no focus) */
+        static char names[4][16];
+        for (int i = 0; i < vpads && i < 4; i++) {
+            SDL_VirtualJoystickDesc d;
+            SDL_INIT_INTERFACE(&d);
+            snprintf(names[i], sizeof names[i], "Test Pad %d", i + 1);
+            d.type = SDL_JOYSTICK_TYPE_GAMEPAD, d.vendor_id = 0x1209, d.product_id = (Uint16)(0x7A70 + i), d.name = names[i]; /* (an id no mapping knows) */
+            d.naxes = SDL_GAMEPAD_AXIS_COUNT, d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+            d.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1u, d.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1u;
+            if (!SDL_AttachVirtualJoystick(&d)) fprintf(stderr, "test: no virtual gamepad: %s\n", SDL_GetError());
         }
     }
     int n = 0;
@@ -319,6 +410,7 @@ void input_recheck(void)
     for (int i = 0; i < all_count; i++) SDL_CloseGamepad(all[i]);
     all_count = 0;
     for (int p = 0; p < PLAYERS; p++) pads[p] = NULL;
+    memset(extras, 0, sizeof extras);
     SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     SDL_PumpEvents();
@@ -379,7 +471,8 @@ static bool stick_held(SDL_Gamepad *g, int b)
     int left = b >= BIND_LSTICK, d = b - (left ? BIND_LSTICK : BIND_STICK);
     int v = SDL_GetGamepadAxis(g, d < 2 ? (left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)
                                         : (left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX));
-    return d == 0 || d == 2 ? v < -STICK_DEADZONE : v > STICK_DEADZONE;
+    int dz = d >= 2 && feats_in_battle() ? STEER_DEADZONE : STICK_DEADZONE; /* (steering: 20%) */
+    return d == 0 || d == 2 ? v < -dz : v > dz;
 }
 /* an extra control's button (1..21) held on a pad (bits: its gamepad_bits) */
 static bool extra_button_held(SDL_Gamepad *g, uint16_t bits, int b)
@@ -388,6 +481,21 @@ static bool extra_button_held(SDL_Gamepad *g, uint16_t bits, int b)
     if (b == BIND_GUIDE) return gamepad_guide(g);
     if (b >= BIND_STICK && b <= BIND_LSTICK + 3) return stick_held(g, b);
     return b > 0 && b <= BIND_BUTTONS_ALL && (bits & button_bits[b]);
+}
+/* a bind id held: any controller of the player's, any button or stick direction (Controllers per player's ids too) */
+int input_id_held(int p, int b)
+{
+    SDL_Gamepad *g = id_pad(p, b);
+    int base = bind_id_base(b);
+    if (!g || (input_pads_off && !pads_raw)) return 0; /* (the menus read them raw: Controls' capture) */
+    if (base >= BIND_STICK) {
+        int off = input_pads_off, held;
+        input_pads_off = 0;
+        held = stick_held(g, base);
+        input_pads_off = off;
+        return held;
+    }
+    return base <= 16 && (gamepad_bits_ex(g, 0) & button_bits[base]) != 0;
 }
 /* Player p's right stick as buttons (bit d: BIND_STICK + d held), for the actions given them (vplus/humans.c turns
  * them into the actions' Standard buttons): their controller's stick, and their keyboard keys for those actions */
@@ -404,6 +512,17 @@ int input_stick_bits(int p)
     }
     return m;
 }
+/* the actions (bit a) on another controller's button (Controllers per player) held now: vplus/humans.c turns them into
+ * the actions' Standard buttons */
+int input_extra_action_bits(int p)
+{
+    int m = 0;
+    for (int a = 0; per_player > 1 && a < BIND_ACTIONS; a++) {
+        int b = bind_button(p, a), c = bind_alt_button(p, a);
+        if ((b > BIND_BUTTONS_ALL && input_id_held(p, b)) || (c > BIND_BUTTONS_ALL && input_id_held(p, c))) m |= 1 << a;
+    }
+    return m;
+}
 
 /* The actions (bit a) whose key is held while their controller button is NONE (no button to press: vplus/humans.c
  * turns them into the actions themselves) */
@@ -413,7 +532,9 @@ int input_none_action_keys(int player)
     int m = 0;
     for (int a = 0; keys && a < BIND_ACTIONS; a++) {
         int k = bind_key(player, a);
-        if (!bind_button(player, a) && k > 0 && k < SDL_SCANCODE_COUNT && keys[k]) m |= 1 << a;
+        int b = bind_button(player, a);
+        if ((!b || b > BIND_BUTTONS_ALL) && k > 0 && k < SDL_SCANCODE_COUNT && keys[k]) m |= 1 << a; /* (on another
+                                                                                       * controller's button: the same) */
     }
     return m;
 }
@@ -423,7 +544,7 @@ static uint16_t action_key_bits(const bool *keys, int player)
     uint16_t bits = 0;
     for (int a = 0; keys && a < BIND_ACTIONS; a++) {
         int k = bind_key(player, a);
-        if (k > 0 && k < SDL_SCANCODE_COUNT && keys[k]) bits |= button_bits[bind_button(player, a)];
+        if (k > 0 && k < SDL_SCANCODE_COUNT && keys[k] && bind_button(player, a) <= BIND_BUTTONS_ALL) bits |= button_bits[bind_button(player, a)];
     }
     return bits;
 }
@@ -536,12 +657,43 @@ uint16_t input_key_pad_bits(int p) /* a player's PS1 buttons held on the keyboar
     if (p == 0) bits |= menu_key_bits(keys);
     return bits;
 }
+static uint16_t player_pad_bits(int p);
+static void test_hold(void) /* tests: the virtual gamepads' buttons (input_poll, and the menus' capture) */
+{
+    static const char *vhold = (const char *)1; /* tests: TM2PC_TEST_GAMEPAD_HOLD=k:b, virtual pad k's SDL button b held from 3 s on;
+                                                 * each player's buttons logged as they change */
+    if (vhold == (const char *)1) vhold = getenv("TM2PC_TEST_GAMEPAD_HOLD");
+    if (vhold && SDL_GetTicks() > (strchr(vhold, '@') ? (Uint64)atoi(strchr(vhold, '@') + 1) : 3000u)) { /* (k:b@ms: from then) */
+        int k = atoi(vhold), b = strchr(vhold, ':') ? atoi(strchr(vhold, ':') + 1) : 0;
+        char want[16];
+        snprintf(want, sizeof want, "Test Pad %d", k);
+        for (int i = 0; i < all_count; i++)
+            if (!strcmp(SDL_GetGamepadName(all[i]), want)) {
+                static int told;
+                bool ok = SDL_SetJoystickVirtualButton(SDL_GetGamepadJoystick(all[i]), b,
+                                                       !strchr(vhold, '~') || SDL_GetTicks() / 500 % 2); /* (k:b~: pressed every second) */
+                if (++told == 30) fprintf(stderr, "test pads: %s button %d held (%s), reads %d, pads off %d\n", want, b, ok ? "ok" : SDL_GetError(),
+                                     SDL_GetGamepadButton(all[i], (SDL_GamepadButton)b), input_pads_off);
+            }
+        static uint16_t was[PLAYERS];
+        for (int p = 0; p < PLAYERS; p++) {
+            uint16_t now = player_pad_bits(p);
+            if (now != was[p]) fprintf(stderr, "test pads: player %d buttons %04X\n", p + 1, now);
+            was[p] = now;
+            static int acts[PLAYERS];
+            int xa = input_extra_action_bits(p);
+            if (xa != acts[p]) fprintf(stderr, "test pads: player %d actions on other controllers %03X\n", p + 1, xa);
+            acts[p] = xa;
+        }
+    }
+}
 void input_poll(void)
 {
     static int frames;
     if (sticks_waiting() || ++frames % 60 == 0)
         open_gamepads(); /* pick up controllers plugged in while running */
     SDL_UpdateGamepads();
+    test_hold();
     const bool *keys = input_keys(0);
     /* next / previous song (custom music set to random or order): their keys,
      * and their buttons on player 1's controller (Page Down / Up, R3 / L3) */
@@ -580,6 +732,7 @@ static int pad_bind_held(int p, int b)
 {
     if (b <= 0 || p < 0 || p >= PLAYERS || !pads[p]) return 0;
     if (b >= BIND_STICK && b <= BIND_BUTTONS_ALL) return stick_held(pads[p], b);
+    if (b > BIND_BUTTONS_ALL) return input_id_held(p, b); /* (another controller's: Controllers per player) */
     return b <= 16 && (gamepad_bits_ex(pads[p], 0) & button_bits[b]) != 0;
 }
 static uint16_t start_select_bits(int p, uint16_t bits, int with_keys)
@@ -596,7 +749,9 @@ static uint16_t start_select_bits(int p, uint16_t bits, int with_keys)
     }
     return bits;
 }
-static uint16_t player_pad_bits(int p)
+static uint16_t player_pad_bits_main(int p);
+static uint16_t player_pad_bits(int p) { return player_pad_bits_main(p) | (feats_in_battle() ? 0 : extras_menu_bits(p)); }
+static uint16_t player_pad_bits_main(int p)
 {
     /* in a battle the left stick is not the D-pad's copy: its directions are bindings of their own (Controls' CONTROLLER
      * ALT column: by default Forward, Reverse, and the steering; vplus/humans.c). Before, it always drove: unbound Up /
@@ -637,8 +792,8 @@ int input_steer_amount(int p)
         return 4096;
     int x = SDL_GetGamepadAxis(pads[p], SDL_GAMEPAD_AXIS_LEFTX);
     if (x < 0) x = -x;
-    if (x <= STICK_DEADZONE) return 4096; /* not the stick: no steering from it */
-    int a = (int)((x - STICK_DEADZONE) * 4096L / (32767 - STICK_DEADZONE));
+    if (x <= STEER_DEADZONE) return 4096; /* not the stick: no steering from it */
+    int a = (int)((x - STEER_DEADZONE) * 4096L / (32767 - STEER_DEADZONE));
     return a < 400 ? 400 : a > 4096 ? 4096 : a;
 }
 /* How far a trigger is pressed, for the analog throttle (decomp request 121, ANALOG_STEERING.md 6.4): b a button's number
@@ -647,17 +802,19 @@ int input_steer_amount(int p)
  * key or another button holds the action: full speed). */
 int input_trigger_amount(int p, int b)
 {
-    if (p < 0 || p > 3 || !pads[p] || input_pads_off) return -1;
+    SDL_Gamepad *g = id_pad(p, b); /* (the id's own controller: Controllers per player) */
+    b = bind_id_base(b);
+    if (p < 0 || p > 3 || !g || input_pads_off) return -1;
     int v, from;
     if (b == 4 || b == 10) { /* L2, R2 */
-        v = SDL_GetGamepadAxis(pads[p], b == 4 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+        v = SDL_GetGamepadAxis(g, b == 4 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
         from = TRIGGER_THRESHOLD;
     } else if (b >= BIND_STICK && b <= BIND_LSTICK + 3) { /* a stick direction: how far it is tilted that way */
         int left = b >= BIND_LSTICK, d = b - (left ? BIND_LSTICK : BIND_STICK);
-        v = SDL_GetGamepadAxis(pads[p], d < 2 ? (left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)
+        v = SDL_GetGamepadAxis(g, d < 2 ? (left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)
                                               : (left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX));
         v = d == 0 || d == 2 ? -v : v;
-        from = STICK_DEADZONE;
+        from = d >= 2 ? STEER_DEADZONE : STICK_DEADZONE; /* (left / right: 20%, as stick_held) */
     } else {
         return -1;
     }
@@ -669,17 +826,19 @@ int input_trigger_amount(int p, int b)
 int input_steer_amount_of(int p, int b) /* button b's amount for steering (0..4096, the stick's scale: 400 at least); -1
                                          * not analog (a button, a key) */
 {
-    if (p < 0 || p > 3 || !pads[p] || input_pads_off) return -1;
+    SDL_Gamepad *g = id_pad(p, b); /* (the id's own controller: Controllers per player) */
+    b = bind_id_base(b);
+    if (p < 0 || p > 3 || !g || input_pads_off) return -1;
     int v, from;
     if (b == 4 || b == 10) {
-        v = SDL_GetGamepadAxis(pads[p], b == 4 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+        v = SDL_GetGamepadAxis(g, b == 4 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
         from = TRIGGER_THRESHOLD;
     } else if (b >= BIND_STICK && b <= BIND_LSTICK + 3) {
         int left = b >= BIND_LSTICK, d = b - (left ? BIND_LSTICK : BIND_STICK);
-        v = SDL_GetGamepadAxis(pads[p], d < 2 ? (left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)
+        v = SDL_GetGamepadAxis(g, d < 2 ? (left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)
                                               : (left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX));
         v = d == 0 || d == 2 ? -v : v;
-        from = STICK_DEADZONE;
+        from = d >= 2 ? STEER_DEADZONE : STICK_DEADZONE; /* (left / right: 20%) */
     } else {
         return -1;
     }
@@ -713,7 +872,8 @@ uint16_t input_easy_buttons(int p) /* the D-pad of a player with energy attacks 
     const bool *keys = input_keys(0);
     for (int i = 0; i < BIND_ENERGY; i++) {
         int b = bind_energy_button(p, i), k = bind_energy_key(p, i);
-        int held = b >= 5 && b <= 8 ? !codes && pads[p] && SDL_GetGamepadButton(pads[p], dpad[b - 5]) /* (the D-pad itself, not the stick) */
+        int held = b > BIND_BUTTONS_ALL ? input_id_held(p, b) /* (another controller's: Controllers per player) */
+                 : b >= 5 && b <= 8 ? !codes && pads[p] && SDL_GetGamepadButton(pads[p], dpad[b - 5]) /* (the D-pad itself, not the stick) */
                  : b >= BIND_STICK && b <= BIND_BUTTONS_ALL ? stick_held(pads[p], b) /* (the sticks) */
                                     : b && (pad & button_bits[b]);
         if (held || (keys && k > 0 && k < SDL_SCANCODE_COUNT && keys[k])) bits |= as[i];
@@ -735,7 +895,8 @@ int input_easy_trade(int p)
     const bool *keys = input_keys(0);
     static const SDL_GamepadButton dpad[4] = {SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
                                               SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT};
-    int held = b >= 5 && b <= 8 ? pads[p] && SDL_GetGamepadButton(pads[p], dpad[b - 5]) /* (as input_easy_buttons) */
+    int held = b > BIND_BUTTONS_ALL ? input_id_held(p, b)
+             : b >= 5 && b <= 8 ? pads[p] && SDL_GetGamepadButton(pads[p], dpad[b - 5]) /* (as input_easy_buttons) */
              : b >= BIND_STICK && b <= BIND_BUTTONS_ALL ? stick_held(pads[p], b)
              : b && (pad & button_bits[b]) != 0;
     return held || (keys && k > 0 && k < SDL_SCANCODE_COUNT && keys[k]);
@@ -754,7 +915,7 @@ int input_last_menu_controller(void) { return last_menu_pad < all_count ? last_m
 int input_menu_triangle_key(void)
 {
     for (int a = 0; a < BIND_ACTIONS; a++)
-        if (button_bits[bind_button(0, a)] == PSX_TRIANGLE && bind_key(0, a) > 0) return bind_key(0, a);
+        if (bind_button(0, a) <= BIND_BUTTONS_ALL && button_bits[bind_button(0, a)] == PSX_TRIANGLE && bind_key(0, a) > 0) return bind_key(0, a);
     return 0;
 }
 uint16_t input_menu_buttons(int *menu_key)
@@ -779,7 +940,7 @@ uint16_t input_menu_buttons(int *menu_key)
                                                      * Controls; by default Left Ctrl), not a key of its own (the user's
                                                      * online playtest 2026-11-01: the lobby's car select out of reach) */
         int k = bind_key(0, a);
-        if (button_bits[bind_button(0, a)] == PSX_TRIANGLE && k > 0 && k < SDL_SCANCODE_COUNT && keys[k]) bits |= PSX_TRIANGLE;
+        if (bind_button(0, a) <= BIND_BUTTONS_ALL && button_bits[bind_button(0, a)] == PSX_TRIANGLE && k > 0 && k < SDL_SCANCODE_COUNT && keys[k]) bits |= PSX_TRIANGLE;
     }
     return bits;
 }
@@ -970,7 +1131,7 @@ uint16_t input_player_dpad_buttons(int player)
 uint16_t input_player_pad_buttons(int player)
 {
     SDL_UpdateGamepads();
-    return player >= 0 && player < PLAYERS ? gamepad_bits(pads[player]) : 0;
+    return player >= 0 && player < PLAYERS ? gamepad_bits(pads[player]) | extras_menu_bits(player) : 0;
 }
 
 /* A player's menu buttons: their controller, and for player 1 the keyboard's
@@ -978,7 +1139,7 @@ uint16_t input_player_pad_buttons(int player)
 uint16_t input_player_menu_buttons(int player)
 {
     SDL_UpdateGamepads();
-    uint16_t bits = player >= 0 && player < PLAYERS ? gamepad_bits(pads[player]) : 0;
+    uint16_t bits = player >= 0 && player < PLAYERS ? gamepad_bits(pads[player]) | extras_menu_bits(player) : 0;
     const bool *keys = input_keys(0);
     for (unsigned i = 0; player == 0 && keys && i < sizeof menu_keys / sizeof menu_keys[0]; i++)
         if (keys[menu_keys[i].key]) bits |= menu_keys[i].bits;
@@ -1010,9 +1171,77 @@ int input_controller_active(int i)
 /* The player (0, 1) a gamepad is, or -1; the gamepad a player has, or -1. */
 int input_controller_player(int i)
 {
-    for (int p = 0; p < PLAYERS; p++)
+    for (int p = 0; p < PLAYERS; p++) {
         if (i >= 0 && i < all_count && pads[p] == all[i]) return p;
+        for (int k = 0; k < EXTRAS; k++) if (i >= 0 && i < all_count && extras[p][k] == all[i]) return p;
+    }
     return -1;
+}
+/* Controllers per player (1-4) and the Connected list's choices (the Controllers page) */
+int input_per_player(void) { return per_player; }
+void input_set_per_player(int n)
+{
+    per_player = n < 1 ? 1 : n > 4 ? 4 : n;
+    if (SDL_WasInit(SDL_INIT_GAMEPAD)) assign();
+}
+void input_set_controller_owner(int i, int player) /* controller i to player (0-3), -1: back to the order */
+{
+    const char *path = i >= 0 && i < all_count ? SDL_GetGamepadPath(all[i]) : NULL;
+    if (!path) return;
+    for (int k = 0; k < owner_n; k++)
+        if (!strcmp(owners[k].path, path)) { owners[k] = owners[--owner_n]; break; }
+    if (player >= 0 && player < PLAYERS && owner_n < MAX_PADS) {
+        snprintf(owners[owner_n].path, sizeof owners[0].path, "%s", path);
+        owners[owner_n++].player = player;
+        for (int q = 0; q < PLAYERS; q++) /* (a main of another player: that player picks again) */
+            if (pads[q] == all[i] && q != player) { pads[q] = NULL; wanted[q][0] = 0; }
+    }
+    assign();
+}
+int input_extra_count(int player) /* the player's extra controllers connected */
+{
+    int n = 0;
+    for (int k = 0; player >= 0 && player < PLAYERS && k < EXTRAS; k++) n += extras[player][k] != 0;
+    return n;
+}
+int input_extra_new_press(int player) /* (the Controls page's capture) a button or stick direction just pressed on one of
+                                       * the player's other controllers: its bind id (27-104), else 0 */
+{
+    static uint32_t before[PLAYERS][EXTRAS];
+    int got = 0;
+    test_hold();
+    SDL_UpdateGamepads();
+    for (int k = 0; player >= 0 && player < PLAYERS && k < EXTRAS; k++) {
+        uint32_t now = 0;
+        for (int base = 1; extras[player][k] && base <= BIND_BUTTONS_ALL; base++)
+            if (input_id_held(player, (k + 1) * BIND_BUTTONS_ALL + base)) now |= 1u << base;
+        uint32_t fresh = now & ~before[player][k];
+        before[player][k] = now;
+        for (int base = 1; fresh && !got && base <= BIND_BUTTONS_ALL; base++)
+            if (fresh >> base & 1) got = (k + 1) * BIND_BUTTONS_ALL + base;
+    }
+    return got;
+}
+/* [controls] lines (controls/bindings.c): controllers_per_player, controller_owner = player|path */
+int input_ini_key(const char *key, const char *val)
+{
+    if (!strcmp(key, "controllers_per_player")) { per_player = atoi(val) < 1 ? 1 : atoi(val) > 4 ? 4 : atoi(val); return 1; }
+    if (!strcmp(key, "controller_owner")) {
+        const char *bar = strchr(val, '|');
+        if (bar && owner_n < MAX_PADS && atoi(val) >= 1 && atoi(val) <= PLAYERS) {
+            snprintf(owners[owner_n].path, sizeof owners[0].path, "%s", bar + 1);
+            owners[owner_n++].player = atoi(val) - 1;
+        }
+        return 1;
+    }
+    return 0;
+}
+void input_ini_write(FILE *f)
+{
+    fprintf(f, "; controllers per player (1-4: an arcade cabinet's sticks as one player); controller_owner = player|device path\n"
+               "; (the Connected list's); the other controllers' buttons bind in Controls (c2_cross: controller 2's Cross)\n");
+    fprintf(f, "controllers_per_player = %d\n", per_player);
+    for (int i = 0; i < owner_n; i++) fprintf(f, "controller_owner = %d|%s\n", owners[i].player + 1, owners[i].path);
 }
 
 int input_player_controller(int player)

@@ -134,6 +134,9 @@ typedef struct {
     /* Physics: 0 the PlayStation's, 1 the PC version's (its faster smoothing and ground fires: decomp request 148's
      * portBalancePC bits 0 and 1; the user's 2026-12-26: a match setting, Unranked); last, so a replay from before reads */
     int physics;
+    /* online, the host's Rules (vplus.h VP_RULES_x: 0 OpenTM2, 1 Vanilla PC, 2 Vanilla PS1; the user's 2026-12-27: a lobby
+     * row, presets only; local play: the Balancing page's rows); last, so a replay from before reads */
+    int rules;
 } MatchSetup;
 enum { BATTLE_TEAM_COLORS = 4 };
 extern const char *const battle_team_names[BATTLE_TEAM_COLORS]; /* "RED", "BLUE", "GREEN", "YELLOW" */

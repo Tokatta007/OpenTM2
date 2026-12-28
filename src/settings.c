@@ -170,6 +170,11 @@ static void video_key(const char *key, const char *val)
         settings_video.hud_no_messages = !strcmp(val, "off");
     } else if (!strcmp(key, "hud_message_text")) {
         settings_video.hud_msg_classic = !strcmp(val, "classic");
+        settings_video.hud_msg_feed = !strcmp(val, "feed");
+    } else if (!strcmp(key, "hud_damage_numbers")) {
+        settings_video.hud_no_damage_numbers = !strcmp(val, "off");
+    } else if (!strcmp(key, "hud_damage_messages")) {
+        settings_video.hud_no_damage_text = !strcmp(val, "off");
     } else if (!strcmp(key, "hud_turbo")) {
         settings_video.hud_no_turbo = !strcmp(val, "off");
     } else if (!strcmp(key, "hud_speed")) {
@@ -220,7 +225,8 @@ static void video_key(const char *key, const char *val)
 /* ---- each player's HUD (settings.h) ---- */
 #define HUD_FIELDS(X) X(no_radar) X(full_weapons) X(no_target) X(no_messages) X(no_turbo) X(no_speed) X(no_lives) \
     X(style) X(buttons) X(mirror) X(low_top) X(layout) X(size) X(no_energy) X(turbo_bar) \
-    X(markers) X(no_marker_health) X(marker_names) X(reticle) X(mirror_height) X(no_team_score) X(team_smile) X(camera) X(cockpit) X(bullet_holes)
+    X(markers) X(no_marker_health) X(marker_names) X(reticle) X(mirror_height) X(no_team_score) X(team_smile) X(camera) X(cockpit) X(bullet_holes) \
+    X(no_damage_numbers) X(no_damage_text)
 HudSettings hud_players[4];
 static HudSettings hud_defaults;
 static void hud_from_video(HudSettings *h)
@@ -343,7 +349,11 @@ static void hud_lines(FILE *f)
     fprintf(f, "hud_cockpit = %s\nhud_bullet_holes = %s\n", cock[settings_video.hud_cockpit % 3], holes[settings_video.hud_bullet_holes & 3]);
     fprintf(f, "hud_target = %s\n", settings_video.hud_no_target ? "off" : "on");
     fprintf(f, "hud_messages = %s\n", settings_video.hud_no_messages ? "off" : "on");
-    fprintf(f, "hud_message_text = %s\n", settings_video.hud_msg_classic ? "classic" : "centered");
+    fprintf(f, "; hud_message_text: centered, classic (a little high, as the PlayStation) or feed (no bar: a line each, fading)\n");
+    fprintf(f, "hud_message_text = %s\n", settings_video.hud_msg_feed ? "feed" : settings_video.hud_msg_classic ? "classic" : "centered");
+    fprintf(f, "; hud_damage_numbers: each hit's damage over the car you hit; hud_damage_messages: your hits in the messages\n");
+    fprintf(f, "hud_damage_numbers = %s\nhud_damage_messages = %s\n", settings_video.hud_no_damage_numbers ? "off" : "on",
+            settings_video.hud_no_damage_text ? "off" : "on");
     fprintf(f, "; hud_layout: adaptive (each part at its corner of the view, smaller in a small view)\n"
                "; or classic (the game's). hud_size: 50 to 150 (percent of the normal size).\n");
     fprintf(f, "hud_layout = %s\n", settings_video.hud_layout ? "classic" : "adaptive");

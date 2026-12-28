@@ -376,11 +376,11 @@ void feat_Damage(CPU *c) /* sub_800E5628(victim id, amount, dir, type, attacker 
         break;
     }
     if (forced_attack > A_NONE && forced_attack <= A_OTHER) attack = forced_attack;
-    int mod_specials_ram(int s, int v, int amount), rammed = attack == A_RAM && attacker >= 0;
+    int mod_specials_ram(int s, int v, int amount), rammed = attack == A_RAM && attacker >= 0, port_special = 0;
     { /* the port's own specials (vplus/mod_specials.c): the venom's poison, the overdrive's rams */
         int mod_specials_poisoning(void), mod_specials_boosting(int slot);
-        if (mod_specials_poisoning()) attack = A_SPECIAL;
-        else if (attack == A_RAM && attacker >= 0 && mod_specials_boosting(attacker)) attack = A_SPECIAL;
+        if (mod_specials_poisoning()) attack = A_SPECIAL, port_special = 1;
+        else if (attack == A_RAM && attacker >= 0 && mod_specials_boosting(attacker)) attack = A_SPECIAL, port_special = 1;
     }
     if (rammed) c->r[5] = (uint32_t)mod_specials_ram(attacker, r16s(rec + (human ? 4u : 6u)), (int)c->r[5]);
     static int team_dbg = -1; /* tests: TM2PC_TEAM_DEBUG, each hit on a teammate with its attack */
@@ -408,6 +408,12 @@ void feat_Damage(CPU *c) /* sub_800E5628(victim id, amount, dir, type, attacker 
     if (attacker >= 0 && attacker != victim_slot && after < before) {
         void wm_note_hit(int attacker_slot, int victim_slot); /* vplus/world_marks.c: the name and health over it a while */
         wm_note_hit(attacker, victim_slot);
+        /* the hit's damage: its number over the car, and the hitter's message (display only) */
+        void wm_note_damage(int attacker_slot, int victim_slot, int attack, int amount);
+        void vp_damage_message(int attacker_slot, int attack, int amount, int car); /* vplus/fixes.c */
+        int dealt = (before > 0 ? before : 0) - (after > 0 ? after : 0);
+        wm_note_damage(attacker, victim_slot, attack, dealt);
+        vp_damage_message(attacker, attack, dealt, attack == A_SPECIAL && !port_special ? car_of_slot(attacker) : -1);
     }
     if (attacker >= 0 && attacker != victim_slot && after < before && key < HK + AI_MAX) {
         last_hit[key].slot = attacker;
@@ -1049,7 +1055,14 @@ void feat_GroundFires(CPU *c)
                 mem_w32(&M.cpu, rec + (i < HK ? 0x1F0u : 0x5A0u), (uint32_t)now);
             }
         }
-        if (now < before[i] && igniter[i] > 0) match_damage(igniter[i] - 1, before[i] - now);
+        if (now < before[i] && igniter[i] > 0) {
+            match_damage(igniter[i] - 1, before[i] - now);
+            void wm_note_damage(int attacker_slot, int victim_slot, int attack, int amount);
+            void vp_damage_message(int attacker_slot, int attack, int amount, int car);
+            uint32_t rec = i < HK ? human_rec(i) : ai_rec(i - HK);
+            wm_note_damage(igniter[i] - 1, r16s(rec + (i < HK ? 4u : 6u)), 14 /* WM_BURN */, before[i] - now);
+            vp_damage_message(igniter[i] - 1, 14, before[i] - now, -1);
+        }
     }
 }
 

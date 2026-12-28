@@ -2213,6 +2213,95 @@ static int mark_project(const WmView *v, int player, int slot, int kind, double 
 }
 
 #define MARK_DETAIL_NEAR 8000.0 /* (world units from the camera: fighting range; the lock-on reaches 8000) */
+/* a hit's number's color by its weapon (feat_hooks.c's attacks: none, machine gun, fire, homing, power, napalm, freeze,
+ * remote, mine, ricochet, lightning, ram, special, other; then a burn's tick) */
+static void damage_rgb(int attack, int c[3])
+{
+    /* (the user's: machine gun gray, mine charcoal, burning as napalm; ricochet white) */
+    static const int rgb[15][3] = {{255, 255, 255}, {175, 175, 175}, {255, 140, 30}, {200, 100, 255}, {255, 50, 50},
+                                   {255, 190, 40},  {130, 210, 255}, {90, 230, 90},  {80, 80, 85},    {255, 255, 255},
+                                   {255, 245, 90},  {220, 220, 220}, {70, 150, 255}, {255, 255, 255}, {255, 190, 40}};
+    int a = attack >= 0 && attack < 15 ? attack : 0;
+    c[0] = rgb[a][0], c[1] = rgb[a][1], c[2] = rgb[a][2];
+}
+/* Damage numbers (Boxes's TM2012 idea, the user's 2026-12-27): each of this view's player's hits, its damage over the
+ * car hit for a second, rising, in its weapon's color; hits close together side by side (world_marks.c keeps them) */
+static void damage_numbers(int player, const WmView *v, float view_k)
+{
+    static long long test_at = -2; /* tests: TM2PC_TEST_DAMAGE=V, from VBlank V view 0's player hits the nearest car: a
+                                    * weapon each half second, then machine gun hits (each drawn, the message adding up) */
+    static int test_view;  /* (V:N: view N's player) */
+    if (test_at == -2) {
+        const char *e = getenv("TM2PC_TEST_DAMAGE");
+        test_at = e ? atoll(e) : -1;
+        test_view = e && strchr(e, ':') ? atoi(strchr(e, ':') + 1) & 3 : 0;
+    }
+    if (test_at >= 0 && player == test_view && M.vblanks >= (uint64_t)test_at && M.vblanks < (uint64_t)test_at + 600) {
+        static uint64_t last;
+        uint64_t t = M.vblanks - (uint64_t)test_at;
+        int step = t < 300 ? 30 : 6;
+        if (M.vblanks / step != last / step) {
+            WmCar cars[24];
+            int n = vp_mark_cars(cars, 24), mine = -1, best = -1;
+            double bd = 1e18;
+            for (int i = 0; i < n; i++) if (cars[i].human == humans_view_human(player)) mine = i;
+            for (int i = 0; mine >= 0 && i < n; i++) { /* (the nearest one in view) */
+                double sx, sy, dep;
+                if (i == mine || !wm_project(v, cars[i].x, cars[i].y, cars[i].z, &sx, &sy, &dep) || sx < 0 || sx > v->cx * 2 ||
+                    sy < 0 || sy > v->cy * 2)
+                    continue;
+                if (dep < bd) { bd = dep; best = i; }
+            }
+            void vp_damage_message(int attacker_slot, int attack, int amount, int car);
+            static const int weapons[10] = {2, 3, 4, 5, 6, 7, 9, 10, 11, 12};
+            int a = t < 300 ? weapons[(t / 30) % 10] : 1, amount = t < 300 ? 8 + (int)(t / 30) * 3 : 2;
+            static int test_car = -2; /* (TM2PC_TEST_DAMAGE_CAR=N: the special's car, 100 damage) */
+            if (test_car == -2) test_car = getenv("TM2PC_TEST_DAMAGE_CAR") ? atoi(getenv("TM2PC_TEST_DAMAGE_CAR")) : -1;
+            if (a == 12 && test_car >= 0) amount = 100;
+            if (best >= 0) { wm_note_damage(cars[mine].slot, cars[best].slot, a, amount); vp_damage_message(cars[mine].slot, a, amount, a == 12 ? (test_car >= 0 ? test_car : 4) : -1); }
+        }
+        last = M.vblanks;
+    }
+    if (settings_video.hud_no_damage_numbers) return;
+    const WmDamage *d;
+    int nd = wm_damage_list(&d), me = humans_view_human(player), any = 0;
+    for (int j = 0; j < nd && !any; j++) any = d[j].amount && d[j].human == me && M.vblanks - d[j].at < 60;
+    if (!any) return;
+    WmCar cars[24];
+    int n = vp_mark_cars(cars, 24);
+    for (int i = 0; i < n; i++) wm_drawn_place(player, &cars[i]);
+    wm_flush();
+    for (int j = 0; j < nd; j++) {
+        uint64_t age = M.vblanks - d[j].at;
+        if (!d[j].amount || d[j].human != me || age >= 60) continue;
+        int i = 0;
+        while (i < n && cars[i].slot != d[j].victim) i++;
+        if (i == n) continue; /* (gone: a wreck taken away) */
+        /* in the world (the user's 2026-12-27): at the car, its size the perspective's (as a sign 55 units high there:
+         * nearer bigger, farther smaller), bigger for a bigger hit; rising a little as it goes */
+        double hx = 0, hy = 0, dd = 0;
+        if (!wm_project(v, cars[i].x, cars[i].y, cars[i].z + WM_UP * 12, &hx, &hy, &dd) || dd > 20000) continue; /* (a little
+                                                     * above the car, beside it: the user's, not over it) */
+        if (hx < -40 || hx > v->cx * 2 + 40 || hy < -40 || hy > v->cy * 2 + 40) continue;
+        float px = (float)(150.0 * v->hy / dd); /* (its height in the view's pixels: as a sign 150 units high there) */
+        float k = px / 9.0f; /* (the font's letters: 9 high) */
+        int amt = d[j].amount;
+        k *= amt < 10 ? 1.0f : amt < 25 ? 1.15f : amt < 50 ? 1.3f : amt < 100 ? 1.45f : 1.6f;
+        k = k < 0.8f ? 0.8f : k > 1.6f ? 1.6f : k; /* (readable far off, not a wall up close) */
+        if (age > 45) k *= (float)(60 - age) / 15.0f * 0.4f + 0.6f; /* (the last quarter second: smaller, then gone) */
+        static const float lane_x[5] = {1, -1, 1.9f, -1.9f, 2.8f}; /* (right of the car, then left, farther out) */
+        float x = (float)hx + lane_x[d[j].lane % 5] * (px * 0.15f + k * 7.0f) * sq, y = (float)hy - (float)age * 0.35f * k;
+        (void)view_k;
+        char t[12];
+        snprintf(t, sizeof t, "%d", d[j].amount);
+        int c[3];
+        damage_rgb(d[j].attack, c);
+        if (test_at >= 0 && age == 0) /* (tests: where it is drawn) */
+            fprintf(stderr, "damage number: view %d slot %d at %.0f %.0f (view %.0f x %.0f) k %.2f depth %.0f hy %.0f\n", player, d[j].victim, x, y,
+                    v->cx * 2, v->cy * 2, k, dd, v->hy);
+        wm_name(t, x, y, k, c);
+    }
+}
 void hudstyle_marks(int player, int vw, int vh)
 {
     if (player < 0 || player > 3) return;
@@ -2379,6 +2468,7 @@ void hudstyle_marks(int player, int vw, int vh)
         }
         wm_flush();
     }
+    damage_numbers(player, &v, view_k);
     { /* a crane's driver: its controls (here in the HUD's pass, each view in its own place; mods/crane.c) */
         int k = crane_driver(HUMAN_REC(humans_view_human(player)));
         int32_t mag[3], tip[3], hang[3];

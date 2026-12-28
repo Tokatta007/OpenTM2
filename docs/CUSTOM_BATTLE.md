@@ -62,7 +62,7 @@ card deal plays (`8012A910`, as before a tournament level; up to 9 cards for now
 | Teams | off / 2 / 3 / 4 (Red, Blue, Green, Gold); friendly fire on/off; homing never locks on teammates | game type (colors: match) |
 | Weapons | each pickup weapon: on/off, ammo per pickup (1-9), auto-refill time; infinite weapons; roulette (every N seconds, N of the weapon each switch, from the weapons on) | game type |
 | Energy attacks | each on/off: freeze, mines, napalm, shield, invisibility, Minion's volley (always off online). The jump is always on. | game type |
-| Shield time | 3 seconds (as on the PS1) or 9 (as on the PC); 9 is Unranked | game type |
+| Shield | Off, 3 seconds (as on the PS1), or 9 (as on the PC); 9 is Unranked (one row with the shield's on/off) | game type |
 | Pickups | health on/off, turbo on/off, pickup respawn time (standard / faster / slower / never) | game type |
 | Arena hazards | the automatic ones: Antarctica's ice, Amazonia's lava, Hong Kong's vehicles | game type |
 | Arena destructibles | the ones players set off: LA quake, Eiffel Tower, Moscow dish, New York and Holland targets | game type |

@@ -543,7 +543,7 @@ void F_800D1C70_orig(CPU *c);
 void vp_WorldLoadStartObjects(CPU *c)
 {
     int netplay_in_match(void); /* net/game_tm2.c */
-    if ((vp_on(VP_GLACIER_FIRE) || vp_online_rules()) && (int)guest_call(GA(0x80129AF8u), 0, 0, 0, 0) == 6) {
+    if (vp_on(VP_GLACIER_FIRE) && (int)guest_call(GA(0x80129AF8u), 0, 0, 0, 0) == 6) {
         uint32_t a0 = c->r[4], a1 = c->r[5]; /* (guest_call may use the argument registers) */
         int moved = glacier_fire_move(c);
         c->r[4] = a0, c->r[5] = a1;
@@ -668,7 +668,7 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
                     (int8_t)mem_r8(c, ROUTE_NODES + 24u * (uint32_t)i + 22));
     }
     if (getenv("TM2PC_SPAWN_TRACE")) fprintf(stderr, "spawn: the game picked node %d (from %08X)\n", id, pick_ra);
-    if (!(vp_on(VP_SPAWN_SPACING) || vp_online_rules()) || id < 0 || n <= 0 || n > 400 || count <= 0 || count > 15) return;
+    if (!vp_on(VP_SPAWN_SPACING) || id < 0 || n <= 0 || n > 400 || count <= 0 || count > 15) return;
     int32_t x, y;
     /* the decomp's start along a route link (request 85, portStartLink: set, x, y, ...): the car's start puts it there,
      * the pick's node its first; kept */
@@ -1873,7 +1873,7 @@ static uint32_t fight_back_car; /* (the car whose freeze is lifted now; 0 none) 
 uint16_t humans_held(int h); /* vplus/humans.c */
 static int fight_back(CPU *c, uint32_t car, int human)
 {
-    return human && (vp_online_rules() || vp_on(VP_BAL_HELD_SHIELD)) && mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) &&
+    return human && vp_on(VP_BAL_HELD_SHIELD) && mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) &&
            !mem_r16(c, car + 0x168) && (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2));
 }
 /* The game types' infinite weapons, energy, and turbo, each on its own (the user's 2026-12-16). The game's cheat flag
@@ -1976,7 +1976,7 @@ static void energy_attack(CPU *c)
      * the shield worked only once the freeze ran out mid-grab (players' "inconsistent", 2026-11-30). Their freeze is
      * lifted for this call only (case 103 never reads it; the hold goes on); an ice freeze (+0x168) or a dead car not */
     int netplay_in_match(void);
-    int held = asked && (vp_online_rules() || vp_on(VP_BAL_HELD_SHIELD)) && (int8_t)mem_r8(c, car + 0x7D4) == 103 &&
+    int held = asked && vp_on(VP_BAL_HELD_SHIELD) && (int8_t)mem_r8(c, car + 0x7D4) == 103 &&
                mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) && !mem_r16(c, car + 0x168) &&
                (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2));
     /* (caught: the jump refused as the game refuses it, the car frozen for this call) */
@@ -2052,7 +2052,7 @@ int vp_slam_active(uint32_t car) /* a player's Mr. Slam's special under way */
 }
 void vp_slam_started(uint32_t car) /* (profile/feat_hooks.c feat_Special) a player's Mr. Slam's special just started */
 {
-    int rear = (vp_online_rules() || vp_on(VP_BAL_SLAM)) && mem_r8(&M.cpu, car + 0x7CD);
+    int rear = vp_on(VP_BAL_SLAM) && mem_r8(&M.cpu, car + 0x7CD);
     mem_w8(&M.cpu, car + SLAM_REAR, (uint8_t)rear);
     if (rear) mem_w8(&M.cpu, car + 0x7CD, 0);
 }
@@ -2062,7 +2062,7 @@ static int slam_toss_hold, slam_toss_done; /* (within one call: the forward rele
 void vp_SlamGrabUpdate(CPU *c) /* weaponSlamGrabUpdate(car, side): side 1 a player's car */
 {
     uint32_t car = c->r[4], st = (c->r[5] & 0xFF) ? mem_r32(c, car + 0x810) : 0; /* (the slam record: weapons.slam) */
-    int toss = st && (vp_online_rules() || vp_on(VP_BAL_SLAM)) && mem_r8(c, car + SLAM_REAR) /* (started with the rear fire) */
+    int toss = st && vp_on(VP_BAL_SLAM) && mem_r8(c, car + SLAM_REAR) /* (started with the rear fire) */
                && mem_r8(c, st + 2) && !mem_r8(c, st + 6) && mem_r8(c, st + 8) && !mem_r8(c, st + 3) &&
                !mem_r8(c, st + 0xA) && (int16_t)mem_r16(c, st + 0xC) == 1; /* (grab, lifted, not lifting again, last hit) */
     uint16_t target = toss ? mem_r16(c, st + 0xE) : 0;
@@ -2112,7 +2112,7 @@ void vp_WeaponBlockInit(CPU *c) /* weaponBlockInit(record, weapons, human) */
     F_800FDCAC_orig(c);
     /* Shadow balancing (the user's 2026-12-11, v1.1.20): his special recharges in 30 s, not 20 (600 frames, not the
      * table's 400; a mod character's own recharge stays). (car and human read before the call: it uses the registers) */
-    if ((vp_online_rules() || vp_on(VP_BAL_SHADOW)) && mem_r32(c, car + (human ? 0x90u : 0x30u)) == 0xD0 &&
+    if (vp_on(VP_BAL_SHADOW) && mem_r32(c, car + (human ? 0x90u : 0x30u)) == 0xD0 &&
         (int16_t)mem_r16(c, weap + 0x2C) == 400)
         mem_w16(c, weap + 0x2C, 600);
     const GameType *t = battle_rules();
@@ -4977,9 +4977,36 @@ static void message_line_draw(CPU *c, int p, int x, int y, uint32_t str)
     hud_add_prim(c, ot, bar + 24);  /* its semi-transparency first */
     guest_call(GA(0x80141A30u), ot + 4, 0, 0, 0);
 }
+static void mfeed_view(CPU *c, int view, int x, int y, int game_id); /* (the feed: below, with port_message) */
+static int mfeed_dy[4], mfeed_rows[4]; /* the feed's lines past the first: the timer and team scores under the bar that much
+                                        * lower (and with a line showing, not up in the bar's place) */
+#define FEED_ON (settings_video.hud_msg_feed && !settings_video.hud_no_messages)
+#define FEED_ROW_UP 3 /* (the feed: the timer's and team scores' row its top level with the radar's) */
+#define FEED_DY(p) (settings_video.hud_msg_feed && !settings_video.hud_no_messages ? mfeed_dy[(p) & 3] : 0)
+static void mfeed_line(CPU *c, int p, int x, int y, const char *text) /* a feed line: the bar's letters, no bar */
+{
+    p &= 3;
+    const uint32_t ot = DM_TEXT + 0x660, buf = msg_text_buf(p);
+    uint32_t sprites = p < 2 ? DM_TEXT + 0x700 + 0x270u * (uint32_t)p : MSG34 + 0x300u * (uint32_t)(p - 2) + 0x70;
+    int i = 0;
+    for (; i < MSG_MAX && text[i]; i++) mem_w8(c, buf + (uint32_t)i, (uint8_t)text[i]);
+    mem_w8(c, buf + (uint32_t)i, 0);
+    guest_call(GA(0x80141938u), ot, 2, 0, 0);
+    for (uint32_t o = 0; o < 612; o += 4) mem_w32(c, sprites + o, mem_r32(c, GA(0x80181E28u) + o)); /* hudMessageTextMode */
+    uint32_t font_was = vp_font_color_get(2);
+    guest_call(GA(0x80114284u), 2, 36, 150, 36); /* fontSetColor */
+    guest_call7(GA(0x80113A14u), 2, (uint32_t)x, (uint32_t)y, sprites, sprites + 12, buf, ot);
+    vp_font_color_put(2, font_was);
+    guest_call(GA(0x80141A30u), ot + 4, 0, 0, 0);
+}
 static void split_message_print(CPU *c, int player, int x, int y)
 {
     if (settings_video.hud_no_messages) return;
+    if (settings_video.hud_msg_feed) { /* the feed: the lines, no bar */
+        mfeed_view(c, player, x, y, ui_survival() ? (int)mem_r32(c, GA(0x80183F00u))
+                                        : vp_gv() < split_msg[player & 3].until ? split_msg[player & 3].id : -1);
+        return;
+    }
     const char *mine = port_message(player);
     if (mine) {
         uint32_t buf = msg_text_buf(player & 3);
@@ -5043,7 +5070,7 @@ static void vp_HudDrawSplitVertical_body(CPU *c)
         split_target_panel(player); /* (side by side too: only top and bottom had it, Mohamed Eissa's) */
         hudlay_force(G_TM);
         split_message_print(c, player, 77, 16);
-        mode_status_print(c, player, 79, 28);
+        mode_status_print(c, player, 79, 28 + FEED_DY(player));
         timer_print(c, player, 77, 28); /* (the bar's centre: hud_layout.c's tm_c) */
         team_score_print(c, player, 77, 28);
         hudlay_force(G_BL);
@@ -5114,7 +5141,7 @@ static void vp_HudDrawSplitHorizontal_body(CPU *c)
         split_target_panel(who);
         hudlay_force(G_TM);
         split_message_print(c, who, 157, 16);
-        mode_status_print(c, who, 159, 28);
+        mode_status_print(c, who, 159, 28 + FEED_DY(who));
         timer_print(c, who, 157, 28);
         team_score_print(c, who, 157, 28);
         hudlay_force(G_BL);
@@ -5135,7 +5162,7 @@ static void vp_HudDrawSplitHorizontal_body(CPU *c)
     F_800F9D48_orig(c);
     split_target_panel(player);
     split_message_print(c, player, 157, 16);
-    mode_status_print(c, player, 159, 28);
+    mode_status_print(c, player, 159, 28 + FEED_DY(player));
     score_line_print(c, player, 11, 107, 2);
     hud_extra_print(c, player, 159, 316, 76, 0);
     survival_banner_print(c, 160, 40, 0.75f);
@@ -5153,7 +5180,7 @@ static void vp_HudDraw_body(CPU *c)
     int player = (int)(c->r[4] & 1);
     hud_select(player); /* this player's HUD settings */
     uint32_t bar = RB_hudPlayerRecords + 1900u * (uint32_t)player + 8, corners[4];
-    int hide_bar = settings_video.hud_no_messages;
+    int hide_bar = settings_video.hud_no_messages || settings_video.hud_msg_feed; /* (the feed: no bar, its own lines) */
     for (int i = 0; hide_bar && i < 4; i++) {
         corners[i] = mem_r32(c, bar + 4u * (uint32_t)i);
         mem_w32(c, bar + 4u * (uint32_t)i, 0);
@@ -5179,7 +5206,8 @@ static void vp_HudDraw_body(CPU *c)
     if (mine) mem_w32(c, slot, saved_str);
     for (int i = 0; hide_bar && i < 4; i++) mem_w32(c, bar + 4u * (uint32_t)i, corners[i]);
     hudlay_force(G_TM);
-    mode_status_print(c, player, 159, 48);
+    if (settings_video.hud_msg_feed && !settings_video.hud_no_messages) mfeed_view(c, player, 147, 30, (int)cur);
+    mode_status_print(c, player, 159, 48 + FEED_DY(player));
     timer_print(c, player, 149, 44); /* (the bar's centre in one view, x 149: hud_layout.c's tm_c) */
     team_score_print(c, player, 149, 44);
     hudlay_force(G_BL);
@@ -5256,7 +5284,7 @@ void vp_HudTargetPanel(CPU *c)
 void F_80113A14_orig(CPU *c);
 void vp_FontSpritePrintCentered(CPU *c) /* fontSpritePrintCenteredXY(font, x, y, mode, sprites, text, ot) */
 {
-    if (c->r[7] == GA(0x80181E28u) && settings_video.hud_no_messages) { c->r[2] = 0; return; }
+    if (c->r[7] == GA(0x80181E28u) && (settings_video.hud_no_messages || settings_video.hud_msg_feed)) { c->r[2] = 0; return; }
     { /* the target panel's name, its car another player: the player's name (the user's 2026-11-14: as over the cars),
        * not the car's (a computer car keeps its character's name) */
         int interp_target_human(void); /* vplus/interp.c */
@@ -6842,7 +6870,7 @@ static int spam_ai(uint32_t car, int human)
     if (human || car < AI_REC(0) || (car - AI_REC(0)) % AI_REC_SIZE) return -1;
     int k = (int)((car - AI_REC(0)) / AI_REC_SIZE);
     if (k >= CARS_MAX || mem_r32(&M.cpu, car + 0x30) == 0xF0u) return -1;
-    return vp_online_rules() || vp_on(VP_BAL_AI_SPAM) ? k : -1;
+    return vp_on(VP_BAL_AI_SPAM) ? k : -1;
 }
 int vp_ai_spam_full(uint32_t car, int human, int which)
 {
@@ -7433,7 +7461,8 @@ static void timer_print(CPU *c, int p, int x, int y)
     if (!up && sd < 0 && (!vp_dm() || m->time_limit <= 0 || dm_ended)) return;
     if (settings_video.hud_no_messages) return;
     int hudlay_bar_empty(void); /* hud_layout.c: no words in the bar (not drawn): the row up in its place */
-    if (hudlay_bar_empty()) y -= BAR_ROW_UP;
+    if (hudlay_bar_empty() || FEED_ON) y -= BAR_ROW_UP + (FEED_ON ? FEED_ROW_UP : 0); /* (the feed: up in the bar's place,
+                                                     * level with the radar's top, the feed under it; the user's) */
     uint64_t total = 3600ull * (uint64_t)m->time_limit, gone = vp_gv() - dm_start;
     int secs = up ? vp_survival_seconds() : sd >= 0 ? sd : gone >= total ? 0 : (int)((total - gone + 59) / 60);
     char text[32], st[48];
@@ -7490,7 +7519,7 @@ static void team_score_print(CPU *c, int p, int x, int y)
     if (!teams_on() || teams < 2 || settings_video.hud_no_team_score || settings_video.hud_no_messages || ui_survival()) return;
     if (teams > BATTLE_TEAM_COLORS) teams = BATTLE_TEAM_COLORS;
     int hudlay_bar_empty(void);
-    if (hudlay_bar_empty()) y -= BAR_ROW_UP; /* (as the timer's) */
+    if (hudlay_bar_empty() || FEED_ON) y -= BAR_ROW_UP + (FEED_ON ? FEED_ROW_UP : 0); /* (as the timer's) */
     const int timer = timer_shown(), font = 2;
     const uint32_t ot = DM_TEXT + 0x660, text = 0x80DF6B80u;
     hudlay_force(G_TM);
@@ -9593,7 +9622,105 @@ static void showdown_frame(void)
  * the game's pickups and "Enemies: N" go): the flash for everyone (a new
  * Juggernaut or target, the hill moved), else their "YOU KILLED X". */
 static int mode_status(int p, char *out, size_t n);
+/* Damage messages (Boxes's TM2012 idea, the user's 2026-12-27): a player's hit in their message line, "FIRE MISSILE 10",
+ * a second and a half; machine gun and burn hits add into one growing number while it shows, each hit keeping it up.
+ * This machine's drawing only (M.vblanks): not game state */
+static char dmg_text[CARS_HUMANS_MAX][32];
+static int dmg_attack[CARS_HUMANS_MAX], dmg_sum[CARS_HUMANS_MAX], dmg_serial[CARS_HUMANS_MAX];
+static uint64_t dmg_until[CARS_HUMANS_MAX];
+void vp_damage_message(int attacker_slot, int attack, int amount, int car) /* (car: a special's car, by the game's
+                                                                         * order; -1 none or a mod car's own special) */
+{
+    static const char *const names[15] = {"HIT", "MACHINE GUN", "FIRE", "HOMING", "POWER", "NAPALM", "FREEZE", "REMOTE",
+                                          "MINE", "RICOCHET", "LIGHTNING", "RAM", "SPECIAL", "HIT", "BURNING"}; /* (short: the
+                                          * user's, no "missile", "bomb" or "weapon") */
+    /* the specials by name where they have one (the user's 2026-12-27): Hammerhead, Outlaw 2, Warthog, Mr. Grimm,
+     * Grasshopper, Thumper, Spectre, Roadkill, Twister, Axel, Mr. Slam, Shadow, Sweet Tooth, Minion, Dark Tooth */
+    static const char *const specials[15] = {"CRUSH", "TASER", "PATRIOTS", "SCREAMING SOUL", "LEAP N SLAM",
+                                             "FLAMETHROWER", "GHOST MISSILE", "BOOMERANG", "TORNADO", "SHOCKWAVE",
+                                             "GRAB N SLAM", "SOUL SHADOW", "NAPALM CONE", "MINIONS VOLLEY", "FLAMING HEAD"};
+    extern int rbs_resimulating;
+    if (killcam_replaying || rbs_resimulating || amount <= 0 || attack < 0 || attack >= 15) return;
+    int p = slot_human(attacker_slot);
+    if (p < 0 || p >= CARS_HUMANS_MAX) return;
+    static uint64_t dmg_last[CARS_HUMANS_MAX];
+    /* adding up (the user's 2026-12-27): machine gun and burn hits while the line shows; any other weapon's hits within
+     * half a second (a special or a blast hitting several cars at once, the total) */
+    int adds = dmg_attack[p] == attack && ((attack == 1 || attack == 14) ? M.vblanks < dmg_until[p] : M.vblanks < dmg_last[p] + 30);
+    dmg_last[p] = M.vblanks;
+    dmg_sum[p] = adds ? dmg_sum[p] + amount : amount;
+    if (!adds) dmg_serial[p]++; /* (the feed: a new line; added up, the same line) */
+    dmg_attack[p] = attack;
+    dmg_until[p] = M.vblanks + 90;
+    const char *what = attack == 12 && car >= 0 && car < 15 && specials[car] ? specials[car] : names[attack];
+    snprintf(dmg_text[p], sizeof dmg_text[0], "%s %d DAMAGE", what, dmg_sum[p]); /* (the user's word after it) */
+    if (strlen(dmg_text[p]) > (hudlay_wk() > 1.2f ? 30u : 19u)) /* (4:3: about 19 letters clear the radar; longer, "DMG":
+                                                                   * the user's) */
+        snprintf(dmg_text[p], sizeof dmg_text[0], "%s %d DMG", what, dmg_sum[p]);
+}
 static int flash_skip = -1; /* the player the flash is not for (the new Juggernaut: their own message instead) */
+static const char *port_message(int view);
+/* The feed (Info Bar: Info Feed; Boxes's TM2012 idea, the user's 2026-12-27): no bar, each message its own line, the
+ * newest at the bottom pushing the older up (four lines, split screen three), each gone after 3.5 seconds; the timer
+ * and team scores in the bar's place, the lines under them; the enemies' count not always there: "3 ENEMIES LEFT" as a car
+ * is destroyed. Its lines are taken from what the bar would show (the port's messages, the game's), each new one
+ * added; a damage message adding up stays one line. This machine's drawing only */
+enum { MFEED_N = 4, MFEED_LIFE = 210 };
+static struct { char t[32]; uint64_t at; int serial; } mfeed[4][MFEED_N];
+static char mfeed_port[4][32];
+static int mfeed_id[4] = {-1, -1, -1, -1}, mfeed_left[4] = {-1, -1, -1, -1};
+static void mfeed_push(int view, const char *t, int serial)
+{
+    memmove(&mfeed[view][1], &mfeed[view][0], sizeof mfeed[0][0] * (MFEED_N - 1));
+    snprintf(mfeed[view][0].t, sizeof mfeed[0][0].t, "%s", t);
+    mfeed[view][0].at = M.vblanks;
+    mfeed[view][0].serial = serial;
+}
+static int mfeed_enemies(CPU *c, int view) /* the cars still to beat, -1 where the count is not shown */
+{
+    if (ui_survival() || vp_dm() || mode_is(MODE_JUGGERNAUT) || mode_is(MODE_ODDBALL) || mode_is(MODE_KING_OF_THE_HILL) ||
+        mode_is(MODE_GUN_GAME) || !(mem_r32(c, GA(0x8018101Cu)) > 0 || mem_r32(c, GA(0x80181014u)) > 1))
+        return -1;
+    return vp_duo() || mem_r32(c, GA(0x8018101Cu)) == 0 ? duo_enemies(humans_view_human(view)) : (int)mem_r32(c, AI_REMAINING);
+}
+static void mfeed_view(CPU *c, int view, int x, int y, int game_id)
+{
+    view &= 3;
+    int humans_of_slot(int L), p = humans_of_slot(view);
+    const char *mine = port_message(view);
+    int serial = mine && p >= 0 && p < CARS_HUMANS_MAX && mine == dmg_text[p] ? dmg_serial[p] : 0;
+    if (mine && serial) { /* (a damage message: its own line again while it adds up) */
+        int i = 0;
+        while (i < MFEED_N && mfeed[view][i].serial != serial) i++;
+        if (i < MFEED_N) { snprintf(mfeed[view][i].t, sizeof mfeed[0][0].t, "%s", mine); mfeed[view][i].at = M.vblanks; }
+        else mfeed_push(view, mine, serial);
+        snprintf(mfeed_port[view], sizeof mfeed_port[0], "%s", mine);
+    } else if (mine && strcmp(mine, mfeed_port[view])) {
+        mfeed_push(view, mine, 0);
+        snprintf(mfeed_port[view], sizeof mfeed_port[0], "%s", mine);
+    } else if (!mine) mfeed_port[view][0] = 0;
+    if (game_id > 12 && game_id < 37 && game_id != mfeed_id[view]) { /* (the game's: a pickup; 0-12 its "Enemies: N") */
+        uint32_t str = mem_r32(c, GA(0x8016286Cu) + 4u * (uint32_t)game_id);
+        char t[32] = "";
+        for (int i = 0; str && i < 31 && (t[i] = (char)mem_r8(c, str + (uint32_t)i)); i++) t[i + 1] = 0;
+        if (t[0]) mfeed_push(view, t, 0);
+    }
+    mfeed_id[view] = game_id;
+    int left = mfeed_enemies(c, view);
+    if (left >= 1 && mfeed_left[view] > left) { /* a car destroyed: how many are left */
+        char t[32];
+        snprintf(t, sizeof t, left == 1 ? "1 ENEMY LEFT" : "%d ENEMIES LEFT", left);
+        mfeed_push(view, t, 0);
+    }
+    mfeed_left[view] = left;
+    int shown[MFEED_N], rows = 0, most = one_view() ? MFEED_N : 3; /* (split screen: three at most) */
+    for (int i = 0; i < MFEED_N && rows < most; i++) /* (the newest ones) */
+        if (mfeed[view][i].t[0] && M.vblanks - mfeed[view][i].at < MFEED_LIFE && M.vblanks >= mfeed[view][i].at) shown[rows++] = i;
+    int top = y + (vp_hud_row_under_bar() ? BAR_ROW_UP - FEED_ROW_UP : 0); /* (under the timer's or team scores' row) */
+    for (int r = 0; r < rows; r++) mfeed_line(c, view, x, top + 10 * r, mfeed[view][shown[rows - 1 - r]].t); /* (the oldest first) */
+    mfeed_dy[view] = top - y + (rows > 1 ? 10 * (rows - 1) : 0);
+    mfeed_rows[view] = rows;
+}
 static const char *port_message(int view) /* (view: this machine's player; the messages are its human's) */
 {
     int humans_of_slot(int L); /* vplus/humans.c */
@@ -9616,6 +9743,7 @@ static const char *port_message(int view) /* (view: this machine's player; the m
     }
     if (vp_gv() < kill_until[p]) return kill_text[p]; /* (YOU ARE THE JUGGERNAUT, YOU KILLED X) */
     if (vp_gv() < flash_until && p != flash_skip) return flash_text;
+    if (!settings_video.hud_no_damage_text && M.vblanks < dmg_until[p]) return dmg_text[p]; /* (your hit: FIRE MISSILE 10) */
     /* Juggernaut and Hunted: who it is, King of the Hill: who holds the hill, Gun Game: the level's weapon; in place of the
      * enemies (they come back anyway) */
     static char line[CARS_HUMANS_MAX][48];

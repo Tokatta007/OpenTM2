@@ -21,11 +21,12 @@
 /* ---- what may travel ---- */
 static const char *const skin_files[] = {"mod.ini", "car.dmd", "car.tms", "carselect.dmd", "carselect.tms", "portrait_1.bmp",
                                          "portrait_2.bmp", "carinfo.bmp", "plate.bmp", "cockpit.bmp", "wheel.bmp", "hole.bmp",
-                                         "special.wav", "special_2.wav", "special_3.wav", "scream.wav", "scream_2.wav", "scream_3.wav",
-                                         "ending.txt", "ending.bmp", "ending.mpg", NULL};
+                                         "special.wav", "special_2.wav", "special_3.wav", "special_4.wav", "special_5.wav", "scream.wav",
+                                         "scream_2.wav", "scream_3.wav", "scream_4.wav", "scream_5.wav", "ending.txt", "ending.bmp", "ending.mpg", NULL};
 static const char *const car_files[] = {"mod.ini", "car.dmd", "car.tms", "carselect.dmd", "carselect.tms", "portrait_1.bmp",
                                         "portrait_2.bmp", "carinfo.bmp", "plate.bmp", "cockpit.bmp", "wheel.bmp", "hole.bmp", "bio.txt", "ending.txt", "ending.bmp", "ending.mpg", "engine.wav", "special.wav",
-                                        "special_2.wav", "special_3.wav", "scream.wav", "scream_2.wav", "scream_3.wav", NULL};
+                                        "special_2.wav", "special_3.wav", "special_4.wav", "special_5.wav", "scream.wav", "scream_2.wav",
+                                        "scream_3.wav", "scream_4.wav", "scream_5.wav", NULL};
 static const char *const arena_files[] = {"mod.ini", "arena.dmd", "arena.tms", "arena.grp", "arena.rmp", "arena.pts", "arena.ini",
                                           "card.bmp", "wide.bmp", "lineup.bmp", "radar.bmp", "music.wav", "music.ogg",
                                           "music.flac", "music.mp3", "intro.wav", "intro.ogg", "intro.flac", "intro.mp3", "belt.bmp", "belt.png", "anim.tms", NULL};
@@ -44,7 +45,8 @@ static int name_chars_ok(const char *n) /* lowercase letters, digits, '_', '-', 
  * crash-laugh_special_2.wav, wilhelm_scream_3.wav. The label is lowercase letters, digits, and '-' (an empty one,
  * _special.wav, is the plain name). special_1 and scream_1 are the first sound, as special and scream. A car's sounds are
  * WAVs; an arena's music and intro, and a car's bio (a character's or a skin's, read aloud on CAR INFO), may be WAV, MP3, FLAC, or Ogg Vorbis. */
-static const char *const car_sounds[] = {"engine", "special", "special_2", "special_3", "scream", "scream_2", "scream_3", "bio", NULL};
+static const char *const car_sounds[] = {"engine", "special", "special_2", "special_3", "special_4", "special_5", "scream", "scream_2", "scream_3",
+                                         "scream_4", "scream_5", "bio", NULL};
 static const char *const arena_sounds[] = {"music", "intro", NULL};
 int mod_sound_of(int kind, const char *name, char *stem, size_t n)
 {

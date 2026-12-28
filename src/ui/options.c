@@ -594,6 +594,7 @@ static const char *const dithering_values[] = {"AUTO", "ON", "OFF"};
 static const char *const sides_values[] = {"EXTENSION", "BLUR", "BLACK"};
 static const char *const onoff_values[] = {"OFF", "ON"};
 static const char *const mode_values[] = {"ORIGINAL", "VANILLA PLUS", "CUSTOM"};
+static const char *const rules_mode_values[] = {"OPENTM2", "VANILLA PC", "VANILLA PS1", "CUSTOM"}; /* (VP_RULES_x, then custom) */
 static const char *const difficulty_values[] = {"EASY", "MEDIUM", "HARD"};
 /* CUSTOM is shown only (once a controller button is changed); Left/Right go on to the layouts */
 static const char *const keypad_values[] = {"STANDARD", "RUN 'N GUN", "CONTROL FREAK", "DEADLY FORCE", "CUSTOM"};
@@ -669,6 +670,13 @@ static int device_free(int a, int v) { return v >= device_total || input_control
 
 static int get_device_player(int a) { return input_controller_player(a) + 1; }
 static const char *const device_player_values[] = {"-", "PLAYER 1", "PLAYER 2", "PLAYER 3", "PLAYER 4"};
+/* Controllers per player (Boxes's arcade cabinet, the user's 2026-12-27): the count, each connected controller's
+ * player (the Connected list, choosable then), and what the extra controllers' buttons are */
+static const char *const per_player_values[4] = {"1", "2", "3", "4"};
+static int rebuild_page; /* (below: the page built again, its rows depend on the count) */
+static int get_per_player(int a) { (void)a; return input_per_player() - 1; }
+static void set_per_player(int a, int v) { (void)a; input_set_per_player(v + 1); changed |= SAVE_CONTROLS; rebuild_page = 1; }
+static void set_device_player(int a, int v) { input_set_controller_owner(a, v - 1); changed |= SAVE_CONTROLS; }
 
 /* Controls: the player whose controls the page shows */
 static int edit_player, rebuild_page;
@@ -1138,7 +1146,7 @@ static void set_hud_slot(int a, int v)
     rebuild_page = 1;
 }
 static const char *const hud_turbo_values[] = {"NUMBER", "BAR"};
-static const char *const hud_msg_values[] = {"CENTERED", "CLASSIC"};
+static const char *const hud_msg_values[] = {"CENTERED", "CLASSIC", "INFO FEED"};
 static int get_hud(int a)
 {
     switch (a) {
@@ -1153,7 +1161,9 @@ static int get_hud(int a)
     case 9: return !settings_video.hud_no_lives;
     case 10: return !settings_video.hud_no_energy;
     case 11: return settings_video.hud_turbo_bar;
-    case 12: return settings_video.hud_msg_classic;
+    case 12: return settings_video.hud_msg_feed ? 2 : settings_video.hud_msg_classic;
+    case 22: return !settings_video.hud_no_damage_numbers;
+    case 23: return !settings_video.hud_no_damage_text;
     case 13: return settings_video.hud_markers;
     case 14: return !settings_video.hud_no_marker_health;
     case 15: return settings_video.hud_marker_names % 3;
@@ -1180,7 +1190,9 @@ static void set_hud(int a, int v)
     case 9: settings_video.hud_no_lives = !v; break;
     case 10: settings_video.hud_no_energy = !v; break;
     case 11: settings_video.hud_turbo_bar = v; break;
-    case 12: settings_video.hud_msg_classic = v; break;
+    case 12: settings_video.hud_msg_classic = v == 1; settings_video.hud_msg_feed = v == 2; break;
+    case 22: settings_video.hud_no_damage_numbers = !v; break;
+    case 23: settings_video.hud_no_damage_text = !v; break;
     case 13: settings_video.hud_markers = v; break;
     case 14: settings_video.hud_no_marker_health = !v; break;
     case 15: settings_video.hud_marker_names = v; break;
@@ -1356,16 +1368,16 @@ static void set_change(int a, int v) { vp_set((VpChangeId)a, v); changed |= SAVE
 static int get_mode(int a)
 {
     (void)a;
-    int plus = 0, original = 0; /* each change as the preset has it */
-    for (int i = 0; i < VP_COUNT; i++) {
-        if (vp_retired(i)) { plus++; original++; continue; } /* (not offered: either preset's) */
-        int v = vp_value((VpChangeId)i);
-        plus += v == (vp_changes[i].values ? vp_changes[i].plus_value : !vp_changes[i].plus_off);
-        original += v == 0;
+    for (int p = VP_PRESET_ORIGINAL; p <= VP_PRESET_PLUS; p++) { /* each change as that preset has it */
+        int same = 1;
+        for (int i = 0; i < VP_COUNT && same; i++) same = vp_retired(i) || vp_value((VpChangeId)i) == vp_preset_value(p, i);
+        if (same) return p;
     }
-    return plus == VP_COUNT ? 1 : original == VP_COUNT ? 0 : 2;
+    return 2; /* (custom) */
 }
 static void set_mode(int a, int v) { (void)a; vp_preset(v); changed |= SAVE_VPLUS; }
+static int get_rules_mode(int a) { (void)a; int r = vp_rules_local(); return r < 0 ? VP_RULES_COUNT : r; }
+static void set_rules_mode(int a, int v) { (void)a; vp_rules_apply(v); changed |= SAVE_VPLUS; }
 
 static int grid_car(int column);
 
@@ -1996,7 +2008,6 @@ static int get_gun_special(int t) { return (int)(edit_gt.gun_specials >> t) & 1;
 static void set_gun_special(int t, int v) { edit_gt.gun_specials = v ? edit_gt.gun_specials | (1u << t) : edit_gt.gun_specials & ~(1u << t); }
 enum { SHIELD_STEPS = 6, PCT_STEPS = 6 };
 static const int shield_steps[SHIELD_STEPS] = {0, 1, 2, 3, 4, 5}, pct_steps[PCT_STEPS] = {100, 125, 150, 200, 300, 400};
-static const char *const energy_shield_values[2] = {"3 SECONDS", "9 SECONDS"};
 static const char *const shield_values[SHIELD_STEPS] = {"NONE", "1 SECOND", "2 SECONDS", "3 SECONDS", "4 SECONDS", "5 SECONDS"};
 static const char *const pct_values[PCT_STEPS] = {"100%", "125%", "150%", "200%", "300%", "400%"};
 enum { RESPAWN_STEPS = 7 };
@@ -2150,6 +2161,15 @@ static void set_gt_flag(int a, int v)
 }
 static int get_gt_energy(int a) { return (int)(edit_gt.energy >> a) & 1; }
 static void set_gt_energy(int a, int v) { edit_gt.energy = v ? edit_gt.energy | 1u << a : edit_gt.energy & ~(1u << a); }
+/* the Shield row: 0 off, 1 on for 3 s, 2 on for 9 s (the energy bit and energy_shield, as saved) */
+static const char *const shield_row_values[3] = {"OFF", "3 SECONDS", "9 SECONDS"};
+static int get_gt_shield(int a) { (void)a; return !get_gt_energy(ENERGY_SHIELD) ? 0 : edit_gt.energy_shield ? 2 : 1; }
+static void set_gt_shield(int a, int v)
+{
+    (void)a;
+    set_gt_energy(ENERGY_SHIELD, v > 0);
+    if (v > 0) edit_gt.energy_shield = v == 2; /* (off keeps its time: on again, the same) */
+}
 /* the match's own rules (Drivers, Opponents > CPU logic, Arena hazards: the user's 2026-10-29, from the game type's pages):
  * the match's, its game type's until first changed */
 static MatchSetup *match_rules(void)
@@ -2278,6 +2298,7 @@ static int rules_lines(const GameType *t, char lines[][48], int max)
     if (t->ai_targets == AI_TARGETS_HUMANS) LINE("CPU logic: only target humans");
     if (t->respawn) LINE("Respawn: %d s more", t->respawn);
     if (t->spawn_shield != d.spawn_shield) LINE("Spawn shield: %d s", t->spawn_shield);
+    if (t->energy_shield && (t->energy >> ENERGY_SHIELD & 1u)) LINE("Shield: 9 s");
     if (t->mines == MINES_AFTER_LAID) LINE("Mines: 15 s after laid");
     if (t->mines == MINES_NEVER) LINE("Mines: stay");
     if (t->turbo_random && t->turbo) LINE("Turbo in random");
@@ -2670,14 +2691,16 @@ static void build_battle(PageId page)
                 add_locked(energy_names[e], "Always off online.", "OFF");
                 continue;
             }
+            if (e == ENERGY_SHIELD) { /* one row: off, the PS1's 3 s, the PC's 9 s (the user's 2026-12-27; were Shield and Shield time) */
+                add_choice(energy_names[e], "Off, or how long the energy shield lasts: 3 seconds (as on the PS1) or 9 (as on "
+                           "the PC), for the same energy.", get_gt_shield, set_gt_shield, 0, shield_row_values, 3);
+                continue;
+            }
             add_choice(energy_names[e], e == ENERGY_TRADE ? "Down, Up, Right, Left, Up, Up, Down, Down: your weapons traded "
                        "for health (3 a weapon, at most 30)."
                        : e == ENERGY_VOLLEY ? "Up, Down, Up, Up: any car's volley (always off online)."
                        : e == ENERGY_INVISIBILITY ? "This energy attack on or off (always off online)." : "This energy attack on or off.",
                        get_gt_energy, set_gt_energy, e, onoff_values, 2);
-            if (e == ENERGY_SHIELD) /* (beside the shield, the user's 2026-12-26: the PC version's lasts 9 s) */
-                add_choice("Shield time", "How long the energy shield lasts: 3 seconds (as on the PS1) or 9 (as on the PC), for "
-                           "the same energy.", get_gt_flag, set_gt_flag, GT_ENERGY_SHIELD, energy_shield_values, 2);
             if (e == ENERGY_MINES) /* (beside the mines, the user's 2026-11-26) */
                 add_choice("Mine timer", "How long mines stay: 15 seconds after their owner is destroyed, 15 seconds "
                                          "after they're dropped, or until driven over.", get_gt_flag, set_gt_flag, GT_MINES, mines_values, MINES_COUNT);
@@ -3302,6 +3325,8 @@ static struct {
     int tour_rules;                 /* Co-op Tournament's Tournament Rules: 8 | bits (tour_rule_ids); 0 this machine's own; a
                                      * joiner: the host's */
     int spec_slots;                 /* (host) Spectator slots: the machines that may come in to watch only, 0 (none) to 4 */
+    int rules;                      /* (host) Rules: VP_RULES_x (the user's 2026-12-27: presets only online); to the players
+                                     * as NetSettings.match.rules, each match's */
 } net_server = {"", 0, NET_GAME_CHALLENGE, 8, 15, 1, 0, 1, 1, 0, 0, 0, 0, 0, NULL, "", .spec_slots = 4};
 static int net_join_select;           /* Select pressed on the browser's server, not X */
 static int net_join_spec;             /* this PC joins (or joined) to watch only: the browser's Select */
@@ -3493,7 +3518,7 @@ static char net_text[4][48];        /* rows' values */
 static const char *const net_text_ptr[2] = {net_text[0], net_text[2]};
 static const char *const net_blank[1] = {""};
 enum { NS_MAX_PLAYERS, NS_BOTS, NS_REPLACE, NS_VISIBILITY, NS_VOICE, NS_TOUR_DIFFICULTY, NS_FIXED_CPUS, NS_TEAM_MODE, NS_KILL_CAM,
-       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS, NS_LAG, NS_SPEC, NS_COOP_RANKED, NS_PACK, NS_PACK_FROM, NS_TOUR_RULE0, NS_TOUR_RULE1, NS_TOUR_RULE2 };
+       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS, NS_LAG, NS_SPEC, NS_COOP_RANKED, NS_PACK, NS_PACK_FROM, NS_TOUR_RULE0, NS_TOUR_RULE1, NS_TOUR_RULE2, NS_RULES };
 int ui_net_lag_wait(void); /* (net/game_tm2.c: the host's Laggy players) */
 /* A Challenge Match's slots (the user's, 2026-11-11): Slots (2-16) = Human only + CPU only + CPU / Open, always. As the
  * server has them: CPU only = fixed_cpus, CPU / Open = bots (a player joining takes one, Human only first), the players'
@@ -3627,6 +3652,7 @@ static int get_net_server(int a)
     case NS_LAG: return net_server.lag_wait;
     case NS_SPEC: return net_server.spec_slots;
     case NS_COOP_RANKED: return net_server.coop_ranked;
+    case NS_RULES: return net_server.rules;
     case NS_TOUR_RULE0: case NS_TOUR_RULE1: case NS_TOUR_RULE2: return tour_rule_of(net_rules_now(), a - NS_TOUR_RULE0);
     case NS_TOUR_LOAD: return net_tour_slot;
     case NS_TOUR_MODE: return net_tour_custom ? 1 + net_tour_custom : net_tour_loading;
@@ -3669,6 +3695,7 @@ static void set_net_server(int a, int v)
     case NS_LAG: net_server.lag_wait = v; break;
     case NS_SPEC: net_server.spec_slots = v; break;
     case NS_COOP_RANKED: net_server.coop_ranked = v; break;
+    case NS_RULES: net_server.rules = v; break;
     case NS_TOUR_RULE0: case NS_TOUR_RULE1: case NS_TOUR_RULE2:
         net_server.tour_rules = tour_rule_with(net_rules_now(), a - NS_TOUR_RULE0, v);
         break;
@@ -4059,7 +4086,7 @@ static void ranked_rules_type(RankedRules *r, const GameType *t)
     r->specials = (uint8_t)t->specials, r->special_recharge = (uint8_t)t->special_recharge;
     r->special_pickups = (uint8_t)t->special_pickups, r->special_ammo = (uint8_t)t->special_ammo;
     r->mines = (uint8_t)t->mines;
-    r->pc_rules = (uint8_t)(t->energy_shield ? 2 : 0);
+    r->pc_rules = (uint8_t)(t->energy_shield && (t->energy >> ENERGY_SHIELD & 1u) ? 2 : 0);
     r->jugg_health = (uint8_t)(t->jugg_health > 255 ? 255 : t->jugg_health), r->jugg_full_heal = (uint8_t)t->jugg_full_heal;
     r->jugg_weapon = (uint8_t)(t->jugg_weapon > 255 ? 255 : t->jugg_weapon), r->jugg_ram = (uint8_t)(t->jugg_ram > 255 ? 255 : t->jugg_ram);
     r->jugg_infinite = (uint8_t)t->jugg_infinite, r->jugg_force = (uint8_t)t->jugg_force, r->jugg_invisible = (uint8_t)t->jugg_invisible;
@@ -4140,6 +4167,8 @@ static int net_ranked_rules(RankedRules *r)
     r->drivers = (uint16_t)(m->rules_set ? m->drivers : t->drivers);
     r->teams = (uint8_t)(ns->teams >= 2);
     if (m->physics && ns->game == NET_GAME_CHALLENGE) r->pc_rules |= 1; /* (the PC version's physics: Challenge Match's) */
+    if (ns->match.rules == VP_RULES_PC) r->pc_rules |= 4; /* (the host's Rules: only OpenTM2's Ranked) */
+    if (ns->match.rules == VP_RULES_PS1) r->pc_rules |= 8;
     return 1;
 }
 static void net_scramble_teams(Lobby *l, int quiet); /* (below) */
@@ -4253,6 +4282,7 @@ static void net_send_settings(void) /* (host) the game as it is now; (a dedicate
     if (lobby_is_host(l)) lobby_set_spec_slots(l, net_server.spec_slots);
     s.visibility = net_server.visibility;
     s.coop_ranked = net_server.coop_ranked;
+    s.match.rules = net_server.rules; /* (the server's Rules, whatever the match or playlist entry) */
     s.tour_level = net_tour_load_level();
     s.countdown = net_countdown;
     s.story_n = net_story_n;
@@ -4372,7 +4402,7 @@ static uint32_t net_owner_hash(void)
     OH(net_pack_uid, sizeof net_pack_uid);
     int w[] = {net_server.game, net_server.max_players, net_server.bots, net_server.visibility, net_server.voice,
                net_server.tour_difficulty, net_server.fixed_cpus, net_server.team_mode, net_server.lag_wait, net_server.spec_slots,
-               net_server.coop_ranked, net_server.tour_rules, net_owner_kept.kill_cam, survival_arena, survival_boss_pick, net_tour_custom,
+               net_server.coop_ranked, net_server.rules, net_server.tour_rules, net_owner_kept.kill_cam, survival_arena, survival_boss_pick, net_tour_custom,
                net_pack_slot, pack_cars_all[0], pack_cars_all[1], net_pl.on, net_pl.vote, net_pl.n, net_pl.first};
     OH(w, sizeof w);
     for (int i = 0; i < net_pl.n && i < NET_PLAYLIST_MAX; i++) { OH(&net_pl.e[i].match, sizeof(MatchSetup)); OH(&net_pl.e[i].type, sizeof(GameType)); }
@@ -4398,6 +4428,7 @@ static void net_take_settings(const NetSettings *s) /* the game of these setting
     net_server.tour_difficulty = s->tour_difficulty;
     net_server.tour_rules = s->tour_rules & 8 ? s->tour_rules & 31 : 0;
     net_server.coop_ranked = s->coop_ranked;
+    net_server.rules = s->match.rules > 0 && s->match.rules < VP_RULES_COUNT ? s->match.rules : 0;
     survival_arena = s->survival_arena;
     survival_boss_pick = s->survival_boss;
     net_tour_custom = s->tour_custom;
@@ -4412,7 +4443,7 @@ static void net_take_settings(const NetSettings *s) /* the game of these setting
 static NetSettings ded_owned;     /* (a dedicated server) its host's game */
 static int ded_owned_set;
 static struct { /* (a dedicated server) its own settings, as it started: again when nobody is in */
-    int game, max_players, bots, replace, visibility, voice, tour_difficulty, fixed_cpus, team_mode, lag_wait, coop_ranked, spec_slots;
+    int game, max_players, bots, replace, visibility, voice, tour_difficulty, fixed_cpus, team_mode, lag_wait, coop_ranked, spec_slots, rules;
     int survival_arena, survival_boss, tour_custom;
     NetPl pl;
 } ded_def;
@@ -4422,7 +4453,7 @@ static void ded_defaults_keep(void)
     ded_def.replace = net_server.replace, ded_def.visibility = net_server.visibility, ded_def.voice = net_server.voice;
     ded_def.tour_difficulty = net_server.tour_difficulty, ded_def.fixed_cpus = net_server.fixed_cpus;
     ded_def.team_mode = net_server.team_mode, ded_def.lag_wait = net_server.lag_wait, ded_def.coop_ranked = net_server.coop_ranked;
-    ded_def.spec_slots = net_server.spec_slots;
+    ded_def.spec_slots = net_server.spec_slots, ded_def.rules = net_server.rules;
     ded_def.survival_arena = survival_arena, ded_def.survival_boss = survival_boss_pick, ded_def.tour_custom = net_tour_custom;
     ded_def.pl = net_pl;
 }
@@ -4437,7 +4468,7 @@ static void ded_defaults_back(Lobby *l) /* nobody in: the server's own settings 
     net_server.tour_difficulty = ded_def.tour_difficulty, net_server.fixed_cpus = ded_def.fixed_cpus;
     net_server.tour_rules = 0; /* (the server's own again) */
     net_server.team_mode = ded_def.team_mode, net_server.lag_wait = ded_def.lag_wait, net_server.coop_ranked = ded_def.coop_ranked;
-    net_server.spec_slots = ded_def.spec_slots;
+    net_server.spec_slots = ded_def.spec_slots, net_server.rules = ded_def.rules;
     survival_arena = ded_def.survival_arena, survival_boss_pick = ded_def.survival_boss, net_tour_custom = ded_def.tour_custom;
     net_pl = ded_def.pl;
     net_server.password[0] = 0;
@@ -5121,6 +5152,7 @@ static int net_launch(void)
     static NetSettings ns;
     if (lobby_is_host(l)) {
         ns.match = *battle_match();
+        ns.match.rules = net_server.rules; /* (the server's Rules: vplus.c reads them from the match) */
         ns.type = *battle_match_type();
     } else if (v->settings_len == (int)sizeof(NetSettings)) ns = *(const NetSettings *)v->settings;
     else return -1;
@@ -5565,6 +5597,12 @@ static void net_host_rows(void)
         add_page("Game settings", PAGE_ACTION, game_page_desc[net_server.game]);
         rows[row_count - 1].act = ACT_NET_GAME;
         rows[row_count - 1].arg = net_server.game;
+    }
+    { /* (the user's 2026-12-27: online, presets only; each rule locally on the Balancing page) */
+        static const char *const rules_values[VP_RULES_COUNT] = {"OPENTM2", "VANILLA PC", "VANILLA PS1"};
+        add_choice("Balancing Rules", "OpenTM2's balancing, the PC version's (Vanilla PC), or the PlayStation's (Vanilla PS1). "
+                   "OpenTM2's fixes stay in all three.", get_net_server, set_net_server, NS_RULES, rules_values, VP_RULES_COUNT)->unranked =
+            unranked_if_any;
     }
     add(ROW_HEADER, "Server", NULL);
     if (!net_in_server && !net_lan) {
@@ -6480,6 +6518,7 @@ static int net_action(int act, int arg)
         for (char *tok = strtok(who, ","); tok && net_remote_n < NET_REMOTE_MAX; tok = strtok(NULL, ",")) {
             while (*tok == ' ') tok++;
             char *colon = strchr(tok, ':');
+            if (colon && colon[1] == 's') continue; /* (a spectator) */
             int team = colon ? atoi(colon + 1) % BATTLE_TEAM_COLORS : -1;
             if (colon) *colon = 0;
             unsigned h = 5381;
@@ -6558,6 +6597,7 @@ static int net_action(int act, int arg)
                     }
                     if (getenv("TM2PC_NET_COOP_RANKED")) net_server.coop_ranked = 1; /* (tests: the host's Ranked on) */
                 }
+                if (getenv("TM2PC_NET_RULES")) net_server.rules = SDL_clamp(atoi(getenv("TM2PC_NET_RULES")), 0, VP_RULES_COUNT - 1); /* (tests: the host's Rules) */
                 if (getenv("TM2PC_NET_PLAYLIST")) { /* tests: a playlist of N: the server's match on arenas 1..N */
                     net_pl.n = atoi(getenv("TM2PC_NET_PLAYLIST"));
                     if (net_pl.n > NET_PLAYLIST_MAX) net_pl.n = NET_PLAYLIST_MAX;
@@ -7929,8 +7969,12 @@ static void build(PageId page)
         add_choice("Target", "The name and health of the car you are aimed at.", get_hud, set_hud, 2, onoff_values, 2)->small = 1;
         add_choice("Messages", "The messages at the top: enemies left, pickups and more.", get_hud, set_hud, 3, onoff_values, 2)
             ->small = 1;
-        add_choice("Message text", "Centered in its bar (the letters a little lower), or Classic: a little high, as the PlayStation has it.", get_hud, set_hud,
-                   12, hud_msg_values, 2)->small = 1;
+        add_choice("Info bar", "Centered in its bar, Classic: a little high, as the PlayStation. Info Feed: no bar, a "
+                   "line each, the newest at the bottom.", get_hud, set_hud, 12, hud_msg_values, 3)->small = 1;
+        add_choice("Damage numbers", "Each of your hits' damage over the car you hit, in the weapon's color.", get_hud, set_hud, 22,
+                   onoff_values, 2)->small = 1;
+        add_choice("Damage messages", "Your hits in the messages: FIRE MISSILE 10. Machine gun and fire hits add up.", get_hud,
+                   set_hud, 23, onoff_values, 2)->small = 1;
         add_choice("Enemy markers", "A triangle over each car in its radar color, red while your missiles are locked on it.",
                    get_hud, set_hud, 13,
                    onoff_values, 2)->small = 1;
@@ -8168,13 +8212,17 @@ static void build(PageId page)
             r->small = 1;
             r->allowed = device_free;
         }
+        add_choice("Controllers per player", "2: controllers 1 and 2 are player 1, 3 and 4 player 2 (arcade cabinets).",
+                   get_per_player, set_per_player, 0, per_player_values, 4)->small = 1;
         add(ROW_HEADER, "Connected", NULL);
         if (!device_total)
             add_choice("No controllers", NULL, get_zero, set_none, 0, device_player_values, 1)->info = 1, rows[row_count - 1].tiny = 1;
         for (int i = 0; i < device_total; i++) {
-            Row *r = add_choice(device_names[i], NULL, get_device_player, set_none, i, device_player_values, 5);
+            int several = input_per_player() > 1; /* (then choosable: which player it drives) */
+            Row *r = add_choice(device_names[i], several ? "Which player this controller drives. Press a button on it to light it up." : NULL,
+                                get_device_player, several ? set_device_player : set_none, i, device_player_values, 5);
             r->tiny = 1;
-            r->info = 1;
+            r->info = !several;
             r->light = i + 1;
         }
         add_page("Recheck controllers", PAGE_ACTION, "Look again for controllers plugged in while the game runs.");
@@ -8183,7 +8231,10 @@ static void build(PageId page)
         break;
     case PAGE_VPLUS:
     case PAGE_BALANCING: /* (the user's 2026-12-18: the rules, always on online, on a page of their own; the Mode sets both) */
-        add_choice("Mode", "Sets Vanilla Plus and Balancing together.", get_mode, set_mode, 0, mode_values, 2);
+        if (page == PAGE_BALANCING) /* (the user's 2026-12-27: as online's Rules) */
+            add_choice("Mode", "Sets every row below: OpenTM2's balancing, the PC version's, or the PS1's. Fixes stay on.",
+                       get_rules_mode, set_rules_mode, 0, rules_mode_values, VP_RULES_COUNT);
+        else add_choice("Mode", "Sets Vanilla Plus and Balancing together.", get_mode, set_mode, 0, mode_values, 2);
         for (int cat = 0; cat < VP_CAT_COUNT; cat++) {
             int any = 0;
             for (int i = 0; i < VP_COUNT; i++) any |= vp_changes[i].category == cat;
@@ -8203,6 +8254,11 @@ static void build(PageId page)
                 else if (vp_changes[i].category == cat && i == VP_AUTO_FAR_CAM) { /* Gibbers's: far or farthest */
                     static const char *const far_shown[3] = {"OFF", "FAR", "FARTHEST"};
                     add_choice(vp_changes[i].name, vp_changes[i].description, get_change, set_change, i, far_shown, 3)->small = 1;
+                }
+                else if (vp_changes[i].category == cat && vp_pc_row(i)) { /* the PC version's rules (the user's 2026-12-27) */
+                    static const char *const three_shown[3] = {"OFF", "OPENTM2", "VANILLA PC"}, *const two_shown[2] = {"PS1", "VANILLA PC"};
+                    add_choice(vp_changes[i].name, vp_changes[i].description, get_change, set_change, i,
+                               vp_pc_row(i) == 1 ? three_shown : two_shown, vp_pc_row(i) == 1 ? 3 : 2)->small = 1;
                 }
                 else if (vp_changes[i].category == cat && i == VP_DUPLICATE_CARS && !cars_duplicates()) { /* off until each car has its own model */
                     Row *r = add_choice(vp_changes[i].name, "Coming soon: players may pick the same vehicle.", get_planned,
@@ -8622,6 +8678,18 @@ static void draw_button(const View *v, int button, int cx, int cy, int size, Tex
 {
     int cap_top, cap_h;
     text_caps(size, &cap_top, &cap_h);
+    if (button > BIND_BUTTONS_ALL && button <= BIND_IDS) { /* another controller's (Controllers per player): "2:" before it */
+        char pre[8];
+        int base = bind_id_base(button);
+        snprintf(pre, sizeof pre, "%d:", bind_id_pad(button) + 1);
+        int pw = text_width(pre, size), gap = cap_h / 2;
+        int gw = base >= 11 && base <= 14 ? cap_h * 15 / 10
+               : text_width((kind == 2 ? bind_button_names_xbox : bind_button_names)[base], size);
+        int left = cx - (pw + gap + gw) / 2;
+        text_draw(v->c, pre, left, text_top_for_center(cy, size), size, color);
+        draw_button(v, base, left + pw + gap + gw / 2, cy, size, color, kind);
+        return;
+    }
     if (button >= 11 && button <= 14) {
         if (kind == 2) draw_xbox_face(v, button, cx, cy, cap_h * 15 / 10, size);
         else draw_ps_symbol(v, button, cx, cy, cap_h * 13 / 10);
@@ -10497,6 +10565,19 @@ static void draw_server_browser(const View *v, int sel)
             snprintf(l[nl++], sizeof l[0], "ARENA: %s", server_arena(hl));
         snprintf(l[nl++], sizeof l[0], "PLAYERS: %d OF %d%s", hl->players, hl->max, hl->locked ? ", PASSWORD" : "");
         if (hl->spec_slots) snprintf(l[nl++], sizeof l[0], "SPECTATORS: %d OF %d", hl->specs, hl->spec_slots);
+        { /* their names ("name:s" in the players' list, the user's 2026-12-27) */
+            char all[256], line[64] = "";
+            snprintf(all, sizeof all, "%s", hl->who ? hl->who : "");
+            for (char *tok = strtok(all, ","); tok; tok = strtok(NULL, ",")) {
+                while (*tok == ' ') tok++;
+                char *colon = strchr(tok, ':');
+                if (!colon || colon[1] != 's') continue;
+                *colon = 0;
+                if (!line[0]) snprintf(line, sizeof line, "WATCHING: %s", tok);
+                else if (strlen(line) + strlen(tok) + 2 < sizeof line) strcat(line, ", "), strcat(line, tok);
+            }
+            if (line[0] && nl < 24) snprintf(l[nl++], sizeof l[0], "%s", line);
+        }
         if (hl->ranked) snprintf(l[nl++], sizeof l[0], "%s", hl->ranked == 1 ? "RANKED" : "UNRANKED"); /* (v1.1.0's stats) */
         static const char *const regions[][2] = {{"NA", "NORTH AMERICA"}, {"SA", "SOUTH AMERICA"}, {"EU", "EUROPE"},
                                                  {"AF", "AFRICA"}, {"AS", "ASIA"}, {"OC", "OCEANIA"}};
@@ -10528,6 +10609,7 @@ static void draw_server_browser(const View *v, int sel)
         for (char *tok = strtok(names, ","); tok && nw < 32; tok = strtok(NULL, ",")) {
             while (*tok == ' ') tok++;
             char *colon = strchr(tok, ':');
+            if (colon && colon[1] == 's') continue; /* (a spectator: the WATCHING line) */
             who[nw].team = colon ? atoi(colon + 1) % BATTLE_TEAM_COLORS : -1;
             if (colon) *colon = 0;
             snprintf(who[nw].name, sizeof who[nw].name, "%s", tok);
@@ -11640,7 +11722,9 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                     cy = Y(&v, y + pitch / 2);
                 int ty = text_top_for_center(cy, size);
                 /* a plain value, and the label fitted beside it (long controller names) */
-                const char *plain = !r->keys && !r->music && r->kind == ROW_CHOICE && r->values ? r->values[r->get(r->arg)] : NULL;
+                int pv = r->kind == ROW_CHOICE && r->get ? r->get(r->arg) : -1; /* (a binding to another controller's
+                                                                     * button: past the names, Controllers per player) */
+                const char *plain = !r->keys && !r->music && r->kind == ROW_CHOICE && r->values && pv >= 0 && (!r->press || pv < r->count) ? r->values[pv] : NULL;
                 char label[160], value[160] = "";
                 int slide = slide_dx(&v, i); /* the game's menus: items sliding in from the sides */
                 int gap = S(&v, 16), right = X(&v, list_right(page)), left = X(&v, LIST_X) + slide;
@@ -12480,6 +12564,18 @@ static int run(PageId start)
             }
             if (ccol == 2) new_pads = 0; /* (the keyboard's column: only a key) */
             else key = 0;                /* (a controller's: only a button) */
+            { /* Controllers per player: a press on one of the player's other controllers (the user's 2026-12-27: one list).
+               * The action gets a button the player has free, and that controller's button presses it */
+                int cp = cr->arg / 16, press = cr->extra ? 0 : input_extra_new_press(cp);
+                if (press && capturing >= 0 && ccol <= 1) {
+                    binding_set_button(cr, ccol, press);
+                    changed |= SAVE_CONTROLS;
+                    fprintf(stderr, "controls: player %d's %s on controller %d's %s\n", cp + 1, cr->label, bind_id_pad(press) + 1,
+                            bind_button_names[bind_id_base(press)]);
+                    new_pads = 0;
+                    capturing = -1;
+                }
+            }
             static int touch_before = 1; /* (held when the capture started: not a press) */
             int touch = !script && input_pad_touchpad();
             int input_pad_guide(void); /* runtime/input.c */
@@ -13239,6 +13335,7 @@ static int run(PageId start)
                 capture_esc = key_held(SDL_SCANCODE_ESCAPE);
                 capture_pads = script ? b : input_pad_buttons();
                 if (!script) input_new_key();
+                input_extra_new_press(r->arg / 16); /* (an extra controller's held buttons: not a press either) */
                 menu_sound(0);
                 dirty = 1;
             } else if (r->kind == ROW_CHOICE && (pressed & (B_LEFT | B_RIGHT | B_CROSS | B_START))) {

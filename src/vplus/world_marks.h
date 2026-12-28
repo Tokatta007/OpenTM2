@@ -36,6 +36,16 @@ int wm_lock_slot(int player); /* the car a missile of the player's would home on
 void wm_note_hit(int attacker_slot, int victim_slot);             /* feat_hooks.c: a hit that took health */
 int wm_hit_lately(int attacker_slot, int victim_slot, uint64_t window); /* within window gameplay VBlanks */
 void wm_hits_clear(void);
+/* Damage numbers (Boxes's TM2012 idea, the user's 2026-12-27): each hit's damage over the car hit, in the hitter's view,
+ * in the weapon's color (hud_styles.c draws them). This machine's drawing only: not game state */
+#define WM_BURN 14 /* (a burn's tick: feat_hooks.c's attacks go 0-13) */
+typedef struct {
+    int victim, amount, attack, human; /* the car hit (its slot), the health it took, how, the hitter (a human) */
+    uint64_t at;                       /* M.vblanks */
+    int lane;                          /* (hits close together on one car: side by side) */
+} WmDamage;
+void wm_note_damage(int attacker_slot, int victim_slot, int attack, int amount); /* feat_hooks.c */
+int wm_damage_list(const WmDamage **out);
 #define WM_UP (1.0)           /* world z: up is positive */
 
 #endif

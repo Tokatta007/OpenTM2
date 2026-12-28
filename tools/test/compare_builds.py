@@ -330,6 +330,8 @@ def dev_ini(video=(), music=()):
             lines += list(music)
         if line.strip() == '[vanilla_plus]':  # (CB_VPLUS="bal_mines = off;bal_axel = off": every scenario, e.g. the
             lines += vplus  # balance off)
+        if line.strip() == '[controls]':  # (CB_CONTROLS="controllers_per_player = 2;...": the controls' lines)
+            lines += [l.strip() for l in os.environ.get('CB_CONTROLS', '').split(';') if l.strip()]
     lines += ['[update]', 'check = off']
     for name in INI_NAMES:  # (both names: a build from v1.0.25 reads OpenTM2.ini, an older one tm2pc.ini)
         (DEV / name).write_text('\n'.join(lines) + '\n', encoding='utf-8')
@@ -338,7 +340,14 @@ def dev_ini(video=(), music=()):
 def profiles(extra):
     for name in ('CBTest', 'Caesar'):
         text = (FIX / (name + '.ini')).read_text(encoding='utf-8')
-        for section, lines in extra.get(name, {}).items():
+        mine = dict(extra.get(name, {}))
+        cbp = [l.strip() for l in os.environ.get('CB_PROFILE_CONTROLS', '').split(';') if l.strip()]
+        if name == 'CBTest' and cbp:  # (CB_PROFILE_CONTROLS="machine_gun = c2_cross": CBTest's own [controls] lines)
+            mine['controls'] = list(mine.get('controls', [])) + cbp
+        cbh = [l.strip() for l in os.environ.get('CB_PROFILE_HUD', '').split(';') if l.strip()]
+        if name == 'CBTest' and cbh:  # (CB_PROFILE_HUD="hud_enemy_markers = on": CBTest's [hud] lines)
+            mine['hud'] = list(mine.get('hud', [])) + cbh
+        for section, lines in mine.items():
             keys = {l.split('=')[0].strip() for l in lines}
             if section == 'hud':
                 text = text.rstrip('\n') + '\n\n[hud]\n' + '\n'.join(lines) + '\n'

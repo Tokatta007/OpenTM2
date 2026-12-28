@@ -88,6 +88,35 @@ Each car's recharge has its own bit since decomp request 45 (PLAYTEST_ANSWERS.md
 The final kill cam (`final_kill_cam`, Global Balancing) takes `off`, `1`, `2` or `3` shots (default 3; an older `on`
 reads as 3).
 
+### Vanilla PC and Vanilla PS1 (v1.1.36, the user's 2026-12-27)
+
+The 1997 PC release's rules are the decomp's `portBalancePC` word (requests 142 and 148, `BALANCE.md` 33), written at
+each match's load with Physics and the shield's time (`vp_pc_word`, `vp_physics_word`, four.c).
+
+- **Online**, the host's **Balancing Rules** row (Host Server): OpenTM2, Vanilla PC, or Vanilla PS1, presets only
+  (`MatchSetup.rules`, sent with each match, kept in replays). Only OpenTM2 is Ranked.
+- **Locally**, the Balancing page's **Mode**: OpenTM2, Vanilla PC, or Vanilla PS1, as online (`vp_rules_apply`: it
+  sets the balancing rows only; the rows are what the ini keeps), and each row can be changed on its own after.
+- Vanilla PC and Vanilla PS1 turn off OpenTM2's balance, never its fixes: Spread-out spawns, Computer cars unjam, No
+  wasted pickup respawns, Shots through pickups, and Antarctica's fire missile stay on. Neither changes Physics or
+  the shield's time; those are their own settings.
+
+Rows with the PC's version take `off`, `on` (OpenTM2's), or `pc` in the ini:
+
+| Key | PC rule (portBalancePC bit) |
+|---|---|
+| `bal_ricochet` | your own bomb can't hit you for 3 s, every bomb harder (2) |
+| `bal_outlaw2` | the taser and the lightning hit once, as they connect (5) |
+| `bal_grasshopper` | leap damage 20, a narrower cone, homing sooner (6) |
+| `bal_gun_range` | bullets 15 / 20 frames (players / computer cars), 8 hit sub-steps (7) |
+| `bal_twister` | the tornado 100 frames (8) |
+| `bal_thumper` | the flame 60 frames (9) |
+| `bal_shadow` | the coffin 80 frames, 90 a frame (10) |
+
+Rows only the PC has take `off` (PS1) or `pc`: `bal_warthog` Warthog balancing (recharge 1200, bit 3),
+`bal_invisibility` Invisibility (fades over 8 frames, bit 11), `bal_napalm` Napalm steering (a player's at 15, bit 12),
+`bal_ai_pc` Computer car attacks (fire less, put out fires sooner, bits 13 and 14).
+
 Bits 9 and 14 are reserved (Sweet Tooth's spiral and Grasshopper's leap stay retail's). The decomp's
 `portVisual` word (request 42, CUSTOM_TOURNAMENT_ANSWERS.md, `vp_visual_word`): bit 0 always set, no option since 2026-10-17 (the taser and the
 lightning sorted by depth, no longer drawn over everything), bit 2 always set (each view draws its own car first, so a

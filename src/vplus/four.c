@@ -216,13 +216,14 @@ void vp_SessionLoad(CPU *c)
     }
     unsigned vp_physics_word(void); /* fixes.c: the PC version's physics and shield time (decomp requests 142, 148) */
     uint32_t physics = port_sym("portBalancePC"); /* (latched by roundStart; bit 13's computer cars read it before: kept all match) */
-    if (physics) mem_w32(c, physics, vp_physics_word());
-    if (vp_physics_word()) fprintf(stderr, "physics: %X (physics %s, shield %s)%s\n", vp_physics_word(), vp_physics_word() & 1 ? "PC" : "PS1",
-                                   vp_physics_word() & 0x10 ? "9 s" : "3 s", physics ? "" : ", not in this build");
+    unsigned pc_word = vp_physics_word() | vp_pc_word(); /* (the rows' Vanilla PC rules too: vplus.c) */
+    if (physics) mem_w32(c, physics, pc_word);
+    if (pc_word) fprintf(stderr, "physics: %X (physics %s, shield %s, PC rules %X)%s\n", pc_word, pc_word & 1 ? "PC" : "PS1",
+                         pc_word & 0x10 ? "9 s" : "3 s", pc_word & ~0x13u, physics ? "" : ", not in this build");
     uint32_t balance = port_sym("portBalance"); /* decomp requests 40-41: the balancing rules (latched by roundStart) */
     if (balance) {
         mem_w32(c, balance, vp_balance_word());
-        fprintf(stderr, "balance: %05X\n", vp_balance_word());
+        fprintf(stderr, "balance: %05X (rules %d%s)\n", vp_balance_word(), battle_match()->rules, vp_online_rules() ? ", online" : "");
     }
     uint32_t balance2 = port_sym("portBalance2"); /* decomp request 124: the second balancing word (shots through pickups) */
     if (balance2) mem_w32(c, balance2, vp_balance_word2());
@@ -943,14 +944,14 @@ static void pick_without_out(CPU *c, void (*f)(CPU *), const char *what)
 void F_801075C8_orig(CPU *c);
 void vp_TaserTarget(CPU *c)
 {
-    if (vp_online_rules() || vp_on(VP_BAL_OUTLAW2)) pick_without_out(c, F_801075C8_orig, "taser");
+    if (vp_on(VP_BAL_OUTLAW2)) pick_without_out(c, F_801075C8_orig, "taser");
     else F_801075C8_orig(c);
 }
 static uint32_t far_objs[16], far_at[16][3];
 static int far_n;
 void taser_retry_hide(CPU *c)
 {
-    far_n = vp_online_rules() || vp_on(VP_BAL_OUTLAW2) ? humans_out_objects(c, far_objs) : 0;
+    far_n = vp_on(VP_BAL_OUTLAW2) ? humans_out_objects(c, far_objs) : 0;
     for (int j = 0; j < far_n; j++)
         for (uint32_t a = 0; a < 3; a++) far_at[j][a] = mem_r32(c, far_objs[j] + 0xA8 + 4 * a), mem_w32(c, far_objs[j] + 0xA8 + 4 * a, 0x3FFFFFFF);
 }
@@ -968,7 +969,7 @@ void vp_CarCrashStart(CPU *c)
 {
     uint32_t car = c->r[4], other = c->r[6];
     int human = (int)(c->r[5] & 0xFF), other_human = (int)(c->r[7] & 0xFF);
-    if ((vp_online_rules() || vp_on(VP_BAL_HAMMERHEAD)) && (mem_r32(c, car + (human ? 0x90u : 0x30u)) & 0xFF) == 0x20u) {
+    if (vp_on(VP_BAL_HAMMERHEAD) && (mem_r32(c, car + (human ? 0x90u : 0x30u)) & 0xFF) == 0x20u) {
         int dead = other_human ? (int32_t)mem_r32(c, other + 0x1F0) <= 0 || mem_r8(c, other + 0x9C)
                                : (int16_t)mem_r16(c, other + 0x5A0) <= 0;
         if (dead) { c->r[2] = 0; return; }
