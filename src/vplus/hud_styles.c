@@ -2217,10 +2217,11 @@ static int mark_project(const WmView *v, int player, int slot, int kind, double 
  * remote, mine, ricochet, lightning, ram, special, other; then a burn's tick) */
 static void damage_rgb(int attack, int c[3])
 {
-    /* (the user's: machine gun gray, mine charcoal, burning as napalm; ricochet white) */
+    /* (the user's: machine gun gray, mine charcoal, burning as napalm; ricochet white; lightning its bolts' gold,
+     * weaponArcsDraw's) */
     static const int rgb[15][3] = {{255, 255, 255}, {175, 175, 175}, {255, 140, 30}, {200, 100, 255}, {255, 50, 50},
                                    {255, 190, 40},  {130, 210, 255}, {90, 230, 90},  {80, 80, 85},    {255, 255, 255},
-                                   {255, 245, 90},  {220, 220, 220}, {70, 150, 255}, {255, 255, 255}, {255, 190, 40}};
+                                   {255, 200, 50},  {220, 220, 220}, {70, 150, 255}, {255, 255, 255}, {255, 190, 40}};
     int a = attack >= 0 && attack < 15 ? attack : 0;
     c[0] = rgb[a][0], c[1] = rgb[a][1], c[2] = rgb[a][2];
 }

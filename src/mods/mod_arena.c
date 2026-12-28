@@ -976,9 +976,9 @@ void F_80103FB8_orig(CPU *c);
 void ma_FireSelected(CPU *c)
 {
     uint32_t w = c->r[4] + ((c->r[5] & 0xFF) ? 0x7C8u : 0x808u);
-    static int give = -1, give_at, give_slot = 7; /* tests: TM2PC_TEST_LIGHTNING=N@V[:slot]: every human has N lightning (or that weapon), chosen, at gameplay VBlank V */
-    if (give < 0 && (give = 0, getenv("TM2PC_TEST_LIGHTNING"))) sscanf(getenv("TM2PC_TEST_LIGHTNING"), "%d@%d:%d", &give, &give_at, &give_slot);
-    if (give && (c->r[5] & 0xFF) && vp_gv() >= (uint64_t)give_at && vp_gv() < (uint64_t)give_at + 3) {
+    static int give = -1, give_at, give_slot = 7, give_for = 3; /* tests: TM2PC_TEST_LIGHTNING=N@V[:slot[+for]]: every human has N lightning (or that weapon), chosen, for a shot from gameplay VBlank V (3 VBlanks, or for) */
+    if (give < 0 && (give = 0, getenv("TM2PC_TEST_LIGHTNING"))) sscanf(getenv("TM2PC_TEST_LIGHTNING"), "%d@%d:%d+%d", &give, &give_at, &give_slot, &give_for);
+    if (give && (c->r[5] & 0xFF) && vp_gv() >= (uint64_t)give_at && vp_gv() < (uint64_t)(give_at + give_for)) {
         mem_w16(&M.cpu, w + 0x0E + 2u * (uint32_t)give_slot, (uint16_t)give);
         mem_w16(&M.cpu, w + 0x22, (uint16_t)(mem_r16(&M.cpu, w + 0x22) + give));
         mem_w8(&M.cpu, w + 0x0D, (uint8_t)give_slot);
