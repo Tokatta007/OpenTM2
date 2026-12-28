@@ -5600,7 +5600,7 @@ static void net_host_rows(void)
     }
     { /* (the user's 2026-12-27: online, presets only; each rule locally on the Balancing page) */
         static const char *const rules_values[VP_RULES_COUNT] = {"OPENTM2", "VANILLA PC", "VANILLA PS1"};
-        add_choice("Rules", "OpenTM2's balancing, the PC version's (Vanilla PC), or the PlayStation's (Vanilla PS1). "
+        add_choice("Balancing Rules", "OpenTM2's balancing, the PC version's (Vanilla PC), or the PlayStation's (Vanilla PS1). "
                    "OpenTM2's fixes stay in all three.", get_net_server, set_net_server, NS_RULES, rules_values, VP_RULES_COUNT)->unranked =
             unranked_if_any;
     }
