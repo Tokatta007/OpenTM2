@@ -1,4 +1,4 @@
-package com.badalibi.opentm2;
+package opentm2.com;
 
 import android.app.*;
 import android.content.*;

@@ -1,4 +1,4 @@
-package com.badalibi.opentm2;
+package opentm2.com;
 
 import android.content.Context;
 import android.graphics.*;
@@ -28,7 +28,7 @@ final class MenuView extends View {
     void show(MenuArt.Screen s){
         List<MenuArt.Row> before=screen.all(),now=s.all();
         int id=screen.selected<before.size()?before.get(screen.selected).id:-1;
-        if(s.title.equals(screen.title))for(int i=0;i<now.size();i++)if(now.get(i).id==id)s.selected=i;
+        if(!screen.rows.isEmpty() && s.title.equals(screen.title))for(int i=0;i<now.size();i++)if(now.get(i).id==id)s.selected=i;
         screen=s;pressed=-1;redraw();
     }
     MenuArt.Screen screen(){return screen;}

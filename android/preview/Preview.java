@@ -1,10 +1,10 @@
-package com.badalibi.opentm2;
+package opentm2.com;
 
 import java.awt.image.BufferedImage;
 import java.io.*;
 import javax.imageio.ImageIO;
 
-/** The menu before the game drawn on a PC: java -cp <classes> com.badalibi.opentm2.Preview <flexure.atlas> <ui folder> <out folder> [WxH] */
+/** The menu before the game drawn on a PC: java -cp <classes> opentm2.com.Preview <flexure.atlas> <ui folder> <out folder> [WxH] */
 final class Preview {
     public static void main(String[] a)throws Exception{
         MenuArt art=new MenuArt(new Lettering(new FileInputStream(a[0])));

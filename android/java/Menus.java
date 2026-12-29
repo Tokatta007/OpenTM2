@@ -1,4 +1,4 @@
-package com.badalibi.opentm2;
+package opentm2.com;
 
 /** The words of the menu before the game, screen by screen. Plain Java (android/preview). */
 final class Menus {
@@ -18,8 +18,8 @@ final class Menus {
         MenuArt.Screen s=new MenuArt.Screen();
         s.setup=true;s.title="FIRST-TIME SETUP";
         if(problem.isEmpty()){
-            s.lines.add("Choose the folder with your Twisted Metal 2 (USA) disc files:");
-            s.lines.add("the .cue and all of its .bin files. You only do this once.");
+            s.lines.add("Put your Twisted Metal 2 (USA) .cue and all of its .bin files");
+            s.lines.add("in a folder of their own, then choose that folder.");
         }else{
             s.lines.add(problem);
         }

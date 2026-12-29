@@ -1,4 +1,4 @@
-package com.badalibi.opentm2;
+package opentm2.com;
 
 import android.app.Activity;
 import android.graphics.*;
@@ -217,7 +217,8 @@ final class TouchPad extends View {
         y=b-6.52f*u;
         box(8,l,y,2.26f,.84f);box(10,l,y+.93f*u,2.26f,.84f);
         box(9,r,y,2.26f,.84f);box(11,r,y+.93f*u,2.26f,.84f);
-        box(0,m-1.12f*u,b-3.72f*u,1.88f,.86f);box(3,m+1.12f*u,b-3.72f*u,1.88f,.86f);
+        // (along the top beside HIDE: in the middle they stood on the road and on the menus)
+        box(0,m-1.72f*u,safe.top+.52f*u,1.7f,.85f);box(3,m+1.72f*u,safe.top+.52f*u,1.7f,.85f);
         box(1,l,b-.76f*u,1.02f,.92f);box(2,r,b-.76f*u,1.02f,.92f);
         box(TOGGLE,m,safe.top+.52f*u,1.53f,.85f);
         invalidate();

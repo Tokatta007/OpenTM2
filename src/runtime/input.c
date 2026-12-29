@@ -390,12 +390,12 @@ void input_touch_buttons(int mask) /* (-1: all let go) */
 void input_touch_axes(uint64_t axes) { atomic_store(&touch_axes, axes); }
 #ifdef __ANDROID__
 #include <jni.h>
-JNIEXPORT void JNICALL Java_com_badalibi_opentm2_GameActivity_setButtons(JNIEnv *env, jclass cls, jint mask)
+JNIEXPORT void JNICALL Java_opentm2_com_GameActivity_setButtons(JNIEnv *env, jclass cls, jint mask)
 {
     (void)env; (void)cls;
     input_touch_buttons(mask);
 }
-JNIEXPORT void JNICALL Java_com_badalibi_opentm2_GameActivity_setAxes(JNIEnv *env, jclass cls, jlong axes)
+JNIEXPORT void JNICALL Java_opentm2_com_GameActivity_setAxes(JNIEnv *env, jclass cls, jlong axes)
 {
     (void)env; (void)cls;
     input_touch_axes((uint64_t)axes);

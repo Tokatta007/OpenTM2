@@ -720,6 +720,8 @@ static int naming_pad = -1; /* -1: every controller and the keyboard; else that 
                              * the keyboard for player 1 only) */
 static const char *const name_grid[NAME_GRID_ROWS - 1] = {"ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ-._ ", "0123456789"};
 static const char *const name_keys[3] = {"SHIFT", "DELETE", "DONE"}; /* the last row: columns 0-2, 3-5, 6-9 */
+/* the grid's character there; a server's address has a : for its port where the others have the space */
+static char name_cell(int row, int col) { char ch = name_grid[row][col]; return ch == ' ' && naming.game_type == 6 ? ':' : ch; }
 static int name_key_at(int col) { return col < 3 ? 0 : col < 6 ? 1 : 2; }
 
 static void name_start(int renaming)
@@ -5228,9 +5230,11 @@ static int net_launch(void)
     if (ns.game == NET_GAME_CHALLENGE) log_game_type("network", &ns.type);
     return NET_LAUNCH;
 }
+static uint64_t net_asked_at; /* the last search */
 static void net_refresh(void) /* the servers found (LAN: those answering; tests: samples) */
 {
     net_list_n = 0;
+    net_asked_at = SDL_GetTicks();
     netplay_internet(!net_lan);
     netplay_lan_search(); /* the question to the LAN (the internet: the master server); the answers as they come (net_browser_tick) */
     if (getenv("TM2PC_TEST_SERVERS")) {
@@ -6795,6 +6799,7 @@ static int net_action(int act, int arg)
         }
         name_start(0);
         naming.game_type = 6;
+        naming.row = 3; /* (on the digits) */
         naming.max = 40;
         naming.caps = 0;
         return -1;
@@ -9527,7 +9532,7 @@ static void draw_naming_at(const View *v, int GRID_X, int NAME_Y, int GRID_Y, in
         int cy = Y(v, GRID_Y + r * CELL_H + CELL_H / 2);
         if (r < NAME_GRID_ROWS - 1) {
             for (int c = 0; c < NAME_GRID_COLS; c++) {
-                char ch[8] = {name_grid[r][c], 0};
+                char ch[8] = {name_cell(r, c), 0};
                 if (isalpha((unsigned char)ch[0]) && !naming.caps) ch[0] = (char)tolower((unsigned char)ch[0]);
                 if (ch[0] == ' ') snprintf(ch, sizeof ch, "SP");
                 int cx = X(v, GRID_X + c * CELL_W + CELL_W / 2), w = text_width(ch, size);
@@ -12198,6 +12203,9 @@ static int naming_input(uint16_t script_buttons)
                 : key == SDL_SCANCODE_EQUALS ? (shift ? '+' : '=') : '>';
         name_type(ch);
         menu_sound(0);
+    } else if (naming.game_type == 6 && key == SDL_SCANCODE_SEMICOLON) { /* an address: its port's : (Shift or not) */
+        name_type(':');
+        menu_sound(0);
     } else if (key >= SDL_SCANCODE_1 && key <= SDL_SCANCODE_0) {
         name_type(key == SDL_SCANCODE_0 ? '0' : (char)('1' + key - SDL_SCANCODE_1));
         menu_sound(0);
@@ -12261,7 +12269,7 @@ static int naming_input(uint16_t script_buttons)
     }
     if (pressed & B_CROSS) {
         if (naming.row < NAME_GRID_ROWS - 1) {
-            name_type(name_grid[naming.row][naming.col]);
+            name_type(name_cell(naming.row, naming.col));
             menu_sound(0);
         } else switch (name_key_at(naming.col)) {
             case 0: naming.caps = !naming.caps; menu_sound(0); break;
@@ -12878,6 +12886,10 @@ static int run(PageId start)
                     pressed = 0;
                 } else pressed &= (uint16_t)~(B_CROSS | B_SELECT | B_START);
             }
+            if (page == PAGE_NET_MODS && (pressed & B_CIRCLE)) /* the server's missing mods: Back is Leave the server (the page
+                                                                * opened again at once while the mods were missing) */
+                for (int i = 0; i < row_count; i++)
+                    if (rows[i].act == ACT_NET_LEAVE) { r = &rows[sel = i]; pressed = B_CROSS; break; }
             if (page == PAGE_NET_BROWSER && (pressed & (B_SELECT | B_CROSS))) { /* Select: in to watch (X on its row, as a player) */
                 int on = sel >= 0 && sel < row_count && rows[sel].act == ACT_NET_JOIN;
                 net_join_select = on && (pressed & B_SELECT) && net_list[rows[sel].arg % NET_SERVERS_MAX].spec_slots;
@@ -13383,6 +13395,9 @@ static int run(PageId start)
                     edit_player = r->arg;
                 }
                 page = (PageId)r->page;
+                /* Join Server: a search of its own, not only the one as Online or LAN was chosen (a friend who hosted since
+                 * was not in the list until Square: two phones, 2026-12-28); one just sent: its answers are coming */
+                if (page == PAGE_NET_BROWSER && SDL_GetTicks() - net_asked_at > 2500) net_refresh();
                 menu_sound(1);
                 build(page);
                 sel = page == PAGE_BATTLE_TYPES ? battle_types_row() : first_selectable();
@@ -13410,7 +13425,8 @@ static int run(PageId start)
                                                        * not the Options beside a match: Back from Video went to the server's
                                                        * settings mid-match, the user's playtest 2026-11-09) */
                     build(page);
-                    sel = from;
+                    sel = from < row_count && selectable(from) ? from : first_selectable(); /* (another page's row there, a
+                                                       * server's lobby left: no row was marked) */
                     scroll = 0;
                     dirty = 1;
                 }
@@ -14105,7 +14121,7 @@ static void draw_naming_half(const View *v, const Naming *nm, int hx, int hw, in
         int cy = Y(v, 124 + r * 30);
         if (r < NAME_GRID_ROWS - 1) {
             for (int c = 0; c < NAME_GRID_COLS; c++) {
-                char ch[8] = {name_grid[r][c], 0};
+                char ch[8] = {name_cell(r, c), 0};
                 if (isalpha((unsigned char)ch[0]) && !nm->caps) ch[0] = (char)tolower((unsigned char)ch[0]);
                 if (ch[0] == ' ') snprintf(ch, sizeof ch, "SP");
                 int cx = X(v, gx + c * cw + cw / 2), w = text_width(ch, size);

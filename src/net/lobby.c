@@ -1294,6 +1294,7 @@ struct LanSearch {
     int retry_count;
 #endif
     uint32_t t0;
+    int lan, asks; /* a LAN search (2 this PC only): asked again a few times */
     int n;
     LobbyListing found[32];
     int online; /* the players online, as the masters count them (the most of theirs); -1 none told (an older master) */
@@ -1309,17 +1310,23 @@ static uint32_t ms_now(void)
     return (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
 #endif
 }
+static void lan_ask(LanSearch *s)
+{
+    uint8_t ask[8];
+    memcpy(ask, ASK, 4);
+    put32(ask + 4, lobby_build_id());
+    s->t0 = ms_now();
+    s->asks++;
+    if (s->lan == 1) udp_broadcast(s->u, lan_port(), ask, 8);
+    udp_send_to(s->u, "127.0.0.1", lan_port(), ask, 8); /* (a server on this PC: the broadcast may not come back to it) */
+}
 LanSearch *lobby_lan_search(int loopback)
 {
     LanSearch *s = calloc(1, sizeof *s);
     if (s) s->online = -1;
     if (!s || !(s->u = udp_open(0, loopback ? UDP_LOOPBACK : UDP_BROADCAST))) { free(s); return NULL; }
-    uint8_t ask[8];
-    memcpy(ask, ASK, 4);
-    put32(ask + 4, lobby_build_id());
-    s->t0 = ms_now();
-    if (!loopback) udp_broadcast(s->u, lan_port(), ask, 8);
-    udp_send_to(s->u, "127.0.0.1", lan_port(), ask, 8); /* (a server on this PC: the broadcast may not come back to it) */
+    s->lan = loopback ? 2 : 1;
+    lan_ask(s);
     return s;
 }
 LanSearch *lobby_master_search(const char *masters, int loopback)
@@ -1403,6 +1410,9 @@ int lobby_lan_results(LanSearch *s, LobbyListing *out, int max)
         }
         if (!dup && s->n < 32) s->found[s->n++] = f;
     }
+    /* a broadcast lost on Wi-Fi is not sent again by it: asked again each 0.7 s, 5 times in all (a server heard before is
+     * known: its first answer's kept) */
+    if (s->lan && s->asks < 5 && ms_now() - s->t0 >= 700) lan_ask(s);
 #ifdef __ANDROID__
     if (s->retry_count && s->online < 0 && !s->n && ms_now() - s->t0 >= 1400) {
         uint8_t ask[6] = {MASTER_CHANNEL, MASTER_LIST};

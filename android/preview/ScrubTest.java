@@ -1,6 +1,6 @@
-package com.badalibi.opentm2;
+package opentm2.com;
 
-/** java -cp <classes> com.badalibi.opentm2.ScrubTest: what Report a Bug takes out, and what it leaves. */
+/** java -cp <classes> opentm2.com.ScrubTest: what Report a Bug takes out, and what it leaves. */
 final class ScrubTest {
     public static void main(String[] a){
         String[][] t={

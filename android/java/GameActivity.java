@@ -1,4 +1,4 @@
-package com.badalibi.opentm2;
+package opentm2.com;
 
 import android.app.Activity;
 import android.os.Bundle;
@@ -17,6 +17,23 @@ public final class GameActivity extends SDLActivity {
         m.rows.clear();return m;
     }
     private android.app.AlertDialog exitDialog;
+    // While the game is on: a LAN server hears the other phones' search (Android drops broadcasts otherwise), and Wi-Fi
+    // doesn't doze between packets.
+    private android.net.wifi.WifiManager.MulticastLock hears;
+    private android.net.wifi.WifiManager.WifiLock awake;
+    private void wifi(boolean on){
+        try{
+            if(hears==null){
+                android.net.wifi.WifiManager w=(android.net.wifi.WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);
+                if(w==null)return;
+                hears=w.createMulticastLock("OpenTM2");hears.setReferenceCounted(false);
+                awake=w.createWifiLock(android.os.Build.VERSION.SDK_INT>=29?android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                    :android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF,"OpenTM2");awake.setReferenceCounted(false);
+            }
+            if(on){hears.acquire();awake.acquire();}else{hears.release();awake.release();}
+        }catch(RuntimeException e){android.util.Log.w("OpenTM2","Wi-Fi lock",e);} // (the game plays without)
+    }
+    @Override protected void onResume(){super.onResume();wifi(true);}
     @Override protected String[] getArguments(){
         return new String[]{"--game="+new File(getFilesDir(),"Disc/game.cue").getAbsolutePath()};
     }
@@ -79,7 +96,7 @@ public final class GameActivity extends SDLActivity {
                 if(isTaskRoot())finishAndRemoveTask();else finish();
             }).show();
     }
-    @Override protected void onPause(){if(pad!=null)pad.release();super.onPause();}
+    @Override protected void onPause(){if(pad!=null)pad.release();wifi(false);super.onPause();}
     @Override protected void onDestroy(){
         if(exitDialog!=null)exitDialog.dismiss();
         super.onDestroy();
