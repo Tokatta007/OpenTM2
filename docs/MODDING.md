@@ -292,6 +292,8 @@ games (Mr. Grimm without his sidecar, TM1's Sweet Tooth...) is a skin (section 5
   its textures (`hd_0123abcd.bmp`, as a character's: section 4.1).
 - **Everything else stays the car's**: stats, special, sounds, and the **hit box** (built from the stats, not the
   model), so a skin never changes balance and is allowed online like any mod.
+- **Looks only (since v1.1.39):** a match always runs on the car itself, and each PC draws the skins it has over it. So
+  nobody needs a server's skins to play on it, and a replay plays without them: those cars look normal there.
 - **Size:** a skin's model may be somewhat bigger or smaller than the original (the guide will say about 15%). The hit
   box stays the original's, as retail's hit boxes are boxes anyway. A body very different in size or shape (a car
   with no sidecar for Mr. Grimm is still fine: his box is his TM2 one) is better made as a character, with its own
@@ -947,6 +949,7 @@ A failed mod is listed with the reason and stays off. The same checks as a comma
   it. Offline any number can be on.
 - **Joining:** missing or different mods are downloaded into `mods/` (only what the server lists, nothing else),
   checked, and turned on for that match. Everyone in a match runs exactly the same mods and version.
+  Skins are the exception since v1.1.39: they are optional (Options > Mods > Download Skins, or Skip Skins when joining).
 - **Safe downloads:**
   - only data files of the allowed types (the formats in sections 4-8; no programs, scripts or libraries), checked
     by content, not just by name;

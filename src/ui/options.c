@@ -4884,7 +4884,8 @@ static int net_sync(void)
             ms_seen = -1;
             return PAGE_NET_MODE;
         }
-        if (ms == LOBBY_MODS_ASK && getenv("TM2PC_NET_AUTOMODS")) { /* tests: Download, as if pressed */
+        if (ms == LOBBY_MODS_ASK && getenv("TM2PC_NET_AUTOMODS") && atoi(getenv("TM2PC_NET_AUTOMODS"))) { /* tests: Download, as if pressed; 2: Skip Skins */
+            if (atoi(getenv("TM2PC_NET_AUTOMODS")) == 2) lobby_mods_skip_skins();
             lobby_mods_download(settings_mod_download_mb > 0 ? settings_mod_download_mb * 1048576L : 0);
             ms = lobby_mods_state(&done, &total, &why);
         }
@@ -7078,6 +7079,21 @@ static void build(PageId page)
         } else {
             snprintf(ask, sizeof ask, "This server uses %d mod%s you don't have. Download %s? Options > Mods can turn %s off "
                      "when you play offline.", n, n == 1 ? "" : "s", n == 1 ? "it" : "them", n == 1 ? "it" : "them");
+            if (missing < 1048576) snprintf(total_text, sizeof total_text, "%ld KB", (missing + 1023) / 1024); /* (0.0 MB: a skin's 41 KB) */
+            else snprintf(total_text, sizeof total_text, "%.1f MB", missing / 1048576.0);
+            add_page("Download", PAGE_ACTION, ask);
+            rows[row_count - 1].act = ACT_NET_MODS_GET;
+            rows[row_count - 1].text = total_text;
+            int others = 0, skins = lobby_mods_missing_skins(&others);
+            if (skins) {
+                add_page("Skip Skins", PAGE_ACTION, others ? "Download the rest without the skins. Those cars look normal to you."
+                         : "Join without the skins. Those cars look normal to you.");
+                rows[row_count - 1].act = ACT_NET_MODS_NO_SKINS;
+            }
+        }
+        add_page("Leave the server", PAGE_ACTION, "Back to Network Play, without the server's mods.");
+        rows[row_count - 1].act = ACT_NET_LEAVE;
+        if (st != LOBBY_MODS_DOWNLOADING) { /* (the list under them: a server can use 256, the buttons were below them all) */
             add(ROW_HEADER, "Missing mods", NULL);
             for (int i = 0, k = 0; i < lobby_mods_count() && k < LOBBY_MODS_MAX; i++) {
                 const LobbyMod *m = lobby_mods_get(i);
@@ -7099,20 +7115,7 @@ static void build(PageId page)
                 add_locked(m->name[0] ? m->name : m->id, desc, sizes[k])->small = 1;
                 k++;
             }
-            if (missing < 1048576) snprintf(total_text, sizeof total_text, "%ld KB", (missing + 1023) / 1024); /* (0.0 MB: a skin's 41 KB) */
-            else snprintf(total_text, sizeof total_text, "%.1f MB", missing / 1048576.0);
-            add_page("Download", PAGE_ACTION, ask);
-            rows[row_count - 1].act = ACT_NET_MODS_GET;
-            rows[row_count - 1].text = total_text;
-            int others = 0, skins = lobby_mods_missing_skins(&others);
-            if (skins) {
-                add_page("Skip Skins", PAGE_ACTION, others ? "Download the rest without the skins. Those cars look normal to you."
-                         : "Join without the skins. Those cars look normal to you.");
-                rows[row_count - 1].act = ACT_NET_MODS_NO_SKINS;
-            }
         }
-        add_page("Leave the server", PAGE_ACTION, "Back to Network Play, without the server's mods.");
-        rows[row_count - 1].act = ACT_NET_LEAVE;
         break;
     }
     case PAGE_REPLAYS: { /* the settings, then each replay (newest first) */
