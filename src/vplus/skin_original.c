@@ -23,6 +23,7 @@
 #include "runtime/gpu_backend.h"
 #include "mods/mods.h"
 #include "cars.h"
+#include "tv/tv.h"
 
 enum { ROOM = 0x80E64000, ROOM_END = 0x81000000, TMS_MAX = 0x60000, /* (mod_cars.c's MOD_FILES; the TMS read at its end) */
        BANK = 124, BANKS = 4, IMAGES = 32, NODES = 1500, PAIRS = 160, WORLD_MODELS = 40, BURSTS = 4, BURST_SIZE = 0x228, BURST_PIECES = 0xE8, SHAPE = 255, COPIES = 32, CLUT_ANIMS = 20, OBJ = 0x128, OBJ_MODEL = 0x11C, KEYS = 48,
@@ -51,6 +52,25 @@ void skin_original_drop(void) /* (a load: mod_cars.c reads its files over the co
     memset(nclut, 0, sizeof nclut);
     memset(burst, 0, sizeof burst);
     room_at = ROOM_COPIES;
+}
+
+/* A whole state goes in (a replay's keyframe, the host's for a machine joining or resynced: net/game_tm2.c): it is all of
+ * the RAM, the copies' room too, with the other machine's leftovers there: every such car was invisible from then on.
+ * The room as it is here kept (put 0) and put back (put 1) */
+void skin_original_keep(int put)
+{
+    static uint32_t *mine;
+    static int have;
+    const uint32_t words = (ROOM_END - ROOM) / 4;
+    if (!put) {
+        have = 0;
+        for (int i = 0; i < COPIES; i++) have |= copies[i].ok;
+        if (!have || (!mine && !(mine = malloc(words * 4)))) { have = 0; return; }
+    }
+    if (!have) return;
+    for (uint32_t k = 0; k < words; k++)
+        if (put) mem_w32(&M.cpu, (uint32_t)ROOM + 4 * k, mine[k]);
+        else mine[k] = mem_r32(&M.cpu, (uint32_t)ROOM + 4 * k);
 }
 
 static int ram(uint32_t a) { return a >= 0x80000000u && a < 0x80000000u + GUEST_RAM_BYTES - 0x60u && !(a & 3); }
@@ -444,7 +464,7 @@ static int original_on(void)
 {
     static int test = -1; /* tests: TM2PC_TEST_SKINS_ORIGINAL=1 other players', 2 this player's too */
     if (test < 0) test = getenv("TM2PC_TEST_SKINS_ORIGINAL") ? atoi(getenv("TM2PC_TEST_SKINS_ORIGINAL")) : 0;
-    return test ? test : mods_skins_original();
+    return test ? test : tv_on() ? 2 : mods_skins_original(); /* (OpenTM2 TV: every skin its normal car, the user's 2026-12-28) */
 }
 
 /* debrisStartBurst: a car blown up. The game lists its meshes, at most 16, in a free burst (renderDrawObjectUnculled into

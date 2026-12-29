@@ -271,6 +271,7 @@ class Tv:
         work.mkdir(exist_ok=True)
         out = work / (key + '.mp4')
         env = dict(os.environ, SDL_AUDIO_DRIVER='dummy', TM2PC_NO_STATS_ASK='1')
+        env.setdefault('TM2PC_TEST_WINDOW', '1280x720')  # (a server has no screen to take the size from: it was 1280x960)
         real = [b['set'].get('name %d' % h, '') for h in range(16)]
         names = [self.shown_name(n) if n else '' for n in real]
         env['TM2PC_TV_NAMES'] = '\n'.join(names)
@@ -299,7 +300,7 @@ class Tv:
         if code != 0 or not out.exists():
             why = 'it stopped (%s)' % code
             for line in (work / (key + '.log')).read_text(encoding='utf-8', errors='replace').splitlines():
-                if 'no video' in line or 'it needs the mod' in line:
+                if 'it needs the mod' in line or ('no video' in line and 'it needs the mod' not in why):
                     why = line.strip()
             failed = self.state('failed')
             failed[key] = {'file': b['file'], 'number': b['number'], 'why': why}

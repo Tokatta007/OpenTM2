@@ -72,4 +72,10 @@ The day the match was played stands in the top right corner while it runs (`tv_d
   `TM2PC_TV_NEXT`; that match always follows. DOWNLOAD OPENTM2 AND JOIN THE CONTEST has the website's address. No page twice in a
   row while the library has another.
 
+- Skins: every car is drawn, and sounds, as the game's own (`skin_original.c`, `mod_sounds.c`). The replay still needs the
+  exact mods of its match (a skin's number is its place in the match's list): without one, the game says which and closes
+  with 1. A dedicated server deletes its host's mods once it is empty, so its matches with mods cannot be drawn yet.
+- On a server with no graphics card (2 cores, Mesa's lavapipe, `SDL_VIDEO_DRIVER=offscreen`), at idle priority: 75 s of
+  720p60 video in 555 s, 7.4 times its length, 27 MB (8 cars, 2026-12-29).
+
 Not there yet: the stream itself.

@@ -802,7 +802,10 @@ int net_state_raw_load(const uint8_t *raw, size_t n)
     static uint8_t draw_mine[0x300 + 12 + 256];
     for (size_t k = 0, o = 0; k < sizeof draw_keep / sizeof draw_keep[0]; o += draw_keep[k].n, k++)
         for (uint32_t i = 0; i < draw_keep[k].n; i++) draw_mine[o + i] = mem_r8(&M.cpu, GA(draw_keep[k].at) + i);
+    void skin_original_keep(int put); /* vplus/skin_original.c */
+    skin_original_keep(0);
     int ok = n > ks && killcam_state_load(raw, ks) && devices_load(raw + ks, n - ks);
+    skin_original_keep(1);
     if (ok)
         for (size_t k = 0, o = 0; k < sizeof draw_keep / sizeof draw_keep[0]; o += draw_keep[k].n, k++)
             for (uint32_t i = 0; i < draw_keep[k].n; i++) mem_w8(&M.cpu, GA(draw_keep[k].at) + i, draw_mine[o + i]);
@@ -928,7 +931,10 @@ static void state_apply(void) /* the host's state kept: in place now (this machi
     int resync = ng.loaded && ng.rollback && feats_in_battle() && ng.ses;
     int32_t at_step = resync ? rb_now(ses_rollback(ng.ses)) : 0;
     if (resync) rbs_diff_begin(at_step);
+    void skin_original_keep(int put); /* vplus/skin_original.c: its cars drawn here, not the host's */
+    skin_original_keep(0);
     ng.loaded = n > ks && killcam_state_load(ng.raw, ks) && devices_load(ng.raw + ks, n - ks);
+    skin_original_keep(1);
     if (ng.loaded) { uint64_t vp_gv(void); last_state_gv = vp_gv(); }
     if (ng.loaded) { void replay_state_loaded(void); replay_state_loaded(); } /* (vplus/replay.c: a keyframe here) */
     if (resync && ng.loaded) rbs_diff_end(at_step);

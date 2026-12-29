@@ -16890,11 +16890,15 @@ void ui_TitleScreen(CPU *c)
         static int replay_tried;
         uint32_t replay_launch(int *players);
         int replay_pending(void); void replay_pending_clear(void);
-        int rp = 1, live = replay_live();
-        uint32_t to = replay_pending() ? replay_launch(&rp) : 0;
+        int rp = 1, live = replay_live(), asked = replay_pending();
+        uint32_t to = asked ? replay_launch(&rp) : 0;
         (void)replay_tried;
         replay_pending_clear(); /* (tests' file: once; Options > Replays and RESTART: each one asked for) */
         if (live && !to) { spec_done(); net_return = 1; } /* (a server's match that did not open here: its lobby) */
+        if (tv_wanted() && asked && !to) { /* (OpenTM2 TV: it sat on the title for good) */
+            fprintf(stderr, "tv: the replay does not open here (above: why): no video\n");
+            exit(1);
+        }
         if (to) {
             int replay_battle_live(void);
             play_players = rp;
