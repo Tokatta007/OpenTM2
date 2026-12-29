@@ -33,7 +33,7 @@ typedef struct { uint32_t skin, copy; int32_t t0[3], c0[3]; uint8_t type; } Pair
 typedef struct { int used, bank, x, y, n, faded; uint16_t color[256]; } Clut;
 typedef struct {
     uint32_t base; /* the skin's model, where the game loaded it; 0 free */
-    int number, team, ok, pairs, shadow;
+    int number, team, ok, pairs, shadow, stand_in;
     Pair pair[PAIRS];
     uint32_t lo, hi;       /* its paired nodes' addresses */
     Clut fade;             /* the palette the invisibility fades (id type * 16 + 8) */
@@ -45,8 +45,10 @@ static struct { int n; uint32_t piece[(BURST_SIZE - BURST_PIECES) / 4]; } burst[
 static struct { int x, y, w, h; } taken[BANKS][COPIES * 8];
 static int ntaken[BANKS], nclut[BANKS];
 
+static int state_in; /* a whole state was put in place since the load: a replay's cars' own models are there */
 void skin_original_drop(void) /* (a load: mod_cars.c reads its files over the copies) */
 {
+    state_in = 0;
     memset(copies, 0, sizeof copies);
     memset(ntaken, 0, sizeof ntaken);
     memset(nclut, 0, sizeof nclut);
@@ -67,6 +69,7 @@ void skin_original_keep(int put)
         for (int i = 0; i < COPIES; i++) have |= copies[i].ok;
         if (!have || (!mine && !(mine = malloc(words * 4)))) { have = 0; return; }
     }
+    if (put) state_in = 1;
     if (!have) return;
     for (uint32_t k = 0; k < words; k++)
         if (put) mem_w32(&M.cpu, (uint32_t)ROOM + 4 * k, mine[k]);
@@ -467,6 +470,12 @@ static int original_on(void)
     return test ? test : tv_on() ? 2 : mods_skins_original(); /* (OpenTM2 TV: every skin its normal car, the user's 2026-12-28) */
 }
 
+static int drawn_on(void) /* some car may be drawn as its original: the setting, or a replay's skin that is not here */
+{
+    for (int i = 0; i < COPIES; i++) if (copies[i].ok && copies[i].stand_in) return 1;
+    return original_on();
+}
+
 /* debrisStartBurst: a car blown up. The game lists its meshes, at most 16, in a free burst (renderDrawObjectUnculled into
  * lightCurrentSet: no camera, no packets). For a skin drawn as its original car, the same once more with the copy into
  * this file's room; the game's own burst, its random numbers, and lightCurrentSet stay as they were. */
@@ -477,7 +486,7 @@ void vp_DebrisStartBurst(CPU *c)
     int b = 0;
     while (b < BURSTS && mem_r32(c, bursts + BURST_SIZE * (uint32_t)b)) b++; /* (debrisFreeBurst's: the first free one) */
     F_8014BAD4_orig(c);
-    if (b == BURSTS || !ram(obj) || !original_on()) return;
+    if (b == BURSTS || !ram(obj) || !drawn_on()) return;
     burst[b].n = 0;
     const uint32_t f = bursts + BURST_SIZE * (uint32_t)b, f2 = ROOM + BURST_SIZE * (uint32_t)b, model = mem_r32(c, obj + OBJ_MODEL);
     if (!mem_r32(c, f)) return;
@@ -502,7 +511,7 @@ void vp_DebrisStartBurst(CPU *c)
 uint32_t skin_original_burst(uint32_t f) /* (fixes.c vp_FxDebrisDraw) the burst to draw in place of f, 0: f itself */
 {
     const uint32_t bursts = GA(0x801A3E70u), b = (f - bursts) / BURST_SIZE, f2 = ROOM + BURST_SIZE * b;
-    if (f < bursts || b >= BURSTS || !burst[b].n || !original_on() || burst[b].n != (int)mem_r32(&M.cpu, f + 4)) return 0;
+    if (f < bursts || b >= BURSTS || !burst[b].n || !drawn_on() || burst[b].n != (int)mem_r32(&M.cpu, f + 4)) return 0;
     int n = burst[b].n < 16 ? burst[b].n : 16;
     for (int a = 0; a < 5 * n; a++) /* (another burst there since, a rollback's or a joined match's: its own pieces) */
         if (burst[b].piece[a] != mem_r32(&M.cpu, f + BURST_PIECES + 4u * (uint32_t)a)) return 0;
@@ -519,7 +528,7 @@ void vp_skins_view(int before) /* (four.c, round each renderScene) */
         return;
     }
     const int test = original_on();
-    if (!test || !mod_cars_count() || !groups()) return;
+    if (!mod_cars_count() || !groups()) return;
     static uint32_t images = 1;
     if (images == 1) images = port_sym("portDmdImages");
     if (!images) return;
@@ -532,11 +541,11 @@ void vp_skins_view(int before) /* (four.c, round each renderScene) */
     for (int slot = 0; slot < 64; slot++) { /* (TM2_CAR_SLOT_CAP: a Minion has two) */
         int m = mod_of_slot(slot);
         const Mod *mod = m >= 0 ? mods_get(m) : NULL;
-        if (!mod || mod->kind != MOD_SKIN) continue;
+        if (!mod || mod->kind != MOD_SKIN || !(mod->stand_in ? state_in : test)) continue;
         int mine = 0;
         for (int h = 0; h < humans && h < CARS_HUMANS_MAX; h++)
             if ((int16_t)mem_r16(&M.cpu, HUMAN_REC(h) + 4) == slot && humans_slot(h) >= 0) mine = 1;
-        if (mine && test < 2) continue; /* (this machine's players see the skin they chose) */
+        if (mine && test < 2 && !mod->stand_in) continue; /* (this machine's players see the skin they chose) */
         int group = (int)mem_r32(&M.cpu, groups() + 4u * (uint32_t)slot);
         uint32_t key = mem_r32(&M.cpu, groups() + 0x100 + 4u * (uint32_t)slot);
         uint32_t base = group > 0 && group < 64 ? mem_r32(&M.cpu, images + 4u * (uint32_t)group) : 0;
@@ -555,7 +564,7 @@ void vp_skins_view(int before) /* (four.c, round each renderScene) */
         if (!c) {
             if (!(c = room)) continue;
             memset(c, 0, sizeof *c);
-            c->base = base, c->number = m, c->team = team, c->fade.faded = 0;
+            c->base = base, c->number = m, c->team = team, c->fade.faded = 0, c->stand_in = mod->stand_in;
             c->ok = make(c, key, mod->base);
             fprintf(stderr, "mods: %s drawn as its original car%s (slot %d, team %d, %d nodes)\n", mod->name,
                     c->ok ? "" : ": not made, the skin instead", slot, team, c->pairs);

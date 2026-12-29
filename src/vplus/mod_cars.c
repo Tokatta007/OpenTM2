@@ -519,6 +519,12 @@ void mod_cars_load(int humans)
         int m = number - FIRST;
         if (m < 0 || m >= mod_cars_count() || !mod_car_on(number)) continue;
         const Mod *mod = mods_get(skin_mod[m]);
+        if (mod->stand_in) { /* (a replay's skin that is not here: its car's own files; its model comes with the
+                              * replay's state, drawn as the car's own: skin_original.c) */
+            group_number[car + 1] = number;
+            fprintf(stderr, "mods: %s is not here: its car's own look\n", mod->name);
+            continue;
+        }
         int r = 0;
         while (r < nread && read[r].m != m) r++;
         if (r == nread) {

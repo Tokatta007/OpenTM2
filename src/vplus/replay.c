@@ -1113,6 +1113,41 @@ void replay_next_cars(void)
  * (screenWorldGlobe: a Challenge Match's goes straight to the session, which loads the arena and the cars). At the
  * battle's first frame its keyframe takes the machine. Returns the screen to go to, 0 when there is nothing to play;
  * *players: the views the recording PC had */
+/* The replay's mods that are not here (the user's 2026-12-29: OpenTM2 TV without everyone's skins): a skin changes only the
+ * looks, and its model is in the keyframe's RAM, so its place in the list is enough (the cars' numbers are places) and it
+ * is drawn as its car. The keyframe's table of mod cars (portModCars, as many as the list begins with) has each one's car.
+ * Needed: a mod car (character) or a mod arena that is played. 0: such a one is missing */
+static int needs(int i)
+{
+    fprintf(stderr, "replay: it needs the mod %s (that version), not here\n", P.mod_name[i][0] ? P.mod_name[i] : P.mod_uid[i]);
+    return 0;
+}
+static int stand_ins(const PBattle *bt)
+{
+    enum { TABLE = 128, ENTRY = 0x20 };
+    int net_state_whole_peek(const uint8_t *in, size_t len, uint32_t addr, void *out, size_t n); /* net/game_tm2.c */
+    static uint8_t t[TABLE * ENTRY];
+    uint8_t human[2 * 16], cpu[2 * 16];
+    int missing = 0, skins = 0;
+    for (int i = 0; i < P.mods; i++) missing += mods_find(P.mod_uid[i], P.mod_fp[i]) < 0;
+    if (!missing) return 1;
+    const uint32_t table = port_sym("portModCars"), h = port_sym("portSettingsHumanCar"), c = port_sym("portSettingsOpponentCar");
+    int known = table && h && c && bt->key && net_state_whole_peek(bt->key, bt->key_n, table, t, sizeof t) &&
+                net_state_whole_peek(bt->key, bt->key_n, h, human, sizeof human) && net_state_whole_peek(bt->key, bt->key_n, c, cpu, sizeof cpu);
+    for (int i = 0; i < P.mods; i++) {
+        if (mods_find(P.mod_uid[i], P.mod_fp[i]) >= 0) continue;
+        if (!known || !strcmp(P.mod_uid[i], bt->arena_uid)) return needs(i);
+        const uint8_t *e = t + ENTRY * i;
+        if (i >= TABLE || !(e[4] | e[5] | e[6] | e[7])) continue; /* (no mod car: an arena, a tournament that is not played) */
+        int character = e[0x14] == 1 && !(e[0x15] | e[0x16] | e[0x17]), number = 0x20 + i; /* (mod_cars_sync's) */
+        for (int k = 0; k < 16 && character; k++)
+            if ((human[2 * k] | human[2 * k + 1] << 8) == number || (cpu[2 * k] | cpu[2 * k + 1] << 8) == number) return needs(i);
+        if (!mods_stand_in(P.mod_uid[i], P.mod_fp[i], P.mod_name[i], e[1], character)) return needs(i);
+        skins += !character;
+    }
+    fprintf(stderr, "replay: %d of its mods not here, none needed (%d skins: their cars' own looks)\n", missing, skins);
+    return 1;
+}
 uint32_t replay_launch(int *players)
 {
     play_check();
@@ -1120,12 +1155,7 @@ uint32_t replay_launch(int *players)
     if (launch_at >= P.nb) launch_at = 0; /* (a battle past its end: its first) */
     PBattle *bt = &P.b[launch_at];
     if (!bt->have_match || !bt->have_type) { P.on = 0; return 0; }
-    for (int i = 0; i < P.mods && !P.live; i++) /* (live: the mods that matter are the server's, here already; its host's own others are not) */
-        if (mods_find(P.mod_uid[i], P.mod_fp[i]) < 0) {
-            fprintf(stderr, "replay: it needs the mod %s (that version), not here\n", P.mod_name[i][0] ? P.mod_name[i] : P.mod_uid[i]);
-            P.on = 0;
-            return 0;
-        }
+    if (!P.live && !stand_ins(bt)) { mods_online_set(NULL, NULL, 0); P.on = 0; return 0; } /* (live: the mods that matter are the server's, here already; its host's own others are not) */
     if (!P.live) mods_online_set((const char (*)[40])P.mod_uid, P.mod_fp, P.mods); /* (exactly its mods, in its order; live: the
                                                                                    * server's are on already, lobby_mods.c) */
     void mod_cars_sync(int online); /* vplus/mod_cars.c: its table of mod cars now, not at the next battle frame: the cars load

@@ -1242,8 +1242,32 @@ void mods_ini_write(FILE *f)
 static char online_uids[MODS_MAX][40];
 static unsigned long long online_fps[MODS_MAX];
 static int online_count = -1; /* -1: no server's set */
+int mods_stand_in(const char *uid, unsigned long long fingerprint, const char *name, int base, int character)
+{
+    if (count >= MODS_MAX || base < 0 || base > 14) return 0;
+    Mod *m = &mods[count++];
+    memset(m, 0, sizeof *m);
+    snprintf(m->dir, sizeof m->dir, "%smods/?/", scanned_folder); /* (no such folder: each of its files is missing) */
+    snprintf(m->uid, sizeof m->uid, "%s", uid);
+    snprintf(m->name, sizeof m->name, "%s", name[0] ? name : uid);
+    snprintf(m->id, sizeof m->id, "not-here");
+    m->kind = character ? MOD_CHARACTER : MOD_SKIN;
+    m->base = base;
+    m->fingerprint = fingerprint;
+    m->ok = m->alt = m->stand_in = 1;
+    generation++;
+    return 1;
+}
+static void stand_ins_gone(void)
+{
+    int n = 0;
+    for (int i = 0; i < count; i++)
+        if (!mods[i].stand_in && n++ != i) mods[n - 1] = mods[i];
+    if (n != count) count = n, generation++;
+}
 void mods_online_set(const char (*uids)[40], const unsigned long long *fingerprints, int count)
 {
+    if (!uids) stand_ins_gone();
     online_count = uids ? (count < 0 ? 0 : count > MODS_MAX ? MODS_MAX : count) : -1;
     for (int i = 0; i < online_count; i++) {
         snprintf(online_uids[i], sizeof online_uids[i], "%s", uids[i]);
