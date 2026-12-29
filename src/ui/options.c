@@ -7089,12 +7089,13 @@ static void build(PageId page)
             else snprintf(ask, sizeof ask, "You have everything this server needs.");
             if (missing < 1048576) snprintf(total_text, sizeof total_text, "%ld KB", (missing + 1023) / 1024); /* (0.0 MB: a skin's 41 KB) */
             else snprintf(total_text, sizeof total_text, "%.1f MB", missing / 1048576.0);
-            add_page(n ? "Download" : "Join", PAGE_ACTION, ask);
+            add_page(n ? "Download and join" : "Join", PAGE_ACTION, ask);
             rows[row_count - 1].act = ACT_NET_MODS_GET;
             if (n) rows[row_count - 1].text = total_text;
         }
         add_page("Leave the server", PAGE_ACTION, "Back to Network Play, without the server's mods.");
         rows[row_count - 1].act = ACT_NET_LEAVE;
+        for (int i = 0; i < row_count; i++) rows[i].small = 1; /* (the texts whole, and the first missing mods in view) */
         if (st != LOBBY_MODS_DOWNLOADING) { /* (the list under them: a server can use 256, the buttons were below them all) */
             /* how many of each kind are here, of the server's (the user's 2026-12-29) */
             static const struct { const char *label; int kind; } kinds[] = {{"Total Mods", -1}, {"Arena Mods", MOD_ARENA},
@@ -21595,7 +21596,7 @@ static void tv_closing(int scores)
 
 /* The table, in (x0, y0)-(x1, y1) of the 640x480 screen: the place (final),
  * the player (profile name, or CPU), the car's card, KILLS, DEATHS, DAMAGE,
- * and LIVES left (Last Car Standing with more than one; PING online, later).
+ * and a mode's points or level (PING online, later).
  * More than 8 cars: two columns side by side (up to 16). */
 /* the board's fourth column: 1 lives (Last Car Standing with lives), 2 points (Juggernaut, Hunted), 3 the Gun Game level */
 static int scoreboard_lives(void)
@@ -21684,7 +21685,8 @@ static void draw_scoreboard(const View *v, int x0, int y0, int x1, int y1, int f
     static const uint8_t panel[3] = {8, 8, 10}, line[3] = {188, 188, 196};
     int order[2 * MATCH_MAX], n = scoreboard_order(order), head = 30, cols, tc[4], g1 = 0;
     int rowh = scoreboard_rows(y0, y1, &cols), per = (n + cols - 1) / cols, lives = scoreboard_lives();
-    /* Last Car Standing: lives in place of deaths (what decides it), the cars out greyed (the user's 2026-11-01) */
+    /* Last Car Standing: the most lives left first, the cars out greyed (the user's 2026-11-01); its column the deaths, as in the
+     * other modes: the lives counted the one in play, one more than the HUD's (Noopy, Gibbers, and Oaf, 2026-12-29) */
     int lcs = battle_live && !survival_on && battle_match_type()->mode == MODE_LAST_CAR;
     if (lcs) lives = 0;
     int split = scoreboard_split(order, &per, tc, &g1), teams = n && car_team(match_car(0)) >= 0;
@@ -21709,8 +21711,8 @@ static void draw_scoreboard(const View *v, int x0, int y0, int x1, int y1, int f
         int namew = num0 - numw / 2 - 16 - cw - cx_player; /* the name, then the card right after it */
         if (namew > 240) namew = 240;
         int cx_card = cx_player + namew + 8;
-        const char *heads[4] = {"KILLS", lcs ? "LIVES" : "DEATHS", "DAMAGE", lives == 2 ? "POINTS" : lives == 3 ? "LEVEL" : "LIVES"};
-        const char *short_heads[4] = {"K", lcs ? "L" : "D", "DMG", lives == 2 ? "PTS" : lives == 3 ? "LVL" : "L"};
+        const char *heads[4] = {"KILLS", "DEATHS", "DAMAGE", lives == 2 ? "POINTS" : lives == 3 ? "LEVEL" : "LIVES"};
+        const char *short_heads[4] = {"K", "D", "DMG", lives == 2 ? "PTS" : lives == 3 ? "LVL" : "L"};
         int col_of[4] = {0, 1, 2, 3};
         if (drop_damage) col_of[2] = 3; /* the third column: lives */
         lettering();
@@ -21755,8 +21757,7 @@ static void draw_scoreboard(const View *v, int x0, int y0, int x1, int y1, int f
                 static const uint8_t dim[3] = {0, 0, 0};
                 draw_fill(v->c, X(v, cx_card), Y(v, ry + (rowh - ch) / 2), S(v, cw), S(v, ch), dim, 170);
             }
-            int left = m->place != 0 ? 0 : m->lives > 0 ? m->lives : 1; /* (Last Car Standing: the lives left, this one too) */
-            int vals[4] = {m->kills, lcs ? left : m->deaths, m->damage, lives == 2 ? m->points : lives == 3 ? m->points + 1 : m->lives};
+            int vals[4] = {m->kills, m->deaths, m->damage, lives == 2 ? m->points : lives == 3 ? m->points + 1 : m->lives};
             for (int k = 0; k < nums; k++) {
                 snprintf(num, sizeof num, "%d", vals[col_of[k]]);
                 text_draw(v->c, num, X(v, num0 + k * numw) - text_width(num, size) / 2, ty, size, c);
@@ -21771,9 +21772,9 @@ static void draw_scoreboard(const View *v, int x0, int y0, int x1, int y1, int f
         }
         plain_text();
     }
-    /* teams: each team's kills and cars left, along the board's bottom (two teams: under each column) */
+    /* teams: each team's kills and deaths, along the board's bottom (two teams: under each column) */
     if (teams) {
-        int kills[BATTLE_TEAM_COLORS] = {0}, left[BATTLE_TEAM_COLORS] = {0}, cars[BATTLE_TEAM_COLORS] = {0}, pts[BATTLE_TEAM_COLORS] = {0};
+        int kills[BATTLE_TEAM_COLORS] = {0}, deaths[BATTLE_TEAM_COLORS] = {0}, cars[BATTLE_TEAM_COLORS] = {0}, pts[BATTLE_TEAM_COLORS] = {0};
         for (int i = 0; i < match_cars(); i++) {
             const MatchCar *m = match_car(i);
             int team = car_team(m);
@@ -21781,7 +21782,7 @@ static void draw_scoreboard(const View *v, int x0, int y0, int x1, int y1, int f
             cars[team]++;
             kills[team] += m->kills;
             pts[team] += m->points;
-            left[team] += m->place == 0 ? (m->lives > 0 ? m->lives : 1) : 0; /* the lives the team has left */
+            deaths[team] += m->deaths;
         }
         int list[BATTLE_TEAM_COLORS], nt = 0;
         for (int k = 0; k < BATTLE_TEAM_COLORS; k++) if (cars[k]) list[nt++] = k;
@@ -21802,8 +21803,8 @@ static void draw_scoreboard(const View *v, int x0, int y0, int x1, int y1, int f
             else if (mode == MODE_DEATHMATCH)
                 snprintf(text, sizeof text, "%s  %d KILL%s", team_values[k], kills[k], kills[k] == 1 ? "" : "S");
             else
-                snprintf(text, sizeof text, "%s  %d KILL%s, %d %s LEFT", team_values[k], kills[k], kills[k] == 1 ? "" : "S", left[k],
-                         left[k] == 1 ? "LIFE" : "LIVES");
+                snprintf(text, sizeof text, "%s  %d KILL%s, %d DEATH%s", team_values[k], kills[k], kills[k] == 1 ? "" : "S", deaths[k],
+                         deaths[k] == 1 ? "" : "S"); /* (deaths, as the column: the user's 2026-12-29) */
             int w = sq + S(v, 6) + text_width(text, ts), x = X(v, x0 + colw * (j % per_line) + colw / 2) - w / 2;
             draw_fill(v->c, x, cy - sq / 2, sq, sq, TEAM_COLOR[k], 255);
             text_draw(v->c, text, x + sq + S(v, 6), text_top_for_center(cy, ts), ts, WHITE);
