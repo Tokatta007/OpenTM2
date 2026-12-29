@@ -708,7 +708,9 @@ static struct { double score; TvPlay p; uint64_t first, climax; int nk, kv[8]; u
 static void play_reset(void) { hits_n = hits_seen = 0; best.score = 0; slow.on = 0; }
 void killcam_play_hit(int attacker, int victim, int amount, int kill)
 {
-    if (!tv_on() || killcam_replaying || attacker < 0 || attacker == victim) return;
+    int vp_dm_over(void); /* vplus/fixes.c */
+    if (!tv_on() || killcam_replaying || attacker < 0 || attacker == victim || vp_dm_over()) return; /* (the match decided: not in
+                                                                    * the scores either; DOUBLE KILL beside a final score of 1) */
     int vp_team_of_slot(int slot); /* vplus/fixes.c */
     if (vp_team_of_slot(attacker) >= 0 && vp_team_of_slot(attacker) == vp_team_of_slot(victim)) return;
     Hit h = {frame_no, attacker, victim, amount, kill};

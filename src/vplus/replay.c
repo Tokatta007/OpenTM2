@@ -29,6 +29,7 @@
 #include "tv/tv.h"
 #include "miniz.h"
 #include "profile/battle.h"
+#include "profile/feats.h"
 #include "net/spectate.h"
 
 size_t net_state_whole(uint8_t **out);              /* net/game_tm2.c */
@@ -432,7 +433,7 @@ void replay_battle_frame(uint64_t frame)
                 header();
                 R.f = f;
             }
-            char b[1800];
+            char b[2200];
             int ui_play_players(void);
             int ui_replay_survival(void); /* ui/options.c */
             int ui_battle_live(void);
@@ -456,6 +457,16 @@ void replay_battle_frame(uint64_t frame)
                 for (int h = 0; h < humans && h < 16; h++)
                     if (ui_match_human_picture(h) >= 0)
                         snprintf(b + strlen(b), sizeof b - strlen(b), "pic %d = %d\n", h, ui_match_human_picture(h));
+            }
+            { /* what the match is, for whoever picks replays without playing them (tools/tv) */
+                const char *ui_match_kind(void); /* ui/options.c */
+                int four_computer_cars(void), vp_minion_opponent(void), mod_cars_human_car(int h), mod_car_mod(int number);
+                int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)), cpus = four_computer_cars(), mod_cars = 0;
+                if (vp_minion_opponent() >= 0 && cpus > 0) cpus--; /* (no car: Minion's own place) */
+                for (int h = 0; h < humans && h < 16; h++) mod_cars += mod_car_mod(mod_cars_human_car(h)) >= 0 && mods_get(mod_car_mod(mod_cars_human_car(h)))->kind == MOD_CHARACTER;
+                const GameType *t = battle_match_type();
+                snprintf(b + strlen(b), sizeof b - strlen(b), "kind = %s\nmode = %s\nteams = %d\ncomputer cars = %d\nmod cars = %d\n", ui_match_kind(),
+                         t->mode >= 0 && t->mode < MODE_COUNT ? battle_mode_names[t->mode] : "", battle_match_teams(), cpus, mod_cars);
             }
             chunk_text('B', b);
             chunk('M', battle_match(), sizeof(MatchSetup)); /* (the match's rules and game type, as the port ran it: online, the host's) */
@@ -503,8 +514,16 @@ void replay_battle_over(const char *result)
     while (R.next < last) put_frame(R.next++);
     flush_block();
     if (L.have) { live_flush(); spec_battle_end((uint32_t)last); L.have = 0; }
-    char e[200];
+    char e[3600];
     snprintf(e, sizeof e, "frames = %llu\nresult = %s\n", (unsigned long long)last, result ? result : "");
+    if (result) { /* (how it went: each car's human (-1 a computer car), car, kills, deaths, damage, place, lives left, points) */
+        snprintf(e + strlen(e), sizeof e - strlen(e), "seconds = %d\n", match_seconds());
+        for (int i = 0; i < match_cars() && i < MATCH_MAX; i++) {
+            const MatchCar *m = match_car(i);
+            snprintf(e + strlen(e), sizeof e - strlen(e), "car %d = %d %d %d %d %d %d %d %d\n", i, m->human, m->car, m->kills, m->deaths,
+                     m->damage, m->place, m->lives, m->points);
+        }
+    }
     chunk_text('E', e);
     if (R.f) fflush(R.f);
     R.have_key = 0;
@@ -557,6 +576,7 @@ static struct {
     int live;             /* a match watched as it is played (net/spectate.h): its frames still coming */
     int live_end; uint64_t live_frames; /* its battle's last frame known */
     int fast, wait;       /* (live) running on unseen to where the match is; frames awaited */
+    char date[24];        /* when it was recorded */
     int codes;            /* recorded with the energy codes' presses in the input (v1.1.13 on: humans_codes_port) */
     char path[900];       /* its file (RESTART: again) */
     char mod_uid[MODS_MAX][40], mod_name[MODS_MAX][64]; /* the mods it was recorded with, in order */
@@ -595,6 +615,7 @@ static void play_header(const char *t, size_t n)
         unsigned long long fp;
         if (sscanf(line, "online = %d", &v) == 1) P.online = v;
         else if (sscanf(line, "codes = %d", &v) == 1) P.codes = v;
+        else if (!strncmp(line, "date = ", 7)) snprintf(P.date, sizeof P.date, "%.23s", line + 7);
         else if (P.mods < MODS_MAX && sscanf(line, "mod = %39s %llx %63[^\n]", uid, &fp, name) >= 2) {
             snprintf(P.mod_uid[P.mods], 40, "%s", uid);
             snprintf(P.mod_name[P.mods], 64, "%s", name);
@@ -1250,7 +1271,15 @@ int replay_pending(void)
     if (P.on && P.live && P.cur < 0) return 1; /* (a match to watch) */
     return pending_play[0] != 0 || (getenv("TM2PC_REPLAY_PLAY") && !env_used);
 }
-void replay_play_file(const char *path) { snprintf(pending_play, sizeof pending_play, "%s", path); } /* (main.c: --tv) */
+void replay_play_file(const char *path, int battle) /* (main.c: --tv; battle: 0 its first) */
+{
+    snprintf(pending_play, sizeof pending_play, "%s", path);
+    launch_at = start_at = battle > 0 ? battle : 0;
+}
+int replay_day(int *y, int *m, int *d) /* the day the replay playing was recorded (1: known) */
+{
+    return P.on && sscanf(P.date, "%d-%d-%d", y, m, d) == 3 && *m >= 1 && *m <= 12;
+}
 void replay_select(const char *file) { replay_select_at(file, 0); }
 void replay_select_at(const char *file, int battle)
 {

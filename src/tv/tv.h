@@ -15,6 +15,7 @@ typedef struct { int attacker, victim, kills, damage; double secs; } TvPlay; /* 
 int tv_panel(const TvPlay *p, double *pan_x, double *pan_y); /* its panel up; where the picture's middle goes, in screen
                                    * widths to the right and heights up. 0: none */
 void tv_panel_off(void);
+void tv_date(void);                /* ui/options.c: the day it was played, in the corner while the match runs */
 int killcam_slow_on(void);         /* it plays now */
 int tv_director(int cur, const int *alive, uint64_t now, int left, int *hold); /* tv/director.c: the car to watch */
 void tv_director_reset(void);

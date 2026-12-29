@@ -1793,6 +1793,8 @@ static int tourney_pick;              /* car select of a 3-4 player tournament: 
 static int survival_pick; /* 3-4 player Survival: every player picks in the live car select */
 static uint32_t lobby_next;           /* the screen car select went on to (the match goes on from it) */
 int ui_battle_live(void) { return battle_live; }
+static const char *match_kind(void); /* (below) */
+const char *ui_match_kind(void) { return match_kind(); } /* vplus/replay.c: what a replay's battle is of */
 int ui_battle_rule(int id) /* vplus.c: a Challenge Match's Deadly fire and No wall damage (never online: vp_on) */
 {
     return battle_live && (id == VP_FIRE_KILLS ? battle_match()->fire_kills : battle_match()->no_wall_damage);
@@ -15459,6 +15461,13 @@ static void coop_custom_begin(const NetSettings *ns)
     fprintf(stderr, "custom co-op tournament: %d stages, %d players, %d lives, %s\n", trun.n, play_players, tour_start_lives(),
             difficulty_values[coop_tour.difficulty % 3]);
 }
+static const char *match_kind(void)
+{
+    if (survival_on) return "survival";
+    if (trun.on) return trun.versus ? "versus tournament" : trun.pack ? "mod tournament" : "custom tournament";
+    if (net_tour_on || !battle_live) return "tournament";
+    return "challenge match";
+}
 static int net_custom_coop(void) { return trun.on && !trun.versus && netplay_in_match() && net_match_game == NET_GAME_TOURNAMENT; }
 static void versus_end(void)
 {
@@ -21402,7 +21411,8 @@ static const uint8_t *tv_card(int humans, int w, int h)
     if (gt->mode == MODE_LAST_CAR && ms->lives > 0)
         at = (int)strlen(sub), snprintf(sub + at, sizeof sub - at, "   -   %d %s", ms->lives, ms->lives == 1 ? "life" : "lives");
     else if (gt->mode != MODE_LAST_CAR && gt->mode != MODE_GUN_GAME && goal > 0)
-        at = (int)strlen(sub), snprintf(sub + at, sizeof sub - at, "   -   First to %d %s", goal, gt->mode == MODE_DEATHMATCH ? "kills" : "points");
+        at = (int)strlen(sub), snprintf(sub + at, sizeof sub - at, "   -   First to %d %s", goal,
+                 gt->mode == MODE_DEATHMATCH ? (goal == 1 ? "kill" : "kills") : goal == 1 ? "point" : "points");
     if (ms->time_limit > 0)
         at = (int)strlen(sub), snprintf(sub + at, sizeof sub - at, "   -   %d minute%s", ms->time_limit, ms->time_limit == 1 ? "" : "s");
     upper(sub);
@@ -21826,6 +21836,28 @@ static void tvp_picture(const MatchCar *m, float cx, float top, float w, const u
     if (pic >= 0) draw_portrait_image(&v, pic, x, y, pw, 2 * pw);
     else if (m->car >= 0) draw_car_portrait(&v, m->car, 0, x, y, pw, 2 * pw);
     portrait_any = 0;
+}
+/* The day the match was played, small in the top right corner while it runs (REPLAY itself: only over the best play, the
+ * user's 2026-12-29) */
+void tv_date(void)
+{
+    static const char *const month[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+    int replay_day(int *y, int *m, int *d); /* vplus/replay.c */
+    int y, m, d;
+    PsyzSize size = menu_canvas_size();
+    if (!replay_day(&y, &m, &d) || !text_ready() || size.w <= 0 || size.h <= 0 || !image_resize(&tvp_img, size.w, size.h)) return;
+    memset(tvp_img.px, 0, (size_t)tvp_img.w * tvp_img.h * 3);
+    char t[24];
+    snprintf(t, sizeof t, "%s %d, %d", month[m - 1], d, y);
+    float u = tvp_img.h / 720.0f;
+    lettering();
+    int s = (int)(26 * u), tw = text_width(t, s), x = tvp_img.w - (int)(34 * u) - tw, top = (int)(24 * u), o = (int)(2 * u) > 1 ? (int)(2 * u) : 1;
+    text_draw(&tvp_img, t, x, top, s, WHITE);
+    dark_edge(&tvp_img, x - 4, top - 4, x + tw + 4, top + s + 6, o);
+    plain_text();
+    int rect[4] = {0, 0, tvp_img.w, tvp_img.h};
+    Psyz_VideoSetOverlay(tvp_img.px, tvp_img.w, tvp_img.h, NULL, 0);
+    Psyz_VideoSetOverlayBlend(rect, 1);
 }
 static const char *tvp_kills(int n) { return n == 2 ? "DOUBLE KILL" : n == 3 ? "TRIPLE KILL" : n == 4 ? "QUADRUPLE KILL" : "KILLING SPREE"; }
 static void tvp_value(const MatchCar *m, char *out, size_t n) /* what counts in the match */

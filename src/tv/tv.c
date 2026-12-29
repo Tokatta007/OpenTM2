@@ -185,6 +185,7 @@ void tv_start(void)
     if (!T.on) tv_open();
     tv_cut();
     T.battle = 1;
+    tv_date();
     tv_director_reset();
 }
 void tv_open(void)

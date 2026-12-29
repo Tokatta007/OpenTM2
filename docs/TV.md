@@ -2,7 +2,7 @@
 
 Matches as video for a stream. First: replays drawn ahead of time into 60 FPS video files. Live matches later.
 
-    OpenTM2 --tv <replay.tm2r> <video.mp4>
+    OpenTM2 --tv <replay.tm2r> <video.mp4> [battle]     (its first battle, or that one: 1, 2, ...)
 
 - `src/tv/tv.c`. The replay plays with the cinematic camera and no HUD (`replay_watch`, vplus/fixes.c), from the battle's
   first frame to its end, then the game closes: 0 when the video is ready, 1 when there is none.
@@ -45,5 +45,25 @@ Tests: `TM2PC_TV_PANEL=kind,right,slant`, `TM2PC_TV_SLOW_STYLE=0-2`, `TM2PC_TV_S
 `TM2PC_TV_NO_SLOW=1`, `TM2PC_TV_TEST_TEAMS=n`, `TM2PC_TV_PANEL_SHEET=path` (every kind into pictures), and
 `TM2PC_TEST_NAMES=a,b,...` (the players' names, then the computer cars').
 
-Not there yet: the sign-in passed without a script (`TM2PC_UI_SCRIPT`), more than the file's first battle, an
-Up Next panel and a Download OpenTM2 one, choosing the replays, the stream itself.
+The day the match was played stands in the top right corner while it runs (`tv_date`); REPLAY only over the best play.
+
+## The channel (`tools/tv/opentm2_tv.py`)
+
+    python opentm2_tv.py list | draw | play OUT | run OUT       (its settings: tv.ini, described in the file)
+
+- `draw`: each good match of the replay folders into the library, the best first, at the lowest priority. One that cannot be
+  drawn is noted (`failed.json`) and not tried again.
+- `play`: the videos one after another into a file or a stream's address, passed on as they are: no drawing, no encoding.
+  By chance, the better a match the likelier, never one of the last six.
+- `run`: both at once, for a server.
+- Shown: a Challenge Match or a Versus Tournament's stage, online, two players or more, no computer cars, mod cars, or mod arenas,
+  45 seconds to 20 minutes, played to its end, recorded by the version in tv.ini. A replay says all this itself from v1.1.38
+  on ('B' and 'E' chunks, vplus/replay.c); an older one is left out.
+- The score (0 to 100): wrecks and damage a minute, how many played, how close the end was, the length (3 to 10 minutes is
+  best), a little more for a tournament.
+- An update does not lose the videos: only the drawing needs the replay's own version. Draw what is worth keeping before
+  the game in tv.ini is updated.
+- The library keeps to `keep_gb`: the lowest scores go first, an old match a little sooner.
+
+Not there yet: the Up Next and Download OpenTM2 panels, the names as the leaderboards show them (an alias for who asked
+for one), the stream itself.

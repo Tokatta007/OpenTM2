@@ -810,10 +810,13 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(argv[i], "--shot-dir") && i + 1 < argc) shot_dir = argv[++i];
         else if (!strcmp(argv[i], "--tv") && i + 2 < argc) { /* a replay into a video (tv/tv.c) */
-            void replay_play_file(const char *path); /* vplus/replay.c */
-            replay_play_file(argv[++i]);
+            void replay_play_file(const char *path, int battle); /* vplus/replay.c */
+            const char *file = argv[++i];
             tv_seed();
             tv_want(argv[++i]);
+            int n = 1; /* (its battle: the first, or a third argument's) */
+            if (i + 1 < argc && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '9') n = atoi(argv[++i]);
+            replay_play_file(file, n - 1);
         } else if (!strcmp(argv[i], "--ui-shot") && i + 1 < argc) ui_shot_arg = argv[++i];
         else if (!strcmp(argv[i], "--upnp-check")) { /* tests: the router's UPnP found, nothing changed on it (net/upnp.c) */
             int upnp_check(void);

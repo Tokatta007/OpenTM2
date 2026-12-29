@@ -393,7 +393,7 @@ def run(exe, name, tag, seconds, shot, env, extra):
     d.mkdir(parents=True)
     dev_ini(extra.get('ini', ()), extra.get('music', ()))
     profiles(extra)
-    e = dict(os.environ, SDL_AUDIO_DRIVER='dummy', SDL_WINDOW_ACTIVATE_WHEN_SHOWN='0', SDL_WINDOW_ACTIVATE_WHEN_RAISED='0', TM2PC_SEED='7', TM2PC_STATE_LOG=str(d / 'state.txt'),
+    e = dict(os.environ, SDL_AUDIO_DRIVER='dummy', SDL_WINDOW_ACTIVATE_WHEN_SHOWN='0', SDL_WINDOW_ACTIVATE_WHEN_RAISED='0', TM2PC_SEED=os.environ.get('CB_SEED', '7'), TM2PC_STATE_LOG=str(d / 'state.txt'),
              TM2PC_NO_PRECISE_C='1', TM2PC_NO_STATS_ASK='1',  # (the hybrid's own subpixel sprites: off, as the plain build)
              TM2PC_RUMBLE_LOG='1')  # (the controllers' vibration and light bars logged, no controller touched)
     e.update(env)  # (a scenario may set its own seed: another random arena)
