@@ -667,6 +667,15 @@ static int play_chunk(char tag, const uint8_t *b, uint32_t n)
             char nm[32];
             if (sscanf(q, "name %d = %31[^\n]", &h, nm) == 2 && h >= 0 && h < 16) snprintf(bt->names[h], sizeof bt->names[h], "%s", nm);
         }
+        if (getenv("TM2PC_TV_NAMES")) { /* (OpenTM2 TV: the names to show, a line each: an alias for whoever has not put theirs on
+                                         * the website, tools/tv) */
+            const char *q = getenv("TM2PC_TV_NAMES");
+            for (int h = 0; h < 16 && *q; h++) {
+                size_t w = strcspn(q, "\n");
+                if (w && bt->names[h][0]) snprintf(bt->names[h], sizeof bt->names[h], "%.*s", (int)w, q);
+                q += w + (q[w] == '\n');
+            }
+        }
         for (int h = 0; h < 16; h++) { /* (none in a file from before v1.1.38: -1) */
             char key[16];
             snprintf(key, sizeof key, "\npic %d = ", h);

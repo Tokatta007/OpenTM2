@@ -65,5 +65,11 @@ The day the match was played stands in the top right corner while it runs (`tv_d
   the game in tv.ini is updated.
 - The library keeps to `keep_gb`: the lowest scores go first, an old match a little sooner.
 
-Not there yet: the Up Next and Download OpenTM2 panels, the names as the leaderboards show them (an alias for who asked
-for one), the stream itself.
+- Names: only one the website shows (`players` in tv.ini, its tm2_players.json) is shown; everyone else is PLAYER and four
+  letters, made with a key of the library's own, the same in every video and not the website's alias. A name taken off the
+  website: its videos are removed and drawn again. (To the game: `TM2PC_TV_NAMES`, a line a player.)
+- Pages: UP NEXT names a match drawn before (its portraits, arena, game type, and players), given to the game as
+  `TM2PC_TV_NEXT`; that match always follows. DOWNLOAD OPENTM2 AND JOIN THE CONTEST has the website's address. No page twice in a
+  row while the library has another.
+
+Not there yet: the stream itself.

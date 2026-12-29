@@ -21798,7 +21798,7 @@ void killcam_banner(int on)
  * THE GAME", who won with up to four of the winners' portraits, or the final score (each team's part its own solid color,
  * the winners' larger in gold; everyone for themselves: the first three), or the match's awards. Which one, where, and its
  * edge by chance. A Last Car Standing won with 15 health or less: who won, and with how much. */
-enum { TVP_PLAY, TVP_BEST, TVP_WINS, TVP_SCORE, TVP_AWARDS, TVP_KINDS };
+enum { TVP_PLAY, TVP_BEST, TVP_WINS, TVP_SCORE, TVP_AWARDS, TVP_JOIN, TVP_NEXT, TVP_KINDS };
 static int match_winner(int result, int mode, char *title, size_t n);
 static void dark_edge(Image *sb, int x0, int y0, int x1, int y1, int o);
 static int battle_overlay_dropped;
@@ -21832,19 +21832,40 @@ static void tvp_fill(float x0, float y0, float x1, float y1, const uint8_t *top,
         draw_fill(&tvp_img, a, y, b - a, 1, c, 255);
     }
 }
-static void tvp_picture(const MatchCar *m, float cx, float top, float w, const uint8_t *edge) /* the portrait (a computer car's: its driver's), 1:2 */
+static void tvp_portrait(int pic, int car, float cx, float top, float w, const uint8_t *edge)
 {
     float u = tvp_img.h / 720.0f;
     View v = view_fit(&tvp_img);
     int x = tvp_img.w / 2 + (int)((cx - w / 2 - 640) * u), y = (int)(top * u), pw = (int)(w * u), b = (int)(3 * u) > 1 ? (int)(3 * u) : 1;
-    int pic = m->human >= 0 ? match_human_picture(m->human) : -1;
     draw_fill(&tvp_img, x - b, y - b, pw + 2 * b, 2 * pw + 2 * b, edge, 255);
     static const uint8_t black[3] = {4, 4, 5};
     draw_fill(&tvp_img, x, y, pw, 2 * pw, black, 255);
     portrait_any = 1;
     if (pic >= 0) draw_portrait_image(&v, pic, x, y, pw, 2 * pw);
-    else if (m->car >= 0) draw_car_portrait(&v, m->car, 0, x, y, pw, 2 * pw);
+    else if (car >= 0) draw_car_portrait(&v, car, 0, x, y, pw, 2 * pw);
     portrait_any = 0;
+}
+static void tvp_picture(const MatchCar *m, float cx, float top, float w, const uint8_t *edge) /* the portrait (a computer car's: its driver's), 1:2 */
+{
+    tvp_portrait(m->human >= 0 ? match_human_picture(m->human) : -1, m->car, cx, top, w, edge);
+}
+/* Up Next: the match the channel shows after this one (tools/tv picks it, and always plays it next): TM2PC_TV_NEXT, a line
+ * each: its arena, its game type, then a player a line: name, car, portrait, with tabs between */
+typedef struct { char arena[40], mode[40], name[16][40]; int car[16], pic[16], n; } TvNext;
+static int tvp_next(TvNext *x)
+{
+    const char *q = getenv("TM2PC_TV_NEXT");
+    memset(x, 0, sizeof *x);
+    for (int i = 0; q && *q && i < 18; i++) {
+        char line[96];
+        size_t w = strcspn(q, "\n");
+        snprintf(line, sizeof line, "%.*s", (int)w, q);
+        q += w + (q[w] == '\n');
+        if (i == 0) { int a = atoi(line); if (a < 1 || a > 12) return 0; snprintf(x->arena, sizeof x->arena, "%s", tournament_arenas[a]); }
+        else if (i == 1) snprintf(x->mode, sizeof x->mode, "%s", line);
+        else if (sscanf(line, "%39[^\t]\t%d\t%d", x->name[x->n], &x->car[x->n], &x->pic[x->n]) == 3) x->n++;
+    }
+    return x->n > 0;
 }
 /* The day the match was played, small in the top right corner while it runs (REPLAY itself: only over the best play, the
  * user's 2026-12-29) */
@@ -21896,10 +21917,10 @@ int tv_panel(const TvPlay *p, double *pan_x, double *pan_y)
 {
     static int sheet;
     if (!sheet && getenv("TM2PC_TV_PANEL_SHEET")) { /* tests: every kind into <it>-<n>.bmp */
-        static const int all[18][5] = {{2, 0, 1, 18, 1}, {2, 1, 0, 17, 1}, {2, 1, 1, 15, 1}, {2, 1, 1, 0, 1}, {4, 0, 1, 0, 1}, {4, 1, 1, 0, 1}, {0, 0, 0, 0, 1}, {0, 1, 1, 0, 3}, {0, 0, 1, 0, 0}, {1, 1, 0, 0, 3}, {1, 0, 1, 0, 1}, {2, 1, 0, 0, 1},
+        static const int all[23][5] = {{5, 0, 0, 0, 1}, {5, 1, 1, 0, 1}, {6, 0, 0, 0, 1}, {6, 1, 1, 0, 1}, {6, 0, 1, 0, 1}, {2, 0, 1, 18, 1}, {2, 1, 0, 17, 1}, {2, 1, 1, 15, 1}, {2, 1, 1, 0, 1}, {4, 0, 1, 0, 1}, {4, 1, 1, 0, 1}, {0, 0, 0, 0, 1}, {0, 1, 1, 0, 3}, {0, 0, 1, 0, 0}, {1, 1, 0, 0, 3}, {1, 0, 1, 0, 1}, {2, 1, 0, 0, 1},
                                        {2, 0, 1, 2, 1}, {2, 1, 1, 4, 1}, {3, 0, 0, 0, 1}, {3, 0, 0, 3, 1}, {3, 0, 0, 4, 1}, {4, 0, 0, 0, 1}};
         sheet = 1;
-        for (int i = 0; i < 18; i++) {
+        for (int i = 0; i < 23; i++) {
             TvPlay q = *p;
             char path[600];
             for (int k = 0; k < 4; k++) tvp_force[k] = all[i][k];
@@ -21938,11 +21959,13 @@ int tv_panel(const TvPlay *p, double *pan_x, double *pan_y)
             in_n++;
         }
     if (in_n != 1 || close < 1 || close > 15) close = 0;
-    int kind = close ? TVP_WINS : p->kills >= 3 ? tv_random(2) : tv_random(TVP_KINDS), right = tv_random(2), slant = tv_random(2);
+    static TvNext next;
+    int kind = close ? TVP_WINS : p->kills >= 3 ? tv_random(2) : tv_random(tvp_next(&next) ? TVP_KINDS : TVP_NEXT), right = tv_random(2), slant = tv_random(2);
     if (getenv("TM2PC_TV_PANEL")) sscanf(getenv("TM2PC_TV_PANEL"), "%d,%d,%d", &kind, &right, &slant); /* tests */
     if (tvp_force[0] >= 0) kind = tvp_force[0], right = tvp_force[1], slant = tvp_force[2];
     if (kind == TVP_SCORE && nt < 2 && cars < 2) kind = TVP_PLAY;
     if (kind == TVP_WINS && team < 0 && !won) kind = TVP_PLAY;
+    if (kind == TVP_NEXT && !tvp_next(&next)) kind = TVP_PLAY;
     if (kind == TVP_AWARDS) { /* (none to give: no one with a kill or damage more than the rest) */
         int k = 0, d = 0, kn = 0, dn = 0;
         for (int i = 0; i < cars; i++) {
@@ -22072,6 +22095,47 @@ int tv_panel(const TvPlay *p, double *pan_x, double *pan_y)
                 else tvp_value(won, t, sizeof t);
                 tvp_text(t, AT(below + 222), below + 222, 36, ROOM(below + 222), WHITE);
             }
+        } else if (kind == TVP_JOIN) { /* the game itself: Calypso, and where to get it */
+            int pic = -1;
+            for (int k = 0; k < profile_movie_count(); k++)
+                if (profile_movie_owner(k) < 0 && profile_movie_who(k) == PROFILE_WHO_CALYPSO && (pic < 0 || k == 3)) pic = PROFILE_PICTURES + k;
+            tvp_portrait(pic, -1, AT(210), 46, 164, frame);
+            tvp_text("DOWNLOAD", AT(424), 424, 40, ROOM(424), WHITE);
+            tvp_text("OPENTM2", AT(486), 486, 88, ROOM(486), ORANGE);
+            tvp_text("AND JOIN THE CONTEST", AT(552), 552, 36, ROOM(552), WHITE);
+            tvp_text("OPENTM2.PAGES.DEV", AT(624), 624, 36, ROOM(624), TITLE);
+            tvp_text("WINDOWS, MAC, AND LINUX", AT(668), 668, 24, ROOM(668), WHITE);
+        } else if (kind == TVP_NEXT) { /* the next match: who plays, the arena, the game type, and their names */
+            int n = next.n < 8 ? next.n : 8, cols = n <= 2 ? n : (n + 1) / 2, rows = n > 2 ? 2 : 1;
+            float pw = cols == 1 ? 150 : cols == 4 ? 68 : rows == 1 ? 124 : 80, gap = cols == 4 ? 10 : 14, y = 104;
+            if (slant && cols > 2) pw = cols == 4 ? 64 : 76;
+            tvp_text("UP NEXT", AT(54), 54, 54, ROOM(54), ORANGE);
+            for (int i = 0; i < n; i++) {
+                int row = i / cols, inrow = n - row * cols < cols ? n - row * cols : cols;
+                float yy = y + row * (2 * pw + gap);
+                tvp_portrait(next.pic[i], next.car[i], AT(yy + pw) + (i % cols - (inrow - 1) / 2.0f) * (pw + gap), yy, pw, frame);
+            }
+            y += rows * 2 * pw + (rows - 1) * gap;
+            float room = 720 - y - 24, at = y + (room > 250 ? (room - 230) / 2 : 0) + 34; /* (what is left, its middle) */
+            tvp_text(next.arena, AT(at), at, 52, ROOM(at), ORANGE);
+            tvp_text(next.mode, AT(at + 44), at + 44, 30, ROOM(at + 44), WHITE);
+            at += 96;
+            char s[120] = "";
+            for (int i = 0; i < next.n && at < 706; i++) { /* the names, as many as fit on a line; the last line there is room for: how many more */
+                char one[60], both[120];
+                int more = next.n - i, last = at + 32 >= 706;
+                snprintf(one, sizeof one, "%s%s", next.name[i], more > 1 ? "," : "");
+                snprintf(both, sizeof both, "%s%s%s", s, s[0] ? " " : "", one);
+                upper(both);
+                if (s[0] && text_width(both, (int)(27 * u)) > ROOM(at) * u) {
+                    if (last) snprintf(s + strlen(s), sizeof s - strlen(s), " +%d", more);
+                    tvp_text(s, AT(at), at, 27, ROOM(at), TITLE);
+                    at += 32;
+                    if (last) s[0] = 0, i = next.n;
+                    else snprintf(s, sizeof s, "%s", one);
+                } else snprintf(s, sizeof s, "%s", both);
+            }
+            if (s[0]) tvp_text(s, AT(at), at, 27, ROOM(at), TITLE);
         } else if (kind == TVP_AWARDS) { /* most kills, most damage, and the fewest deaths (with respawns), each one car's alone */
             if (slant) { /* (its narrow top: on two lines) */
                 tvp_text("MATCH", AT(46), 46, 42, ROOM(46), ORANGE);

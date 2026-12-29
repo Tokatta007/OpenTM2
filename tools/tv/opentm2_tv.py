@@ -16,6 +16,12 @@ Settings: tv.ini beside this file, or --config FILE:
     version = v1.1.38                    the replays shown: this version's only (another's may not play the same)
     keep_gb = 20                         the library's size at most: the least worth keeping goes first
     any_match = no                       yes: computer cars and every kind of match too (tests)
+    players = https://.../tm2_players.json   the website's players (a file or an address): only a name shown there is shown
+
+A player is named as on the website: whoever has not put their name there (Options > Online) is PLAYER and four letters, the
+same ones in every video. Without the list everyone is. A name taken off the website: the videos with it go, and are drawn again.
+
+Up Next is part of a video's picture, so the match it names is chosen before the drawing (one drawn already) and always follows it.
 
 A match is one battle of a replay file. Shown: a Challenge Match or a stage of a Versus Tournament, two players or more,
 no computer cars, no mod car, no mod arena, online, played to its end. A video, once drawn, stays good after an update: only the
@@ -23,19 +29,24 @@ drawing needs the replay's own version."""
 import argparse
 import configparser
 import hashlib
+import hmac
 import json
 import os
 import random
+import re
+import secrets
 import struct
 import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 KINDS = ('challenge match', 'versus tournament')
 SHORTEST, LONGEST = 45, 20 * 60  # (seconds of battle)
 AGAIN = 6                        # a match is not shown again until this many others were (fewer in a small library)
+PAGES = ('play', 'best', 'wins', 'score', 'awards', 'join', 'next')  # (the panel beside the best play: ui/options.c TVP_*)
 STEPS = 20                       # the battle's frames a second
 
 
@@ -161,7 +172,10 @@ class Tv:
         self.keep = float(s.get('keep_gb', 20)) * 1e9
         self.any = s.get('any_match', 'no').lower() in ('yes', 'on', '1', 'true')
         self.library.mkdir(parents=True, exist_ok=True)
+        self.players = s.get('players', '').strip()
+        self.names, self.names_at = None, 0
         self.shown = []        # the keys shown, the last ones
+        self.last = None       # the video shown last
         self.lock = threading.Lock()
         self.playing = None
 
@@ -177,6 +191,53 @@ class Tv:
         t.write_text(json.dumps(value, indent=1, ensure_ascii=False), encoding='utf-8')
         os.replace(t, p)
         return value
+
+    def public(self):
+        """the names on the website, in capitals; read again every ten minutes. One that can't be read: the last list there was,
+        and with none, nobody's"""
+        if self.names is not None and time.time() - self.names_at < 600:
+            return self.names
+        self.names_at = time.time()
+        if self.players:
+            try:
+                if '://' in self.players:
+                    ask = urllib.request.Request(self.players, headers={'User-Agent': 'OpenTM2-TV'})
+                    with urllib.request.urlopen(ask, timeout=20) as f:
+                        d = json.loads(f.read().decode('utf-8'))
+                else:
+                    d = json.loads(Path(self.players).read_text(encoding='utf-8'))
+                self.names = {str(q['label']).upper() for q in d['players'] if q.get('named')}
+                self.state('names', sorted(self.names))
+                return self.names
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                print('the website\'s players not read (%s): the last list used' % type(e).__name__, flush=True)
+        if self.names is None:
+            self.names = set(self.state('names') or [])
+        return self.names
+
+    def shown_name(self, name):
+        """a player's name as the videos show it"""
+        if name.upper() in self.public() or re.fullmatch(r'PLAYER \d+', name, re.I):  # (PLAYER 2: no name of theirs)
+            return name
+        key = self.state('alias').get('key')
+        if not key:
+            key = self.state('alias', {'key': secrets.token_hex(16)})['key']
+        return 'PLAYER ' + hmac.new(key.encode(), name.upper().encode(), hashlib.sha256).hexdigest()[:4].upper()
+
+    def upkeep(self):
+        """videos that may no longer be shown: a name no longer on the website, or an Up Next whose match is gone (both are
+        drawn again)"""
+        while True:
+            videos = self.videos()
+            have, public = {v['key'] for v in videos}, self.public()
+            bad = [v for v in videos if v['key'] != self.playing and
+                   (any(n.upper() not in public for n in v.get('named', [])) or (v.get('page') == 'next' and v.get('next') not in have))]
+            for v in bad:
+                (self.library / (v['key'] + '.mp4')).unlink(missing_ok=True)
+                (self.library / (v['key'] + '.json')).unlink(missing_ok=True)
+                print('to be drawn again: %s' % v['title'], flush=True)
+            if not bad:
+                return
 
     def matches(self):
         seen, out = set(), []
@@ -210,6 +271,16 @@ class Tv:
         work.mkdir(exist_ok=True)
         out = work / (key + '.mp4')
         env = dict(os.environ, SDL_AUDIO_DRIVER='dummy', TM2PC_NO_STATS_ASK='1')
+        real = [b['set'].get('name %d' % h, '') for h in range(16)]
+        names = [self.shown_name(n) if n else '' for n in real]
+        env['TM2PC_TV_NAMES'] = '\n'.join(names)
+        # (a match its Up Next may name: one with another page, so no two follow each other, and none leads back to itself)
+        ahead = [v for v in self.videos() if v['key'] != key and v.get('card') and v.get('page') != 'next']
+        after = random.choices(ahead, [max(worth(v), 1) ** 2 for v in ahead])[0] if ahead else None
+        env.pop('TM2PC_TV_NEXT', None)
+        if after:
+            c = after['card']
+            env['TM2PC_TV_NEXT'] = '\n'.join([str(c['arena']), c['mode']] + ['%s\t%d\t%d' % tuple(q) for q in c['who']])
         cmd = [str(self.game), '--tv', b['file'], str(out), str(b['number'])]
         extra = {}
         if os.name == 'nt':
@@ -237,13 +308,20 @@ class Tv:
                 p.unlink()
             print('not drawn: %s: %s' % (title(b), why), flush=True)
             return 0
+        page = re.findall(r'^tv: panel (\d+),', (work / (key + '.log')).read_text(encoding='utf-8', errors='replace'), re.M)
+        page = PAGES[int(page[-1])] if page and int(page[-1]) < len(PAGES) else ''
+        cars = {c['human']: c['car'] for c in b['cars'] if c['human'] >= 0}
         info = {k: b[k] for k in ('key', 'date', 'version', 'number', 'score', 'seconds', 'type')}
-        info.update(title=title(b), arena=b['set'].get('arena'), kind=b['set'].get('kind'), players=names_of(b), result=b['end']['result'],
+        info.update(page=page, next=after['key'] if page == 'next' else '', named=[n for n, s in zip(real, names) if n and n == s and n.upper() in self.public()],
+                    card={'arena': int(b['set'].get('arena', 0)), 'mode': b['set'].get('mode') or b.get('type', ''),
+                          'who': [[n, cars.get(h, -1), int(b['set'].get('pic %d' % h, -1))] for h, n in enumerate(names) if n]})
+        info.update(title=title(b), arena=b['set'].get('arena'), kind=b['set'].get('kind'), players=[n for n in names if n],
                     bytes=out.stat().st_size, drawn=time.strftime('%Y-%m-%d %H:%M'), length=length_of(out))
         os.replace(out, self.library / (key + '.mp4'))
         self.state(key, info)
         print('drawn: %s: %.0f s of video in %.0f s, %.0f MB' % (title(b), info['length'], time.time() - t0, info['bytes'] / 1e6), flush=True)
         self.prune()
+        self.upkeep()
         return 1
 
     def to_draw(self):
@@ -270,13 +348,21 @@ class Tv:
             self.state('dropped', dropped)
 
     def next_video(self):
-        """what is on next, by chance: the better a match the likelier, none of the last ones"""
+        """what is on next: the match the last one's Up Next named, else by chance, the better a match the likelier, none of the
+        last ones; never the page the last one had beside its best play, while there is another"""
         videos = self.videos()
+        by = {v['key']: v for v in videos}
+        last = self.last or {}
+        if last.get('page') == 'next' and last.get('next') in by:
+            return by[last['next']]
+        videos = [v for v in videos if v.get('page') != 'next' or v.get('next') in by]
         if not videos:
             return None
         rest = min(AGAIN, len(videos) - 1)
         late = set(self.shown[-rest:]) if rest else set()
-        fresh = [v for v in videos if v['key'] not in late] or videos
+        other = [v for v in videos if not v.get('page') or v.get('page') != last.get('page')]
+        fresh = ([v for v in other if v['key'] not in late and v.get('next') not in late] or [v for v in other if v['key'] not in late] or
+                 [v for v in other if v['key'] != last.get('key')] or [v for v in videos if v['key'] != last.get('key')] or videos)
         return random.choices(fresh, [max(worth(v), 1) ** 2 for v in fresh])[0]
 
     def play(self, out, count):
@@ -316,6 +402,7 @@ class Tv:
                 return 1
             if one.wait() == 0:
                 at += v['length']
+                self.last = v
                 self.shown = (self.shown + [v['key']])[-50:]
                 n += 1
             else:  # (a broken file: out of the library, the show goes on)
@@ -340,12 +427,8 @@ def length_of(path):
     return float(r.stdout.strip().strip(',') or 0)
 
 
-def names_of(b):
-    return [b['set'].get('name %d' % h, 'PLAYER %d' % (h + 1)) for h in range(16) if 'name %d' % h in b['set']]
-
-
 def title(b):
-    return '%s, %s, battle %d (%s)' % (b['date'], b.get('type', ''), b['number'], (b['end'] or {}).get('result', 'no end'))
+    return '%s, %s, battle %d' % (b['date'], b.get('type', ''), b['number'])
 
 
 def main():
@@ -364,6 +447,7 @@ def main():
         return 0
     if a.what == 'draw':
         n = 0
+        tv.upkeep()
         for b in tv.to_draw():
             if a.count and n >= a.count:
                 break
@@ -373,6 +457,7 @@ def main():
     if a.what == 'run':
         def drawing():
             while True:
+                tv.upkeep()
                 todo = tv.to_draw()
                 if todo:
                     tv.draw_one(todo[0])  # (the best first; a new one better than the rest goes before them)
