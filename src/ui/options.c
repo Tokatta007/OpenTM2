@@ -21464,7 +21464,8 @@ static void tv_opening(int humans)
  * is, a few seconds with the menus' music: the break before the next battle's card. The video ends there */
 static void tv_closing(int scores)
 {
-    enum { SCORES = 480, FADE = 24, BREAK = 300, SLOW = 90 }; /* (SLOW: the break screen's, 1.5 s each way) */
+    enum { SCORES = 480, FADE = 48, IN = 180, BREAK = 360, OUT = 90 }; /* (into the break slowly, 0.8 s and 3 s, out of it in
+                                                                       * 1.5: the user's 2026-12-28) */
     tv_ending();
     PsyzSize size = menu_canvas_size();
     Image page = {0, 0, NULL}, shown = {0, 0, NULL};
@@ -21491,8 +21492,8 @@ static void tv_closing(int scores)
         spu_all_keys_off();
         tv_volume(256);
         menu_loop_start();
-        for (int f = 0; f < SLOW + BREAK + SLOW; f++) {
-            int k = f < SLOW ? (f + 1) * 256 / SLOW : f < SLOW + BREAK ? 256 : (SLOW + BREAK + SLOW - 1 - f) * 256 / SLOW;
+        for (int f = 0; f < IN + BREAK + OUT; f++) {
+            int k = f < IN ? (f + 1) * 256 / IN : f < IN + BREAK ? 256 : (IN + BREAK + OUT - 1 - f) * 256 / OUT;
             if (f % 2 == 0) { /* (the hair: 30 a second, as the menu's) */
                 compose_title(&page, -1, f / 2);
                 mhit_clear();
@@ -21505,7 +21506,7 @@ static void tv_closing(int scores)
             }
             if (k < 256) for (size_t i = 0; i < n; i++) shown.px[i] = (uint8_t)(page.px[i] * k >> 8);
             else memcpy(shown.px, page.px, n);
-            if (f >= SLOW + BREAK) tv_volume(k);
+            if (f >= IN + BREAK) tv_volume(k);
             Psyz_VideoSetDisplayRGB24(shown.px, shown.w, shown.h);
             rt_vblank();
         }

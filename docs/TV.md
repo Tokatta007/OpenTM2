@@ -26,8 +26,8 @@ Matches as video for a stream. First: replays drawn ahead of time into 60 FPS vi
   to the end of that shot (3 seconds at least), and no new shot goes to a wreck. Each shot has a length of its own, 4 to 10
   seconds by chance (vplus/killcam.c; spectating too), and the car changes only at a shot's end. A change of shot is a clean cut, no in-between picture across it.
 - The close (`tv_closing`, ui/options.c): the camera on the winner for "<NAME> WINS!" (`ui_winner_car`), the final scores
-  for 8 seconds as the game's results show them, then the main menu's picture with YOU'RE WATCHING OPENTM2 TV for 5
-  seconds (faded in and out over 1.5 each), the menus' music under it: the break before the next battle's card. A replay that stops before its match was
+  for 8 seconds as the game's results show them, then the main menu's picture with YOU'RE WATCHING OPENTM2 TV for 6
+  seconds (faded in over 3, out over 1.5), the menus' music under it: the break before the next battle's card. A replay that stops before its match was
   won has neither.
 - A replay that does not play as it was recorded (another version's) gives no video.
 
