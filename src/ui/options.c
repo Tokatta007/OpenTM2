@@ -21467,9 +21467,17 @@ static const uint8_t *tv_card(int humans, int w, int h)
 static void tv_opening(int humans)
 {
     enum { IN = 20, HELD = 350, OUT = 16 };
+    PsyzSize size = menu_canvas_size();
+    Image black = {0, 0, NULL};
+    if (size.w > 0 && size.h > 0 && image_resize(&black, size.w, size.h)) { /* (the game's title goes from the screen before
+                                   * the video begins: its first picture was it, a flash between two videos: the user's 2026-12-29) */
+        memset(black.px, 0, (size_t)size.w * size.h * 3);
+        Psyz_VideoSetDisplayRGB24Fill(1);
+        for (int f = 0; f < 4; f++) { Psyz_VideoSetDisplayRGB24(black.px, black.w, black.h); rt_vblank(); }
+    }
+    image_free(&black);
     tv_open();
     menu_loop_start(); /* (the menus' music, on through the globe and the line-up as in the game; the match stops it) */
-    PsyzSize size = menu_canvas_size();
     const uint8_t *card = size.w > 0 && size.h > 0 && !getenv("TM2PC_TV_NO_CARD") ? tv_card(humans, size.w, size.h) : NULL;
     Image shown = {0, 0, NULL};
     if (!card || !image_resize(&shown, size.w, size.h)) return;
@@ -21525,7 +21533,8 @@ static void tv_closing(int scores)
                 View v = view_fit(&page);
                 static const char words[] = "YOU'RE WATCHING OPENTM2 TV";
                 lettering();
-                int s = S(&v, 36), w = text_width(words, s), x = X(&v, 320) - w / 2, cy = Y(&v, TITLE_MENU_Y);
+                int s = S(&v, 36), w = text_width(words, s), x = X(&v, 320) - w / 2, cy = Y(&v, TITLE_MENU_Y + 9); /* (midway between the
+                                                * logo and the fine print, not on the menu's line: the user's 2026-12-29) */
                 text_draw(&page, words, x, text_top_for_center(cy, s), s, WHITE);
                 plain_text();
             }
@@ -21871,16 +21880,17 @@ void tv_panel_off(void)
     Psyz_VideoSetOverlay(NULL, 0, 0, NULL, 0);
     battle_overlay_dropped = 1;
 }
-/* (tests: TM2PC_TV_TEST_TEAMS=n, the cars in n teams, the first the winners) */
+/* (tests: TM2PC_TV_TEST_TEAMS=n, the cars in n teams, the first the winners, or TM2PC_TV_TEST_WON=k, team k) */
 static int tvp_force[4] = {-1}; /* (tests: every panel drawn into files, kind, side, edge, teams) */
 static int tvp_big(void) { return tvp_force[0] >= 0 && tvp_force[3] > 10 ? tvp_force[3] - 10 : 0; } /* (teams 10 + n: n cars in the first of two) */
 static int tvp_test_teams(void) { return tvp_big() ? 2 : tvp_force[0] >= 0 ? tvp_force[3] : getenv("TM2PC_TV_TEST_TEAMS") ? atoi(getenv("TM2PC_TV_TEST_TEAMS")) : 0; }
 static int tvp_team(const MatchCar *m) { return tvp_big() ? (m->human >= 0 ? m->human : (int)mem_r32(&M.cpu, GA(0x80181014u)) + m->ai) >= tvp_big() : tvp_test_teams() ? (m->human >= 0 ? 0 : 1 + m->ai) % tvp_test_teams() : car_team(m); }
+static int tvp_test_won(void) { return getenv("TM2PC_TV_TEST_WON") ? atoi(getenv("TM2PC_TV_TEST_WON")) & 3 : 0; }
 static int tvp_score(int t)
 {
     int vp_team_score(int t); /* vplus/fixes.c */
     static const int s[4] = {17, 7, 12, 9};
-    return tvp_test_teams() ? s[t & 3] : vp_team_score(t);
+    return tvp_test_teams() ? s[t == tvp_test_won() ? 0 : t ? t & 3 : tvp_test_won()] : vp_team_score(t);
 }
 int tv_panel(const TvPlay *p, double *pan_x, double *pan_y)
 {
@@ -21908,7 +21918,7 @@ int tv_panel(const TvPlay *p, double *pan_x, double *pan_y)
     int team = match_winner(vp_win_total(), mem_r8(&M.cpu, SETTINGS_BLOCK), title, sizeof title), order[MATCH_MAX];
     const MatchCar *won = results_winner;
     int cars = scoreboard_order(order), nt = 0, teams[BATTLE_TEAM_COLORS];
-    if (tvp_test_teams() >= 2) team = 0, won = NULL;
+    if (tvp_test_teams() >= 2) team = tvp_test_won(), won = NULL;
     if (battle_match_teams() >= 2 || tvp_test_teams() >= 2) /* the teams in the match, the winners first, then by their score */
         for (int k = 0; k < BATTLE_TEAM_COLORS; k++) {
             int in = 0;
@@ -21965,9 +21975,10 @@ int tv_panel(const TvPlay *p, double *pan_x, double *pan_y)
             float w = wide / nt;
             for (int i = 0; i < nt; i++) {
                 const uint8_t *c = TEAM_COLOR[teams[i]];
-                int wins = teams[i] == team;
+                int wins = teams[i] == team, yellow = teams[i] == 3; /* (dark yellow is a muddy brown: it stays brighter: the user's 2026-12-29) */
+                const TextColor ink = yellow ? WHITE : ORANGE;    /* (and orange on it is hard to read) */
                 uint8_t a[3], b[3];
-                for (int k = 0; k < 3; k++) a[k] = (uint8_t)(c[k] * (wins ? 0.86f : 0.42f) + 4), b[k] = (uint8_t)(c[k] * (wins ? 0.60f : 0.27f) + 4);
+                for (int k = 0; k < 3; k++) a[k] = (uint8_t)(c[k] * (wins ? 0.90f : yellow ? 0.66f : 0.42f) + 4), b[k] = (uint8_t)(c[k] * (wins ? 0.66f : yellow ? 0.48f : 0.27f) + 4);
                 float x0 = L + i * w, x1 = x0 + w, mid = (x0 + x1) / 2;
                 tvp_fill(x0, top + 7, x1, 720, a, b);
                 snprintf(t, sizeof t, "%s TEAM", team_values[teams[i]]);
@@ -21976,12 +21987,12 @@ int tv_panel(const TvPlay *p, double *pan_x, double *pan_y)
                 if (nt == 2) { /* the name outside, the number toward the middle, all on one middle line (the user's) */
                     float side = i ? 1 : -1, name_x = 640 + side * wide * 0.35f, num_x = 640 + side * wide * 0.12f;
                     tvp_text(t, name_x, 630, wins ? 54 : 46, wide * 0.25f, wins ? WHITE : TITLE);
-                    if (wins) tvp_text("WINNER", name_x, 685, 32, wide * 0.25f, ORANGE);
-                    tvp_text(num, num_x, 630, wins ? 126 : 96, wide * 0.14f, wins ? ORANGE : TITLE);
+                    if (wins) tvp_text("WINNER", name_x, 685, 32, wide * 0.25f, ink);
+                    tvp_text(num, num_x, 630, wins ? 126 : 96, wide * 0.14f, wins ? ink : TITLE);
                 } else {
                     tvp_text(t, mid, 573, wins ? 38 : 32, w - 24, wins ? WHITE : TITLE);
-                    tvp_text(num, mid, 632, wins ? 90 : 70, w - 24, wins ? ORANGE : TITLE);
-                    if (wins) tvp_text("WINNER", mid, 694, 26, w - 24, ORANGE);
+                    tvp_text(num, mid, 632, wins ? 90 : 70, w - 24, wins ? ink : TITLE);
+                    if (wins) tvp_text("WINNER", mid, 694, 26, w - 24, ink);
                 }
             }
             for (int i = 1; i < nt; i++) tvp_fill(L + i * w - 2, top + 7, L + i * w + 2, 720, dark, dark);
@@ -21991,9 +22002,9 @@ int tv_panel(const TvPlay *p, double *pan_x, double *pan_y)
         } else {
             static const char *const at[3] = {"1ST", "2ND", "3RD"};
             const uint8_t *const edge[3] = {gold, silver, bronze};
-            /* the first the most room, the third the least, the bar lower toward them (the user's) */
+            /* a third of the bar each (the user's 2026-12-29), the bar lower toward the third */
             static const TextColor medal[3] = {{{255, 226, 110}, {226, 160, 24}}, {{240, 242, 248}, {150, 156, 170}}, {{232, 160, 100}, {150, 84, 38}}}; /* gold, silver, bronze */
-            static const float share[4] = {0, 0.42f, 0.74f, 1}, wpic[3] = {74, 64, 53};
+            static const float share[4] = {0, 1 / 3.0f, 2 / 3.0f, 1}, wpic[3] = {74, 64, 53};
             for (int i = 0; i < 3 && i < cars; i++) {
                 const MatchCar *m = match_car(order[i]);
                 int first = i == 0;
@@ -22012,7 +22023,7 @@ int tv_panel(const TvPlay *p, double *pan_x, double *pan_y)
     } else {
         const uint8_t *line = kind == TVP_WINS && team >= 0 ? TEAM_COLOR[team] : amber;
         uint8_t top[3];
-        for (int k = 0; k < 3; k++) top[k] = kind == TVP_WINS && team >= 0 ? (uint8_t)(line[k] * 0.40f + 4) : warm[k];
+        for (int k = 0; k < 3; k++) top[k] = kind == TVP_WINS && team >= 0 ? (uint8_t)(line[k] * (team == 3 ? 0.62f : 0.40f) + 4) : warm[k];
         const float w = wide / 3, lean = slant ? 115 : 0; /* (a slanted one: that much narrower at the top, wider at the bottom) */
         *pan_x = (right ? -1 : 1) / 6.0;
         for (int y = 0; y < tvp_img.h; y++) {
@@ -23119,13 +23130,15 @@ static int win_frame(Image *sb, int *shown)
     if (size.w <= 0 || size.h <= 0 || !image_resize(sb, size.w, size.h)) return 0;
     if (*shown) { Psyz_VideoSetOverlay(NULL, 0, 0, NULL, 0); hudlay_overlay_ui(0); }
     char title[64];
-    int team = match_winner(r, mem_r8(&M.cpu, SETTINGS_BLOCK), title, sizeof title), pics[16], np = 0;
+    int team = match_winner(r, mem_r8(&M.cpu, SETTINGS_BLOCK), title, sizeof title), pics[16], np = 0; /* (-2 - car: its driver) */
     if (strlen(title) + 1 < sizeof title) strcat(title, "!"); /* ("CBTEST WINS!": the moment's; the results keep theirs) */
     for (int i = 0; i < match_cars() && np < 16; i++) {
         const MatchCar *m = match_car(i);
+        if (m->human < 0 && tv_on() && m->car >= 0 && (team >= 0 ? car_team(m) == team : m == results_winner)) pics[np++] = -2 - m->car;
         if (m->human < 0 || (team >= 0 ? vp_team_of_human(m->human) != team : m != results_winner)) continue;
         int pic = match_human_picture(m->human);
         if (pic >= 0) pics[np++] = pic;
+        else if (tv_on() && m->car >= 0) pics[np++] = -2 - m->car; /* (OpenTM2 TV: always a picture; without one of their own, the driver's) */
     }
     const char *test_pics = getenv("TM2PC_TEST_WIN_PICS"); /* tests: the first picture N times (a big team's layout) */
     if (test_pics && np) for (int n = atoi(test_pics); np < n && np < 16; np++) pics[np] = pics[0];
@@ -23147,7 +23160,8 @@ static int win_frame(Image *sb, int *shown)
         int r = i / per, in_row = r < rows - 1 ? per : np - per * (rows - 1), k = i - r * per;
         float px = 320 - (in_row * pw + (in_row - 1) * gap) / 2 + k * (pw + gap), py = by + 16 + r * (ph + gap);
         draw_fill(sb, X(&v, px) - t, Y(&v, py) - t, S(&v, pw) + 2 * t, S(&v, ph) + 2 * t, frame, 255);
-        draw_portrait_image(&v, pics[i], X(&v, px), Y(&v, py), S(&v, pw), S(&v, ph));
+        if (pics[i] >= 0) draw_portrait_image(&v, pics[i], X(&v, px), Y(&v, py), S(&v, pw), S(&v, ph));
+        else draw_car_portrait(&v, -2 - pics[i], 0, X(&v, px), Y(&v, py), S(&v, pw), S(&v, ph));
     }
     portrait_any = 0;
     float ty = by + bh - 32;
