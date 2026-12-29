@@ -21841,8 +21841,9 @@ void tv_panel_off(void)
 }
 /* (tests: TM2PC_TV_TEST_TEAMS=n, the cars in n teams, the first the winners) */
 static int tvp_force[4] = {-1}; /* (tests: every panel drawn into files, kind, side, edge, teams) */
-static int tvp_test_teams(void) { return tvp_force[0] >= 0 ? tvp_force[3] : getenv("TM2PC_TV_TEST_TEAMS") ? atoi(getenv("TM2PC_TV_TEST_TEAMS")) : 0; }
-static int tvp_team(const MatchCar *m) { return tvp_test_teams() ? (m->human >= 0 ? 0 : 1 + m->ai) % tvp_test_teams() : car_team(m); }
+static int tvp_big(void) { return tvp_force[0] >= 0 && tvp_force[3] > 10 ? tvp_force[3] - 10 : 0; } /* (teams 10 + n: n cars in the first of two) */
+static int tvp_test_teams(void) { return tvp_big() ? 2 : tvp_force[0] >= 0 ? tvp_force[3] : getenv("TM2PC_TV_TEST_TEAMS") ? atoi(getenv("TM2PC_TV_TEST_TEAMS")) : 0; }
+static int tvp_team(const MatchCar *m) { return tvp_big() ? (m->human >= 0 ? m->human : (int)mem_r32(&M.cpu, GA(0x80181014u)) + m->ai) >= tvp_big() : tvp_test_teams() ? (m->human >= 0 ? 0 : 1 + m->ai) % tvp_test_teams() : car_team(m); }
 static int tvp_score(int t)
 {
     int vp_team_score(int t); /* vplus/fixes.c */
@@ -21853,10 +21854,10 @@ int tv_panel(const TvPlay *p, double *pan_x, double *pan_y)
 {
     static int sheet;
     if (!sheet && getenv("TM2PC_TV_PANEL_SHEET")) { /* tests: every kind into <it>-<n>.bmp */
-        static const int all[15][5] = {{2, 1, 1, 0, 1}, {4, 0, 1, 0, 1}, {4, 1, 1, 0, 1}, {0, 0, 0, 0, 1}, {0, 1, 1, 0, 3}, {0, 0, 1, 0, 0}, {1, 1, 0, 0, 3}, {1, 0, 1, 0, 1}, {2, 1, 0, 0, 1},
+        static const int all[18][5] = {{2, 0, 1, 18, 1}, {2, 1, 0, 17, 1}, {2, 1, 1, 15, 1}, {2, 1, 1, 0, 1}, {4, 0, 1, 0, 1}, {4, 1, 1, 0, 1}, {0, 0, 0, 0, 1}, {0, 1, 1, 0, 3}, {0, 0, 1, 0, 0}, {1, 1, 0, 0, 3}, {1, 0, 1, 0, 1}, {2, 1, 0, 0, 1},
                                        {2, 0, 1, 2, 1}, {2, 1, 1, 4, 1}, {3, 0, 0, 0, 1}, {3, 0, 0, 3, 1}, {3, 0, 0, 4, 1}, {4, 0, 0, 0, 1}};
         sheet = 1;
-        for (int i = 0; i < 15; i++) {
+        for (int i = 0; i < 18; i++) {
             TvPlay q = *p;
             char path[600];
             for (int k = 0; k < 4; k++) tvp_force[k] = all[i][k];
@@ -21880,7 +21881,7 @@ int tv_panel(const TvPlay *p, double *pan_x, double *pan_y)
         for (int k = 0; k < BATTLE_TEAM_COLORS; k++) {
             int in = 0;
             for (int i = 0; i < match_cars(); i++) in |= tvp_team(match_car(i)) == k;
-            if (in) teams[nt++] = k;
+            if (in || (tvp_big() && k < 2)) teams[nt++] = k;
         }
     for (int i = 0; i < nt; i++)
         for (int j = i + 1; j < nt; j++)
@@ -21998,16 +21999,17 @@ int tv_panel(const TvPlay *p, double *pan_x, double *pan_y)
 #define ROOM(y) (axis > 0 ? 2 * (WIDE(y) - axis < axis ? WIDE(y) - axis : axis) - 40 : WIDE(y) - 50)
         char name[48];
         if (kind == TVP_WINS) {
-            const MatchCar *show[4];
+            const MatchCar *show[8];
             int n = 0;
-            if (team >= 0) for (int i = 0; i < cars && n < 4; i++) { if (tvp_team(match_car(order[i])) == team) show[n++] = match_car(order[i]); }
+            if (team >= 0) for (int i = 0; i < cars && n < 8; i++) { if (tvp_team(match_car(order[i])) == team) show[n++] = match_car(order[i]); }
             else show[n++] = won;
-            /* one large, two side by side, three and four in two rows */
-            int rows = n > 2 ? 2 : 1;
-            float pw = n == 1 ? 150 : n == 2 ? 118 : 84, gap = 14, y = n == 1 ? 60 : n == 2 ? 80 : 48;
+            /* one large, two side by side, up to four in two rows of two, six of three, eight of four (a team of 8: the user's) */
+            int cols = n <= 2 ? n : (n + 1) / 2, rows = n > 2 ? 2 : 1;
+            float pw = cols == 1 ? 150 : cols == 4 ? 68 : rows == 1 ? 118 : 84, gap = cols == 4 ? 10 : 14, y = n == 1 ? 60 : n == 2 ? 80 : cols == 4 ? 78 : 48;
+            if (slant && cols > 2) pw = cols == 4 ? 62 : 77, y += 8; /* (its top is narrower) */
             for (int i = 0; i < n; i++) {
-                int row = i / 2, inrow = row < rows - 1 || !(n & 1) || n == 1 ? (n == 1 ? 1 : 2) : 1;
-                float yy = y + row * (2 * pw + gap), cx = AT(yy + pw) + (inrow == 1 ? 0 : (i % 2 ? 1 : -1) * (pw + gap) / 2);
+                int row = i / cols, inrow = n - row * cols < cols ? n - row * cols : cols;
+                float yy = y + row * (2 * pw + gap), cx = AT(yy + pw) + (i % cols - (inrow - 1) / 2.0f) * (pw + gap);
                 tvp_picture(show[i], cx, yy, pw, team >= 0 ? line : frame);
             }
             float below = rows == 2 ? 428 : 402;

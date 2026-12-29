@@ -748,7 +748,7 @@ static void play_judge(void)
         int hp = slot_health(a);
         if (hp > 0 && hp <= 25) s *= 1.25;
         if (victim < 0 || s <= best.score) continue;
-        uint64_t need = climax > 70 ? climax - 70 : 0; /* the longest lead there is, below */
+        uint64_t need = climax > 95 ? climax - 95 : 0; /* the longest lead there is, below */
         if (first < need + 16) need = first > 16 ? first - 16 : 0;
         const Snap *from = NULL;
         for (int i = 0; i < SNAPS; i++)
@@ -781,12 +781,19 @@ static int slow_begin(void) /* 1: the machine is at the play now */
     uint64_t span = best.climax - best.first;
     /* 0: 50%, 1: 25%, 2: 50% then 25%. Kills one after another: 50%; a big hit alone: any; a kill: mostly the last */
     int style = force >= 0 ? force : span > 20 ? 0 : best.nk ? (tv_random(4) ? 2 : tv_random(2)) : tv_random(3);
-    static const int lead[3] = {62, 32, 66}, after[3] = {38, 18, 14};
+    /* 11 s seen, always: 10, then a second more of what came of it (the user's) */
+    static const int lead[3] = {62, 32, 66}, after[3] = {48, 23, 19};
     uint64_t start = best.climax > (uint64_t)lead[style] ? best.climax - lead[style] : 0, end = best.climax + after[style];
-    if (span > 46) start = best.first > 16 ? best.first - 16 : 0;
-    if (end - start > 7 * STEPS) start = end - 7 * STEPS;
+    if (span > 46) { /* (kills one after another, at 50%: from before the first one, the last one in it) */
+        start = best.first > 16 ? best.first - 16 : 0;
+        if (end < start + 110) end = start + 110;
+        if (end > start + 110) end = start + 110 > best.climax + 24 ? start + 110 : best.climax + 24, start = end - 110;
+    }
+    if (end > frame_no) { /* (the battle's end sooner: as much more before it) */
+        uint64_t more = (end - frame_no) * (style == 2 ? 2 : 1); /* (style 2: 25% after it, 50% before) */
+        end = frame_no, start = start > more ? start - more : 0;
+    }
     if (start < best.from.frame + 1) start = best.from.frame + 1;
-    if (end > frame_no) end = frame_no;
     if (end < start + 20) return 0;
     double px = 0, py = 0;
     if (!tv_panel(&best.p, &px, &py)) return 0; /* (read from the battle as it is now: the scores) */
@@ -804,7 +811,7 @@ static int slow_begin(void) /* 1: the machine is at the play now */
     save(&now_snap);
     for (int i = 0; i < 5; i++) task_word[i] = mem_r32(&M.cpu, GA(0x80181158u) + 4u * (uint32_t)i);
     audio_get_volumes(&music_saved, &effects_saved);
-    audio_set_volumes(0, 0);
+    audio_set_volumes(music_saved, 0); /* (the music alone: the user's) */
     slow.was = state, slow.on = 1;
     killcam_replaying = 1;
     state = 2, pass = 0, diverged_at = 0, shots[0] = shot;
@@ -831,7 +838,6 @@ static void slow_step(void) /* a frame of it begins */
     if (rt_fast_forward && replay_frame >= slow.start) { /* from here on seen and heard */
         rt_fast_forward = 0;
         sounds_stop();
-        audio_set_volumes(0, effects_saved);
         void interp_snap(void);
         interp_snap();
     }
@@ -1102,31 +1108,35 @@ int killcam_shot_left(int view) /* VBlanks left in the view's cinematic shot, 0 
 {
     return view >= 0 && view < 4 && cine_end[view] > M.vblanks ? (int)(cine_end[view] - M.vblanks) : 0;
 }
-/* The next cinematic shot: each of the eight once, in an order by chance, before any comes again (the user's 2026-12-28: an
- * equal chance; by chance alone the poor ones, cut from at once, came less and the others more). again: the one just picked
- * had no room here: it comes back later in the round, once */
+/* The next cinematic shot, by chance (the user's 2026-12-28): never one of the last three, those shown less likelier, so all
+ * eight come about as often. again: the one just picked had no room here: not counted as shown, another one */
 static int cine_pick(int view, int was, int again)
 {
-    static struct { int n, shot[SHOT_SPECT_END]; unsigned late; } bag[4];
-    int n = bag[view].n;
-    if (again && n > 0 && n < SHOT_SPECT_END && !(bag[view].late >> was & 1)) {
-        memmove(bag[view].shot + 1, bag[view].shot, sizeof(int) * (size_t)n);
-        bag[view].shot[0] = was, bag[view].late |= 1u << was, n++;
+    enum { N = SHOT_SPECT_END };
+    static struct { int used[N], last[3], before[3], picked; unsigned no_room; } c[4];
+    static int begun;
+    if (!begun) { begun = 1; for (int i = 0; i < 4; i++) c[i].last[0] = c[i].last[1] = c[i].last[2] = -1; }
+    if (!again) c[view].no_room = 0;
+    else if (was >= 0 && was < N) {
+        c[view].no_room |= 1u << was;
+        if (c[view].picked) c[view].used[was]--, memcpy(c[view].last, c[view].before, sizeof c[view].last);
     }
-    if (n <= 0) {
-        for (n = 0; n < SHOT_SPECT_END; n++) bag[view].shot[n] = n;
-        for (int i = n - 1; i > 0; i--) {
-            int k = tv_wanted() ? tv_random(i + 1) : (int)SDL_rand(i + 1), t = bag[view].shot[i];
-            bag[view].shot[i] = bag[view].shot[k], bag[view].shot[k] = t;
+    c[view].picked = 0;
+    int most = 0, tickets[N], all = 0;
+    for (int i = 0; i < N; i++) if (c[view].used[i] > most) most = c[view].used[i];
+    for (int far = 3; far >= 0 && !all; far--) /* (none left with room: the third last too, then the second last) */
+        for (int i = 0; i < N; i++) {
+            int no = c[view].no_room >> i & 1;
+            for (int k = 0; k < far; k++) no |= c[view].last[k] == i;
+            all += tickets[i] = no ? 0 : 1 + 2 * (most - c[view].used[i]);
         }
-        bag[view].late = 0;
-    }
-    if (bag[view].shot[n - 1] == was && n > 1) { /* (never the same twice running) */
-        int t = bag[view].shot[n - 1];
-        bag[view].shot[n - 1] = bag[view].shot[0], bag[view].shot[0] = t;
-    }
-    bag[view].n = n - 1;
-    return bag[view].shot[n - 1];
+    if (!all) return was; /* (no room for any) */
+    int at = tv_wanted() ? tv_random(all) : (int)SDL_rand(all), s = 0;
+    while (at >= tickets[s]) at -= tickets[s++];
+    memcpy(c[view].before, c[view].last, sizeof c[view].last);
+    c[view].last[2] = c[view].last[1], c[view].last[1] = c[view].last[0], c[view].last[0] = s;
+    c[view].used[s]++, c[view].picked = 1;
+    return s;
 }
 static uint64_t cine_cut[4]; /* each view's cinematic shot (0 none): two steps of different ones have a cut between them */
 double interp_step_offset(void); /* vplus/interp.c: an in-between frame's place, in steps from this one */

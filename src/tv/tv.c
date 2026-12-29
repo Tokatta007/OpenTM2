@@ -28,7 +28,7 @@ static struct {
     uint64_t clock;   /* the video's time, ns, from the real time it began */
     uint64_t begun, pictures_n, dropped;
     uint64_t base, base_n; /* the next picture's time: from here, base_n pictures on at the speed */
-    int rate; double pull; short tail[2]; /* (the speed, percent; the slowed sound: its part samples, its last one) */
+    int rate; /* the battle's speed, percent */
     SDL_Process *enc;
     SDL_IOStream *in;
     FILE *wav;
@@ -43,13 +43,10 @@ int tv_wanted(void) { return T.out[0] != 0; }
 int tv_on(void) { return T.on; }
 void tv_want(const char *out) { snprintf(T.out, sizeof T.out, "%s", out); }
 static uint32_t seed = 2012;
-void tv_seed(const char *replay) /* (one fixed seed gave every video the same shots in the same order: the user's 2026-12-28) */
+void tv_seed(void) /* (others in every video, of the same replay too: the user's 2026-12-28) */
 {
-    const char *name = replay;
-    for (const char *q = replay; *q; q++) if (*q == '/' || *q == '\\') name = q + 1;
-    uint32_t h = 2166136261u;
-    for (; *name; name++) h = (h ^ (unsigned char)*name) * 16777619u;
-    seed = getenv("TM2PC_TV_SEED") ? (uint32_t)atoi(getenv("TM2PC_TV_SEED")) : h; /* (tests) */
+    seed = getenv("TM2PC_TV_SEED") ? (uint32_t)atoi(getenv("TM2PC_TV_SEED")) : (uint32_t)(SDL_GetPerformanceCounter() * 2654435761u >> 8) & 0x7FFFFFFF;
+    fprintf(stderr, "tv: the shots' seed %u (TM2PC_TV_SEED: the same ones again)\n", seed);
 }
 int tv_random(int n)
 {
@@ -80,28 +77,13 @@ void tv_speed(int percent)
     if (!T.on || percent == T.rate) return;
     T.base = due(), T.base_n = 0, T.rate = percent;
 }
-/* a picture's sixtieth of a second of sound; slowed, less of it pulled and drawn out: as much deeper */
+/* a picture's sixtieth of a second of sound, at its own speed however slow the battle goes: only the music is heard then, as
+ * in a sports broadcast (killcam.c; slowed down with it, it was deeper: the user's 2026-12-28) */
 static void sound(short *pcm)
 {
-    short in[(SAMPLES + 2) * 2];
-    int n = SAMPLES;
-    if (T.rate != 100) {
-        T.pull += SAMPLES * T.rate / 100.0;
-        n = (int)T.pull;
-        T.pull -= n;
-    }
     Psyz_AudioLock();
-    Psyz_SpuPullSamples(T.rate == 100 ? pcm : in + 2, n);
+    Psyz_SpuPullSamples(pcm, SAMPLES);
     Psyz_AudioUnlock();
-    if (T.rate != 100) {
-        in[0] = T.tail[0], in[1] = T.tail[1]; /* (the one before: no step between two pictures) */
-        for (int i = 0; i < SAMPLES; i++) {
-            double at = (double)(i + 1) * n / SAMPLES;
-            int k = (int)at < n ? (int)at : n - 1;
-            for (int c = 0; c < 2; c++) pcm[i * 2 + c] = (short)(in[k * 2 + c] + (in[k * 2 + 2 + c] - in[k * 2 + c]) * (at - k));
-        }
-        T.tail[0] = in[n * 2], T.tail[1] = in[n * 2 + 1];
-    } else T.tail[0] = pcm[SAMPLES * 2 - 2], T.tail[1] = pcm[SAMPLES * 2 - 1];
 }
 
 static const char *ffmpeg(void)
