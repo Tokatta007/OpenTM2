@@ -230,6 +230,27 @@ static void resim_close(void) /* (a batch the session ran without a live step af
 {
     if (ng.resim) { rbs_batch_end(); killcam_rerun_end(); ng.resim = 0; }
 }
+/* A dedicated server's match whose players all left or dropped: a minute for one to come back, then over, as a passed vote
+ * to go back to the lobby. A Hunted match ran on for 21 hours with nobody in it: no one scored, no car could win; the
+ * server stood in the list as taken, 0 of 16, and never updated (the user's 2026-12-28). No other machine is in the match
+ * then, so nothing to keep the same: whoever waits for the next one gets the lobby. Tests: TM2PC_NET_GONE_MS */
+static int all_gone;
+static uint32_t gone_since;
+void vp_back_input(int on); /* vplus/fixes.c */
+static void all_gone_check(void)
+{
+    extern int main_dedicated; /* main.c */
+    if (!main_dedicated || !lob || !lobby_is_host(lob)) { all_gone = 0; return; }
+    static int most;
+    if (!most) most = getenv("TM2PC_NET_GONE_MS") ? atoi(getenv("TM2PC_NET_GONE_MS")) : 60000;
+    const LobbyView *v = lobby_view(lob);
+    for (int n = 0; n < SES_SPEC_FIRST; n++)
+        if (n != ng.node && v->m[n].present && v->m[n].count && v->start.first[n] != 0xFF) { gone_since = 0, all_gone = 0; return; }
+    if (!gone_since) gone_since = now_ms() | 1;
+    if (all_gone || now_ms() - gone_since < (uint32_t)most) return;
+    all_gone = 1;
+    fprintf(stderr, "dedicated: every player of the match is gone: it ends\n");
+}
 static void cb_advance(void *ctx, const RbInput *inputs)
 {
     uint8_t back_in[NG_PLAYERS] = {0};
@@ -245,6 +266,7 @@ static void cb_advance(void *ctx, const RbInput *inputs)
         back_in[p] = !(ng.cur[p][0] & 0x0008);                          /* (Start held: the passed vote's flag, below) */
         ng.cur[p][0] |= 0x0008;                                         /* (no Start online: nobody pauses everyone) */
     }
+    if (all_gone) vp_back_input(1); /* (a dedicated server: every player gone) */
     { /* the host's flag: the vote to go back to the lobby passed (the input of every machine's same step): Start held
        * (0x0008 of the buttons, active low), which no player sends (frame_body: Start up in every input; set to up above).
        * (v1.0.17 had it at 0x0008 of the easy word, the jump's weapon switch safety at 2 or 3; then, up to v1.1.30, at 0x8000
@@ -1463,6 +1485,7 @@ static void frame_body(void)
         }
     }
     state_apply(); /* (a state that came early: this is its step) */
+    all_gone_check();
     { /* tests: TM2PC_TEST_BACK_VOTE=V, at VBlank V this machine votes yes to go back to the lobby (a call if none runs) */
         static long long vote_at = -2;
         if (vote_at == -2) vote_at = getenv("TM2PC_TEST_BACK_VOTE") ? atoll(getenv("TM2PC_TEST_BACK_VOTE")) : -1;
@@ -2185,6 +2208,7 @@ int netplay_match_begin(void)
             ng.mfirst[h] = v->start.first[n];
         }
     ng.humans = v->start.humans;
+    all_gone = 0, gone_since = 0;
     void vp_back_reset(void); /* vplus/fixes.c: no vote to go back to the lobby passed yet */
     vp_back_reset();
     void vp_set_spectators(uint32_t humans); /* vplus/fixes.c: a split screen's spectators, parked out each round */
