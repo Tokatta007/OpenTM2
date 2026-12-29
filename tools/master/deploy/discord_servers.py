@@ -82,6 +82,8 @@ def message(data, now):
             state = 'in a match' if s['playing'] else 'in the lobby'
             where = REGIONS.get(s['region'], '')
             head = f"{'🟢' if s['players'] < s['max'] else '🟠'} **{plain(s['name']) or 'Server'}**  {s['players']}/{s['max']}"
+            if s.get('pool') == 1:  # (one of the dedicated servers, with players on it: the user's 2026-12-29)
+                head += ' (Dedicated Server)'
             lines.append('')
             lines.append(head)
             detail = f"{what(s)}, {state}" + (f", {where}" if where else '') + (f" ({', '.join(marks)})" if marks else '')
