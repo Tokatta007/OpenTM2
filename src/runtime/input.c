@@ -801,6 +801,15 @@ static void test_hold(void) /* tests: the virtual gamepads' buttons (input_poll,
     static const char *vhold = (const char *)1; /* tests: TM2PC_TEST_GAMEPAD_HOLD=k:b, virtual pad k's SDL button b held from 3 s on;
                                                  * each player's buttons logged as they change */
     if (vhold == (const char *)1) vhold = getenv("TM2PC_TEST_GAMEPAD_HOLD");
+    static const char *lx = (const char *)1; /* tests: TM2PC_TEST_LX=vb:value,..: Test Pad 1's left stick, left / right, from each VBlank on */
+    if (lx == (const char *)1) lx = getenv("TM2PC_TEST_LX");
+    for (int i = 0; lx && i < all_count; i++) {
+        if (strcmp(SDL_GetGamepadName(all[i]), "Test Pad 1")) continue;
+        int v = 0;
+        for (const char *q = lx; q; q = strchr(q, ',') ? strchr(q, ',') + 1 : NULL)
+            if (strchr(q, ':') && (uint64_t)atoi(q) <= M.vblanks) v = atoi(strchr(q, ':') + 1);
+        SDL_SetJoystickVirtualAxis(SDL_GetGamepadJoystick(all[i]), SDL_GAMEPAD_AXIS_LEFTX, (Sint16)v);
+    }
     if (vhold && SDL_GetTicks() > (strchr(vhold, '@') ? (Uint64)atoi(strchr(vhold, '@') + 1) : 3000u)) { /* (k:b@ms: from then) */
         int k = atoi(vhold), b = strchr(vhold, ':') ? atoi(strchr(vhold, ':') + 1) : 0;
         char want[16];
@@ -934,6 +943,15 @@ int input_steer_amount(int p)
     if (x <= STEER_DEADZONE) return 4096; /* not the stick: no steering from it */
     int a = (int)((x - STEER_DEADZONE) * 4096L / (32767 - STEER_DEADZONE));
     return a < 400 ? 400 : a > 4096 ? 4096 : a;
+}
+/* 1 while player p's steering is their left stick's (input_steer_amount's tilt; not the D-pad's, nor a key's) */
+int input_steer_by_stick(int p)
+{
+    if (p < 0 || p > 3 || !pads[p] || !bind_analog_steer(p) || input_pads_off) return 0;
+    if (SDL_GetGamepadButton(pads[p], SDL_GAMEPAD_BUTTON_DPAD_LEFT) || SDL_GetGamepadButton(pads[p], SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
+        return 0;
+    int x = SDL_GetGamepadAxis(pads[p], SDL_GAMEPAD_AXIS_LEFTX);
+    return (x < 0 ? -x : x) > STEER_DEADZONE;
 }
 /* How far a trigger is pressed, for the analog throttle (decomp request 121, ANALOG_STEERING.md 6.4): b a button's number
  * (Controls': 4 L2, 10 R2); 1024..4096 past the trigger's press threshold (a light press still well above the game's

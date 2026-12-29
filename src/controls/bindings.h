@@ -127,6 +127,8 @@ int bind_analog_steer(int player);   /* the stick turns as far as it is tilted (
 void bind_set_analog_steer(int player, int on);
 int bind_analog_throttle(int player); /* a trigger on accelerate or reverse drives as fast as it is pressed (on by default) */
 void bind_set_analog_throttle(int player, int on);
+int bind_instant_steer(int player);  /* the stick turns the car at once, as the PC version (off by default) */
+void bind_set_instant_steer(int player, int on);
 int bind_steer_keep(int player);      /* in reverse, Left still turns the nose left (decomp request 66, ANALOG_STEERING.md; off: retail) */
 void bind_set_steer_keep(int player, int on);
 int bind_energy_codes(int player);         /* the energy attacks' button codes count (always, unless Easy Energy Attacks is on and its codes off) */
