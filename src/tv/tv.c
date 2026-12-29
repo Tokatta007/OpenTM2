@@ -131,6 +131,36 @@ static void picture(const unsigned char *px) /* one picture, and its sixtieth of
     T.wav_n += SAMPLES;
     T.pictures_n++;
 }
+/* The card before the match (ui/options.c ui_tv_intro): out of black, held, then over the match's first pictures as it
+ * goes. The game's clock stands still under it; the music plays on (the arena's own, from its beginning) */
+enum { CARD_IN = 20, CARD = 390, CARD_OUT = 24 };
+static unsigned char *card, *mixed;
+static int card_out;
+static void mix(const unsigned char *a, const unsigned char *b, int k, int of) /* k of `of` parts b (NULL: black) */
+{
+    size_t n = (size_t)T.w * (size_t)T.h * 4;
+    int kb = k * 256 / of, ka = 256 - kb;
+    for (size_t i = 0; i < n; i++) mixed[i] = (unsigned char)(((a ? a[i] * ka : 0) + (b ? b[i] * kb : 0)) >> 8);
+}
+static void intro(int bgr)
+{
+    const uint8_t *ui_tv_intro(int w, int h);
+    const uint8_t *p = ui_tv_intro(T.w, T.h);
+    size_t px = (size_t)T.w * (size_t)T.h;
+    if (!p || getenv("TM2PC_TV_NO_CARD") || !(card = malloc(px * 4)) || !(mixed = malloc(px * 4))) return;
+    for (size_t i = 0; i < px; i++) {
+        card[i * 4 + (bgr ? 2 : 0)] = p[i * 3];
+        card[i * 4 + 1] = p[i * 3 + 1];
+        card[i * 4 + (bgr ? 0 : 2)] = p[i * 3 + 2];
+        card[i * 4 + 3] = 255;
+    }
+    for (int i = 0; i < CARD && !T.failed; i++) {
+        if (i < CARD_IN) mix(NULL, card, i + 1, CARD_IN);
+        picture(i < CARD_IN ? mixed : card);
+    }
+    T.begun -= (uint64_t)CARD * 1000000000ull / FPS; /* (the match's own pictures: due when they were) */
+    card_out = CARD_OUT;
+}
 /* PSY-Z's, in each present: the finished picture, shown from the clock's time on */
 static void shown(const unsigned char *px, int w, int h, int bgr)
 {
@@ -141,11 +171,17 @@ static void shown(const unsigned char *px, int w, int h, int bgr)
         return;
     }
     T.warm = 0;
-    if (!T.in && !encoder_open(w, h, bgr)) { T.failed = 1; return; }
+    if (!T.in) {
+        if (!encoder_open(w, h, bgr)) { T.failed = 1; return; }
+        intro(bgr);
+    }
     if (w != T.w || h != T.h) { fail("the window changed its size"); return; }
     size_t n = (size_t)w * (size_t)h * 4;
     while (T.last && due() + 1000000000ull / FPS <= T.clock && !T.failed) picture(T.last); /* (none shown for a while) */
-    if (due() <= T.clock) picture(px);
+    if (due() <= T.clock) {
+        if (card_out > 0) mix(px, card, card_out--, CARD_OUT + 1), picture(mixed);
+        else picture(px);
+    }
     if (!T.last) T.last = malloc(n);
     if (T.last) memcpy(T.last, px, n);
 }

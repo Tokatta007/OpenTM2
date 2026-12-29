@@ -21261,6 +21261,168 @@ static void draw_plate(const View *v, const MatchCar *m, int x, int y, int w, in
     }
 }
 
+/* ---- OpenTM2 TV: the card before a match (tv/tv.c; the user's 2026-12-28): the game type at the top, the arena and what
+ * wins, then who plays: each player's portrait, name, and car; teams together, a border in the team's color ---- */
+typedef struct { char name[40]; int car, pic, team, human; } TvPlayer;
+int ui_match_human_picture(int h) { return match_human_picture(h); } /* (vplus/replay.c: recorded) */
+static int tv_players(TvPlayer *p, int max)
+{
+    int replay_human_picture(int h); /* vplus/replay.c */
+    int n = 0;
+    const char *test = getenv("TM2PC_TV_TEST_INTRO"); /* tests: "players,teams", made up */
+    int tn = 0, tt = 0;
+    if (test && sscanf(test, "%d,%d", &tn, &tt) >= 1) {
+        static const char *const who[4] = {"Boxes", "A Very Long Player Name", "Calypso99", "Joodeh"};
+        for (; n < tn && n < max; n++) {
+            snprintf(p[n].name, sizeof p[n].name, "%s", who[n & 3]);
+            p[n].car = n % 14, p[n].pic = n % 5 ? (n * 7) % 42 : -1, p[n].human = 1, p[n].team = tt ? n % tt : -1;
+        }
+        return n;
+    }
+    for (int i = 0; i < match_cars() && n < max; i++) {
+        const MatchCar *m = match_car(i);
+        if (sb_spectator(m)) continue;
+        TvPlayer *q = &p[n++];
+        q->human = m->human >= 0, q->car = m->car, q->team = car_team(m);
+        q->pic = m->human >= 0 ? replay_human_picture(m->human) : -1;
+        snprintf(q->name, sizeof q->name, "%s", m->human >= 0 ? match_human_name(m->human) : m->car >= 0 ? car_label(m->car) : "CPU");
+    }
+    return n;
+}
+enum { TV_GAP = 6 };
+static int tv_fit(int n, float w, float h, float *cw, float *ch) /* n cards in a box: the columns that make them the largest */
+{
+    const float gap = TV_GAP, shape = 2.1f;
+    int cols = 1;
+    *cw = *ch = 0;
+    for (int c = 1; c <= n; c++) {
+        int r = (n + c - 1) / c;
+        float a = (w - gap * (c - 1)) / c, b = (h - gap * (r - 1)) / r;
+        if (a > b * shape) a = b * shape;
+        if (a > 250) a = 250;
+        if (a > *cw + 0.5f || (a > *cw - 0.5f && n % c == 0)) *cw = a, *ch = a / shape, cols = c; /* (as large: full rows, side by side) */
+    }
+    return cols;
+}
+/* the cards in the box (640x480 units), every row centered */
+static void tv_cards(const View *v, const TvPlayer *const *p, int n, float x, float y, float w, float h)
+{
+    static const uint8_t black[3] = {0, 0, 0}, line[3] = {150, 150, 162};
+    const float gap = TV_GAP;
+    float cw, ch;
+    int cols = tv_fit(n, w, h, &cw, &ch), rows = (n + cols - 1) / cols, t = S(v, 1) > 1 ? S(v, 1) : 1;
+    float top = y + (h - rows * ch - (rows - 1) * gap) / 2;
+    for (int i = 0; i < n; i++) {
+        int r = i / cols, inrow = r == rows - 1 ? n - r * cols : cols;
+        float cx = x + (w - inrow * cw - (inrow - 1) * gap) / 2 + (i - r * cols) * (cw + gap), cy = top + r * (ch + gap), in = ch * 0.05f;
+        const uint8_t *edge = p[i]->team >= 0 ? TEAM_COLOR[p[i]->team % BATTLE_TEAM_COLORS] : line;
+        int x0 = X(v, cx), y0 = Y(v, cy), wd = S(v, cw), hd = S(v, ch);
+        draw_fill(v->c, x0 - t, y0 - t, wd + 2 * t, hd + 2 * t, edge, 255);
+        draw_fill(v->c, x0, y0, wd, hd, black, 255);
+        draw_fill(v->c, x0, y0, wd, hd, edge, p[i]->team >= 0 ? 60 : 26);
+        float ph = ch - 2 * in, pw = ph / 2, rx = cx + in + pw + in * 1.6f, rw = cx + cw - in * 1.6f - rx;
+        portrait_any = 1; /* (whoever watches: every player's own, earned here or not) */
+        if (p[i]->pic >= 0) draw_portrait_image(v, p[i]->pic, X(v, cx + in), Y(v, cy + in), S(v, pw), S(v, ph));
+        else if (p[i]->car >= 0) draw_car_portrait(v, p[i]->car, 0, X(v, cx + in), Y(v, cy + in), S(v, pw), S(v, ph));
+        portrait_any = 0;
+        char up[40], fit[48];
+        snprintf(up, sizeof up, "%s", p[i]->name);
+        upper(up);
+        int ns = S(v, ch * 0.17f), least = S(v, ch * 0.11f), room = S(v, rw);
+        while (ns > least && text_width(up, ns) > room) ns--;
+        fit_text(fit, sizeof fit, up, room, ns);
+        TextColor ink = WHITE;
+        if (p[i]->team >= 0) for (int k = 0; k < 3; k++) ink.top[k] = ink.bottom[k] = (uint8_t)((edge[k] + 255) / 2);
+        text_draw(v->c, fit, X(v, rx + rw / 2) - text_width(fit, ns) / 2, text_top_for_center(Y(v, cy + ch * 0.19f), ns), ns, ink);
+        float plw = rw, plh = plw / 2, most = ch * 0.60f;
+        if (plh > most) plh = most, plw = plh * 2;
+        draw_plate_car(v, p[i]->car, X(v, rx + (rw - plw) / 2), Y(v, cy + ch - in - plh), S(v, plw), S(v, plh));
+    }
+}
+/* the card, w x h, RGB; NULL none */
+const uint8_t *ui_tv_intro(int w, int h)
+{
+    static Image c;
+    static const uint8_t black[3] = {0, 0, 0};
+    TvPlayer pl[32];
+    int n = tv_players(pl, 32);
+    if (n < 1 || !image_resize(&c, w, h)) return NULL;
+    View v = view_fit(&c);
+    lettering();
+    memset(c.px, 0, (size_t)w * h * 3);
+    if (bg_glass.px) draw_image(&c, &bg_glass, 0, 0, (float)bg_glass.w, (float)bg_glass.h, v.ox, v.oy, S(&v, 640), S(&v, 480), 0);
+    int sides = settings_video.menu_sides;
+    settings_video.menu_sides = 0;
+    extend_sides(&v);
+    settings_video.menu_sides = sides;
+    draw_fill(&c, 0, 0, w, h, black, 70);
+    float ext = v.ox / v.s, left = -ext + 24, wide = 640 + 2 * ext - 48; /* (the whole picture's width) */
+    const GameType *gt = battle_match_type();
+    const MatchSetup *ms = battle_match();
+    int ts = S(&v, 34);
+    char t[96], sub[160];
+    snprintf(t, sizeof t, "%s", battle_mode_names[gt->mode % MODE_COUNT]);
+    upper(t);
+    text_draw(&c, t, X(&v, 320) - text_width(t, ts) / 2, Y(&v, 16), ts, ORANGE);
+    int uid_arena = 0;
+    const char *arena = mod_arena_on() ? mod_arena_name() : NULL;
+    if (!arena) uid_arena = mem_r8(&M.cpu, GA(0x8016475Cu) + 24), arena = tournament_arenas[uid_arena % 13];
+    snprintf(sub, sizeof sub, "%s", arena);
+    int goal = battle_goal(ms, gt->mode), at;
+    if (gt->mode == MODE_LAST_CAR && ms->lives > 0)
+        at = (int)strlen(sub), snprintf(sub + at, sizeof sub - at, "   -   %d %s", ms->lives, ms->lives == 1 ? "life" : "lives");
+    else if (gt->mode != MODE_LAST_CAR && gt->mode != MODE_GUN_GAME && goal > 0)
+        at = (int)strlen(sub), snprintf(sub + at, sizeof sub - at, "   -   First to %d %s", goal, gt->mode == MODE_DEATHMATCH ? "kills" : "points");
+    if (ms->time_limit > 0)
+        at = (int)strlen(sub), snprintf(sub + at, sizeof sub - at, "   -   %d minute%s", ms->time_limit, ms->time_limit == 1 ? "" : "s");
+    upper(sub);
+    int ss = S(&v, 15);
+    text_draw(&c, sub, X(&v, 320) - text_width(sub, ss) / 2, Y(&v, 62), ss, WHITE);
+    const float top = 94, high = 480 - 18 - top;
+    const TvPlayer *list[32];
+    int teams[BATTLE_TEAM_COLORS], tn = 0;
+    for (int k = 0; k < BATTLE_TEAM_COLORS; k++)
+        for (int i = 0; i < n; i++) if (pl[i].team == k) { teams[tn++] = k; break; }
+    if (tn < 2) { /* everyone for themselves */
+        for (int i = 0; i < n; i++) list[i] = &pl[i];
+        tv_cards(&v, list, n, left, top, wide, high);
+        return c.px;
+    }
+    /* a box a team: two beside each other, three and four in two rows */
+    int rows = tn > 2 ? 2 : 1, b = S(&v, 2) > 1 ? S(&v, 2) : 1;
+    float gap = 14, bh = (high - (rows - 1) * gap) / rows, bw = (wide - gap) / 2, need = 0;
+    for (int k = 0; k < tn; k++) { /* (no taller than the biggest team's cards, all in the middle) */
+        float a, b1;
+        int m = 0;
+        for (int i = 0; i < n; i++) m += pl[i].team == teams[k];
+        int rw = (m + tv_fit(m, bw - 18, bh - 36, &a, &b1) - 1);
+        rw /= tv_fit(m, bw - 18, bh - 36, &a, &b1);
+        if (rw * b1 + (rw - 1) * TV_GAP + 38 > need) need = rw * b1 + (rw - 1) * TV_GAP + 38;
+    }
+    if (need < bh) bh = need;
+    float top2 = top + (high - rows * bh - (rows - 1) * gap) / 2;
+    for (int k = 0; k < tn; k++) {
+        const uint8_t *col = TEAM_COLOR[teams[k]];
+        float bx = left + (k & 1) * (bw + gap), by = top2 + (k / 2) * (bh + gap);
+        if (tn == 3 && k == 2) bx = left + (wide - bw) / 2;
+        draw_fill(&c, X(&v, bx), Y(&v, by), S(&v, bw), S(&v, bh), black, 130);
+        draw_fill(&c, X(&v, bx), Y(&v, by), S(&v, bw), S(&v, bh), col, 36);
+        draw_fill(&c, X(&v, bx), Y(&v, by), S(&v, bw), b, col, 255);
+        draw_fill(&c, X(&v, bx), Y(&v, by + bh) - b, S(&v, bw), b, col, 255);
+        draw_fill(&c, X(&v, bx), Y(&v, by), b, S(&v, bh), col, 255);
+        draw_fill(&c, X(&v, bx + bw) - b, Y(&v, by), b, S(&v, bh), col, 255);
+        char tt[32];
+        snprintf(tt, sizeof tt, "%s TEAM", team_values[teams[k]]);
+        TextColor ink;
+        memcpy(ink.top, col, 3), memcpy(ink.bottom, col, 3);
+        int s2 = S(&v, 14), m = 0;
+        text_draw(&c, tt, X(&v, bx + bw / 2) - text_width(tt, s2) / 2, Y(&v, by + 5), s2, ink);
+        for (int i = 0; i < n; i++) if (pl[i].team == teams[k]) list[m++] = &pl[i];
+        tv_cards(&v, list, m, bx + 9, by + 27, bw - 18, bh - 36);
+    }
+    return c.px;
+}
+
 /* The table, in (x0, y0)-(x1, y1) of the 640x480 screen: the place (final),
  * the player (profile name, or CPU), the car's card, KILLS, DEATHS, DAMAGE,
  * and LIVES left (Last Car Standing with more than one; PING online, later).

@@ -432,7 +432,7 @@ void replay_battle_frame(uint64_t frame)
                 header();
                 R.f = f;
             }
-            char b[1200];
+            char b[1800];
             int ui_play_players(void);
             int ui_replay_survival(void); /* ui/options.c */
             int ui_battle_live(void);
@@ -452,6 +452,10 @@ void replay_battle_frame(uint64_t frame)
                     for (char *q = nm; *q; q++) if (*q == '\n' || *q == '\r') *q = ' ';
                     snprintf(b + strlen(b), sizeof b - strlen(b), "name %d = %s\n", h, nm);
                 }
+                int ui_match_human_picture(int h); /* ui/options.c: their portraits (OpenTM2 TV's card before the match) */
+                for (int h = 0; h < humans && h < 16; h++)
+                    if (ui_match_human_picture(h) >= 0)
+                        snprintf(b + strlen(b), sizeof b - strlen(b), "pic %d = %d\n", h, ui_match_human_picture(h));
             }
             chunk_text('B', b);
             chunk('M', battle_match(), sizeof(MatchSetup)); /* (the match's rules and game type, as the port ran it: online, the host's) */
@@ -532,6 +536,7 @@ typedef struct {
     int arena_music;      /* its music (another arena's track, 1..8; 0 its own or at random) */
     struct { uint8_t *key; size_t n; uint64_t frame; } rk[16]; /* later keyframes (resyncs): each put in place at its frame */
     int nrk, rk_next;
+    int pics[16];         /* each player's portrait as recorded, -1 none in the file */
     char names[16][32];   /* each player's name as recorded ("": none in the file, v1.1.4's) */
     uint8_t set[LIVE_SET_BYTES]; int have_set; /* (a spectator's battle: its settings, its keyframe not here before it loads) */
 } PBattle;
@@ -570,6 +575,11 @@ const char *replay_human_name(int h) /* player h's name as recorded while a repl
     if (!P.on || h < 0 || h >= 16 || !P.nb) return NULL;
     const PBattle *b = &P.b[P.cur >= 0 ? P.cur : P.first_battle < P.nb ? P.first_battle : 0];
     return b->names[h][0] ? b->names[h] : NULL;
+}
+int replay_human_picture(int h) /* player h's portrait as recorded while a replay plays (-1: none recorded) */
+{
+    if (!P.on || h < 0 || h >= 16 || !P.nb) return -1;
+    return P.b[P.cur >= 0 ? P.cur : P.first_battle < P.nb ? P.first_battle : 0].pics[h];
 }
 static void play_header(const char *t, size_t n)
 {
@@ -627,7 +637,7 @@ static int play_chunk(char tag, const uint8_t *b, uint32_t n)
         if (P.nb >= PB_MAX) return 0;
         bt = bt_in = &P.b[P.nb++];
         frames_seen = 0;
-        char t[1300];
+        char t[1900];
         size_t k = n < sizeof t - 1 ? n : sizeof t - 1;
         memcpy(t, b, k);
         t[k] = 0;
@@ -635,6 +645,12 @@ static int play_chunk(char tag, const uint8_t *b, uint32_t n)
             int h;
             char nm[32];
             if (sscanf(q, "name %d = %31[^\n]", &h, nm) == 2 && h >= 0 && h < 16) snprintf(bt->names[h], sizeof bt->names[h], "%s", nm);
+        }
+        for (int h = 0; h < 16; h++) { /* (none in a file from before v1.1.38: -1) */
+            char key[16];
+            snprintf(key, sizeof key, "\npic %d = ", h);
+            const char *q = strstr(t, key);
+            bt->pics[h] = q ? atoi(q + strlen(key)) : -1;
         }
         const char *ph = strstr(t, "players here = "), *sv = strstr(t, "survival = "), *lv = strstr(t, "live = ");
         bt->live = lv ? atoi(lv + 7) : 1;
