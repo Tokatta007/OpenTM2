@@ -98,6 +98,8 @@ SCENARIOS = {
               {'CBTest': {'battle': ['lives = 2']}}),
     'freeze': (90, 4400, dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_TEST_FREEZE='1@2900', TM2PC_TEST_KILL='1@2960',
                               TM2PC_PAD1_SCRIPT='3500:up', **TWO), {'CBTest': {'battle': ['lives = 3']}}),
+    'freeze_again': (100, 4200, dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_TEST_FRONT='1,500',  # (freezes one after another: feat_hooks.c)
+                                    TM2PC_TEST_ENERGY='0:3000:6:' + os.environ.get('FREEZE_EVERY', '120'), **TWO), {'CBTest': {'battle': ['lives = 3']}}),
     'feed': (80, 3700, dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_TEST_FEED='1,2,3,4,5', **TWO), {}),
     'four': (200, 9000, dict(TM2PC_UI_SCRIPT=UI_FOUR, **FOUR), {}),
     'four_black': (100, 4200, dict(TM2PC_UI_SCRIPT=UI_FOUR, TM2PC_TEST_HUD_STYLE=os.environ.get('HS', '1'), **FOUR),
@@ -391,7 +393,7 @@ def run(exe, name, tag, seconds, shot, env, extra):
     d.mkdir(parents=True)
     dev_ini(extra.get('ini', ()), extra.get('music', ()))
     profiles(extra)
-    e = dict(os.environ, SDL_AUDIO_DRIVER='dummy', SDL_WINDOW_ACTIVATE_WHEN_SHOWN='0', SDL_WINDOW_ACTIVATE_WHEN_RAISED='0', TM2PC_SEED='7', TM2PC_STATE_LOG=str(d / 'state.txt'),
+    e = dict(os.environ, SDL_AUDIO_DRIVER='dummy', SDL_WINDOW_ACTIVATE_WHEN_SHOWN='0', SDL_WINDOW_ACTIVATE_WHEN_RAISED='0', TM2PC_SEED=os.environ.get('CB_SEED', '7'), TM2PC_STATE_LOG=str(d / 'state.txt'),
              TM2PC_NO_PRECISE_C='1', TM2PC_NO_STATS_ASK='1',  # (the hybrid's own subpixel sprites: off, as the plain build)
              TM2PC_RUMBLE_LOG='1')  # (the controllers' vibration and light bars logged, no controller touched)
     e.update(env)  # (a scenario may set its own seed: another random arena)

@@ -69,6 +69,10 @@ void rb_set_window(Rollback *rb, int steps);
  * them as the prediction (their last input repeated): the others play on until its decision arrives, not stopping for
  * its way over the internet (the user's 2026-12-04: "the short 0.2 seconds of waiting on Play On"). */
 enum { RB_SLACK_MAX = 8 };
+/* the states the game keeps (net/rb_state.c SLOTS): the furthest a rollback can go back */
+enum { RB_KEEP_STEPS = RB_WINDOW + RB_SLACK_MAX + 4 };
+/* rb_override_input: a step this many short of a whole ring ahead at most */
+enum { RB_FAR = 64 };
 void rb_set_slack(Rollback *rb, uint32_t slots, int steps);
 /* High Ping Assist: this machine's own inputs `steps` later still (at most RB_EXTRA_MAX), so they reach the host in time.
  * Set before the match's first local input, and kept: only this machine knows it (the steps it skips go as neutral) */

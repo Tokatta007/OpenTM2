@@ -24,6 +24,7 @@
 #include <SDL3/SDL.h>
 #include <psyz/video.h>
 #include <psyz/spu.h>
+#include "tv/tv.h"
 #include "runtime.h"
 #include "rebase_table.h"
 #include "vplus/hud_layout.h"
@@ -720,6 +721,8 @@ static int naming_pad = -1; /* -1: every controller and the keyboard; else that 
                              * the keyboard for player 1 only) */
 static const char *const name_grid[NAME_GRID_ROWS - 1] = {"ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ-._ ", "0123456789"};
 static const char *const name_keys[3] = {"SHIFT", "DELETE", "DONE"}; /* the last row: columns 0-2, 3-5, 6-9 */
+/* the grid's character there; a server's address has a : for its port where the others have the space */
+static char name_cell(int row, int col) { char ch = name_grid[row][col]; return ch == ' ' && naming.game_type == 6 ? ':' : ch; }
 static int name_key_at(int col) { return col < 3 ? 0 : col < 6 ? 1 : 2; }
 
 static void name_start(int renaming)
@@ -1707,8 +1710,8 @@ static const char *const energy_names[ENERGY_COUNT] = {"Freeze", "Mines", "Napal
                                                        "Minion's volley", "Weapons for health"};
 static const char *const fall_values[FALL_COUNT] = {"DEATH", "10% DAMAGE", "25% DAMAGE", "50% DAMAGE", "75% DAMAGE",
                                                     "NO PENALTY"};
-/* the game brings back a random pickup every 200 frames: about every 7 seconds */
-static const char *const pickups_values[PICKUPS_COUNT] = {"DEFAULT", "3 SECONDS", "13 SECONDS", "NEVER"};
+/* the game brings back a random pickup every 200 steps, 10 seconds (20 steps a second; vp_PickupReset: less with more players) */
+static const char *const pickups_values[PICKUPS_COUNT] = {"DEFAULT", "4.5 SECONDS", "20 SECONDS", "NEVER"};
 static const char *const pickups_words[PICKUPS_COUNT] = {"", "Faster pickup respawn", "Slower pickup respawn",
                                                          "Pickups never respawn"};
 static const char *const number_values[16] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15",
@@ -1790,6 +1793,8 @@ static int tourney_pick;              /* car select of a 3-4 player tournament: 
 static int survival_pick; /* 3-4 player Survival: every player picks in the live car select */
 static uint32_t lobby_next;           /* the screen car select went on to (the match goes on from it) */
 int ui_battle_live(void) { return battle_live; }
+static const char *match_kind(void); /* (below) */
+const char *ui_match_kind(void) { return match_kind(); } /* vplus/replay.c: what a replay's battle is of */
 int ui_battle_rule(int id) /* vplus.c: a Challenge Match's Deadly fire and No wall damage (never online: vp_on) */
 {
     return battle_live && (id == VP_FIRE_KILLS ? battle_match()->fire_kills : battle_match()->no_wall_damage);
@@ -2420,8 +2425,8 @@ static void build_battle(PageId page)
                  gt->hazards && gt->destructibles ? "ALL ON" : !gt->hazards && !gt->destructibles ? "ALL OFF" : "CUSTOM");
         add_page("Arena hazards", PAGE_BATTLE_HAZARDS, "The arenas' hazards and destructibles, and falling off the map.");
         rows[row_count - 1].text = battle_text[4];
-        add_choice("Physics", "How cars settle after bumps, rolls, and jumps: as on the PS1, or as on the PC (about twice as "
-                   "fast; ground fires catch sooner).", get_battle, set_battle, BF_PHYSICS, physics_values, 2)->unranked =
+        add_choice("Physics", "PC: a car straightens out about twice as fast after a hit, a spin, a roll, or a landing, and "
+                   "ground fires catch sooner. Speed and turning are the same.", get_battle, set_battle, BF_PHYSICS, physics_values, 2)->unranked =
             unranked_physics;
         if (gt->mode == MODE_LAST_CAR || gt->mode == MODE_DEATHMATCH || gt->mode == MODE_ODDBALL || gt->mode == MODE_KING_OF_THE_HILL) { /* a page: how many, and each car's team */
             snprintf(battle_text[2], sizeof battle_text[2], "%s", team_count_values[m->teams >= 2 && m->teams <= 4 ? m->teams - 1 : 0]);
@@ -2608,7 +2613,7 @@ static void build_battle(PageId page)
                        onoff_values, 2)->icon = ICON_HEALTH + 1;
             add_choice("Turbo", "Turbo pickups on or off (off: they give nothing).", get_gt_flag, set_gt_flag, GT_TURBO,
                        onoff_values, 2)->icon = ICON_TURBO + 1;
-            add_choice("Pickup respawn time", "How often a pickup comes back (Default: about every 7 seconds). Weapon pickups "
+            add_choice("Pickup respawn time", "How often a pickup comes back (Default: 10 seconds, less with more players). Weapon pickups "
                        "refill the level's weapon.", get_gt_flag, set_gt_flag, GT_RESPAWN, pickups_values, PICKUPS_COUNT);
             break;
         }
@@ -2673,7 +2678,7 @@ static void build_battle(PageId page)
                    onoff_values, 2);
         add_choice("Infinite turbo", "The players' turbo stays full.", get_gt_flag, set_gt_flag, GT_INFINITE_TURBO,
                    onoff_values, 2);
-        add_choice("Pickup respawn time", "How often a pickup comes back (Default: about every 7 seconds).",
+        add_choice("Pickup respawn time", "How often a pickup comes back (Default: 10 seconds, less with more players).",
                    get_gt_flag, set_gt_flag, GT_RESPAWN, pickups_values, PICKUPS_COUNT);
         Row *sr = add_choice("Special recharge", "How fast a car gets its specials back (Default: its own time; None: pickups only).",
                              get_gt_flag, set_gt_flag, GT_RECHARGE, recharge_values, RECHARGE_SHOWN);
@@ -5228,9 +5233,11 @@ static int net_launch(void)
     if (ns.game == NET_GAME_CHALLENGE) log_game_type("network", &ns.type);
     return NET_LAUNCH;
 }
+static uint64_t net_asked_at; /* the last search */
 static void net_refresh(void) /* the servers found (LAN: those answering; tests: samples) */
 {
     net_list_n = 0;
+    net_asked_at = SDL_GetTicks();
     netplay_internet(!net_lan);
     netplay_lan_search(); /* the question to the LAN (the internet: the master server); the answers as they come (net_browser_tick) */
     if (getenv("TM2PC_TEST_SERVERS")) {
@@ -6795,6 +6802,7 @@ static int net_action(int act, int arg)
         }
         name_start(0);
         naming.game_type = 6;
+        naming.row = 3; /* (on the digits) */
         naming.max = 40;
         naming.caps = 0;
         return -1;
@@ -9527,7 +9535,7 @@ static void draw_naming_at(const View *v, int GRID_X, int NAME_Y, int GRID_Y, in
         int cy = Y(v, GRID_Y + r * CELL_H + CELL_H / 2);
         if (r < NAME_GRID_ROWS - 1) {
             for (int c = 0; c < NAME_GRID_COLS; c++) {
-                char ch[8] = {name_grid[r][c], 0};
+                char ch[8] = {name_cell(r, c), 0};
                 if (isalpha((unsigned char)ch[0]) && !naming.caps) ch[0] = (char)tolower((unsigned char)ch[0]);
                 if (ch[0] == ' ') snprintf(ch, sizeof ch, "SP");
                 int cx = X(v, GRID_X + c * CELL_W + CELL_W / 2), w = text_width(ch, size);
@@ -12198,6 +12206,9 @@ static int naming_input(uint16_t script_buttons)
                 : key == SDL_SCANCODE_EQUALS ? (shift ? '+' : '=') : '>';
         name_type(ch);
         menu_sound(0);
+    } else if (naming.game_type == 6 && key == SDL_SCANCODE_SEMICOLON) { /* an address: its port's : (Shift or not) */
+        name_type(':');
+        menu_sound(0);
     } else if (key >= SDL_SCANCODE_1 && key <= SDL_SCANCODE_0) {
         name_type(key == SDL_SCANCODE_0 ? '0' : (char)('1' + key - SDL_SCANCODE_1));
         menu_sound(0);
@@ -12261,7 +12272,7 @@ static int naming_input(uint16_t script_buttons)
     }
     if (pressed & B_CROSS) {
         if (naming.row < NAME_GRID_ROWS - 1) {
-            name_type(name_grid[naming.row][naming.col]);
+            name_type(name_cell(naming.row, naming.col));
             menu_sound(0);
         } else switch (name_key_at(naming.col)) {
             case 0: naming.caps = !naming.caps; menu_sound(0); break;
@@ -12878,6 +12889,10 @@ static int run(PageId start)
                     pressed = 0;
                 } else pressed &= (uint16_t)~(B_CROSS | B_SELECT | B_START);
             }
+            if (page == PAGE_NET_MODS && (pressed & B_CIRCLE)) /* the server's missing mods: Back is Leave the server (the page
+                                                                * opened again at once while the mods were missing) */
+                for (int i = 0; i < row_count; i++)
+                    if (rows[i].act == ACT_NET_LEAVE) { r = &rows[sel = i]; pressed = B_CROSS; break; }
             if (page == PAGE_NET_BROWSER && (pressed & (B_SELECT | B_CROSS))) { /* Select: in to watch (X on its row, as a player) */
                 int on = sel >= 0 && sel < row_count && rows[sel].act == ACT_NET_JOIN;
                 net_join_select = on && (pressed & B_SELECT) && net_list[rows[sel].arg % NET_SERVERS_MAX].spec_slots;
@@ -13383,6 +13398,9 @@ static int run(PageId start)
                     edit_player = r->arg;
                 }
                 page = (PageId)r->page;
+                /* Join Server: a search of its own, not only the one as Online or LAN was chosen (a friend who hosted since
+                 * was not in the list until Square: two phones, 2026-12-28); one just sent: its answers are coming */
+                if (page == PAGE_NET_BROWSER && SDL_GetTicks() - net_asked_at > 2500) net_refresh();
                 menu_sound(1);
                 build(page);
                 sel = page == PAGE_BATTLE_TYPES ? battle_types_row() : first_selectable();
@@ -13410,7 +13428,8 @@ static int run(PageId start)
                                                        * not the Options beside a match: Back from Video went to the server's
                                                        * settings mid-match, the user's playtest 2026-11-09) */
                     build(page);
-                    sel = from;
+                    sel = from < row_count && selectable(from) ? from : first_selectable(); /* (another page's row there, a
+                                                       * server's lobby left: no row was marked) */
                     scroll = 0;
                     dirty = 1;
                 }
@@ -13554,6 +13573,7 @@ static void scoreboard_frame(void);
 static const char *results_title;
 static const MatchCar *results_winner;
 static void compose_results(Image *c, int sel);
+static int results_no_choices; /* the results without REMATCH / EXIT (a server's playlist: the vote comes after) */
 static int carsel_info;                 /* car select's CAR INFO picture is up (2: just put away, car select not drawn yet; 3-4: drawn) */
 static int carsel_info_frames;          /* the game's frames since CAR INFO was put away */
 static int carsel_hd;                   /* car select's art is in the renderer's upscaled VRAM (no overlay) */
@@ -14105,7 +14125,7 @@ static void draw_naming_half(const View *v, const Naming *nm, int hx, int hw, in
         int cy = Y(v, 124 + r * 30);
         if (r < NAME_GRID_ROWS - 1) {
             for (int c = 0; c < NAME_GRID_COLS; c++) {
-                char ch[8] = {name_grid[r][c], 0};
+                char ch[8] = {name_cell(r, c), 0};
                 if (isalpha((unsigned char)ch[0]) && !nm->caps) ch[0] = (char)tolower((unsigned char)ch[0]);
                 if (ch[0] == ' ') snprintf(ch, sizeof ch, "SP");
                 int cx = X(v, gx + c * cw + cw / 2), w = text_width(ch, size);
@@ -15440,6 +15460,13 @@ static void coop_custom_begin(const NetSettings *ns)
     netplay_each_battle(1); /* (each stage from the host's state) */
     fprintf(stderr, "custom co-op tournament: %d stages, %d players, %d lives, %s\n", trun.n, play_players, tour_start_lives(),
             difficulty_values[coop_tour.difficulty % 3]);
+}
+static const char *match_kind(void)
+{
+    if (survival_on) return "survival";
+    if (trun.on) return trun.versus ? "versus tournament" : trun.pack ? "mod tournament" : "custom tournament";
+    if (net_tour_on || !battle_live) return "tournament";
+    return "challenge match";
 }
 static int net_custom_coop(void) { return trun.on && !trun.versus && netplay_in_match() && net_match_game == NET_GAME_TOURNAMENT; }
 static void versus_end(void)
@@ -16848,6 +16875,7 @@ static void net_play(CPU *c, int resume)
     c->r[2] = TITLE_SCREEN_FN;
     fprintf(stderr, "title: NETWORK PLAY (menus only)\n");
 }
+static void tv_opening(int humans); /* (below) OpenTM2 TV: the card before the match */
 void ui_TitleScreen(CPU *c)
 {
     game_started = 1;
@@ -16884,7 +16912,8 @@ void ui_TitleScreen(CPU *c)
             /* black until the battle's round starts: not the game's low resolution globe while its level loads (the
              * user's 2026-12-04) */
             display_to_game(NULL);
-            display_hold_to_round(1);
+            if (tv_wanted()) tv_opening(rp); /* (OpenTM2 TV: the card, then the globe and the line-up as the game shows them) */
+            else display_hold_to_round(1);
             c->r[2] = to;
             return;
         }
@@ -21130,6 +21159,8 @@ static const uint8_t SB_PLAYER[2][3] = {{228, 24, 36}, {40, 110, 230}};
 /* the match's player h's profile picture (online: their lobby picture; offline: this PC's players' profiles), -1 none */
 static int match_human_picture(int h)
 {
+    int replay_human_picture(int h); /* vplus/replay.c: a replay's, as recorded (never the viewer's own) */
+    if (replay_playing()) return replay_human_picture(h);
     Lobby *l = netplay_lobby();
     if (l && netplay_in_match()) {
         const LobbyView *v = lobby_view(l);
@@ -21177,8 +21208,22 @@ static int match_human_ping(int h)
             return n == lobby_host_node(l) ? -1 : v->m[n].ping ? v->m[n].ping : -2;
     return -2;
 }
+/* tests: TM2PC_TEST_NAMES=a,b,...: the players' names, then the computer cars' (previews: the moderators', the user's) */
+static int test_name(int i, char *out, size_t n)
+{
+    static const char *names;
+    static int asked;
+    if (!asked) asked = 1, names = getenv("TM2PC_TEST_NAMES");
+    const char *q = names;
+    for (; q && i > 0; i--) q = strchr(q, ',') ? strchr(q, ',') + 1 : NULL;
+    if (!q || !*q || *q == ',') return 0;
+    snprintf(out, n, "%.*s", (int)strcspn(q, ","), q);
+    return 1;
+}
+static int test_car_name(const MatchCar *m, char *out, size_t n) { return test_name(m->human >= 0 ? m->human : (int)mem_r32(&M.cpu, GA(0x80181014u)) + m->ai, out, n); }
 static void scoreboard_player(const MatchCar *m, char *out, size_t n)
 {
+    if (test_car_name(m, out, n)) { upper(out); return; }
     snprintf(out, n, "%s", m->human >= 0 ? match_human_name(m->human) : "CPU");
     upper(out);
 }
@@ -21190,7 +21235,7 @@ static void scoreboard_driver(const MatchCar *m, char *out, size_t n)
 /* a winner's name: the player's, or a computer car's driver */
 static void scoreboard_name(const MatchCar *m, char *out, size_t n)
 {
-    if (m->human >= 0) scoreboard_player(m, out, n);
+    if (m->human >= 0 || test_car_name(m, out, n)) scoreboard_player(m, out, n);
     else scoreboard_driver(m, out, n);
 }
 
@@ -21243,6 +21288,266 @@ static void draw_plate(const View *v, const MatchCar *m, int x, int y, int w, in
         if (tw > w - 4 && tw > 0) sz = sz * (w - 4) / tw, tw = text_width(nm, sz);
         if (nm[0] && sz >= 5) text_draw(v->c, nm, x + (w - tw) / 2, text_top_for_center(y + h / 2, sz), sz, ORANGE);
     }
+}
+
+/* ---- OpenTM2 TV: the card before a match (tv/tv.c; the user's 2026-12-28): the game type at the top, the arena and what
+ * wins, then who plays: each player's portrait, name, and car; teams together, a border in the team's color ---- */
+typedef struct { char name[40]; int car, pic, team, human; } TvPlayer;
+int ui_match_human_picture(int h) { return match_human_picture(h); } /* (vplus/replay.c: recorded) */
+static int test_name(int i, char *out, size_t n);
+static int tv_players(int humans, TvPlayer *p, int max)
+{
+    int replay_human_picture(int h); /* vplus/replay.c */
+    int n = 0;
+    const char *test = getenv("TM2PC_TV_TEST_INTRO"); /* tests: "players,teams", made up */
+    int tn = 0, tt = 0;
+    if (test && sscanf(test, "%d,%d", &tn, &tt) >= 1) {
+        static const char *const who[4] = {"Boxes", "A Very Long Player Name", "Calypso99", "Joodeh"};
+        for (; n < tn && n < max; n++) {
+            snprintf(p[n].name, sizeof p[n].name, "%s", who[n & 3]);
+            p[n].car = n % 14, p[n].pic = n % 5 ? (n * 7) % 42 : -1, p[n].human = 1, p[n].team = tt ? n % tt : -1;
+        }
+        return n;
+    }
+    /* before the load: from the session's settings, as the line-up's (the replay's own: replay_launch) */
+    int mod_cars_human_car(int h), four_computer_cars(void); /* vplus/mod_cars.c, four.c */
+    const uint32_t set = GA(0x8016475Cu);
+    int teams = battle_live && battle_match_teams(), opps = four_computer_cars();
+    for (int h = 0; h < humans && n < max; h++) {
+        TvPlayer *q = &p[n++];
+        q->human = 1, q->car = mod_cars_human_car(h), q->pic = replay_human_picture(h);
+        q->team = teams ? battle_match()->player_team[h & 15] % BATTLE_TEAM_COLORS : -1;
+        if (!test_name(h, q->name, sizeof q->name)) snprintf(q->name, sizeof q->name, "%s", match_human_name(h));
+    }
+    for (int i = 0; i < opps && n < max; i++) {
+        if (i == vp_minion_opponent()) continue;
+        TvPlayer *q = &p[n++];
+        q->human = 0, q->car = (int16_t)guest_call(GA(0x8013783Cu), set, (uint32_t)i, 0, 0), q->pic = -1;
+        q->team = teams ? battle_match()->team[i % BATTLE_OPPONENT_SLOTS] % BATTLE_TEAM_COLORS : -1;
+        if (!test_name(humans + i, q->name, sizeof q->name)) snprintf(q->name, sizeof q->name, "%s", q->car >= 0 ? car_label(q->car) : "CPU");
+    }
+    return n;
+}
+enum { TV_GAP = 6 };
+static int tv_fit(int n, float w, float h, float *cw, float *ch) /* n cards in a box: the columns that make them the largest */
+{
+    const float gap = TV_GAP, shape = 2.1f;
+    int cols = 1;
+    *cw = *ch = 0;
+    for (int c = 1; c <= n; c++) {
+        int r = (n + c - 1) / c;
+        float a = (w - gap * (c - 1)) / c, b = (h - gap * (r - 1)) / r;
+        if (a > b * shape) a = b * shape;
+        if (a > 250) a = 250;
+        if (a > *cw + 0.5f || (a > *cw - 0.5f && n % c == 0)) *cw = a, *ch = a / shape, cols = c; /* (as large: full rows, side by side) */
+    }
+    return cols;
+}
+/* the cards in the box (640x480 units), every row centered */
+static void tv_cards(const View *v, const TvPlayer *const *p, int n, float x, float y, float w, float h)
+{
+    static const uint8_t black[3] = {0, 0, 0}, line[3] = {150, 150, 162};
+    const float gap = TV_GAP;
+    float cw, ch;
+    int cols = tv_fit(n, w, h, &cw, &ch), rows = (n + cols - 1) / cols, t = S(v, 1) > 1 ? S(v, 1) : 1;
+    float top = y + (h - rows * ch - (rows - 1) * gap) / 2;
+    for (int i = 0; i < n; i++) {
+        int r = i / cols, inrow = r == rows - 1 ? n - r * cols : cols;
+        float cx = x + (w - inrow * cw - (inrow - 1) * gap) / 2 + (i - r * cols) * (cw + gap), cy = top + r * (ch + gap), in = ch * 0.05f;
+        const uint8_t *edge = p[i]->team >= 0 ? TEAM_COLOR[p[i]->team % BATTLE_TEAM_COLORS] : line;
+        int x0 = X(v, cx), y0 = Y(v, cy), wd = S(v, cw), hd = S(v, ch);
+        draw_fill(v->c, x0 - t, y0 - t, wd + 2 * t, hd + 2 * t, edge, 255);
+        draw_fill(v->c, x0, y0, wd, hd, black, 255);
+        draw_fill(v->c, x0, y0, wd, hd, edge, p[i]->team >= 0 ? 60 : 26);
+        float ph = ch - 2 * in, pw = ph / 2, rx = cx + in + pw + in * 1.6f, rw = cx + cw - in * 1.6f - rx;
+        portrait_any = 1; /* (whoever watches: every player's own, earned here or not) */
+        if (p[i]->pic >= 0) draw_portrait_image(v, p[i]->pic, X(v, cx + in), Y(v, cy + in), S(v, pw), S(v, ph));
+        else if (p[i]->car >= 0) draw_car_portrait(v, p[i]->car, 0, X(v, cx + in), Y(v, cy + in), S(v, pw), S(v, ph));
+        portrait_any = 0;
+        char up[40], fit[48];
+        snprintf(up, sizeof up, "%s", p[i]->name);
+        upper(up);
+        int ns = S(v, ch * 0.17f), least = S(v, ch * 0.11f), room = S(v, rw);
+        while (ns > least && text_width(up, ns) > room) ns--;
+        fit_text(fit, sizeof fit, up, room, ns);
+        TextColor ink = WHITE;
+        if (p[i]->team >= 0) for (int k = 0; k < 3; k++) ink.top[k] = ink.bottom[k] = (uint8_t)((edge[k] + 255) / 2);
+        text_draw(v->c, fit, X(v, rx + rw / 2) - text_width(fit, ns) / 2, text_top_for_center(Y(v, cy + ch * 0.19f), ns), ns, ink);
+        float plw = rw, plh = plw / 2, most = ch * 0.60f;
+        if (plh > most) plh = most, plw = plh * 2;
+        draw_plate_car(v, p[i]->car, X(v, rx + (rw - plw) / 2), Y(v, cy + ch - in - plh), S(v, plw), S(v, plh));
+    }
+}
+/* the card, w x h, RGB; NULL none */
+static const uint8_t *tv_card(int humans, int w, int h)
+{
+    static Image c;
+    static const uint8_t black[3] = {0, 0, 0};
+    TvPlayer pl[32];
+    int n = tv_players(humans, pl, 32);
+    if (n < 1 || !image_resize(&c, w, h)) return NULL;
+    View v = view_fit(&c);
+    lettering();
+    memset(c.px, 0, (size_t)w * h * 3);
+    if (bg_glass.px) draw_image(&c, &bg_glass, 0, 0, (float)bg_glass.w, (float)bg_glass.h, v.ox, v.oy, S(&v, 640), S(&v, 480), 0);
+    int sides = settings_video.menu_sides;
+    settings_video.menu_sides = 0;
+    extend_sides(&v);
+    settings_video.menu_sides = sides;
+    draw_fill(&c, 0, 0, w, h, black, 70);
+    float ext = v.ox / v.s, left = -ext + 24, wide = 640 + 2 * ext - 48; /* (the whole picture's width) */
+    const GameType *gt = battle_match_type();
+    const MatchSetup *ms = battle_match();
+    int ts = S(&v, 34);
+    char t[96], sub[160];
+    snprintf(t, sizeof t, "%s", battle_mode_names[gt->mode % MODE_COUNT]);
+    upper(t);
+    text_draw(&c, t, X(&v, 320) - text_width(t, ts) / 2, Y(&v, 16), ts, ORANGE);
+    int uid_arena = 0;
+    const char *arena = mod_arena_on() ? mod_arena_name() : NULL;
+    if (!arena) uid_arena = mem_r8(&M.cpu, GA(0x8016475Cu) + 24), arena = tournament_arenas[uid_arena % 13];
+    snprintf(sub, sizeof sub, "%s", arena);
+    int goal = battle_goal(ms, gt->mode), at;
+    if (gt->mode == MODE_LAST_CAR && ms->lives > 0)
+        at = (int)strlen(sub), snprintf(sub + at, sizeof sub - at, "   -   %d %s", ms->lives, ms->lives == 1 ? "life" : "lives");
+    else if (gt->mode != MODE_LAST_CAR && gt->mode != MODE_GUN_GAME && goal > 0)
+        at = (int)strlen(sub), snprintf(sub + at, sizeof sub - at, "   -   First to %d %s", goal,
+                 gt->mode == MODE_DEATHMATCH ? (goal == 1 ? "kill" : "kills") : goal == 1 ? "point" : "points");
+    if (ms->time_limit > 0)
+        at = (int)strlen(sub), snprintf(sub + at, sizeof sub - at, "   -   %d minute%s", ms->time_limit, ms->time_limit == 1 ? "" : "s");
+    upper(sub);
+    int ss = S(&v, 15);
+    text_draw(&c, sub, X(&v, 320) - text_width(sub, ss) / 2, Y(&v, 62), ss, WHITE);
+    const float top = 94, high = 480 - 18 - top;
+    const TvPlayer *list[32];
+    int teams[BATTLE_TEAM_COLORS], tn = 0;
+    for (int k = 0; k < BATTLE_TEAM_COLORS; k++)
+        for (int i = 0; i < n; i++) if (pl[i].team == k) { teams[tn++] = k; break; }
+    if (tn < 2) { /* everyone for themselves */
+        for (int i = 0; i < n; i++) list[i] = &pl[i];
+        tv_cards(&v, list, n, left, top, wide, high);
+        return c.px;
+    }
+    /* a box a team: two beside each other, three and four in two rows */
+    int rows = tn > 2 ? 2 : 1, b = S(&v, 2) > 1 ? S(&v, 2) : 1;
+    float gap = 14, bh = (high - (rows - 1) * gap) / rows, bw = (wide - gap) / 2, need = 0;
+    for (int k = 0; k < tn; k++) { /* (no taller than the biggest team's cards, all in the middle) */
+        float a, b1;
+        int m = 0;
+        for (int i = 0; i < n; i++) m += pl[i].team == teams[k];
+        int rw = (m + tv_fit(m, bw - 18, bh - 36, &a, &b1) - 1);
+        rw /= tv_fit(m, bw - 18, bh - 36, &a, &b1);
+        if (rw * b1 + (rw - 1) * TV_GAP + 38 > need) need = rw * b1 + (rw - 1) * TV_GAP + 38;
+    }
+    if (need < bh) bh = need;
+    float top2 = top + (high - rows * bh - (rows - 1) * gap) / 2;
+    for (int k = 0; k < tn; k++) {
+        const uint8_t *col = TEAM_COLOR[teams[k]];
+        float bx = left + (k & 1) * (bw + gap), by = top2 + (k / 2) * (bh + gap);
+        if (tn == 3 && k == 2) bx = left + (wide - bw) / 2;
+        draw_fill(&c, X(&v, bx), Y(&v, by), S(&v, bw), S(&v, bh), black, 130);
+        draw_fill(&c, X(&v, bx), Y(&v, by), S(&v, bw), S(&v, bh), col, 36);
+        draw_fill(&c, X(&v, bx), Y(&v, by), S(&v, bw), b, col, 255);
+        draw_fill(&c, X(&v, bx), Y(&v, by + bh) - b, S(&v, bw), b, col, 255);
+        draw_fill(&c, X(&v, bx), Y(&v, by), b, S(&v, bh), col, 255);
+        draw_fill(&c, X(&v, bx + bw) - b, Y(&v, by), b, S(&v, bh), col, 255);
+        char tt[32];
+        snprintf(tt, sizeof tt, "%s TEAM", team_values[teams[k]]);
+        TextColor ink;
+        memcpy(ink.top, col, 3), memcpy(ink.bottom, col, 3);
+        int s2 = S(&v, 14), m = 0;
+        text_draw(&c, tt, X(&v, bx + bw / 2) - text_width(tt, s2) / 2, Y(&v, by + 5), s2, ink);
+        for (int i = 0; i < n; i++) if (pl[i].team == teams[k]) list[m++] = &pl[i];
+        tv_cards(&v, list, m, bx + 9, by + 27, bw - 18, bh - 36);
+    }
+    return c.px;
+}
+/* The video's opening, as a match begins in the game (the user's 2026-12-28: the card, the globe, the line-up, LOADING,
+ * the match): the card here, out of black, held, and into black; vplus/four.c has the globe, tournament_lineup the rest */
+static void tv_opening(int humans)
+{
+    enum { IN = 20, HELD = 350, OUT = 16 };
+    PsyzSize size = menu_canvas_size();
+    Image black = {0, 0, NULL};
+    if (size.w > 0 && size.h > 0 && image_resize(&black, size.w, size.h)) { /* (the game's title goes from the screen before
+                                   * the video begins: its first picture was it, a flash between two videos: the user's 2026-12-29) */
+        memset(black.px, 0, (size_t)size.w * size.h * 3);
+        Psyz_VideoSetDisplayRGB24Fill(1);
+        for (int f = 0; f < 4; f++) { Psyz_VideoSetDisplayRGB24(black.px, black.w, black.h); rt_vblank(); }
+    }
+    image_free(&black);
+    tv_open();
+    menu_loop_start(); /* (the menus' music, on through the globe and the line-up as in the game; the match stops it) */
+    const uint8_t *card = size.w > 0 && size.h > 0 && !getenv("TM2PC_TV_NO_CARD") ? tv_card(humans, size.w, size.h) : NULL;
+    Image shown = {0, 0, NULL};
+    if (!card || !image_resize(&shown, size.w, size.h)) return;
+    Psyz_VideoSetDisplayRGB24Fill(1);
+    for (int f = 0; f < IN + HELD + OUT; f++) {
+        int k = f < IN ? (f + 1) * 256 / IN : f < IN + HELD ? 256 : (IN + HELD + OUT - 1 - f) * 256 / OUT;
+        if (k < 256 || f == IN) for (size_t i = 0, n = (size_t)size.w * size.h * 3; i < n; i++) shown.px[i] = (uint8_t)(card[i] * k >> 8);
+        Psyz_VideoSetDisplayRGB24(shown.px, shown.w, shown.h);
+        rt_vblank();
+    }
+    display_to_game(&shown); /* (black, until the globe's first frames) */
+    image_free(&shown);
+}
+
+/* The video's close (the user's 2026-12-28): after "<NAME> WINS!" over the cars, the final scores as the game's results
+ * show them (scores), into black, then the main menu's picture, its hair burning, YOU'RE WATCHING OPENTM2 TV where the menu
+ * is, a few seconds with the menus' music: the break before the next battle's card. The video ends there */
+static void tv_closing(int scores)
+{
+    enum { SCORES = 480, FADE = 48, IN = 180, BREAK = 360, OUT = 90 }; /* (into the break slowly, 0.8 s and 3 s, out of it in
+                                                                       * 1.5: the user's 2026-12-28) */
+    tv_ending();
+    PsyzSize size = menu_canvas_size();
+    Image page = {0, 0, NULL}, shown = {0, 0, NULL};
+    if (size.w > 0 && size.h > 0 && image_resize(&page, size.w, size.h) && image_resize(&shown, size.w, size.h)) {
+        size_t n = (size_t)size.w * size.h * 3;
+        Psyz_VideoSetOverlay(NULL, 0, 0, NULL, 0);
+        display_hold = 0;
+        Psyz_VideoSetDisplayRGB24Fill(1);
+        if (scores) {
+            results_no_choices = 1;
+            compose_results(&page, -1);
+            results_no_choices = 0;
+            for (int f = 0; f < SCORES + FADE; f++) {
+                int k = f < SCORES ? 256 : (SCORES + FADE - 1 - f) * 256 / FADE;
+                if (!f || k < 256) for (size_t i = 0; i < n; i++) shown.px[i] = (uint8_t)(page.px[i] * k >> 8);
+                tv_volume(k);
+                Psyz_VideoSetDisplayRGB24(shown.px, shown.w, shown.h);
+                rt_vblank();
+            }
+        }
+        void spu_all_keys_off(void); /* runtime/hw.c */
+        cd_audio_stop_music(); /* (the battle's song: silent by now) */
+        port_sounds_stop();
+        spu_all_keys_off();
+        tv_volume(256);
+        menu_loop_start();
+        for (int f = 0; f < IN + BREAK + OUT; f++) {
+            int k = f < IN ? (f + 1) * 256 / IN : f < IN + BREAK ? 256 : (IN + BREAK + OUT - 1 - f) * 256 / OUT;
+            if (f % 2 == 0) { /* (the hair: 30 a second, as the menu's) */
+                compose_title(&page, -1, f / 2);
+                mhit_clear();
+                View v = view_fit(&page);
+                static const char words[] = "YOU'RE WATCHING OPENTM2 TV";
+                lettering();
+                int s = S(&v, 36), w = text_width(words, s), x = X(&v, 320) - w / 2, cy = Y(&v, TITLE_MENU_Y + 9); /* (midway between the
+                                                * logo and the fine print, not on the menu's line: the user's 2026-12-29) */
+                text_draw(&page, words, x, text_top_for_center(cy, s), s, WHITE);
+                plain_text();
+            }
+            if (k < 256) for (size_t i = 0; i < n; i++) shown.px[i] = (uint8_t)(page.px[i] * k >> 8);
+            else memcpy(shown.px, page.px, n);
+            if (f >= IN + BREAK) tv_volume(k);
+            Psyz_VideoSetDisplayRGB24(shown.px, shown.w, shown.h);
+            rt_vblank();
+        }
+    }
+    image_free(&page);
+    image_free(&shown);
+    tv_stop("the battle is over");
 }
 
 /* The table, in (x0, y0)-(x1, y1) of the 640x480 screen: the place (final),
@@ -21486,6 +21791,464 @@ void killcam_banner(int on)
     plain_text();
     int rects[2][4] = {{0, 0, kb.w, bh}, {0, kb.h - bh, kb.w, bh}};
     Psyz_VideoSetOverlay(kb.px, kb.w, kb.h, &rects[0][0], 2);
+}
+
+/* ---- OpenTM2 TV: the panel beside the best play (vplus/killcam.c slow_begin; the user's 2026-12-28, from mockups) ----
+ * Over a third of the screen, left or right, its edge straight or slanted, or along the bottom: what the play was, "PLAY OF
+ * THE GAME", who won with up to four of the winners' portraits, or the final score (each team's part its own solid color,
+ * the winners' larger in gold; everyone for themselves: the first three), or the match's awards. Which one, where, and its
+ * edge by chance. A Last Car Standing won with 15 health or less: who won, and with how much. */
+enum { TVP_PLAY, TVP_BEST, TVP_WINS, TVP_SCORE, TVP_AWARDS, TVP_JOIN, TVP_NEXT, TVP_KINDS };
+static int match_winner(int result, int mode, char *title, size_t n);
+static void dark_edge(Image *sb, int x0, int y0, int x1, int y1, int o);
+static int battle_overlay_dropped;
+static Image tvp_img;
+static const MatchCar *tvp_car(int slot)
+{
+    int vp_slot_human(int slot), vp_slot_ai(int slot); /* vplus/fixes.c */
+    int h = vp_slot_human(slot), k = h < 0 ? vp_slot_ai(slot) : -1;
+    for (int i = 0; i < match_cars(); i++) if (h >= 0 ? match_car(i)->human == h : k >= 0 && match_car(i)->ai == k) return match_car(i);
+    return NULL;
+}
+static void tvp_text(const char *s, float cx, float cy, float size, float room, TextColor ink) /* centered, in 1280x720 units; smaller to fit room */
+{
+    char up[96], fit[100];
+    snprintf(up, sizeof up, "%s", s);
+    upper(up);
+    float u = tvp_img.h / 720.0f;
+    int px = (int)(size * u + 0.5f), least = (int)(size * u * 0.45f), most = (int)(room * u);
+    while (px > least && text_width(up, px) > most) px--;
+    fit_text(fit, sizeof fit, up, most, px);
+    text_draw(&tvp_img, fit, tvp_img.w / 2 + (int)((cx - 640) * u) - text_width(fit, px) / 2, text_top_for_center((int)(cy * u), px), px, ink);
+}
+static void tvp_fill(float x0, float y0, float x1, float y1, const uint8_t *top, const uint8_t *bottom) /* top to bottom */
+{
+    float u = tvp_img.h / 720.0f;
+    for (int y = (int)(y0 * u); y < (int)(y1 * u) && y < tvp_img.h; y++) {
+        float w = (y / u - y0) / (y1 - y0);
+        uint8_t c[3];
+        for (int k = 0; k < 3; k++) c[k] = (uint8_t)(top[k] + (bottom[k] - top[k]) * w);
+        int a = tvp_img.w / 2 + (int)((x0 - 640) * u), b = tvp_img.w / 2 + (int)((x1 - 640) * u);
+        draw_fill(&tvp_img, a, y, b - a, 1, c, 255);
+    }
+}
+static void tvp_portrait(int pic, int car, float cx, float top, float w, const uint8_t *edge)
+{
+    float u = tvp_img.h / 720.0f;
+    View v = view_fit(&tvp_img);
+    int x = tvp_img.w / 2 + (int)((cx - w / 2 - 640) * u), y = (int)(top * u), pw = (int)(w * u), b = (int)(3 * u) > 1 ? (int)(3 * u) : 1;
+    draw_fill(&tvp_img, x - b, y - b, pw + 2 * b, 2 * pw + 2 * b, edge, 255);
+    static const uint8_t black[3] = {4, 4, 5};
+    draw_fill(&tvp_img, x, y, pw, 2 * pw, black, 255);
+    portrait_any = 1;
+    if (pic >= 0) draw_portrait_image(&v, pic, x, y, pw, 2 * pw);
+    else if (car >= 0) draw_car_portrait(&v, car, 0, x, y, pw, 2 * pw);
+    portrait_any = 0;
+}
+static void tvp_picture(const MatchCar *m, float cx, float top, float w, const uint8_t *edge) /* the portrait (a computer car's: its driver's), 1:2 */
+{
+    tvp_portrait(m->human >= 0 ? match_human_picture(m->human) : -1, m->car, cx, top, w, edge);
+}
+/* Up Next: the match the channel shows after this one (tools/tv picks it, and always plays it next): TM2PC_TV_NEXT, a line
+ * each: its arena, its game type, then a player a line: name, car, portrait, with tabs between */
+typedef struct { char arena[40], mode[40], name[16][40]; int car[16], pic[16], n; } TvNext;
+static int tvp_next(TvNext *x)
+{
+    const char *q = getenv("TM2PC_TV_NEXT");
+    memset(x, 0, sizeof *x);
+    for (int i = 0; q && *q && i < 18; i++) {
+        char line[96];
+        size_t w = strcspn(q, "\n");
+        snprintf(line, sizeof line, "%.*s", (int)w, q);
+        q += w + (q[w] == '\n');
+        if (i == 0) { int a = atoi(line); if (a < 1 || a > 12) return 0; snprintf(x->arena, sizeof x->arena, "%s", tournament_arenas[a]); }
+        else if (i == 1) snprintf(x->mode, sizeof x->mode, "%s", line);
+        else if (sscanf(line, "%39[^\t]\t%d\t%d", x->name[x->n], &x->car[x->n], &x->pic[x->n]) == 3) x->n++;
+    }
+    return x->n > 0;
+}
+/* The day the match was played, small in the top right corner while it runs (REPLAY itself: only over the best play, the
+ * user's 2026-12-29) */
+void tv_date(void)
+{
+    static const char *const month[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+    int replay_day(int *y, int *m, int *d); /* vplus/replay.c */
+    int y, m, d;
+    PsyzSize size = menu_canvas_size();
+    if (!replay_day(&y, &m, &d) || !text_ready() || size.w <= 0 || size.h <= 0 || !image_resize(&tvp_img, size.w, size.h)) return;
+    memset(tvp_img.px, 0, (size_t)tvp_img.w * tvp_img.h * 3);
+    char t[24];
+    snprintf(t, sizeof t, "%s %d, %d", month[m - 1], d, y);
+    float u = tvp_img.h / 720.0f;
+    lettering();
+    int s = (int)(26 * u), tw = text_width(t, s), x = tvp_img.w - (int)(34 * u) - tw, top = (int)(24 * u), o = (int)(2 * u) > 1 ? (int)(2 * u) : 1;
+    text_draw(&tvp_img, t, x, top, s, WHITE);
+    dark_edge(&tvp_img, x - 4, top - 4, x + tw + 4, top + s + 6, o);
+    plain_text();
+    int rect[4] = {0, 0, tvp_img.w, tvp_img.h};
+    Psyz_VideoSetOverlay(tvp_img.px, tvp_img.w, tvp_img.h, NULL, 0);
+    Psyz_VideoSetOverlayBlend(rect, 1);
+}
+static const char *tvp_kills(int n) { return n == 2 ? "DOUBLE KILL" : n == 3 ? "TRIPLE KILL" : n == 4 ? "QUADRUPLE KILL" : "KILLING SPREE"; }
+static void tvp_value(const MatchCar *m, char *out, size_t n) /* what counts in the match */
+{
+    int mode = battle_match_type()->mode, v = mode == MODE_LAST_CAR || mode == MODE_DEATHMATCH ? m->kills : m->points;
+    if (mode == MODE_GUN_GAME) snprintf(out, n, "WEAPON %d", v);
+    else snprintf(out, n, "%d %s%s", v, mode == MODE_LAST_CAR || mode == MODE_DEATHMATCH ? "KILL" : "POINT", v == 1 ? "" : "S");
+}
+void tv_panel_off(void)
+{
+    Psyz_VideoSetOverlay(NULL, 0, 0, NULL, 0);
+    battle_overlay_dropped = 1;
+}
+/* (tests: TM2PC_TV_TEST_TEAMS=n, the cars in n teams, the first the winners, or TM2PC_TV_TEST_WON=k, team k) */
+static int tvp_force[4] = {-1}; /* (tests: every panel drawn into files, kind, side, edge, teams) */
+static int tvp_big(void) { return tvp_force[0] >= 0 && tvp_force[3] > 10 ? tvp_force[3] - 10 : 0; } /* (teams 10 + n: n cars in the first of two) */
+static int tvp_test_teams(void) { return tvp_big() ? 2 : tvp_force[0] >= 0 ? tvp_force[3] : getenv("TM2PC_TV_TEST_TEAMS") ? atoi(getenv("TM2PC_TV_TEST_TEAMS")) : 0; }
+static int tvp_team(const MatchCar *m) { return tvp_big() ? (m->human >= 0 ? m->human : (int)mem_r32(&M.cpu, GA(0x80181014u)) + m->ai) >= tvp_big() : tvp_test_teams() ? (m->human >= 0 ? 0 : 1 + m->ai) % tvp_test_teams() : car_team(m); }
+static int tvp_test_won(void) { return getenv("TM2PC_TV_TEST_WON") ? atoi(getenv("TM2PC_TV_TEST_WON")) & 3 : 0; }
+static int tvp_score(int t)
+{
+    int vp_team_score(int t); /* vplus/fixes.c */
+    static const int s[4] = {17, 7, 12, 9};
+    return tvp_test_teams() ? s[t == tvp_test_won() ? 0 : t ? t & 3 : tvp_test_won()] : vp_team_score(t);
+}
+int tv_panel(const TvPlay *p, double *pan_x, double *pan_y)
+{
+    static int sheet;
+    if (!sheet && getenv("TM2PC_TV_PANEL_SHEET")) { /* tests: every kind into <it>-<n>.bmp */
+        static const int all[23][5] = {{5, 0, 0, 0, 1}, {5, 1, 1, 0, 1}, {6, 0, 0, 0, 1}, {6, 1, 1, 0, 1}, {6, 0, 1, 0, 1}, {2, 0, 1, 18, 1}, {2, 1, 0, 17, 1}, {2, 1, 1, 15, 1}, {2, 1, 1, 0, 1}, {4, 0, 1, 0, 1}, {4, 1, 1, 0, 1}, {0, 0, 0, 0, 1}, {0, 1, 1, 0, 3}, {0, 0, 1, 0, 0}, {1, 1, 0, 0, 3}, {1, 0, 1, 0, 1}, {2, 1, 0, 0, 1},
+                                       {2, 0, 1, 2, 1}, {2, 1, 1, 4, 1}, {3, 0, 0, 0, 1}, {3, 0, 0, 3, 1}, {3, 0, 0, 4, 1}, {4, 0, 0, 0, 1}};
+        sheet = 1;
+        for (int i = 0; i < 23; i++) {
+            TvPlay q = *p;
+            char path[600];
+            for (int k = 0; k < 4; k++) tvp_force[k] = all[i][k];
+            q.kills = all[i][4], q.secs = q.kills > 1 ? 6 : 0;
+            tv_panel(&q, pan_x, pan_y);
+            snprintf(path, sizeof path, "%s-%02d.bmp", getenv("TM2PC_TV_PANEL_SHEET"), i);
+            image_save_bmp(&tvp_img, path);
+        }
+        tvp_force[0] = -1;
+    }
+    int vp_win_total(void); /* vplus/fixes.c */
+    PsyzSize size = Psyz_VideoGetDisplaySize();
+    const MatchCar *who = tvp_car(p->attacker), *whom = tvp_car(p->victim);
+    if (!who || !text_ready() || size.w <= 0 || size.h <= 0 || !image_resize(&tvp_img, size.w, size.h)) return 0;
+    char title[64], t[96];
+    int team = match_winner(vp_win_total(), mem_r8(&M.cpu, SETTINGS_BLOCK), title, sizeof title), order[MATCH_MAX];
+    const MatchCar *won = results_winner;
+    int cars = scoreboard_order(order), nt = 0, teams[BATTLE_TEAM_COLORS];
+    if (tvp_test_teams() >= 2) team = tvp_test_won(), won = NULL;
+    if (battle_match_teams() >= 2 || tvp_test_teams() >= 2) /* the teams in the match, the winners first, then by their score */
+        for (int k = 0; k < BATTLE_TEAM_COLORS; k++) {
+            int in = 0;
+            for (int i = 0; i < match_cars(); i++) in |= tvp_team(match_car(i)) == k;
+            if (in || (tvp_big() && k < 2)) teams[nt++] = k;
+        }
+    for (int i = 0; i < nt; i++)
+        for (int j = i + 1; j < nt; j++)
+            if (teams[j] == team || (teams[i] != team && tvp_score(teams[j]) > tvp_score(teams[i]))) { int k = teams[i]; teams[i] = teams[j]; teams[j] = k; }
+    /* a close finish: the last car in, or the winning team's last one, nearly out */
+    int close = 0, in_n = 0;
+    if (battle_match_type()->mode == MODE_LAST_CAR && !survival_on)
+        for (int i = 0; i < match_cars(); i++) {
+            const MatchCar *m = match_car(i);
+            if (m->place != 0 || (team >= 0 ? tvp_team(m) != team : m != won)) continue;
+            close = m->human >= 0 ? (int32_t)mem_r32(&M.cpu, HUMAN_REC(m->human) + 0x1F0u) : (int32_t)mem_r32(&M.cpu, AI_REC(m->ai) + 0x5A0u);
+            in_n++;
+        }
+    if (in_n != 1 || close < 1 || close > 15) close = 0;
+    static TvNext next;
+    int kind = close ? TVP_WINS : p->kills >= 3 ? tv_random(2) : tv_random(tvp_next(&next) ? TVP_KINDS : TVP_NEXT), right = tv_random(2), slant = tv_random(2);
+    if (getenv("TM2PC_TV_PANEL")) sscanf(getenv("TM2PC_TV_PANEL"), "%d,%d,%d", &kind, &right, &slant); /* tests */
+    if (tvp_force[0] >= 0) kind = tvp_force[0], right = tvp_force[1], slant = tvp_force[2];
+    if (kind == TVP_SCORE && nt < 2 && cars < 2) kind = TVP_PLAY;
+    if (kind == TVP_WINS && team < 0 && !won) kind = TVP_PLAY;
+    if (kind == TVP_NEXT && !tvp_next(&next)) kind = TVP_PLAY;
+    if (kind == TVP_AWARDS) { /* (none to give: no one with a kill or damage more than the rest) */
+        int k = 0, d = 0, kn = 0, dn = 0;
+        for (int i = 0; i < cars; i++) {
+            const MatchCar *m = match_car(order[i]);
+            if (m->kills > k) k = m->kills, kn = 0;
+            if (m->damage > d) d = m->damage, dn = 0;
+            kn += m->kills == k, dn += m->damage == d;
+        }
+        if (!(k && kn == 1) && !(d && dn == 1)) kind = TVP_PLAY;
+    }
+    static const uint8_t warm[3] = {30, 21, 17}, dark[3] = {5, 5, 7}, amber[3] = {236, 118, 18}, frame[3] = {216, 216, 224};
+    static const uint8_t gold[3] = {255, 206, 70}, silver[3] = {196, 196, 204}, bronze[3] = {176, 112, 58};
+    memset(tvp_img.px, 0, (size_t)tvp_img.w * tvp_img.h * 3);
+    lettering();
+    float u = tvp_img.h / 720.0f, L = 640 - tvp_img.w / 2 / u, R = 640 + tvp_img.w / 2 / u, wide = R - L; /* (720 high, the sides wherever) */
+    int thick = (int)(7 * u) > 2 ? (int)(7 * u) : 2;
+    *pan_x = *pan_y = 0;
+    if (kind == TVP_SCORE) {
+        const float top = 540; /* the bottom quarter, as sports have it (the user's) */
+        int tilt = nt < 2;
+        *pan_y = 0.125;
+        for (int x = 0; x < tvp_img.w; x++) { /* (everyone for themselves: its top a little aslant) */
+            int y = (int)((top + (tilt ? -20 + 56.0f * x / tvp_img.w : 0)) * u);
+            for (int q = y; q < tvp_img.h; q++) {
+                uint8_t *px = tvp_img.px + ((size_t)q * tvp_img.w + x) * 3;
+                for (int k = 0; k < 3; k++) px[k] = q < y + thick ? amber[k] : (uint8_t)(warm[k] + (dark[k] - warm[k]) * (q - y) / (tvp_img.h - y));
+            }
+        }
+        if (nt >= 2) { /* each team its own part, one solid color, cut straight */
+            float w = wide / nt;
+            for (int i = 0; i < nt; i++) {
+                const uint8_t *c = TEAM_COLOR[teams[i]];
+                int wins = teams[i] == team, yellow = teams[i] == 3; /* (dark yellow is a muddy brown: it stays brighter: the user's 2026-12-29) */
+                const TextColor ink = yellow ? WHITE : ORANGE;    /* (and orange on it is hard to read) */
+                uint8_t a[3], b[3];
+                for (int k = 0; k < 3; k++) a[k] = (uint8_t)(c[k] * (wins ? 0.90f : yellow ? 0.66f : 0.42f) + 4), b[k] = (uint8_t)(c[k] * (wins ? 0.66f : yellow ? 0.48f : 0.27f) + 4);
+                float x0 = L + i * w, x1 = x0 + w, mid = (x0 + x1) / 2;
+                tvp_fill(x0, top + 7, x1, 720, a, b);
+                snprintf(t, sizeof t, "%s TEAM", team_values[teams[i]]);
+                char num[12];
+                snprintf(num, sizeof num, "%d", tvp_score(teams[i]));
+                if (nt == 2) { /* the name outside, the number toward the middle, all on one middle line (the user's) */
+                    float side = i ? 1 : -1, name_x = 640 + side * wide * 0.35f, num_x = 640 + side * wide * 0.12f;
+                    tvp_text(t, name_x, 630, wins ? 54 : 46, wide * 0.25f, wins ? WHITE : TITLE);
+                    if (wins) tvp_text("WINNER", name_x, 685, 32, wide * 0.25f, ink);
+                    tvp_text(num, num_x, 630, wins ? 126 : 96, wide * 0.14f, wins ? ink : TITLE);
+                } else {
+                    tvp_text(t, mid, 573, wins ? 38 : 32, w - 24, wins ? WHITE : TITLE);
+                    tvp_text(num, mid, 632, wins ? 90 : 70, w - 24, wins ? ink : TITLE);
+                    if (wins) tvp_text("WINNER", mid, 694, 26, w - 24, ink);
+                }
+            }
+            for (int i = 1; i < nt; i++) tvp_fill(L + i * w - 2, top + 7, L + i * w + 2, 720, dark, dark);
+            tvp_fill(640 - 76, top - 36, 640 + 76, top + 7, amber, amber); /* FINAL on a tab over the line */
+            tvp_fill(640 - 72, top - 32, 640 + 72, top + 3, warm, dark);
+            tvp_text("FINAL", 640, top - 14, 28, 130, WHITE);
+        } else {
+            static const char *const at[3] = {"1ST", "2ND", "3RD"};
+            const uint8_t *const edge[3] = {gold, silver, bronze};
+            /* a third of the bar each (the user's 2026-12-29), the bar lower toward the third */
+            static const TextColor medal[3] = {{{255, 226, 110}, {226, 160, 24}}, {{240, 242, 248}, {150, 156, 170}}, {{232, 160, 100}, {150, 84, 38}}}; /* gold, silver, bronze */
+            static const float share[4] = {0, 1 / 3.0f, 2 / 3.0f, 1}, wpic[3] = {74, 64, 53};
+            for (int i = 0; i < 3 && i < cars; i++) {
+                const MatchCar *m = match_car(order[i]);
+                int first = i == 0;
+                float x0 = L + share[i] * wide, x1 = L + share[i + 1] * wide, pw = wpic[i], px0 = x0 + (first ? 34 : 24), tx = (px0 + pw + x1) / 2 + 2, room = x1 - px0 - pw - 28;
+                float line = top - 13 + 56 * share[i + 1], mid = (line + 720) / 2; /* (the bar's height where it is lowest) */
+                if (i) tvp_fill(x0 - 2, top - 13 + 56 * share[i] + 2, x0 + 2, 720, amber, dark);
+                tvp_picture(m, px0 + pw / 2, mid - pw, pw, edge[i]);
+                char name[48];
+                scoreboard_name(m, name, sizeof name);
+                tvp_text(at[i], tx, mid - 46, first ? 44 : 36, room, medal[i]);
+                tvp_text(name, tx, mid + 2, first ? 44 : 34, room, WHITE);
+                tvp_value(m, t, sizeof t);
+                tvp_text(t, tx, mid + 46, first ? 32 : 26, room, TITLE);
+            }
+        }
+    } else {
+        const uint8_t *line = kind == TVP_WINS && team >= 0 ? TEAM_COLOR[team] : amber;
+        uint8_t top[3];
+        for (int k = 0; k < 3; k++) top[k] = kind == TVP_WINS && team >= 0 ? (uint8_t)(line[k] * (team == 3 ? 0.62f : 0.40f) + 4) : warm[k];
+        const float w = wide / 3, lean = slant ? 115 : 0; /* (a slanted one: that much narrower at the top, wider at the bottom) */
+        *pan_x = (right ? -1 : 1) / 6.0;
+        for (int y = 0; y < tvp_img.h; y++) {
+            float in = (w + lean * (2.0f * y / tvp_img.h - 1)) * u; /* how far in from its side */
+            int e = (int)in;
+            for (int x = 0; x < e && x < tvp_img.w; x++) {
+                uint8_t *px = tvp_img.px + ((size_t)y * tvp_img.w + (right ? tvp_img.w - 1 - x : x)) * 3;
+                for (int k = 0; k < 3; k++) px[k] = x >= e - thick ? line[k] : (uint8_t)(top[k] + (dark[k] - top[k]) * y / tvp_img.h);
+            }
+        }
+        /* (each line in the middle of what the panel is wide there) */
+        /* a slanted one of one player: all of it on one line down the panel instead, as far in as its top has room (the user's) */
+        const float axis = slant && !(kind == TVP_WINS && team >= 0) ? w * 0.44f : 0;
+#define WIDE(y) (w + lean * (2.0f * (y) / 720 - 1))
+#define AT(y) ((right ? R : L) + (right ? -1 : 1) * (axis > 0 ? axis : WIDE(y) / 2))
+#define ROOM(y) (axis > 0 ? 2 * (WIDE(y) - axis < axis ? WIDE(y) - axis : axis) - 40 : WIDE(y) - 50)
+        char name[48];
+        if (kind == TVP_WINS) {
+            const MatchCar *show[8];
+            int n = 0;
+            if (team >= 0) for (int i = 0; i < cars && n < 8; i++) { if (tvp_team(match_car(order[i])) == team) show[n++] = match_car(order[i]); }
+            else show[n++] = won;
+            /* one large, two side by side, up to four in two rows of two, six of three, eight of four (a team of 8: the user's) */
+            int cols = n <= 2 ? n : (n + 1) / 2, rows = n > 2 ? 2 : 1;
+            float pw = cols == 1 ? 150 : cols == 4 ? 68 : rows == 1 ? 118 : 84, gap = cols == 4 ? 10 : 14, y = n == 1 ? 60 : n == 2 ? 80 : cols == 4 ? 78 : 48;
+            if (slant && cols > 2) pw = cols == 4 ? 62 : 77, y += 8; /* (its top is narrower) */
+            for (int i = 0; i < n; i++) {
+                int row = i / cols, inrow = n - row * cols < cols ? n - row * cols : cols;
+                float yy = y + row * (2 * pw + gap), cx = AT(yy + pw) + (i % cols - (inrow - 1) / 2.0f) * (pw + gap);
+                tvp_picture(show[i], cx, yy, pw, team >= 0 ? line : frame);
+            }
+            float below = rows == 2 ? 428 : 402;
+            if (team >= 0) {
+                snprintf(t, sizeof t, "%s TEAM", team_values[team]);
+                char s[40] = "";
+                for (int i = 0, at = 0; i < nt; i++) at += snprintf(s + at, sizeof s - (size_t)at, i ? " - %d" : "%d", tvp_score(teams[i]));
+                tvp_text(t, AT(below + 40), below + 40, 56, ROOM(below + 40), WHITE);
+                tvp_text("WINS!", AT(below + 126), below + 126, 92, ROOM(below + 126), ORANGE);
+                if (close) snprintf(s, sizeof s, "WITH %d HEALTH LEFT", close);
+                tvp_text(s, AT(below + 222), below + 222, 40, ROOM(below + 222), WHITE);
+            } else {
+                scoreboard_name(won, name, sizeof name);
+                tvp_text(name, AT(below + 40), below + 40, 56, ROOM(below + 40), WHITE);
+                tvp_text("WINS!", AT(below + 126), below + 126, 92, ROOM(below + 126), ORANGE);
+                if (close) snprintf(t, sizeof t, "WITH %d HEALTH LEFT", close);
+                else tvp_value(won, t, sizeof t);
+                tvp_text(t, AT(below + 222), below + 222, 36, ROOM(below + 222), WHITE);
+            }
+        } else if (kind == TVP_JOIN) { /* the game itself: Calypso, and where to get it */
+            int pic = -1;
+            for (int k = 0; k < profile_movie_count(); k++)
+                if (profile_movie_owner(k) < 0 && profile_movie_who(k) == PROFILE_WHO_CALYPSO && (pic < 0 || k == 3)) pic = PROFILE_PICTURES + k;
+            tvp_portrait(pic, -1, AT(210), 46, 164, frame);
+            tvp_text("DOWNLOAD", AT(424), 424, 40, ROOM(424), WHITE);
+            tvp_text("OPENTM2", AT(486), 486, 88, ROOM(486), ORANGE);
+            tvp_text("AND JOIN THE CONTEST", AT(552), 552, 36, ROOM(552), WHITE);
+            tvp_text("OPENTM2.PAGES.DEV", AT(624), 624, 36, ROOM(624), TITLE);
+            tvp_text("WINDOWS, MAC, AND LINUX", AT(668), 668, 24, ROOM(668), WHITE);
+        } else if (kind == TVP_NEXT) { /* the next match: who plays, the arena, the game type, and their names */
+            int n = next.n < 8 ? next.n : 8, cols = n <= 2 ? n : (n + 1) / 2, rows = n > 2 ? 2 : 1;
+            float pw = cols == 1 ? 150 : cols == 4 ? 68 : rows == 1 ? 124 : 80, gap = cols == 4 ? 10 : 14, y = 104;
+            if (slant && cols > 2) pw = cols == 4 ? 64 : 76;
+            tvp_text("UP NEXT", AT(54), 54, 54, ROOM(54), ORANGE);
+            for (int i = 0; i < n; i++) {
+                int row = i / cols, inrow = n - row * cols < cols ? n - row * cols : cols;
+                float yy = y + row * (2 * pw + gap);
+                tvp_portrait(next.pic[i], next.car[i], AT(yy + pw) + (i % cols - (inrow - 1) / 2.0f) * (pw + gap), yy, pw, frame);
+            }
+            y += rows * 2 * pw + (rows - 1) * gap;
+            float room = 720 - y - 24, at = y + (room > 250 ? (room - 230) / 2 : 0) + 34; /* (what is left, its middle) */
+            tvp_text(next.arena, AT(at), at, 52, ROOM(at), ORANGE);
+            tvp_text(next.mode, AT(at + 44), at + 44, 30, ROOM(at + 44), WHITE);
+            at += 96;
+            char s[120] = "";
+            for (int i = 0; i < next.n && at < 706; i++) { /* the names, as many as fit on a line; the last line there is room for: how many more */
+                char one[60], both[120];
+                int more = next.n - i, last = at + 32 >= 706;
+                snprintf(one, sizeof one, "%s%s", next.name[i], more > 1 ? "," : "");
+                snprintf(both, sizeof both, "%s%s%s", s, s[0] ? " " : "", one);
+                upper(both);
+                if (s[0] && text_width(both, (int)(27 * u)) > ROOM(at) * u) {
+                    if (last) snprintf(s + strlen(s), sizeof s - strlen(s), " +%d", more);
+                    tvp_text(s, AT(at), at, 27, ROOM(at), TITLE);
+                    at += 32;
+                    if (last) s[0] = 0, i = next.n;
+                    else snprintf(s, sizeof s, "%s", one);
+                } else snprintf(s, sizeof s, "%s", both);
+            }
+            if (s[0]) tvp_text(s, AT(at), at, 27, ROOM(at), TITLE);
+        } else if (kind == TVP_AWARDS) { /* most kills, most damage, and the fewest deaths (with respawns), each one car's alone */
+            if (slant) { /* (its narrow top: on two lines) */
+                tvp_text("MATCH", AT(46), 46, 42, ROOM(46), ORANGE);
+                tvp_text("AWARDS", AT(92), 92, 42, ROOM(92), ORANGE);
+            } else tvp_text("MATCH AWARDS", AT(50), 50, 42, ROOM(50), ORANGE);
+            struct { const char *what; const MatchCar *m; int v; } a[3] = {{"MOST KILLS", NULL, 0}, {"MOST DAMAGE", NULL, 0}, {"FEWEST DEATHS", NULL, 0}};
+            for (int q = 0; q < 3; q++) {
+                int tied = 0;
+                for (int i = 0; i < cars; i++) {
+                    const MatchCar *m = match_car(order[i]);
+                    int v = q == 0 ? m->kills : q == 1 ? m->damage : m->deaths;
+                    if (!a[q].m || (q == 2 ? v < a[q].v : v > a[q].v)) a[q].m = m, a[q].v = v, tied = 0;
+                    else if (v == a[q].v) tied = 1;
+                }
+                if (tied || (q < 2 ? a[q].v < 1 : !vp_deathmatch())) a[q].m = NULL;
+            }
+            /* the portrait above, its award below it, in the middle of the panel (the user's): two at most; one car with both
+             * its portrait once, large */
+            if (a[0].m && a[1].m) a[2].m = NULL;
+            int n = 0, both = a[0].m && a[0].m == a[1].m;
+            for (int q = 0; q < 3; q++) n += a[q].m != NULL;
+            float y = slant ? 134 : 112;
+            if (n == 1 || both) {
+                const MatchCar *m = a[0].m ? a[0].m : a[1].m ? a[1].m : a[2].m;
+                float pw = both ? 138 : slant ? 150 : 162;
+                tvp_picture(m, AT(y + pw), y, pw, frame);
+                y += 2 * pw + 40;
+                scoreboard_name(m, name, sizeof name);
+                tvp_text(name, AT(y), y, 42, ROOM(y), WHITE);
+                y += 58;
+                for (int q = 0; q < 3; q++) {
+                    if (!a[q].m) continue;
+                    tvp_text(a[q].what, AT(y), y, both ? 28 : 34, ROOM(y), TITLE);
+                    snprintf(t, sizeof t, "%d", a[q].v);
+                    y += both ? 40 : 62;
+                    tvp_text(t, AT(y), y, both ? 50 : 88, ROOM(y), ORANGE);
+                    y += 50;
+                }
+            } else
+                for (int q = 0; q < 3; q++) {
+                    if (!a[q].m) continue;
+                    const float pw = 84;
+                    tvp_picture(a[q].m, AT(y + pw), y, pw, frame);
+                    scoreboard_name(a[q].m, name, sizeof name);
+                    float ty = y + 2 * pw + 24;
+                    tvp_text(name, AT(ty), ty, 34, ROOM(ty), WHITE);
+                    snprintf(t, sizeof t, "%s  %d", a[q].what, a[q].v);
+                    tvp_text(t, AT(ty + 40), ty + 40, 30, ROOM(ty + 40), ORANGE);
+                    y += slant ? 290 : 302;
+                }
+        } else {
+            int title_up = kind == TVP_BEST;
+            float y = title_up ? 130 : 46, pw = title_up ? 134 : 174;
+            if (title_up) {
+                tvp_text("PLAY OF", AT(46), 46, 42, ROOM(46), ORANGE);
+                tvp_text("THE GAME", AT(92), 92, 42, ROOM(92), ORANGE);
+            }
+            tvp_picture(who, AT(y + pw), y, pw, frame);
+            scoreboard_name(who, name, sizeof name);
+            y += 2 * pw + 38;
+            tvp_text(name, AT(y), y, 42, ROOM(y), WHITE);
+            if (who->human >= 0 && who->car >= 0) tvp_text(car_label(who->car), AT(y + 42), y + 42, 26, ROOM(y + 42), TITLE);
+            y += 108;
+            if (p->kills >= 2) {
+                tvp_text(tvp_kills(p->kills), AT(y + 6), y + 6, 54, ROOM(y + 6), ORANGE);
+                y += 72;
+            } else if (p->kills == 1 && whom) {
+                char other[48];
+                scoreboard_name(whom, other, sizeof other);
+                tvp_text("TAKES OUT", AT(y - 12), y - 12, 32, ROOM(y - 12), WHITE);
+                tvp_text(other, AT(y + 38), y + 38, 54, ROOM(y + 38), ORANGE);
+                y += 98;
+            } else {
+                snprintf(t, sizeof t, "%d", p->damage);
+                tvp_text(t, AT(y + 6), y + 6, 104, ROOM(y + 6), ORANGE);
+                tvp_text("DAMAGE", AT(y + 78), y + 78, 38, ROOM(y + 78), WHITE);
+                y += 124;
+            }
+            if (title_up && p->kills >= 2 && p->secs >= 1) { /* (how fast: the play of the game's alone, the user's) */
+                int s = (int)(p->secs + 0.5);
+                snprintf(t, sizeof t, "IN %d SECOND%s", s, s == 1 ? "" : "S");
+                tvp_text(t, AT(y), y, 30, ROOM(y), WHITE);
+            } else if (title_up && p->kills == 1 && p->damage > 0) {
+                snprintf(t, sizeof t, "%d DAMAGE", p->damage);
+                tvp_text(t, AT(y), y, 30, ROOM(y), WHITE);
+            }
+        }
+#undef AT
+#undef ROOM
+#undef WIDE
+    }
+    /* the letters' dark edges are pure black, which the overlay shows the game through: on the panel itself, nearly black */
+    for (int y = 0; y < tvp_img.h; y++) {
+        const float lean = kind != TVP_SCORE && slant ? 115 : 0;
+        int in = (int)((wide / 3 + lean * (2.0f * y / tvp_img.h - 1)) * u);
+        int a = kind == TVP_SCORE ? 0 : right ? tvp_img.w - in : 0, b = kind == TVP_SCORE ? (y >= (nt < 2 ? 520 : 500) * u ? tvp_img.w : 0) : right ? tvp_img.w : in;
+        for (int x = a < 0 ? 0 : a; x < b && x < tvp_img.w; x++) {
+            uint8_t *px = tvp_img.px + ((size_t)y * tvp_img.w + x) * 3;
+            if (!(px[0] | px[1] | px[2]) && (kind != TVP_SCORE || y >= (nt < 2 ? 520 + 56.0f * x / tvp_img.w : 548) * u || (nt >= 2 && x > (640 - L - 76) * u && x < (640 - L + 76) * u))) px[0] = px[1] = px[2] = 2;
+        }
+    }
+    { /* REPLAY in the corner away from the panel, a dark edge around it */
+        int s = (int)(38 * u), tw = text_width("REPLAY", s), x = kind != TVP_SCORE && right ? (int)(34 * u) : tvp_img.w - (int)(34 * u) - tw, y = (int)(24 * u);
+        text_draw(&tvp_img, "REPLAY", x, y, s, ORANGE);
+        dark_edge(&tvp_img, x - 4, y - 4, x + tw + 4, y + s + 6, (int)(2 * u) > 1 ? (int)(2 * u) : 1);
+    }
+    plain_text();
+    int rect[4] = {0, 0, tvp_img.w, tvp_img.h};
+    Psyz_VideoSetOverlay(tvp_img.px, tvp_img.w, tvp_img.h, NULL, 0);
+    Psyz_VideoSetOverlayBlend(rect, 1);
+    if (getenv("TM2PC_TV_PANEL_SHOT")) image_save_bmp(&tvp_img, getenv("TM2PC_TV_PANEL_SHOT")); /* tests */
+    fprintf(stderr, "tv: panel %d, %s, %s; team %d of %d\n", kind, right ? "right" : "left", slant ? "slanted" : "straight", team, nt);
+    return 1;
 }
 
 /* Photo mode's banner of buttons along the bottom (an overlay; none with show 0) */
@@ -22404,6 +23167,23 @@ int ui_quit_frame(void) /* 1: quit now */
  * of the screen with the winner's picture above it (a team's win: its players' pictures side by side; a computer car:
  * the words alone) until the results (vplus/fixes.c win_hold: the round's end that much later) */
 static int match_winner(int result, int mode, char *title, size_t n);
+/* OpenTM2 TV, in the winner's moment: the car to show (humans 0.., then the computer cars), cur if it is of the winning
+ * team already, -1 none (vplus/fixes.c) */
+int ui_winner_car(int cur)
+{
+    int vp_win_value(void), r = vp_win_value(), first = -1;
+    if (r < 0 || !battle_live) return -1;
+    char title[64];
+    int team = match_winner(r, mem_r8(&M.cpu, SETTINGS_BLOCK), title, sizeof title);
+    for (int i = 0; i < match_cars(); i++) {
+        const MatchCar *m = match_car(i);
+        int at = m->human >= 0 ? m->human : m->ai >= 0 ? CARS_HUMANS_MAX + m->ai : -1;
+        if (at < 0 || (team >= 0 ? car_team(m) != team || m->place != 0 : m != results_winner)) continue;
+        if (at == cur) return cur;
+        if (first < 0) first = at;
+    }
+    return first;
+}
 static int win_frame(Image *sb, int *shown)
 {
     int vp_win_value(void), killcam_busy(void);
@@ -22414,13 +23194,15 @@ static int win_frame(Image *sb, int *shown)
     if (size.w <= 0 || size.h <= 0 || !image_resize(sb, size.w, size.h)) return 0;
     if (*shown) { Psyz_VideoSetOverlay(NULL, 0, 0, NULL, 0); hudlay_overlay_ui(0); }
     char title[64];
-    int team = match_winner(r, mem_r8(&M.cpu, SETTINGS_BLOCK), title, sizeof title), pics[16], np = 0;
+    int team = match_winner(r, mem_r8(&M.cpu, SETTINGS_BLOCK), title, sizeof title), pics[16], np = 0; /* (-2 - car: its driver) */
     if (strlen(title) + 1 < sizeof title) strcat(title, "!"); /* ("CBTEST WINS!": the moment's; the results keep theirs) */
     for (int i = 0; i < match_cars() && np < 16; i++) {
         const MatchCar *m = match_car(i);
+        if (m->human < 0 && tv_on() && m->car >= 0 && (team >= 0 ? car_team(m) == team : m == results_winner)) pics[np++] = -2 - m->car;
         if (m->human < 0 || (team >= 0 ? vp_team_of_human(m->human) != team : m != results_winner)) continue;
         int pic = match_human_picture(m->human);
         if (pic >= 0) pics[np++] = pic;
+        else if (tv_on() && m->car >= 0) pics[np++] = -2 - m->car; /* (OpenTM2 TV: always a picture; without one of their own, the driver's) */
     }
     const char *test_pics = getenv("TM2PC_TEST_WIN_PICS"); /* tests: the first picture N times (a big team's layout) */
     if (test_pics && np) for (int n = atoi(test_pics); np < n && np < 16; np++) pics[np] = pics[0];
@@ -22437,12 +23219,13 @@ static int win_frame(Image *sb, int *shown)
     if (bw > 620) bw = 620;
     float bx = 320 - bw / 2, by = 240 - bh / 2;
     int t = S(&v, 1.5f) > 1 ? S(&v, 1.5f) : 1;
-    portrait_any = netplay_in_match(); /* (another player's: their own picture, as the lobby's cards) */
+    portrait_any = netplay_in_match() || replay_playing(); /* (another player's: their own picture, as the lobby's cards) */
     for (int i = 0; i < np; i++) {
         int r = i / per, in_row = r < rows - 1 ? per : np - per * (rows - 1), k = i - r * per;
         float px = 320 - (in_row * pw + (in_row - 1) * gap) / 2 + k * (pw + gap), py = by + 16 + r * (ph + gap);
         draw_fill(sb, X(&v, px) - t, Y(&v, py) - t, S(&v, pw) + 2 * t, S(&v, ph) + 2 * t, frame, 255);
-        draw_portrait_image(&v, pics[i], X(&v, px), Y(&v, py), S(&v, pw), S(&v, ph));
+        if (pics[i] >= 0) draw_portrait_image(&v, pics[i], X(&v, px), Y(&v, py), S(&v, pw), S(&v, ph));
+        else draw_car_portrait(&v, -2 - pics[i], 0, X(&v, px), Y(&v, py), S(&v, pw), S(&v, ph));
     }
     portrait_any = 0;
     float ty = by + bh - 32;
@@ -22486,6 +23269,7 @@ static void scoreboard_frame(void)
     static int shown;
     static Image sb;
     if (qp_open) { shown = 0; return; } /* (Escape's question has the overlay) */
+    if (killcam_slow_on()) { shown = 0; return; } /* (OpenTM2 TV's best play: its panel has the overlay) */
     if (battle_overlay_dropped) { battle_overlay_dropped = 0; shown = 0; }
     if (win_frame(&sb, &shown)) return; /* (the match won: its winner, until the results) */
     if (pm_frame(&sb, &shown)) return; /* (online: the Players menu, a kick vote's note) */
@@ -22676,7 +23460,6 @@ static void scoreboard_frame(void)
     shown_key = key;
 }
 
-static int results_no_choices;      /* the results without REMATCH / EXIT (a server's playlist: the vote comes after) */
 enum { NET_SCOREBOARD_MS = 8000 };  /* (a server's playlist: the final scoreboard this long before the vote) */
 static void compose_results(Image *c, int sel)
 {
@@ -23142,6 +23925,9 @@ static int match_winner(int result, int mode, char *title, size_t n)
         for (int i = 0; i < match_cars(); i++)
             if (match_car(i)->human == 0) results_winner = match_car(i);
     }
+    static int test = -2; /* tests: TM2PC_TEST_WINNER=h, player h the winner shown (from 0) */
+    if (test == -2) test = getenv("TM2PC_TEST_WINNER") ? atoi(getenv("TM2PC_TEST_WINNER")) : -1;
+    for (int i = 0; test >= 0 && i < match_cars(); i++) if (match_car(i)->human == test) results_winner = match_car(i);
     char name[48] = "";
     if (results_winner) scoreboard_name(results_winner, name, sizeof name);
     snprintf(title, n, "%s WINS", name);
@@ -23488,6 +24274,7 @@ static int battle_results(int result, int mode)
         else net_stats_report(team);
         stats_duel_w = stats_duel_b = stats_duel_b2 = -1; /* (the boss round's: its report only) */
     }
+    if (tv_on()) tv_closing(1); /* (OpenTM2 TV: the scores, the break screen, the video's end: it does not come back) */
     if (results_skip) return 0; /* (a custom tournament's stage: counted, no screen) */
     if (trun.versus) { /* a Versus Tournament's stage: the standings a while, then on (no choices: every machine the same) */
         if (versus_final_on()) { /* the players' medals to their Stats (each machine its own players) */
@@ -23641,7 +24428,8 @@ static void tournament_lineup(void)
 {
     battle_overlay_off();
     int replay_online(void); /* vplus/replay.c */
-    if (replay_online()) return; /* (an online match's replay: its players' cars and the round's players come with the
+    int tv = tv_on(); /* (OpenTM2 TV: the players from the replay's settings, replay_launch) */
+    if (replay_online() && !tv) return; /* (an online match's replay: its players' cars and the round's players come with the
                                   * battle's keyframe, after this: all Hammerheads, every player of the server in a boss
                                   * round; Joodeh's 2026-12-01) */
     const uint32_t set = GA(0x8016475Cu); /* the session settings */
@@ -23661,7 +24449,7 @@ static void tournament_lineup(void)
           cards[n].car = mod_cars_human_car(i);
           /* (players 3..16: the cars four.c has for this match; the session's bytes for them are written at the load,
            * after the line-up: a Versus boss round's driver of player 5 showed their own car, not the boss, 2026-12-04) */
-          int base = i < 2 ? (int8_t)mem_r8(&M.cpu, set + 8 + (uint32_t)i) : four_car_of(i);
+          int base = tv ? -1 : i < 2 ? (int8_t)mem_r8(&M.cpu, set + 8 + (uint32_t)i) : four_car_of(i);
           if (base >= 0 && cards[n].car != base && mod_car_base(cards[n].car) != base) cards[n].car = base;
           if (cards[n].car < 0) cards[n].car = base; }
         cards[n].player = i + 1;
@@ -23692,7 +24480,7 @@ static void tournament_lineup(void)
     Psyz_VideoSetDisplayRGB24Fill(1);
     const char *test = getenv("TM2PC_TEST_LINEUP");
     /* the game's pace: 11 frames a card at 60, then on (its last picture stays through the loading); half a second here */
-    int trailer = getenv("TM2PC_TRAILER") != NULL; /* (trailer footage: scripted, but paced and heard as a player's game) */
+    int trailer = tv || getenv("TM2PC_TRAILER") != NULL; /* (trailer footage: scripted, but paced and heard as a player's game) */
     const int dealt = n * DEAL_FRAMES, hold = test && atoi(test) > 1 ? atoi(test) : script && !trailer ? 0 : 30;
     Image base = {0, 0, NULL}; /* the arena's picture, scaled once, and the cards that have landed */
     int in_base = 0;
@@ -23774,6 +24562,10 @@ static void tournament_lineup(void)
     if (getenv("TM2PC_LINEUP_SHOT") && canvas.px) image_save_bmp(&canvas, getenv("TM2PC_LINEUP_SHOT")); /* tests: the held picture */
     display_to_game(&canvas);
     display_hold_to_round(1);
+    if (tv) { /* (LOADING shown for a moment, however short the load is; the load itself is not in the video) */
+        for (int f = 0; f < 75; f++) rt_vblank();
+        tv_cut();
+    }
     image_free(&canvas);
     image_free(&base);
 }

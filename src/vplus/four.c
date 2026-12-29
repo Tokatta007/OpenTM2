@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "tv/tv.h"
 #include "runtime/runtime.h"
 #include "runtime/rebase_table.h"
 #include "cockpit.h"
@@ -278,6 +279,17 @@ void vp_SessionLoad(CPU *c)
 void F_801334E8_orig(CPU *c);
 void vp_GlobeScreen(CPU *c)
 {
+    if (tv_on()) { /* OpenTM2 TV: the globe before every match (a Challenge Match has none), turned to its place and held */
+        const uint32_t map = GA(0x8016475Cu) + 37;
+        uint8_t was = mem_r8(c, map), level = mem_r8(c, GA(0x8016475Cu) + 24);
+        mem_w8(c, map, 1);
+        F_801334E8_orig(c);
+        mem_w8(c, map, was);
+        uint32_t to = c->r[2];
+        for (int i = 0; level < 9 && i < 90; i++) rt_vblank(); /* (the secret arenas are not on it) */
+        c->r[2] = to;
+        return;
+    }
     F_801334E8_orig(c);
     if (!getenv("TM2PC_TEST_LOAD_HOLD") && (!M.live_input || getenv("TM2PC_UI_SCRIPT"))) return; /* (tests: as before) */
     uint32_t next = c->r[2];

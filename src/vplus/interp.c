@@ -49,6 +49,7 @@
 #include "runtime/runtime.h"
 #include "runtime/rebase_table.h"
 #include "settings.h"
+#include "tv/tv.h" /* rt_now_ns */
 #include "vplus.h"
 #include "cars.h" /* the car records and counts */
 
@@ -986,7 +987,7 @@ void interp_SceneFrame(CPU *c) /* screenCarEnding(scene, frame) */
                 scene_cur.n++;
             }
         }
-        scene_cur.at_ns = SDL_GetTicksNS();
+        scene_cur.at_ns = rt_now_ns();
         scene_frames = scene_s == s ? scene_frames + 1 : 1;
         scene_s = s;
         scene_frame = fr;
@@ -1120,13 +1121,13 @@ static double refresh_hz(void)
         hz = m && m->refresh_rate > 0 ? m->refresh_rate : 60;
         if (getenv("TM2PC_INTERP_HZ")) hz = atof(getenv("TM2PC_INTERP_HZ")); /* tests */
     }
-    return hz;
+    return tv_on() ? 60 * 100.0 / tv_rate() : hz; /* (slowed: as many more pictures in the battle's second) */
 }
 int interp_extra(double left)
 {
     if (scene_clocked()) { /* a scene: frame after frame on the display's clock, between its last two frames */
         extern uint64_t gpu_last_present_ns;
-        Uint64 now = SDL_GetTicksNS();
+        Uint64 now = rt_now_ns();
         if (now - gpu_last_present_ns < (Uint64)(1e9 / (refresh_hz() * 1.5))) return 0;
         double span = (double)(scene_cur.at_ns - scene_prev.at_ns);
         double t = span > 0 ? (double)(now - scene_cur.at_ns) / span : 1;
@@ -1144,9 +1145,9 @@ int interp_extra(double left)
     double hz = refresh_hz();
     if (!clocked && hz < 70) return 0; /* (60 Hz displays: one frame a VBlank already) */
     extern uint64_t gpu_last_present_ns; /* runtime/gpu_psyz.c: every frame shown counts */
-    Uint64 now = SDL_GetTicksNS();
+    Uint64 now = rt_now_ns();
     /* on the display's clock: vsync holds each present to a refresh (the limit: a guard, a hidden window does not wait) */
-    int sixty = clocked && settings_video.frame_rate == 1 && hz > 62;
+    int sixty = clocked && settings_video.frame_rate == 1 && hz > 62 && !tv_on();
     if (!sixty && now - gpu_last_present_ns < (Uint64)(1e9 / (clocked ? hz * 1.5 : hz))) return 0;
     /* 60 FPS on a faster display: 60 a second (its vsync holds a present to its own refresh only), each begun on a steady
      * clock: from the last one's present, the time a picture takes to draw came on top of the 60th (TM1's Suburbs 40 a
@@ -1181,6 +1182,6 @@ int interp_extra(double left)
     void gpu_psyz_present(void); /* runtime/gpu_psyz.c */
     gpu_psyz_present();
     if (getenv("TM2PC_INTERP_DEBUG") && extras % 600 == 1)
-        fprintf(stderr, "interp: a redraw and its present took %.2f ms\n", (double)(SDL_GetTicksNS() - now) / 1e6);
+        fprintf(stderr, "interp: a redraw and its present took %.2f ms\n", (double)(rt_now_ns() - now) / 1e6);
     return 1;
 }

@@ -22,6 +22,7 @@
 #include <unistd.h>
 #endif
 #include <SDL3/SDL.h>
+#include "tv/tv.h"
 #include "runtime/runtime.h"
 #include "runtime/gpu_backend.h"
 #include "vplus/vplus.h"
@@ -86,6 +87,7 @@ extern int64_t gpu_culled_prims;
 
 static double now_seconds(void)
 {
+    if (tv_on()) return (double)rt_now_ns() / 1e9; /* (a video being written: its own clock) */
 #ifdef _WIN32
     LARGE_INTEGER f, t;
     QueryPerformanceFrequency(&f);
@@ -93,7 +95,11 @@ static double now_seconds(void)
     return (double)t.QuadPart / (double)f.QuadPart;
 #else
     struct timespec ts;
+#ifdef __ANDROID__
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+#else
     timespec_get(&ts, TIME_UTC);
+#endif
     return ts.tv_sec + ts.tv_nsec * 1e-9;
 #endif
 }
@@ -400,6 +406,7 @@ int rt_speed = 100;  /* vplus/replay.c: a replay's speed (percent: 50, 100, 200,
 void rt_pace_wait(void);
 void rt_pace_vblank(void)
 {
+    tv_vblank();
     if (tape_by_vblank)
         set_pads_from_tape();
     for (int i = 0; i < shot_count; i++)
@@ -443,6 +450,7 @@ void rt_pace_vblank(void)
 /* the wait to the next VBlank's time (also an extra frame's: the kill cam's slow shot, vplus/interp.c, so the VBlanks
  * after it are not hurried to catch up and shown in the same refresh) */
 static double pace_next;
+void rt_pace_restart(void) { pace_next = 0; } /* (tv/tv.c: another clock from here) */
 /* (net/game_tm2.c) a step held for the other machines, `secs`: the VBlanks' times that much later. Without it the pacing took
  * the hold for its own lateness and ran the next VBlanks with no wait, so the next step came early and was held again: every
  * step's spare time went into the hold, where no in-between picture is drawn, for as long as the lateness stayed under the
@@ -469,7 +477,9 @@ void rt_pace_wait(void)
         next = t;
     next += 1.0 / NTSC_VBLANK_HZ;
     int interp_extra(double left); /* vplus/interp.c: uncapped, an in-between frame drawn and shown now */
-    while ((t = now_seconds()) < next) {
+    while (tv_on() && now_seconds() < next && tv_wait((uint64_t)(next * 1e9)))
+        if (!interp_extra((next - now_seconds()) * NTSC_VBLANK_HZ)) { tv_none((uint64_t)(next * 1e9)); break; }
+    while (!tv_on() && (t = now_seconds()) < next) {
         if (interp_extra((next - t) * NTSC_VBLANK_HZ)) continue;
 #ifdef _WIN32
         if (next - t > 0.002) Sleep(1);
@@ -706,8 +716,20 @@ static volatile sig_atomic_t stop_asked;
 static void on_stop(int sig) { (void)sig; stop_asked = 1; }
 void rt_stop_check(void) { if (stop_asked) { fprintf(stderr, "dedicated: stopped\n"); exit(0); } }
 
+#ifdef __ANDROID__
+#include <unistd.h>
+#include <android/log.h>
+__attribute__((visibility("default"))) int SDL_main(int argc, char **argv)
+#else
 int main(int argc, char **argv)
+#endif
 {
+#ifdef __ANDROID__
+    const char *storage = SDL_GetAndroidInternalStoragePath();
+    if (!storage || chdir(storage)) return 1;
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    SDL_SetHint(SDL_HINT_GPU_DRIVER, "vulkan");
+#endif
     int prepare = 0; /* --prepare: the first-time setup without a window (RecompLauncher's setup step), then exit */
     int dedicated = 0;
     for (int i = 1; i < argc; i++) {
@@ -787,7 +809,15 @@ int main(int argc, char **argv)
             return 0;
         }
         else if (!strcmp(argv[i], "--shot-dir") && i + 1 < argc) shot_dir = argv[++i];
-        else if (!strcmp(argv[i], "--ui-shot") && i + 1 < argc) ui_shot_arg = argv[++i];
+        else if (!strcmp(argv[i], "--tv") && i + 2 < argc) { /* a replay into a video (tv/tv.c) */
+            void replay_play_file(const char *path, int battle); /* vplus/replay.c */
+            const char *file = argv[++i];
+            tv_seed();
+            tv_want(argv[++i]);
+            int n = 1; /* (its battle: the first, or a third argument's) */
+            if (i + 1 < argc && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '9') n = atoi(argv[++i]);
+            replay_play_file(file, n - 1);
+        } else if (!strcmp(argv[i], "--ui-shot") && i + 1 < argc) ui_shot_arg = argv[++i];
         else if (!strcmp(argv[i], "--upnp-check")) { /* tests: the router's UPnP found, nothing changed on it (net/upnp.c) */
             int upnp_check(void);
 #ifdef _WIN32
@@ -815,7 +845,7 @@ int main(int argc, char **argv)
         else disc = argv[i];
     }
     if (test_arena_arg) { /* the arena's checks first: its problems printed, no window (the editor shows them) */
-        static char test_full[1024];
+        static char test_full[4096];
 #ifdef _WIN32
         if (_fullpath(test_full, test_arena_arg, sizeof test_full)) test_arena_arg = test_full;
 #else
@@ -874,7 +904,12 @@ int main(int argc, char **argv)
         void ui_set_res_folder(const char *dir);
         if (exe_dir) ui_set_res_folder(exe_dir); /* (fonts/, art/: shipped beside the executable) */
         char *pref = portable ? NULL : SDL_GetPrefPath(NULL, "OpenTM2");
+#ifdef __ANDROID__
+        /* SetupActivity extracts the mods and the initial INI under getFilesDir(). */
+        snprintf(base, sizeof base, "%s/", storage);
+#else
         snprintf(base, sizeof base, "%s", pref ? pref : home_dir ? home_dir : "");
+#endif
         SDL_free(pref);
     }
     { /* (realpath allocating: its own buffer would be PATH_MAX, 4096 on Linux) */
@@ -939,7 +974,17 @@ int main(int argc, char **argv)
         else settings_remember_disc(ini);
         if (prepare) /* (RecompLauncher's setup step: the menu pictures from the discs, no window; exit 0 when made) */
             return setup_prepare(base, disc, pc_arg) ? 0 : 1;
+#ifdef __ANDROID__
+        settings_discord = 0;
+        settings_video.renderer = 1;
+        if (!setup_made(base) && !setup_prepare(base, disc, NULL)) {
+            __android_log_print(ANDROID_LOG_ERROR, "OpenTM2", "Disc preparation failed");
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenTM2", "Could not read the US PlayStation disc. Check the .cue and all its tracks.", NULL);
+            return 1;
+        }
+#else
         if (!settings_path || getenv("TM2PC_UPDATE_URL")) update_pregame(base); /* (play: a newer version, before the game? tests: theirs only) */
+#endif
         static char chosen[1024];
         snprintf(chosen, sizeof chosen, "%s", disc ? disc : "");
         if ((!settings_path || getenv("TM2PC_SETUP_PS1")) && !ui_shot_arg && !main_dedicated) { /* (play: the menu pictures from the discs) */

@@ -20,6 +20,7 @@
 #include "runtime/runtime.h"
 #include "runtime/rebase_table.h"
 #include "cars.h"
+#include "mods/mod_arena.h"
 
 #define ROUTE_NODES GA(0x801B1DE8u)   /* aiRouteNodes: 24 bytes a point */
 #define ROUTE_COUNT GA(0x80180AD8u)   /* aiRouteNodeCount */
@@ -102,24 +103,34 @@ static int target_elsewhere(uint32_t ai)
     int t = target_section(ai);
     return t >= 0 && t != (int16_t)mem_r16(&M.cpu, ai + 0x46A);
 }
+static unsigned straight, straight_elsewhere; /* (tests: TM2PC_TEST_AI_FIRE's line) */
 void F_800EBB74_orig(CPU *c);
 void vp_AiShouldChaseDirect(CPU *c)
 {
-    uint32_t ai = c->r[4];
-    int ny = as_new_york();
+    uint32_t ai = c->r[4], level = mem_r32(&M.cpu, LEVEL);
+    /* a mod arena's roof_chase (the Level Editor's request 43: arenas of roofs, or of road with gaps between): 1 as on Roof
+     * Tops; 2 never straight at a target, along the route only (a section with a gap inside it) */
+    int roof = mod_arena_roof_chase();
+    if (roof) mem_w32(&M.cpu, LEVEL, 5);
+    else if (!as_new_york()) {
+        F_800EBB74_orig(c);
+        if (c->r[2]) straight++, straight_elsewhere += target_elsewhere(ai);
+        return;
+    }
     F_800EBB74_orig(c);
-    if (!ny) return;
-    mem_w32(&M.cpu, LEVEL, 12);
-    if (c->r[2] && target_elsewhere(ai)) {
+    mem_w32(&M.cpu, LEVEL, level);
+    if (c->r[2] && (roof == 2 || target_elsewhere(ai))) {
         mem_w8(&M.cpu, ai + 0x3B, 0); /* (the straight chase) */
         c->r[2] = 0;
     }
+    if (c->r[2]) straight++, straight_elsewhere += target_elsewhere(ai);
 }
 void F_800E8F38_orig(CPU *c);
 void vp_AiMovementUpdate(CPU *c)
 {
     uint32_t ai = c->r[4];
-    if (mem_r32(&M.cpu, LEVEL) == 12 && mem_r8(&M.cpu, ai + 0x458) && target_elsewhere(ai)) {
+    int roof = mod_arena_roof_chase();
+    if ((roof || mem_r32(&M.cpu, LEVEL) == 12) && mem_r8(&M.cpu, ai + 0x458) && (roof == 2 || target_elsewhere(ai))) {
         mem_w8(&M.cpu, ai + 0x458, 0); /* a landed special's follow-through ends: its target is on another roof */
         mem_w8(&M.cpu, ai + 0x3B, 0);
     }
@@ -134,7 +145,8 @@ void vp_AiMovementUpdate(CPU *c)
         static unsigned fires, calls;
         calls++;
         fires += cool > 1 && mem_r16(&M.cpu, ai + 0x82E) == 0;
-        if (calls % 6000 == 0) fprintf(stderr, "ai fire: %u requests in %u car updates\n", fires, calls);
+        if (calls % 6000 == 0) fprintf(stderr, "ai fire: %u requests in %u car updates, %u straight chases (%u at a target in another section)\n", fires, calls,
+                                          straight, straight_elsewhere);
     }
 }
 void F_800F02D0_orig(CPU *c);

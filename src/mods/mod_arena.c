@@ -11,7 +11,8 @@
  * - worldWarpsSetup (80115310): the teleporters' pairs from arena.ini (warp1 .. warp3).
  * arena.ini ([arena]): name, sky = r, g, b, points (route points, at most 140), starts (route points, up to 15),
  * sections (GRP, at most 35), surfaces (RMP, at most 512 since v1.1.32: decomp request 140; was 225), sectionN = first,
- * last (section N's surfaces, for any past 255: the GRP's bytes hold 0..255), surfaces_extra, short_chase (0 or 1), and
+ * last (section N's surfaces, for any past 255: the GRP's bytes hold 0..255), surfaces_extra, short_chase (0 or 1),
+ * roof_chase (0 to 2: when a computer car leaves the route and drives straight at its target, vplus/secret_routes.c), and
  * warpN = x, y, z, to x, y, z, its pair (0..2), fall_limit and fall_death (the heights a car is lost and destroyed
  * at), lightningN = x, y, z, range (where the lightning weapon strikes), jumpN
  * (jump pads: jump_pads.c), and its people (personN, walkN, spotN: vplus/arena_people.c). Its music: music.wav / .mp3 / .flac / .ogg in its folder (music/music.c), else another arena's track. */
@@ -43,7 +44,7 @@
 #define F_VIEW_BG GA(0x8015659Cu)           /* viewSetBgColor(r, g, b) */
 #define F_START_CLEAR GA(0x801019DCu)       /* startNodesClearUsed */
 
-#define PTS_BYTES 0xD20
+#define PTS_BYTES (24u * (uint32_t)mod_arena_point_limit()) /* (the game's: 0xD20, 140 points) */
 #define GRP_BYTES 6036
 #define RMP_BYTES 6300
 
@@ -53,7 +54,8 @@ static void lightning_ram(void);
 static struct {
     char dir[600];
     char name[64];
-    int sky[3], points, starts[15], nstarts, sections, surfaces, extra, chase;
+    int fog[5]; /* near, far, r, g, b; far 0: none (the Level Editor's request 29) */
+    int sky[3], points, starts[15], nstarts, sections, surfaces, extra, chase, roof_chase;
     int range[35][2], has_range[35];   /* sectionN = first, last (MOD_SURFACES.md: the 16-bit ranges) */
     int warps, warp[3][7];
     int fall_limit, fall_death, has_fall_limit, has_fall_death;
@@ -184,7 +186,8 @@ static void read_event(int k, const char *what, const char *val)
         if (e->parts >= 8 || n < 5 || v[0] < 4100 || v[0] > 4109) return;
         MaPart *p = &e->part[e->parts++];
         p->id = v[0] - 4100, p->tip = tip;
-        for (int i = 0; i < 3; i++) p->to[i] = within(v[1 + i], -30000, 30000);
+        for (int i = 0; i < 3; i++) p->to[i] = within(v[1 + i], -MOD_ARENA_FAR, MOD_ARENA_FAR);
+        p->hidden = SDL_strcasestr(val, "hidden") != NULL;
         p->toward = tip && n > 4 ? ((v[4] % 360) + 360) % 360 : 0, p->degrees = tip && n > 5 ? within(v[5], 0, 180) : 90;
         p->ticks = within(ticks_of(val, tip ? 6 : 4, 180), 1, 36000), p->delay = ticks_of(val, tip ? 7 : 5, 0);
     } else if (!SDL_strncasecmp(what, "_blast", 6)) {
@@ -205,6 +208,48 @@ static void read_event(int k, const char *what, const char *val)
     } else if (!SDL_strcasecmp(what, "_show")) {
         for (int i = 0; i < n && e->shows < 8; i++) if (v[i] >= 4110 && v[i] < 4120) e->show[e->shows++] = v[i] - 4110;
     }
+}
+int mod_arena_mover_line(MaMover *mo, const char *what, const char *val)
+{
+    static int v[3 * MOD_ARENA_MOVER_POINTS];
+    int n = numbers(val, v, 3 * MOD_ARENA_MOVER_POINTS);
+    if (!*what) {
+        if (n < 1) return 0;
+        mo->speed = within(v[0], 0, 20000), mo->damage = n > 1 ? within(v[1], 0, 255) : 0;
+        mo->loop = n > 2 ? (v[2] == 2 ? MA_MOVER_ONCE : v[2] != 0) : MA_MOVER_LOOP;
+        if (mo->loop == MA_MOVER_ONCE) mo->more = 1;
+    } else if (!SDL_strcasecmp(what, "_points")) {
+        for (int i = 0; i + 2 < n && mo->n < MOD_ARENA_MOVER_POINTS; i += 3, mo->n++)
+            for (int j = 0; j < 3; j++) mo->pt[mo->n][j] = within(v[i + j], -MOD_ARENA_FAR, MOD_ARENA_FAR);
+    } else if (!SDL_strcasecmp(what, "_roof")) {
+        if (n < 3) return 0;
+        mo->roof[0] = within(v[0], 0, 8000), mo->roof[1] = within(v[1], 0, 8000), mo->roof[2] = within(v[2], -8000, 8000);
+    } else if (!SDL_strcasecmp(what, "_regen")) {
+        if (n < 1) return 0;
+        mo->regen = v[0] != 0;
+    } else { /* (requests 34 to 36 and 39) */
+        double d[2 * MOD_ARENA_MOVER_POINTS];
+        const int m = decimals(val, d, 2 * MOD_ARENA_MOVER_POINTS);
+        if (!SDL_strcasecmp(what, "_end")) {
+            if (!SDL_strcasestr(val, "hide") && !SDL_strcasestr(val, "stop")) return 0;
+            mo->hide = SDL_strcasestr(val, "hide") != NULL;
+        } else if (m < 1) return 0;
+        else if (!SDL_strcasecmp(what, "_event")) mo->event = within((int)d[0], 0, MOD_ARENA_EVENTS);
+        else if (!SDL_strcasecmp(what, "_trigger")) mo->trigger = within((int)d[0], 0, MOD_ARENA_MOVERS) + 1;
+        else if (!SDL_strcasecmp(what, "_until")) mo->until = within((int)d[0], 0, MOD_ARENA_EVENTS), mo->until_ticks = ticks_of(val, 1, 0);
+        else if (!SDL_strcasecmp(what, "_speeds")) {
+            for (int i = 0; i < m && mo->speeds < 2 * MOD_ARENA_MOVER_POINTS; i++) mo->stretch[mo->speeds++] = d[i] < 1 ? 1 : d[i] > 20000 ? 20000 : (int)(d[i] + 0.5);
+        } else if (!SDL_strcasecmp(what, "_wait")) {
+            for (int i = 0; i + 1 < m; i += 2)
+                if (d[i] >= 1 && d[i] <= MOD_ARENA_MOVER_POINTS) mo->wait[(int)d[i] - 1] = d[i + 1] <= 0 ? 0 : d[i + 1] > 600 ? 36000 : (int)(d[i + 1] * 60 + 0.5);
+        } else if (!SDL_strcasecmp(what, "_level")) mo->level = d[0] != 0, mo->level_yaw = m > 1 ? (((int)(d[1] * 4096 / 360)) % 4096 + 4096) % 4096 : 0;
+        else if (!SDL_strcasecmp(what, "_turn")) mo->turn = d[0] < 0 ? 0 : d[0] > 3600 ? 3600 * 4096 / 360 : (int)(d[0] * 4096 / 360 + 0.5);
+        else if (!SDL_strcasecmp(what, "_facing")) mo->facing = (((int)(d[0] * 4096 / 360)) % 4096 + 4096) % 4096;
+        else if (!SDL_strcasecmp(what, "_roll")) mo->roll = within((int)d[0], 0, 8000), mo->roll_rest = m > 1 ? within((int)d[1], -3600, 3600) : 0;
+        else return 0;
+        mo->more = 1;
+    }
+    return 1;
 }
 static int read_ini(const char *path)
 {
@@ -231,6 +276,11 @@ static int read_ini(const char *path)
         int one[1];
         if (!SDL_strcasecmp(key, "name")) snprintf(ma.name, sizeof ma.name, "%s", val);
         else if (!SDL_strcasecmp(key, "sky")) numbers(val, ma.sky, 3);
+        else if (!SDL_strcasecmp(key, "fog")) {
+            int v[5];
+            if (numbers(val, v, 5) == 5 && v[0] >= 0 && v[1] > v[0])
+                for (int i = 0; i < 5; i++) ma.fog[i] = within(v[i], i < 2 ? 100 : 0, i < 2 ? 200000 : 255);
+        }
         else if (!SDL_strcasecmp(key, "points") && numbers(val, one, 1)) ma.points = one[0];
         else if (!SDL_strcasecmp(key, "starts")) ma.nstarts = numbers(val, ma.starts, 15);
         else if (!SDL_strcasecmp(key, "sections") && numbers(val, one, 1)) ma.sections = one[0];
@@ -241,6 +291,7 @@ static int read_ini(const char *path)
         }
         else if (!SDL_strcasecmp(key, "surfaces_extra") && numbers(val, one, 1)) ma.extra = one[0];
         else if (!SDL_strcasecmp(key, "short_chase") && numbers(val, one, 1)) ma.chase = one[0] != 0;
+        else if (!SDL_strcasecmp(key, "roof_chase") && numbers(val, one, 1)) ma.roof_chase = one[0] < 0 || one[0] > 2 ? 0 : one[0];
         else if (!SDL_strcasecmp(key, "ice_grip") && numbers(val, one, 1)) ma.ice_grip = one[0] < 5 ? 5 : one[0] > 100 ? 100 : one[0];
         else if (!SDL_strcasecmp(key, "ice_slow") && numbers(val, one, 1)) ma.ice_slow = one[0] < 0 ? 0 : one[0] > 100 ? 100 : one[0];
         else if (!SDL_strcasecmp(key, "fall_limit") && numbers(val, one, 1)) ma.fall_limit = one[0], ma.has_fall_limit = 1;
@@ -308,7 +359,7 @@ static int read_ini(const char *path)
             int k = (int)strtol(key + 5, &end, 10) - 1, v[8], n;
             if (k < 0 || k >= MOD_ARENA_LIGHTS || *end || (n = numbers(val, v, 8)) < 7) continue;
             MaLight *li = &ma.light[k];
-            for (int i = 0; i < 3; i++) li->at[i] = within(v[i], -60000, 60000), li->rgb[i] = within(v[3 + i], 0, 255);
+            for (int i = 0; i < 3; i++) li->at[i] = within(v[i], -MOD_ARENA_FAR, MOD_ARENA_FAR), li->rgb[i] = within(v[3 + i], 0, 255);
             li->size = within(v[6], 1, 20000), li->pool = n > 7 && v[7] == 1;
             if (k + 1 > ma.lights) ma.lights = k + 1;
         }
@@ -320,7 +371,7 @@ static int read_ini(const char *path)
             if (!SDL_strcasecmp(end, "_file")) {
                 if (!strchr(val, '/') && !strchr(val, '\\') && !strstr(val, "..")) snprintf(lp->file, sizeof lp->file, "%s", val);
             } else if (!*end && (n = numbers(val, v, 5)) >= 4) {
-                for (int i = 0; i < 3; i++) lp->at[i] = within(v[i], -60000, 60000);
+                for (int i = 0; i < 3; i++) lp->at[i] = within(v[i], -MOD_ARENA_FAR, MOD_ARENA_FAR);
                 lp->range = within(v[3], 1, 60000), lp->volume = n > 4 ? within(v[4], 1, 100) : 100;
                 if (k + 1 > ma.loops) ma.loops = k + 1;
             }
@@ -340,12 +391,16 @@ static int read_ini(const char *path)
             sn->even = n > 6 && d[6] == 1;
             sn->swing = sn->t[0] + sn->t[1] + sn->t[2] + sn->t[3] > 0;
         }
+        else if (!SDL_strncasecmp(key, "spinner", 7) && key[7] >= '1' && key[7] <= '9' && !SDL_strcasecmp(key + 7 + strspn(key + 7, "0123456789"), "_hit")) {
+            int k = atoi(key + 7) - 1;
+            if (k >= 0 && k < MOD_ARENA_SPINNERS && numbers(val, one, 1)) ma.spinner[k].hits = 1, ma.spinner[k].damage = within(one[0], 0, 255);
+        }
         else if (!SDL_strncasecmp(key, "spinner", 7) && key[7] >= '1' && key[7] <= '9') {
             int k = atoi(key + 7) - 1, v[7];
             if (k < 0 || k >= MOD_ARENA_SPINNERS || key[7 + strspn(key + 7, "0123456789")] || numbers(val, v, 7) != 7) continue;
             if (!v[3] && !v[4] && !v[5]) continue; /* (no axis) */
             MaSpinner *sn = &ma.spinner[k]; /* (its _swing line may come first) */
-            for (int i = 0; i < 3; i++) sn->at[i] = within(v[i], -60000, 60000), sn->axis[i] = within(v[3 + i], -60000, 60000);
+            for (int i = 0; i < 3; i++) sn->at[i] = within(v[i], -MOD_ARENA_FAR, MOD_ARENA_FAR), sn->axis[i] = within(v[3 + i], -MOD_ARENA_FAR, MOD_ARENA_FAR);
             sn->speed = within(v[6], -100000, 100000);
             if (k + 1 > ma.spinners) ma.spinners = k + 1;
         }
@@ -367,7 +422,7 @@ static int read_ini(const char *path)
                     continue;
                 }
                 w->kind = radar ? MA_WEAPON_RADAR : MA_WEAPON_SPHINX;
-                for (int i = 0; i < 3; i++) w->at[i] = within(v[i], -60000, 60000);
+                for (int i = 0; i < 3; i++) w->at[i] = within(v[i], -MOD_ARENA_FAR, MOD_ARENA_FAR);
                 w->range = within(v[3], 1, 60000), w->tilt = n > 4 ? within(v[4], 0, 80) : 0;
                 if (!w->wait) w->wait = 4 * 60;
                 if (k + 1 > ma.weapons) ma.weapons = k + 1;
@@ -375,21 +430,10 @@ static int read_ini(const char *path)
         }
         else if (!SDL_strncasecmp(key, "mover", 5) && key[5] >= '1' && key[5] <= '9') {
             char *end;
-            int k = (int)strtol(key + 5, &end, 10) - 1, v[3 * MOD_ARENA_MOVER_POINTS], n;
+            int k = (int)strtol(key + 5, &end, 10) - 1;
             if (k < 0 || k >= MOD_ARENA_MOVERS) continue;
             MaMover *mo = &ma.mover[k];
-            if (!SDL_strcasecmp(end, "_points")) {
-                n = numbers(val, v, 3 * MOD_ARENA_MOVER_POINTS);
-                for (int i = 0; i + 2 < n && mo->n < MOD_ARENA_MOVER_POINTS; i += 3, mo->n++)
-                    for (int j = 0; j < 3; j++) mo->pt[mo->n][j] = within(v[i + j], -60000, 60000);
-            } else if (!SDL_strcasecmp(end, "_roof") && numbers(val, v, 3) == 3) {
-                mo->roof[0] = within(v[0], 0, 8000), mo->roof[1] = within(v[1], 0, 8000), mo->roof[2] = within(v[2], -8000, 8000);
-            } else if (!SDL_strcasecmp(end, "_regen") && numbers(val, v, 1) == 1) {
-                mo->regen = v[0] != 0;
-            } else if (!*end && (n = numbers(val, v, 3)) >= 1) {
-                mo->speed = within(v[0], 0, 20000), mo->damage = n > 1 ? within(v[1], 0, 255) : 0, mo->loop = n > 2 ? v[2] != 0 : 1;
-                if (k + 1 > ma.movers) ma.movers = k + 1;
-            }
+            if (mod_arena_mover_line(mo, end, val) && !*end && k + 1 > ma.movers) ma.movers = k + 1;
         }
         else if (!SDL_strncasecmp(key, "transport", 9) && key[9] >= '1' && key[9] <= '9') {
             char *end;
@@ -399,10 +443,10 @@ static int read_ini(const char *path)
             if (!SDL_strcasecmp(end, "_points")) {
                 n = numbers(val, v, 3 * MOD_ARENA_TRANSPORT_POINTS);
                 for (int i = 0; i + 2 < n && t->path.n < MOD_ARENA_TRANSPORT_POINTS; i += 3, t->path.n++)
-                    for (int j = 0; j < 3; j++) t->path.pt[t->path.n][j] = within(v[i + j], -60000, 60000);
+                    for (int j = 0; j < 3; j++) t->path.pt[t->path.n][j] = within(v[i + j], -MOD_ARENA_FAR, MOD_ARENA_FAR);
             } else if ((!SDL_strcasecmp(end, "_pickup") || !SDL_strcasecmp(end, "_dropoff")) && numbers(val, v, 4) == 4) {
                 int *s = !SDL_strcasecmp(end, "_pickup") ? t->pickup : t->dropoff;
-                for (int i = 0; i < 3; i++) s[i] = within(v[i], -60000, 60000);
+                for (int i = 0; i < 3; i++) s[i] = within(v[i], -MOD_ARENA_FAR, MOD_ARENA_FAR);
                 s[3] = within(v[3], 40, 4000);
             } else if (!SDL_strcasecmp(end, "_beam") && numbers(val, v, 1) == 1) {
                 t->beam = within(v[0], 60, 4000);
@@ -417,7 +461,7 @@ static int read_ini(const char *path)
             if (k < 0 || k >= MOD_ARENA_CRANES) continue;
             MaCrane *cn = &ma.crane[k];
             if (!SDL_strcasecmp(end, "_spot") && numbers(val, v, 4) == 4) {
-                for (int i = 0; i < 3; i++) cn->spot[i] = within(v[i], -60000, 60000);
+                for (int i = 0; i < 3; i++) cn->spot[i] = within(v[i], -MOD_ARENA_FAR, MOD_ARENA_FAR);
                 cn->spot[3] = within(v[3], 40, 2000);
             } else if (!SDL_strcasecmp(end, "_look")) { /* beam (the default: the magnet stays under the jib, TM4's pale light
                                                           * pulls), rings (the blue beam with rings running down), cable */
@@ -431,7 +475,7 @@ static int read_ini(const char *path)
                 cn->damage = n > 1 ? within(v[1], 0, 200) : 20;
                 cn->hold = n > 2 ? within(v[2], 1, 60) : 8;
             } else if (!*end && (n = numbers(val, v, 7)) >= 6) {
-                for (int i = 0; i < 3; i++) cn->at[i] = within(v[i], -60000, 60000);
+                for (int i = 0; i < 3; i++) cn->at[i] = within(v[i], -MOD_ARENA_FAR, MOD_ARENA_FAR);
                 cn->height = within(v[3], 100, 8000);
                 cn->reach[0] = within(v[4], 0, 8000), cn->reach[1] = within(v[5], cn->reach[0], 8000);
                 cn->heading = n > 6 ? ((v[6] % 360) + 360) % 360 : 0;
@@ -514,7 +558,7 @@ static int read_ini(const char *path)
         }
     }
     fclose(f);
-    if (ma.points < 1 || ma.points > 140) ma.points = ma.points < 1 ? 1 : 140;
+    if (ma.points < 1 || ma.points > mod_arena_point_limit()) ma.points = ma.points < 1 ? 1 : mod_arena_point_limit();
     if (ma.sections < 1 || ma.sections > 35) ma.sections = ma.sections < 1 ? 1 : 35;
     if (ma.surfaces < 0 || ma.surfaces > mod_arena_surface_limit()) ma.surfaces = ma.surfaces < 0 ? 0 : mod_arena_surface_limit();
     if (ma.nstarts < 1) ma.starts[0] = 0, ma.nstarts = 1;
@@ -646,6 +690,8 @@ int mod_arena_loops(const MaLoop **out)
     *out = ma.loop;
     return ma.loops && mod_arena_on() ? ma.loops : 0;
 }
+int mod_arena_fog(const int **out) { *out = ma.fog; return mod_arena_on() && ma.fog[1] > ma.fog[0]; } /* (drawing only) */
+int mod_arena_roof_chase(void) { return mod_arena_on() ? ma.roof_chase : 0; }
 int mod_arena_mover_roofs(void) { return mod_arena_on() ? ma.mover_roofs : 0; }
 int mod_arena_movers(const MaMover **out)
 {
@@ -656,6 +702,12 @@ int mod_arena_spinners(const MaSpinner **out)
 {
     *out = ma.spinner;
     return ma.spinners && mod_arena_on() ? ma.spinners : 0;
+}
+int mod_arena_spinner_hits(void)
+{
+    int n = 0;
+    for (int k = 0; k < ma.spinners && ma.movers + n < MOD_ARENA_MOVERS; k++) n += ma.spinner[k].hits;
+    return mod_arena_on() ? n : 0;
 }
 int mod_arena_weapons(const MaWeapon **out)
 {
@@ -786,6 +838,11 @@ long mod_arena_file_size(const char *name)
  * same file, so the same place */
 static void level_area_set(void)
 {
+    /* (decomp requests 143 and 149, BIG_ARENA.md: distances past 46,340 right, only in a mod arena; the game's own keep
+     * its 32-bit ones, wraps and all) */
+    static uint32_t big = 1;
+    if (big == 1) big = port_sym("portBigArena");
+    if (big) mem_w32(&M.cpu, big, (uint32_t)mod_arena_on());
     static uint32_t opt = 1;
     if (opt == 1) opt = port_sym("portLevelOptions");
     if (!opt) return;
@@ -859,13 +916,14 @@ void ma_ArenaLoadHolland(CPU *c)
     for (int i = 0; i < 15; i++)
         mem_w16(&M.cpu, START_LIST + 2u * (uint32_t)i, (uint16_t)ma.starts[i < ma.nstarts ? i : i % ma.nstarts]);
     for (uint32_t i = 0; i < PTS_BYTES; i++) mem_w8(&M.cpu, ROUTE_NODES + i, 0);
-    load_file("arena.pts", ROUTE_NODES, PTS_BYTES);
+    load_file("arena.pts", ROUTE_NODES, (int)PTS_BYTES);
     /* the sections and the surfaces */
     mem_w32(&M.cpu, SECTION_COUNT, (uint32_t)ma.sections);
     for (uint32_t i = 0; i < GRP_BYTES; i++) mem_w8(&M.cpu, GRP_FILE + i, 0);
     load_file("arena.grp", GRP_FILE, GRP_BYTES);
+    mod_arena_ways_load(); /* (route_ways.c: past 140 points) */
     /* (decomp request 141: the movers' roofs are the last surfaces, mover k's at the count - (k + 1)) */
-    ma.mover_roofs = ma.movers;
+    ma.mover_roofs = ma.movers + mod_arena_spinner_hits(); /* (a hitting spinner's row has a surface too, far away) */
     if (ma.surfaces + ma.mover_roofs > mod_arena_surface_limit()) {
         fprintf(stderr, "mod arena: no room for the movers' roofs (%d surfaces and %d movers, room for %d): no riding\n", ma.surfaces, ma.movers, mod_arena_surface_limit());
         ma.mover_roofs = 0;

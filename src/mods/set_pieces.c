@@ -19,6 +19,7 @@
 
 void killcam_keep(void *p, size_t n);
 uint32_t port_sym(const char *name);
+static void parts_hide(void);
 
 #define PARTS 10 /* ids 4100.. */
 #define MODELS 10 /* ids 4110.. */
@@ -91,6 +92,7 @@ void set_pieces_reset(void)                                  /* the arena's grou
     for (int k = 0; k < MODELS; k++) if (sp.model[k]) guest_call(GA(0x80151F14u), sp.model[k], 0, 0, 0); /* animSetStep */
     memset(sp.ev, 0, sizeof sp.ev);
     sp.clock = 0;
+    parts_hide();
     movers_reset(); /* (movers.c) */
     death_spots_reset(); /* (mod_arena.c) */
     spinners_reset(); /* (spinners.c) */
@@ -239,6 +241,22 @@ void ma_BombCheck(CPU *c)
     map_weapons_bomb(at); /* (a sphinx's laser: map_weapons.c) */
 }
 
+int mod_arena_event_started(int k) { return k >= 0 && k < MOD_ARENA_EVENTS && sp.ev[k].state != 0; }
+/* a part marked hidden: out of the hit tests and not drawn until its own delay after its event's start (each step, and at
+ * the arena's loading: made from the event's own state) */
+static void parts_hide(void)
+{
+    const MaEvent *e;
+    int n = mod_arena_events(&e);
+    for (int k = 0; k < n; k++)
+        for (int i = 0; i < e[k].parts; i++) {
+            const uint32_t node = e[k].part[i].hidden ? sp.part[e[k].part[i].id] : 0;
+            if (!node) continue;
+            const int there = sp.ev[k].state == 2 || (sp.ev[k].state == 1 && sp.ev[k].t > e[k].part[i].delay);
+            const uint8_t was = mem_r8(&M.cpu, node + 0x27), now = (uint8_t)(there ? was & ~3 : was | 3);
+            if (was != now) mem_w8(&M.cpu, node + 0x27, now);
+        }
+}
 static int32_t rsin(int a) { return (int32_t)guest_call(GA(0x8013F260u), (uint32_t)a, 0, 0, 0); }
 static int32_t rcos(int a) { return (int32_t)guest_call(GA(0x8013F33Cu), (uint32_t)a, 0, 0, 0); }
 static void boom(const int at[3], int big)
@@ -332,10 +350,11 @@ static void end(int n, const MaEvent *e)
 }
 void set_pieces_step(void) /* each step of a battle */
 {
+    mod_arena_ways_step(); /* (route_ways.c) */
+    spinners_step(); /* (spinners.c) */ /* (before the movers: their table has the hitting ones too) */
     movers_step(); /* (movers.c) */
     crane_step(); /* (crane.c) */
     transports_step(); /* (transports.c) */
-    spinners_step(); /* (spinners.c) */
     map_weapons_step(); /* (map_weapons.c) */
     const MaEvent *e;
     int n = mod_arena_events(&e);
@@ -356,4 +375,5 @@ void set_pieces_step(void) /* each step of a battle */
             if ((was / 12) != (t / 12) && (t / 12) % e[k].smokes == i) boom(e[k].smoke[i], 0);
         if (t >= last) sp.ev[k].state = 2, end(k, &e[k]);
     }
+    parts_hide();
 }

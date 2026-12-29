@@ -54,6 +54,11 @@ typedef struct {
     int resync_wait;               /* (host) a resync's state on its way to it: the match held until its last part is
                                     * acked (resync_id), so it starts again where the others are (see resync_held) */
     uint16_t resync_id;
+    uint32_t hold_ms, held_ms;     /* (host) the match held for its resync since then (0: not), and how long in all before that */
+    uint32_t resync_from;          /* (host) that resync's state went then (0: none on its way) */
+    int loose;                     /* (host) 1: the hold given up (resync_held), its state still on its way; 2: the state there.
+                                    * What it says it knows counts only from its new world on, by its own clock (loose_ts) */
+    uint32_t loose_ts;
     int state_due;                 /* (host) a state it waits for that the game could not make yet (a replay showing) */
     int32_t state_sent;            /* (host) the step of the last state sent to it (-1 none): its hashes count only when
                                     * made in the world that state began (one made before it arrived: a resync's
@@ -113,6 +118,8 @@ struct Session {
     int32_t host_has;              /* (clients) the host's decisions over this machine's own slots are all here through this
                                     * step: a hash only of steps up to it (host_fill: a step the host decided otherwise
                                     * would make this machine's hash of it differ, a desync each lag spike) */
+    int32_t fill_has[RB_MAX_SLOTS]; /* (clients) the host's decisions over that own slot come through this step (R_FILLs come in
+                                    * order: host_has waits for the last one sent, always on its way on a slow line) */
     int32_t state_based;           /* (clients) the step of the host's state last put in place (-1 none): its hashes say so */
     struct { int node; int32_t step; uint32_t sum; } pend[PEND_MAX]; /* (host) hashes waiting for the host's own */
     int pend_n;
@@ -328,6 +335,7 @@ static void send_state(Session *s, int to, uint32_t now_ms)
     if (resync) /* (the state of a step older than what the machine said it knows: the inputs from that step on sent
                  * again, its known lowered; its reports after it, of older steps, only raise them again) */
         for (int i = 0; i < RB_MAX_SLOTS; i++) if (pt->known[i] >= step) pt->known[i] = step - 1;
+    if (resync) pt->resync_from = 0, pt->loose = 0; /* (a new one: timed from here) */
     if (s->peer[to].resync_wait) s->peer[to].resync_id = (uint16_t)(s->peer[to].out_id + (len + CHUNK - 1) / CHUNK - 1);
     for (int off = 0; off < len || off == 0; off += CHUNK) {
         int n = len - off < CHUNK ? len - off : CHUNK;
@@ -343,6 +351,7 @@ static void send_state(Session *s, int to, uint32_t now_ms)
 }
 
 static void node_left(Session *s, int n, uint32_t now_ms);
+static int resync_out(const Peer *p);
 
 /* (host) the kick vote on target: started (one at a time), or the one running; 0: another runs, or no such machine */
 static int kick_begin(Session *s, int target, uint32_t now_ms)
@@ -377,6 +386,7 @@ static void handle_rel(Session *s, int from, const uint8_t *m, int len, uint32_t
         }
         s->st.fills_got += count;
         s->peer[from].fill_got++;
+        if (slot >= 0 && slot < RB_MAX_SLOTS && start + count - 1 > s->fill_has[slot]) s->fill_has[slot] = start + count - 1;
         if (changed && !(s->fill_logged++ & 63)) fprintf(stderr, "session: this machine was late: the host decided slot %d's steps %d-%d\n", slot, start,
                              start + count - 1);
     } else if (kind == R_SLOT && len >= 10) {
@@ -706,13 +716,22 @@ void ses_receive(Session *s, int from, const void *data, int len, uint32_t now_m
         uint32_t fills = g32(&q);
         if (is_host) p->away = from >= SES_SPEC_FIRST ? 0 : (int)(away >> (2 * from)) & 3; /* (a machine: its own) */
         else if (from == s->host) s->away_all = away;         /* (the host: everyone's) */
+        { /* (its acks first: the packet with the last one of a state's is of the machine's new world) */
+            const uint8_t *a = q + 4 * RB_MAX_SLOTS;
+            int na = (int)g8(&a);
+            for (int i = 0; i < na && end - a >= 2; i++) rel_acked(p, (uint16_t)g16(&a), now_ms);
+        }
         p->echo_ts = its_ts;
         p->echo_at = now_ms;
         if (echo) { /* (our clock back: the round trip, less the time it held it) */
             uint32_t rtt = now_ms - echo - held;
             if (rtt < 10000) p->rtt = p->rtt ? (p->rtt * 7 + rtt) / 8 : (rtt ? rtt : 1);
         }
-        int newer = its_now >= p->now; /* (a packet as new as the last: what it knows now; an older one's: no lower) */
+        /* (a machine whose resync was not waited for: what it says until its state is there is of its old world, and would have
+         * the inputs since the state's step taken for known, never sent again) */
+        if (is_host && p->loose == 1 && !resync_out(p)) p->loose = 2, p->loose_ts = its_ts, p->now = its_now;
+        int stale = is_host && p->loose && (p->loose == 1 || (int32_t)(its_ts - p->loose_ts) < 0);
+        int newer = !stale && its_now >= p->now; /* (a packet as new as the last: what it knows now; an older one's: no lower) */
         p->now = newer ? its_now : p->now;
         p->now_ms = now_ms;
         if (!p->played) { /* (in once its own steps run: its step 2 past the first it said (a joiner's: the host's state's),
@@ -724,12 +743,12 @@ void ses_receive(Session *s, int from, const void *data, int len, uint32_t now_m
         uint32_t own = ses_local_slots(s);
         for (int i = 0; i < RB_MAX_SLOTS; i++) {
             int32_t k = (int32_t)g32(&q);
-            if (newer || k > p->known[i]) p->known[i] = k; /* (the latest: it falls when a slot comes back in) */
+            if (newer || (!stale && k > p->known[i])) p->known[i] = k; /* (the latest: it falls when a slot comes back in) */
             if ((own >> i) & 1 && k < has) has = k;
         }
         if (from == s->host && !is_host && fills == p->fill_got && newer && has > s->host_has) s->host_has = has;
         int na = (int)g8(&q);
-        for (int i = 0; i < na && end - q >= 2; i++) rel_acked(p, (uint16_t)g16(&q), now_ms);
+        q += 2 * na; /* (the acks: taken above) */
         int runs = end - q >= 1 ? (int)g8(&q) : 0;
         for (int r = 0; r < runs && end - q >= 6; r++) {
             int slot = (int)g8(&q);
@@ -794,17 +813,42 @@ static int32_t host_now_estimate(const Session *s, uint32_t now_ms)
  * came, and the inputs since were never sent again (its reports from an earlier step count as old ones) or already
  * out of the ring: every machine waiting, for good (the user's online playtest 2026-11-01). Held, it goes back a few
  * steps at most, the inputs since still in its ring. (A machine joining or coming back: the others play on, as before.) */
-static int resync_held(Session *s)
+static int resync_out(const Peer *p) /* the state's last part not acked yet */
+{
+    for (int i = 0; p->present && i < p->out_n; i++) if ((int16_t)(p->out[i].id - p->resync_id) <= 0) return 1;
+    return 0;
+}
+/* The hold has an end: SES_HOLD_MS a resync, SES_HOLD_ALL_MS a machine in the whole match. One player's slow line had held a
+ * match of five for 31, 24, and 25 s, then for the minute after which the server went on alone, everyone out of it (Vossik's
+ * server, 2026-12-29). Then the others play on, that machine's steps decided for it as a late one's (host_fill), and it
+ * takes the state and catches up as a machine coming back does. A state not there after SES_RESYNC_MS (the ring holds the
+ * inputs since for 51 s): that machine alone is out. (Laggy players WAIT: no step is decided, so the match waits until then) */
+static int resync_held(Session *s, uint32_t now_ms)
 {
     int held = 0;
     for (int n = 0; n < SES_MAX_NODES; n++) {
         Peer *p = &s->peer[n];
         if (n == s->node || !p->resync_wait || p->state_due) continue; /* (not made yet: held once it goes, of its step then) */
-        int out = 0;
-        for (int i = 0; p->present && i < p->out_n && !out; i++) out = (int16_t)(p->out[i].id - p->resync_id) <= 0;
-        if (out && p->slots) held = 1; /* (a spectators' machine: no inputs of its own, nobody waits for it; it takes the
-                                        * state and catches up alone, as a machine joining) */
-        else if (!out) p->resync_wait = 0;
+        int out = resync_out(p);
+        if (!p->resync_from) p->resync_from = now_ms ? now_ms : 1;
+        if (out && p->slots && (now_ms - p->resync_from > SES_RESYNC_MS || /* (or the match so far on that it would take the last of
+                                 * the host's decisions for too far ahead (rb_override_input), and differ again) */
+                                rb_now(s->rb) - p->state_sent > RB_RING - 2 * RB_FAR)) {
+            fprintf(stderr, "session: machine %d's state not there after %u s: gone\n", n, (unsigned)((now_ms - p->resync_from) / 1000u));
+            node_left(s, n, now_ms);
+            out = 0;
+        }
+        if (out && p->slots && !p->loose) { /* (a spectators' machine: no inputs of its own, nobody waits for it; it takes the
+                                             * state and catches up alone, as a machine joining) */
+            if (!p->hold_ms) p->hold_ms = now_ms ? now_ms : 1;
+            uint32_t t = now_ms - p->hold_ms;
+            if (t < SES_HOLD_MS && p->held_ms + t < SES_HOLD_ALL_MS) { held = 1; continue; }
+            p->loose = 1;
+            fprintf(stderr, "session: machine %d's state still on its way after %u ms (%u in the match): the others play on\n", n,
+                    (unsigned)t, (unsigned)(p->held_ms + t));
+        }
+        if (p->hold_ms) p->held_ms += now_ms - p->hold_ms, p->hold_ms = 0;
+        if (!out) p->resync_wait = 0, p->resync_from = 0;
     }
     return held;
 }
@@ -985,13 +1029,26 @@ int ses_step(Session *s, const RbInput local[RB_MAX_SLOTS], uint32_t now_ms)
         }
     }
     if (!s->ready || s->idle) return 0;
-    if (s->host == s->node && resync_held(s)) return 0;
+    if (s->host == s->node && resync_held(s, now_ms)) return 0;
     int steps = 1;
     if (!s->lockstep && s->host != s->node && s->peer[s->host].now_ms) { /* keep with the host's step */
         int32_t ahead = rb_now(s->rb) - host_now_estimate(s, now_ms);
         steps = ahead > 1 ? 0 : ahead < -RB_WINDOW ? 3 : ahead < -1 ? 2 : 1;
         s->behind = s->one_step && steps > 1;
         if (s->one_step && steps > 1) steps = 1; /* (a game: one step an iteration of its loop; it catches up itself) */
+    }
+    if (s->host != s->node && !s->lockstep && ses_local_slots(s)) { /* never further past the host's last word on this machine's own
+            * inputs than the game can go back: a decision over one of them (host_fill) come later than that found no state to run
+            * it from, this machine's game went its own way, and its resync stopped the match for everyone (a line 0.6 s slow or
+            * more: 2026-12-29). This machine alone waits, a moment, on such a line */
+        int32_t word = RB_NEVER;
+        for (int i = 0; i < RB_MAX_SLOTS; i++) if (((ses_local_slots(s) >> i) & 1) && s->fill_has[i] < word) word = s->fill_has[i];
+        if (s->host_has > word) word = s->host_has;
+        if (s->state_based - 1 > word) word = s->state_based - 1;
+        if (rb_now(s->rb) - word > RB_KEEP_STEPS - 2) {
+            if (steps) s->st.own_waits++;
+            steps = 0;
+        }
     }
     if (s->host == s->node && !s->lockstep) host_fill(s, now_ms);
     { /* (a machine, Play On) the others' players but the host's: slack (rb_set_slack). The host decides a late one's
@@ -1068,6 +1125,7 @@ static void send_to(Session *s, int to, uint32_t now_ms)
     /* the inputs it lacks: the host sends every slot but its own; a machine its own slots (to a new host: all) */
     uint32_t slots = s->host == s->node ? ~p->slots : ses_local_slots(s);
     if (s->host != s->node && (int32_t)(s->send_all_until - now_ms) > 0) slots = ~0u;
+    if (p->loose == 1) slots = 0; /* (its state first: they fill a slow line, and it has no use for them before) */
     q = put_runs(s, q, pkt + sizeof pkt, p, slots);
     s->net.send(s->net.ctx, to, pkt, (int)(q - pkt));
     if (p->rate) { /* paced: its share of the time since last (at most a tenth of a second's) */

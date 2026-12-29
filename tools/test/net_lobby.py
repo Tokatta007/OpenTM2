@@ -36,7 +36,7 @@ def one(secs, script, pad):
         pad = os.environ['NET_PAD_PRE'] + ',' + pad
     if os.environ.get('NET_PAD_POST'):  # (presses after the script's own, later than its last: --machine-env K:NET_PAD_POST=9000:l2,9006:-)
         pad = pad + ',' + os.environ['NET_PAD_POST']
-    env = dict(env, TM2PC_NET_SCRIPT=script, TM2PC_PAD1_SCRIPT=pad, TM2PC_NET_LOCAL='1', TM2PC_NET_PORT='47200',
+    env = dict(env, TM2PC_NET_SCRIPT=script, TM2PC_PAD1_SCRIPT=pad, TM2PC_NET_LOCAL='1', TM2PC_NET_PORT=os.environ.get('NET_PORT', '47200'),
                TM2PC_NET_JOIN_ADDR='127.0.0.1:47200', TM2PC_TEST_NO_OWN_PAGE='1',  # (the scripts' X presses in the lobby: no player page)
                TM2PC_TEST_KILL='' if os.environ.get('NET_KILLS') == 'none' else os.environ.get('NET_KILLS') or KILLS,
                TM2PC_NET_NOTICE_SHOT=os.environ['CB_DEV'])  # (the network's notices: a BMP each, in the copy's folder)
@@ -184,6 +184,9 @@ def main():
         if jq:
             secs = int(jq[0][2])
         # (the scripts through the environment: a long run of '-,-,-' on a command line is refused on some PCs, Access is denied)
+        if e.get('NET_BUSY_PAD'):  # (--machine-env K:NET_BUSY_PAD=1: that player steering and shooting all the time, so a guess at
+            # its input is often wrong, as a real player's)
+            pad = ','.join('%d:%s' % (v, ('cross+left', 'cross+right', 'square', 'cross+left+l2', 'circle+right')[(v // 23) % 5]) for v in range(1200, 9000, 23))
         e.update(NET_ONE_SCRIPT=script, NET_ONE_PAD=pad)
         runs.append(subprocess.Popen([sys.executable, __file__, '--secs', str(secs), '--one', 'env', 'env'], env=e,
                                      stdout=subprocess.PIPE, text=True))

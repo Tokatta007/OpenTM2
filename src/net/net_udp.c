@@ -15,6 +15,8 @@ typedef SOCKET sock_t;
 #else
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <sys/select.h>
@@ -205,7 +207,23 @@ int udp_broadcast(NetUdp *u, uint16_t port, const void *data, int len)
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_BROADCAST);
     a.sin_port = htons(port);
-    return sendto(u->s, (const char *)data, len, 0, (struct sockaddr *)&a, sizeof a) == len;
+    int sent = sendto(u->s, (const char *)data, len, 0, (struct sockaddr *)&a, sizeof a) == len;
+#ifndef _WIN32
+    /* and on each network this machine is on: without a way to the internet 255.255.255.255 has no route (two phones on
+     * a plane, one the other's hotspot), and with one it goes out of one network only (the hotspot's not it) */
+    struct ifaddrs *all = NULL;
+    if (!getifaddrs(&all)) {
+        for (struct ifaddrs *i = all; i; i = i->ifa_next) {
+            if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !i->ifa_netmask || !(i->ifa_flags & IFF_UP) ||
+                !(i->ifa_flags & IFF_BROADCAST)) continue;
+            uint32_t mask = ((struct sockaddr_in *)i->ifa_netmask)->sin_addr.s_addr;
+            a.sin_addr.s_addr = ((struct sockaddr_in *)i->ifa_addr)->sin_addr.s_addr | ~mask;
+            sent |= sendto(u->s, (const char *)data, len, 0, (struct sockaddr *)&a, sizeof a) == len;
+        }
+        freeifaddrs(all);
+    }
+#endif
+    return sent;
 }
 
 void udp_wait(NetUdp *u, int ms) /* until a datagram is waiting, or ms gone (the master's idle wait) */

@@ -342,11 +342,14 @@ const char *lobby_region(void)
             if (s[0] == iso[0] && s[1] == iso[1]) { memcpy(got, continents[c][0], 3); return got; }
     return got;
 }
-/* WIN, MAC, LNX (the user's 2026-12-09; before, every system "PC", which an older version still sends) */
+/* WIN, MAC, LNX (the user's 2026-12-09; before, every system "PC", which an older version still sends), AND (an Android
+ * phone or tablet: Hura's port, the user's 2026-12-28; its compiler says Linux too, so asked first) */
 const char *lobby_platform(void)
 {
 #if defined(__APPLE__)
     return "MAC";
+#elif defined(__ANDROID__)
+    return "AND";
 #elif defined(__linux__)
     return "LNX";
 #else
@@ -1285,7 +1288,13 @@ static void lan_answer(Lobby *l)
 }
 struct LanSearch {
     NetUdp *u;
+#ifdef __ANDROID__
+    char retry_addr[MASTERS_MAX][48];
+    uint16_t retry_port[MASTERS_MAX];
+    int retry_count;
+#endif
     uint32_t t0;
+    int lan, asks; /* a LAN search (2 this PC only): asked again a few times */
     int n;
     LobbyListing found[32];
     int online; /* the players online, as the masters count them (the most of theirs); -1 none told (an older master) */
@@ -1301,17 +1310,23 @@ static uint32_t ms_now(void)
     return (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
 #endif
 }
+static void lan_ask(LanSearch *s)
+{
+    uint8_t ask[8];
+    memcpy(ask, ASK, 4);
+    put32(ask + 4, lobby_build_id());
+    s->t0 = ms_now();
+    s->asks++;
+    if (s->lan == 1) udp_broadcast(s->u, lan_port(), ask, 8);
+    udp_send_to(s->u, "127.0.0.1", lan_port(), ask, 8); /* (a server on this PC: the broadcast may not come back to it) */
+}
 LanSearch *lobby_lan_search(int loopback)
 {
     LanSearch *s = calloc(1, sizeof *s);
     if (s) s->online = -1;
     if (!s || !(s->u = udp_open(0, loopback ? UDP_LOOPBACK : UDP_BROADCAST))) { free(s); return NULL; }
-    uint8_t ask[8];
-    memcpy(ask, ASK, 4);
-    put32(ask + 4, lobby_build_id());
-    s->t0 = ms_now();
-    if (!loopback) udp_broadcast(s->u, lan_port(), ask, 8);
-    udp_send_to(s->u, "127.0.0.1", lan_port(), ask, 8); /* (a server on this PC: the broadcast may not come back to it) */
+    s->lan = loopback ? 2 : 1;
+    lan_ask(s);
     return s;
 }
 LanSearch *lobby_master_search(const char *masters, int loopback)
@@ -1326,7 +1341,16 @@ LanSearch *lobby_master_search(const char *masters, int loopback)
     uint8_t ask[6] = {MASTER_CHANNEL, MASTER_LIST};
     put32(ask + 2, lobby_build_id());
     s->t0 = ms_now();
-    for (int i = 0; i < n; i++) udp_send_to(s->u, addr[i], port[i], ask, 6); /* (every master: a server on several, once) */
+    int sent = 0;
+    for (int i = 0; i < n; i++) sent += udp_send_to(s->u, addr[i], port[i], ask, 6);
+#ifdef __ANDROID__
+    fprintf(stderr, "network: Android build %08X, list request sent to %d/%d masters\n", lobby_build_id(), sent, n);
+    s->retry_count = n;
+    memcpy(s->retry_addr, addr, (size_t)n * sizeof addr[0]);
+    memcpy(s->retry_port, port, (size_t)n * sizeof port[0]);
+#else
+    (void)sent;
+#endif
     return s;
 }
 static int addr_private(const char *a) /* a private network's address (10/8, 172.16/12, 192.168/16, 127/8) */
@@ -1386,6 +1410,20 @@ int lobby_lan_results(LanSearch *s, LobbyListing *out, int max)
         }
         if (!dup && s->n < 32) s->found[s->n++] = f;
     }
+    /* a broadcast lost on Wi-Fi is not sent again by it: asked again each 0.7 s, 5 times in all (a server heard before is
+     * known: its first answer's kept) */
+    if (s->lan && s->asks < 5 && ms_now() - s->t0 >= 700) lan_ask(s);
+#ifdef __ANDROID__
+    if (s->retry_count && s->online < 0 && !s->n && ms_now() - s->t0 >= 1400) {
+        uint8_t ask[6] = {MASTER_CHANNEL, MASTER_LIST};
+        put32(ask + 2, lobby_build_id());
+        s->t0 = ms_now();
+        for (int i = 0; i < s->retry_count; i++)
+            udp_send_to(s->u, s->retry_addr[i], s->retry_port[i], ask, 6);
+        s->retry_count = 0;
+        fprintf(stderr, "network: no master reply yet, retried list request\n");
+    }
+#endif
     int n = s->n < max ? s->n : max < 0 ? 0 : max;
     if (out && n > 0) memcpy(out, s->found, sizeof *out * (size_t)n);
     return n;

@@ -9,6 +9,7 @@
 #include "runtime/rebase_table.h"
 #include "hud_layout.h"
 #include "cars.h" /* HUMAN_REC, AI_REC, the counts */
+#include "tv/tv.h" /* tv_wanted, tv_director */
 uint64_t vp_gv(void);    /* killcam.c: the gameplay clock (VBlanks; a kill cam replay sets it back) */
 uint32_t vp_rand(void);  /* killcam.c: random numbers kept in guest RAM (a replay draws the same) */
 int vp_spectator(int h);  /* a split screen's spectator (online), below */
@@ -662,13 +663,13 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
     if (getenv("TM2PC_SPAWN_TRACE") && dumped != n) { /* tests: the arena's start points and route nodes */
         dumped = n;
         for (int k = 0; k < count && k < 15; k++) fprintf(stderr, "spawn: start point %d is node %d\n", k, (int16_t)mem_r16(c, START_IDS + 2u * (uint32_t)k));
-        for (int i = 0; i < n && i < 400; i++)
+        for (int i = 0; i < n && i < MOD_ARENA_POINTS; i++)
             fprintf(stderr, "spawn: node %d at %d %d z %d, %d links\n", i, (int32_t)mem_r32(c, ROUTE_NODES + 24u * (uint32_t)i),
                     (int32_t)mem_r32(c, ROUTE_NODES + 24u * (uint32_t)i + 4), (int16_t)mem_r16(c, ROUTE_NODES + 24u * (uint32_t)i + 8),
                     (int8_t)mem_r8(c, ROUTE_NODES + 24u * (uint32_t)i + 22));
     }
     if (getenv("TM2PC_SPAWN_TRACE")) fprintf(stderr, "spawn: the game picked node %d (from %08X)\n", id, pick_ra);
-    if (!vp_on(VP_SPAWN_SPACING) || id < 0 || n <= 0 || n > 400 || count <= 0 || count > 15) return;
+    if (!vp_on(VP_SPAWN_SPACING) || id < 0 || n <= 0 || n > MOD_ARENA_POINTS || count <= 0 || count > 15) return;
     int32_t x, y;
     /* the decomp's start along a route link (request 85, portStartLink: set, x, y, ...): the car's start puts it there,
      * the pick's node its first; kept */
@@ -709,7 +710,7 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
     if (best >= 0 && best_d >= clear2) {
         mem_w8(c, START_TAKEN + (uint32_t)best_k, 1);
     } else { /* the clearest route node still in use */
-        static uint8_t linked[400];
+        static uint8_t linked[MOD_ARENA_POINTS];
         memset(linked, 0, sizeof linked);
         for (int i = 0; i < n; i++) {
             uint32_t a = ROUTE_NODES + 24u * (uint32_t)i;
@@ -721,7 +722,7 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
         }
         /* only nodes on a floor many share (the ground, Paris's deck, a roof): not a ramp or a lift's path (Paris's
          * elevator, nodes 87-89: a car placed there started down its shaft, the user's 2026-10-29) */
-        static int16_t zs[400];
+        static int16_t zs[MOD_ARENA_POINTS];
         for (int i = 0; i < n; i++) zs[i] = (int16_t)mem_r16(c, ROUTE_NODES + 24u * (uint32_t)i + 8);
         best = -1;
         best_d = -1;
@@ -2752,6 +2753,7 @@ int vp_cinema_heading(int view) /* the car a cinematic view watches: its heading
     return view >= 0 && view < 4 && wv[view].on && watched_pos(view, &x, &y, NULL, &hd) ? hd & 4095 : -1;
 }
 int vp_cinema_held(int view) { return view >= 0 && view < 4 && wv[view].on && wv[view].cinema && wv[view].held; } /* (its shot kept) */
+int killcam_shot_left(int view); /* vplus/killcam.c: the VBlanks left in its shot */
 int vp_cinema_watch(int view, uint32_t *watched, uint32_t *other)
 {
     if (view < 0 || view > 3 || !wv[view].on || !wv[view].cinema || wv[view].free || killcam_replaying) return 0;
@@ -2921,6 +2923,8 @@ static uint64_t win_end; /* (the round's end, VBlanks: the moment's overlay off 
                           * the last frame is the battle's alone) */
 int vp_win_value(void) { return win_value >= 0 && vp_gv() + 4 < win_end ? win_value : -1; }
 void vp_win_reset(void) { win_value = -1; }
+int vp_win_total(void) { return win_value; } /* (what the round ended with, the moment over or not) */
+int vp_win_over(void) { return win_value >= 0 && vp_gv() + 4 >= win_end; } /* (OpenTM2 TV: the moment shown, the round about to end) */
 static void win_hold(CPU *c, int replay)
 {
     if (!ui_round_ends_match((int)c->r[4])) return;
@@ -3125,7 +3129,7 @@ static void spawn_check_frame(void)
     if (vp_gv() % 30 == 0) {
         int n = (int)mem_r32(&M.cpu, ROUTE_NODE_COUNT), humans = (int)mem_r32(&M.cpu, GA(0x80181014u));
         int lowest = 32767;
-        for (int k = 0; k < n && k < 400; k++) {
+        for (int k = 0; k < n && k < MOD_ARENA_POINTS; k++) {
             int z = (int16_t)mem_r16(&M.cpu, ROUTE_NODES + 24u * (uint32_t)k + 8);
             if (z < lowest) lowest = z;
         }
@@ -3137,7 +3141,7 @@ static void spawn_check_frame(void)
              * its floor stands about 200 above it */
             int32_t cx = (int32_t)mem_r32(&M.cpu, rec + 0x6FC), cy = (int32_t)mem_r32(&M.cpu, rec + 0x700);
             int near = 32767;
-            for (int k = 0; k < n && k < 400; k++) {
+            for (int k = 0; k < n && k < MOD_ARENA_POINTS; k++) {
                 int64_t dx = (int32_t)mem_r32(&M.cpu, ROUTE_NODES + 24u * (uint32_t)k) - cx;
                 int64_t dy = (int32_t)mem_r32(&M.cpu, ROUTE_NODES + 24u * (uint32_t)k + 4) - cy;
                 int nz = (int16_t)mem_r16(&M.cpu, ROUTE_NODES + 24u * (uint32_t)k + 8);
@@ -3416,6 +3420,26 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
             mem_w32(&M.cpu, h2 + 0x704, mem_r32(&M.cpu, h1 + 0x704));
             mem_w32(&M.cpu, h2 + 0x710, mem_r32(&M.cpu, h1 + 0x710));
         }
+    }
+    static int front[2] = {-2}; /* tests: TM2PC_TEST_FRONT=A,D: from round frame A player 2 kept D in front of player 1, and
+                                 * its freeze's countdown logged (with TM2PC_TEST_ENERGY=0:V:6:P: a freeze every P VBlanks) */
+    if (front[0] == -2) {
+        front[0] = -1;
+        if (getenv("TM2PC_TEST_FRONT")) sscanf(getenv("TM2PC_TEST_FRONT"), "%d,%d", &front[0], &front[1]);
+    }
+    if (front[0] >= 0 && vp_round_frames() >= front[0]) {
+        uint32_t h1 = HUMAN_REC(0), h2 = HUMAN_REC(1);
+        double a = (int32_t)mem_r32(&M.cpu, h1 + 0x710) * (6.283185307179586 / 4096.0);
+        mem_w32(&M.cpu, h2 + 0x6FC, mem_r32(&M.cpu, h1 + 0x6FC) + (uint32_t)(int32_t)lround(sin(a) * front[1]));
+        mem_w32(&M.cpu, h2 + 0x700, mem_r32(&M.cpu, h1 + 0x700) + (uint32_t)(int32_t)lround(cos(a) * front[1]));
+        mem_w32(&M.cpu, h2 + 0x704, mem_r32(&M.cpu, h1 + 0x704));
+        mem_w16(&M.cpu, h1 + 0x7F8, 1000); /* (its energy full) */
+        static int was, from;
+        int ice = mem_r8(&M.cpu, h2 + 0xA9) ? (int16_t)mem_r16(&M.cpu, h2 + 0x166) : 0, now = vp_round_frames();
+        if (ice > was) fprintf(stderr, "freeze: round frame %d: %d ticks (%d left before)\n", now, ice, was), from = now;
+        else if (was > 0 && ice <= 0) fprintf(stderr, "freeze: round frame %d: thawed, %.2f s after its last hit\n", now, (now - from) / 20.0);
+        else if (was - ice > 10) fprintf(stderr, "freeze: round frame %d: cut from %d to %d ticks\n", now, was, ice), from = now;
+        was = ice;
     }
     static int warp_tour = -1; /* tests: TM2PC_TEST_WARP_TOUR=1, player 1 moved forward over each of the arena's teleporters in turn, 240
                                 * frames each from round frame 120 (2: set down on it, 3: from the
@@ -4577,8 +4601,8 @@ static void watch_frame_one(int p)
     uint16_t pad = p < 2 ? (uint16_t)~M.pad_buttons[p] : input_player_bits(p), pressed = (uint16_t)(pad & ~wv[p].prev);
     wv[p].prev = pad;
     int lost = wv[p].human >= 0 ? !watch_eligible_human(p, wv[p].human) : !ai_alive(wv[p].ai);
-    /* cinematic: the kill cam's shots on the car and the one it is after, a new shot every 4 seconds and a new car every
-     * 8; the D-pad turns the chase camera around the car; Triangle the HUD, then the banner too, then both back */
+    /* cinematic: the kill cam's shots on the car and the one it is after, a new shot every 4 to 10 seconds and a new car after
+     * 8 or more, at a shot's end; the D-pad turns the chase camera around the car; Triangle the HUD, then the banner too, then both back */
     if (pressed & 0x1000) wv[p].hide = (wv[p].hide + 1) % 3;
     /* cinematic: D-pad up or down holds the view (no new shot, no new car, until pressed again; X still the next car with
      * a new shot), the level editor's request 2026-12-23 */
@@ -4614,7 +4638,21 @@ static void watch_frame_one(int p)
         pressed = 0;
     }
     if (wv[p].free) return; /* (the free camera: the car watched stays as it was) */
-    if (lost || (pressed & 0x4000) || (wv[p].cinema && !wv[p].held && vp_gv() >= wv[p].switch_at)) {
+    if (tv_wanted() && wv[p].cinema) { /* OpenTM2 TV: its director's choice (tv/director.c) */
+        int alive[CARS_HUMANS_MAX + CARS_MAX] = {0}, cur = wv[p].human >= 0 ? wv[p].human : CARS_HUMANS_MAX + wv[p].ai;
+        for (int o = 0; o < CARS_HUMANS_MAX; o++) alive[o] = watch_eligible_human(p, o);
+        for (int k = 0; k < cars_ai_max() && k < CARS_MAX; k++) alive[CARS_HUMANS_MAX + k] = ai_alive(k);
+        int next = tv_director(cur, alive, vp_gv(), killcam_shot_left(p), &wv[p].held);
+        int ui_winner_car(int cur), won = ui_winner_car(cur); /* ("<NAME> WINS!" up: the winner in the picture, to the end) */
+        if (won >= 0 && won < CARS_HUMANS_MAX + CARS_MAX && (won == cur || alive[won])) next = won, wv[p].held = won == cur;
+        if (next == cur) return;
+        wv[p].human = next < CARS_HUMANS_MAX ? next : -1;
+        if (next >= CARS_HUMANS_MAX) wv[p].ai = next - CARS_HUMANS_MAX;
+        watch_snap(p, "the director's");
+        return;
+    }
+    if (lost || (pressed & 0x4000) || (wv[p].cinema && !wv[p].held && vp_gv() >= wv[p].switch_at && killcam_shot_left(p) <= 6)) { /* (at
+                                                       * its shot's end: never in the middle of one) */
         watch_step(p, 1);
         wv[p].switch_at = vp_gv() + 480;
     } else if (pressed & 0x2000) {
@@ -4666,6 +4704,7 @@ static void replay_watch(void)
     int own = humans_view_human(0);
     watch_begin_view(0, own);
     if (own >= 0 && own < CARS_HUMANS_MAX && !mem_r8(&M.cpu, HUMAN_REC(own) + 0x9C)) wv[0].human = own; /* (their own car first) */
+    if (tv_wanted()) wv[0].cinema = 1, wv[0].hide = 2, wv[0].switch_at = vp_gv() + 480; /* (OpenTM2 TV: the cinematic camera, no HUD) */
 }
 static void watch_frame(void) /* the delayed starts of watching */
 {
@@ -8251,6 +8290,12 @@ static int hill_status(int p, char *out, size_t n)
 /* ---- for the marks over the views (world_marks.c) ---- */
 #include "world_marks.h"
 int vp_slot_human(int slot) { return slot_human(slot); }
+int vp_slot_ai(int slot) { return slot_ai(slot); }
+int vp_team_score(int t) /* a team's score, as the HUD has it */
+{
+    int pool = vp_team_pool(t);
+    return vp_dm() ? car_kills_team(t, NULL, NULL) : pool >= 0 ? pool : team_cars_in(t);
+}
 /* hud_styles.c's teammate smiley: the car in slot `slot` (human `h`, -1 a computer car) is on the side of this view's
  * human `me`: a team match's same team, or a co-op game's other player (the co-op tournament, a Survival) */
 int vp_mark_teammate(int me, int slot, int h)

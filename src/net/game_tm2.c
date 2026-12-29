@@ -230,6 +230,27 @@ static void resim_close(void) /* (a batch the session ran without a live step af
 {
     if (ng.resim) { rbs_batch_end(); killcam_rerun_end(); ng.resim = 0; }
 }
+/* A dedicated server's match whose players all left or dropped: a minute for one to come back, then over, as a passed vote
+ * to go back to the lobby. A Hunted match ran on for 21 hours with nobody in it: no one scored, no car could win; the
+ * server stood in the list as taken, 0 of 16, and never updated (the user's 2026-12-28). No other machine is in the match
+ * then, so nothing to keep the same: whoever waits for the next one gets the lobby. Tests: TM2PC_NET_GONE_MS */
+static int all_gone;
+static uint32_t gone_since;
+void vp_back_input(int on); /* vplus/fixes.c */
+static void all_gone_check(void)
+{
+    extern int main_dedicated; /* main.c */
+    if (!main_dedicated || !lob || !lobby_is_host(lob)) { all_gone = 0; return; }
+    static int most;
+    if (!most) most = getenv("TM2PC_NET_GONE_MS") ? atoi(getenv("TM2PC_NET_GONE_MS")) : 60000;
+    const LobbyView *v = lobby_view(lob);
+    for (int n = 0; n < SES_SPEC_FIRST; n++)
+        if (n != ng.node && v->m[n].present && v->m[n].count && v->start.first[n] != 0xFF) { gone_since = 0, all_gone = 0; return; }
+    if (!gone_since) gone_since = now_ms() | 1;
+    if (all_gone || now_ms() - gone_since < (uint32_t)most) return;
+    all_gone = 1;
+    fprintf(stderr, "dedicated: every player of the match is gone: it ends\n");
+}
 static void cb_advance(void *ctx, const RbInput *inputs)
 {
     uint8_t back_in[NG_PLAYERS] = {0};
@@ -245,6 +266,7 @@ static void cb_advance(void *ctx, const RbInput *inputs)
         back_in[p] = !(ng.cur[p][0] & 0x0008);                          /* (Start held: the passed vote's flag, below) */
         ng.cur[p][0] |= 0x0008;                                         /* (no Start online: nobody pauses everyone) */
     }
+    if (all_gone) vp_back_input(1); /* (a dedicated server: every player gone) */
     { /* the host's flag: the vote to go back to the lobby passed (the input of every machine's same step): Start held
        * (0x0008 of the buttons, active low), which no player sends (frame_body: Start up in every input; set to up above).
        * (v1.0.17 had it at 0x0008 of the easy word, the jump's weapon switch safety at 2 or 3; then, up to v1.1.30, at 0x8000
@@ -1463,6 +1485,7 @@ static void frame_body(void)
         }
     }
     state_apply(); /* (a state that came early: this is its step) */
+    all_gone_check();
     { /* tests: TM2PC_TEST_BACK_VOTE=V, at VBlank V this machine votes yes to go back to the lobby (a call if none runs) */
         static long long vote_at = -2;
         if (vote_at == -2) vote_at = getenv("TM2PC_TEST_BACK_VOTE") ? atoll(getenv("TM2PC_TEST_BACK_VOTE")) : -1;
@@ -1477,6 +1500,16 @@ static void frame_body(void)
     for (int j = 0; j < ng.count && ng.first + j < RB_MAX_SLOTS; j++) {
         uint32_t w[NG_KINDS];
         memcpy(w, ng.live[j], sizeof w);
+#ifdef __ANDROID__
+        /* An app switch must never latch the last throttle, stick or fire
+         * input. Keep the code history, as for an open player menu. */
+        if (SDL_GetHintBoolean("OPENTM2_BACKGROUND", false)) {
+            w[0] = 0xffffu;
+            w[1] = 4096u | (w[1] & 0xe000u);
+            w[2] = 0;
+            w[3] = 4096u;
+        }
+#endif
         /* (the host, the vote to go back to the lobby passed: a flag in its first player's input from now on, Start held;
          * every machine ends the match at the step it comes in: cb_advance) */
         /* (a dedicated server has no input of its own: every player's machine sets it, once told it passed) */
@@ -1625,6 +1658,10 @@ static void frame_body(void)
             ng.sent_ms = now_ms();
             ses_send(ng.ses, ng.sent_ms);
         }
+        static long alone_at = -2; /* tests: TM2PC_NET_TEST_ALONE=N, at the match's step N: as if no one were heard for a minute */
+        if (alone_at == -2) alone_at = getenv("TM2PC_NET_TEST_ALONE") ? atol(getenv("TM2PC_NET_TEST_ALONE")) : -1;
+        int alone = alone_at >= 0 && (long)ng.steps >= alone_at;
+        if (alone) alone_at = -1, ng.advanced = 0;
         if (ng.advanced) {
             if (ng.rollback) end_due_told();
             if (ng.rollback && !caught && ses_behind(ng.ses) && !getenv("TM2PC_NET_NO_CATCHUP") && catch_up_step()) { /* (behind the host: the step just
@@ -1671,10 +1708,21 @@ static void frame_body(void)
             guest_call(GA(0x800D181Cu), 2, 0, 0, 0); /* (the battle quits, as the pause menu's Quit) */
             return;
         }
-        if (now_ms() - (ng.battle_steps < 8 ? t0 : heard_at) > (ng.battle_steps < 8 ? (ng.each_battle ? 180000u : 60000u) : 10000u) ||
+        if (alone || now_ms() - (ng.battle_steps < 8 ? t0 : heard_at) > (ng.battle_steps < 8 ? (ng.each_battle ? 180000u : 60000u) : 10000u) ||
             now_ms() - t0 > 60000u) { /* the other machine silent (a minute to load the match; in a battle, nothing from
                                        * anyone for 10 s, or a minute's wait while they talk: a state through the relay
                                        * to a machine coming back takes some seconds): on without it */
+            extern int main_dedicated; /* main.c */
+            if (main_dedicated && lob) { /* a dedicated server: nobody plays there, so no match to go on with. It had stayed in
+                                          * one for good, listed "in a match" with no players and taking up its place
+                                          * (Vossik's server, 2026-12-29; all_gone_check runs only while the match is on) */
+                fprintf(stderr, "dedicated: no machine of the match answers: it ends\n");
+                if (noticed) ui_net_wait_notice(NULL, NULL);
+                ng.in_frame = 0;
+                ng.gave_up = 1;
+                guest_call(GA(0x800D181Cu), 2, 0, 0, 0); /* (the battle quits, as the pause menu's Quit) */
+                return;
+            }
             fprintf(stderr, "network: the other machine is silent, the match goes on alone\n");
             ng.on = 0;
             return;
@@ -1842,6 +1890,9 @@ void netplay_leave(void)
     spec_leave();
     lobby_free(lob);
     lob = NULL;
+#ifdef __ANDROID__
+    SDL_ResetHint("OPENTM2_ONLINE");
+#endif
     fprintf(stderr, "network: left the server\n");
 }
 /* the internet: the master servers ([network] masters in the ini; TM2PC_MASTER for tests; none: no internet list,
@@ -1888,6 +1939,9 @@ int netplay_host(const char *server, int count, const char (*names)[LOBBY_NAME])
 {
     netplay_leave();
     lob = lobby_host(net_port(), net_loopback(), server, count, names);
+#ifdef __ANDROID__
+    if (lob) SDL_SetHint("OPENTM2_ONLINE", "1");
+#endif
     fprintf(stderr, lob ? "network: hosting \"%s\" on port %u\n" : "network: could not host \"%s\" (port %u taken?)\n", server,
             (unsigned)net_port());
     if (lob) lobby_mods_attach(lob); /* (its mods that are on: the server's) */
@@ -1914,6 +1968,9 @@ int netplay_join(const char *address, int count, const char (*names)[LOBBY_NAME]
     char *colon = strrchr(host, ':');
     if (colon) { *colon = 0; port = (uint16_t)atoi(colon + 1); }
     lob = host[0] ? lobby_join(host, port, net_loopback(), count, names) : NULL;
+#ifdef __ANDROID__
+    if (lob) SDL_SetHint("OPENTM2_ONLINE", "1");
+#endif
     fprintf(stderr, lob ? "network: joining %s port %u\n" : "network: %s port %u not found\n", host, (unsigned)port);
     if (lob) lobby_mods_attach(lob); /* (the server's list comes: the pop-up if some are missing) */
     if (lob) lobby_on_spec(lob, spec_message, lob);
@@ -2084,7 +2141,11 @@ void netplay_poll(void) /* each VBlank and each menu frame: the server's packets
     int input_ptt_held(void);                    /* runtime/input.c */
     unsigned ui_net_muted(void);                 /* ui/options.c: the machines this PC muted */
     int ui_net_voice_on(void);                   /* ui/options.c: the server's voice chat on */
-    voice_io_frame(lob, lob && ui_net_voice_on() ? input_ptt_held() : -1, ui_net_muted());
+    int allow_voice = lob && ui_net_voice_on();
+#ifdef __ANDROID__
+    if (SDL_GetHintBoolean("OPENTM2_BACKGROUND", false)) allow_voice = 0;
+#endif
+    voice_io_frame(lob, allow_voice ? input_ptt_held() : -1, ui_net_muted());
     if (ng.on && ng.ses && !ng.in_frame) { /* a match on, this machine not stepping (between a tournament's levels, a kill
                                             * cam's replay, loading): heard by the others (none takes it for gone), the
                                             * host's state acknowledged as it comes */
@@ -2115,7 +2176,12 @@ int netplay_online_count(void) /* (ui/options.c: the server list) the masters' l
     if (test == -2) test = getenv("TM2PC_TEST_ONLINE") ? atoi(getenv("TM2PC_TEST_ONLINE")) : -1;
     if (test >= 0) return test;
     int c = internet ? lobby_online_count(lan) : -1;
+#ifdef __ANDROID__
+    /* The phone shows the status of this request, even after switching networks. */
+    last = c;
+#else
     if (c >= 0) last = c;
+#endif
     return internet ? last : -1;
 }
 static void match_packet(void *ctx, int from, const uint8_t *data, int len, uint32_t t)
@@ -2157,6 +2223,7 @@ int netplay_match_begin(void)
             ng.mfirst[h] = v->start.first[n];
         }
     ng.humans = v->start.humans;
+    all_gone = 0, gone_since = 0;
     void vp_back_reset(void); /* vplus/fixes.c: no vote to go back to the lobby passed yet */
     vp_back_reset();
     void vp_set_spectators(uint32_t humans); /* vplus/fixes.c: a split screen's spectators, parked out each round */

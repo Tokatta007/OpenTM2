@@ -25,6 +25,9 @@ enum {
     SES_LOAD_MS = 30000,       /* (host) a player's machine with no step run this long after the host's battle began never
                                 * came in: it has left (its game stopped loading; the others otherwise wait on it for
                                 * good). Under the game's minute (game_tm2.c: a wait that long, the match alone) */
+    SES_HOLD_MS = 8000,        /* (host) the match held for one machine's resync this long at most, */
+    SES_HOLD_ALL_MS = 16000,   /* and for all of that machine's in a match; then the others play on */
+    SES_RESYNC_MS = 45000,     /* (host) a resync's state not there after this: the machine is gone (the inputs: RB_RING) */
     SES_MIGRATE_MS = 400,     /* a new host gathers the inputs this long before going on */
 };
 
@@ -45,6 +48,7 @@ typedef struct {
     int hashes_checked;
     int fills;      /* (host) steps of a late machine's slots the host decided (session.c host_fill) */
     int fills_got;  /* this machine's own steps the host decided (it was late) */
+    int own_waits;  /* its steps held back: the host's word on its own inputs further behind than the game can go back */
 } SesStats;
 
 typedef struct Session Session;

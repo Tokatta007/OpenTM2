@@ -665,6 +665,52 @@ static void ps1_unline(Img *m)
         }
 }
 
+/* PS1 only: the specks of its screens' artwork the vote kept in the glass (a flame's yellow and red, a white bit beside
+ * them: found on the first Android run, 2026-12-28), painted over from the glass around them. Glass is gray to blue: a
+ * warm pixel is artwork, and so is a light neutral one near a warm one */
+static void ps1_unspeck(Img *m)
+{
+    enum { AROUND = 10 };
+    uint8_t *mark = calloc((size_t)m->w * (size_t)m->h, 1); /* 1 warm, 2 to be painted over */
+    if (!mark) return;
+    for (int y = 0; y < m->h; y++)
+        for (int x = 0; x < m->w; x++) {
+            const uint8_t *p = at(m, x, y);
+            if (p[0] > p[2] + 12) mark[y * m->w + x] = 1;
+        }
+    for (int y = AROUND; y < m->h - AROUND; y++)
+        for (int x = AROUND; x < m->w - AROUND; x++) {
+            if (mark[y * m->w + x] != 1) continue;
+            for (int j = -AROUND; j <= AROUND; j++)
+                for (int i = -AROUND; i <= AROUND; i++) {
+                    uint8_t *k = &mark[(y + j) * m->w + x + i];
+                    const uint8_t *p = at(m, x + i, y + j);
+                    int next = i >= -1 && i <= 1 && j >= -1 && j <= 1;
+                    if (!*k && (next || (p[0] + p[1] + p[2] > 150 && p[0] + 6 >= p[2]))) *k = 2;
+                }
+        }
+    for (int left = 1, pass = 0; left && pass < 64; pass++) { /* from the edges in: the mean of the glass beside it */
+        left = 0;
+        for (int y = 1; y < m->h - 1; y++)
+            for (int x = 1; x < m->w - 1; x++) {
+                if (mark[y * m->w + x] != 1 && mark[y * m->w + x] != 2) continue;
+                int t[3] = {0, 0, 0}, n = 0;
+                for (int j = -1; j <= 1; j++)
+                    for (int i = -1; i <= 1; i++) {
+                        int k = mark[(y + j) * m->w + x + i];
+                        if (k && k != 3) continue;
+                        const uint8_t *p = at(m, x + i, y + j);
+                        t[0] += p[0], t[1] += p[1], t[2] += p[2], n++;
+                    }
+                if (n < 3) { left = 1; continue; }
+                uint8_t *p = at(m, x, y);
+                for (int k = 0; k < 3; k++) p[k] = (uint8_t)(t[k] / n);
+                mark[y * m->w + x] = 3;
+            }
+    }
+    free(mark);
+}
+
 static Plate glass_plate;
 static int menus(Source *pc)
 {
@@ -690,6 +736,7 @@ static int menus(Source *pc)
     if (pc->stand_in) { /* PS1 only: no GLASS2 to match, the voted glass is the glass */
         for (int k = 0; k < 3; k++) for (int v = 0; v < 256; v++) curves[k][v] = v;
         ps1_unline(&glass_plate.px);
+        ps1_unspeck(&glass_plate.px);
         if (!save_bmp("glass.bmp", &glass_plate.px, 0)) return 0;
     } else {
         glass = image(pc, "/SHELLDB2/GLASS2.TIM", 0);

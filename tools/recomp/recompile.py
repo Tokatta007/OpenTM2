@@ -489,7 +489,8 @@ def main():
             # the hash, as the level file at 0x80019C40 is: the fields a step writes in it are the dmd list's (the level's
             # roots there), and the marks are only the load's; else every machine copied and hashed 2 MiB more each step
             for a in pj.get("port_arrays", []):
-                if a["name"] in ('portLevelDmdArea', 'portLevelRelocMarks'):
+                # (and the way table past 140 route points, 256 KB made of the points alone: src/mods/route_ways.c)
+                if a["name"] in ('portLevelDmdArea', 'portLevelRelocMarks', 'portRouteNextSlot'):
                     rows.append((int(a["address"], 16), int(a["size"]), 'symbol', False, False))
             for col, key in ((3, 'snap'), (4, 'hash')):
                 ranges = [(a, a + n) for a, n, kind, *yes in rows if kind == 'range' and yes[col - 3]]

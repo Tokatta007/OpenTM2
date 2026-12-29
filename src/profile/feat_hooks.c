@@ -13,6 +13,7 @@
 #include "vplus/cars.h"
 #include "mods/mod_arena.h"
 #include "vplus/vplus.h"
+static int victim_of(int id, uint32_t *rec, int *human); /* (below) */
 uint32_t port_sym(const char *name);
 extern int killcam_replaying; /* vplus/killcam.c */
 void killcam_destroyed(int own, int killer);
@@ -247,7 +248,22 @@ void feat_WeaponHit(CPU *c) /* sub_800DC65C(hit, kind, sub, amount, dir, shooter
             set_pieces_floor_hit(p, (int)c->r[7]);
         }
     }
+    /* A freeze shot's own 7 damage thaws the car it just froze by 42 ticks (carApplyDamage: 6 a point): 4.3 seconds of the
+     * first freeze's 5, retail's, kept; but of the halves after it (VP_BAL_FREEZE: 150, 75, 37 ticks) it left 1.8 s, half
+     * a second, and nothing (Oaf's video, 2026-12-29). Those last their whole length; any other hit thaws as ever. */
+    int32_t ice = 0;
+    uint32_t ice_rec = 0;
+    int ice_human = 0;
+    static int as_before = -1; /* (tests: TM2PC_TEST_FREEZE_BEFORE=1, without this) */
+    if (as_before < 0) as_before = getenv("TM2PC_TEST_FREEZE_BEFORE") != NULL;
+    if (proj && r16s(proj + 2) == 14 && !as_before && vp_on(VP_BAL_FREEZE) && victim_of(hit, &ice_rec, &ice_human) >= 0 &&
+        mem_r8(&M.cpu, ice_rec + (ice_human ? 0xA9u : 0x79u))) {
+        ice = r16s(ice_rec + (ice_human ? 0x166u : 0x516u));
+        if (ice >= 300) ice = 0; /* (a first one) */
+    }
     F_800DC65C_orig(c);
+    if (ice > 0 && mem_r8(&M.cpu, ice_rec + (ice_human ? 0xA9u : 0x79u)) && !mem_r8(&M.cpu, ice_rec + (ice_human ? 0x9Cu : 0x6Cu)))
+        mem_w16(&M.cpu, ice_rec + (ice_human ? 0x166u : 0x516u), (uint16_t)ice);
     cur_attack = saved;
     cur_rear = saved_rear;
 }
@@ -412,6 +428,8 @@ void feat_Damage(CPU *c) /* sub_800E5628(victim id, amount, dir, type, attacker 
         void wm_note_damage(int attacker_slot, int victim_slot, int attack, int amount);
         void vp_damage_message(int attacker_slot, int attack, int amount, int car); /* vplus/fixes.c */
         int dealt = (before > 0 ? before : 0) - (after > 0 ? after : 0);
+        void killcam_play_hit(int attacker, int victim, int amount, int kill); /* vplus/killcam.c: OpenTM2 TV's best play */
+        killcam_play_hit(attacker, victim_slot, dealt, 0);
         wm_note_damage(attacker, victim_slot, attack, dealt);
         vp_damage_message(attacker, attack, dealt, attack == A_SPECIAL && !port_special ? car_of_slot(attacker) : -1);
     }
@@ -888,9 +906,12 @@ void feats_frame(void)
         static FILE *trace;
         if (getenv("TM2PC_CAM_TRACE") && !trace) trace = fopen(getenv("TM2PC_CAM_TRACE"), "w");
         if (trace) { /* frame, view, the camera, its look-at point, the car, its yaw */
-            fprintf(trace, "%d %d  %d %d %d  %d %d %d  %d %d %d  %d\n", n, r32s(h + 0x10C), r32s(h + 0x14), r32s(h + 0x18),
+            fprintf(trace, "%d %d  %d %d %d  %d %d %d  %d %d %d  %d", n, r32s(h + 0x10C), r32s(h + 0x14), r32s(h + 0x18),
                     r32s(h + 0x1C), r32s(h + 0x38), r32s(h + 0x3C), r32s(h + 0x40), r32s(h + 0x6FC), r32s(h + 0x700),
                     r32s(h + 0x704), r32s(h + 0x710));
+            uint32_t h2 = human_rec(1); /* (and player 2's car: x, y, z, its three angles) */
+            fprintf(trace, "  %d %d %d  %d %d %d\n", r32s(h2 + 0x6FC), r32s(h2 + 0x700), r32s(h2 + 0x704), r32s(h2 + 0x708),
+                    r32s(h2 + 0x70C), r32s(h2 + 0x710));
             fflush(trace);
         }
         /* tests: TM2PC_CARS_TRACE=path, every 30 frames the player's and each computer car's x, y, z (arena routes and

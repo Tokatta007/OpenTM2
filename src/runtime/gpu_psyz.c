@@ -14,7 +14,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <SDL3/SDL.h>
+#ifdef __ANDROID__
+#include "android_gpu.h"
+#endif
 #include "gpu_backend.h"
+#include "tv/tv.h" /* rt_now_ns */
 #include "settings.h"
 #include <psyz/gpu.h>
 #include <psyz/video.h>
@@ -173,6 +177,15 @@ static void gpu_checked(void)
                              "to draw the game.\n\nTry updating the graphics driver (from NVIDIA, AMD or Intel's website). "
                              "If that doesn't help, the graphics card is too old for OpenTM2.",
                              NULL);
+    exit(1);
+#elif defined(__ANDROID__)
+    SDL_PropertiesID props = mobile_gpu_properties();
+    bool supported = SDL_InitSubSystem(SDL_INIT_VIDEO) && SDL_GPUSupportsProperties(props);
+    SDL_DestroyProperties(props);
+    if (supported) return;
+    fprintf(stderr, "Android Vulkan unavailable: %s\n", SDL_GetError());
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenTM2",
+        "This device's Vulkan driver couldn't start the renderer. Check the game log on the launch screen.",NULL);
     exit(1);
 #else
     /* macOS: Metal; Linux and others: Vulkan (SDL's choice, as PSY-Z asks: MSL or SPIR-V shaders) */
@@ -344,6 +357,9 @@ static void apply_resolution(void)
     if (n == 0) { /* auto: as many times the PS1's 240 lines as fit the window */
         PsyzSize s = Psyz_VideoGetDisplaySize();
         n = s.h / 240;
+#ifdef __ANDROID__
+        if (n > 3) n = 3; /* Limit automatic render-target memory on high-DPI screens. Manual settings still work. */
+#endif
     }
     if (n < 1) n = 1;
     if (n > PSYZ_INTERNAL_RES_MAX) n = PSYZ_INTERNAL_RES_MAX;
@@ -414,6 +430,12 @@ static void resolution_vblank(void)
     gte_precise_on = settings_video.wobble % 3; /* (gte.c, gpu.c: between frames, the GP0 queue just flushed) */
     gpu_depth_on = settings_video.depth;
     Psyz_VideoSetSmoothTextures(settings_video.smooth_textures); /* (psx.frag.glsl: a bit of the HD block, each draw) */
+    {
+        const int *f;
+        int mod_arena_fog(const int **out); /* mods/mod_arena.c (the Level Editor's request 29); a precise w is in the cars' units */
+        if (mod_arena_fog(&f)) Psyz_VideoSetFog((float)f[0], (float)f[1], (float)f[2] / 255, (float)f[3] / 255, (float)f[4] / 255);
+        else Psyz_VideoSetFog(0, 0, 0, 0, 0);
+    }
     gte_precise_vblank();
     if (getenv("TM2PC_PRECISE_DEBUG") && count % 120 == 0) {
         extern unsigned gte_precise_stats[6];
@@ -511,7 +533,7 @@ static void present_log(void) /* tests: TM2PC_PRESENT_LOG, the time between fram
     }
     static int on = -1;
     if (on < 0) on = getenv("TM2PC_PRESENT_LOG") != NULL;
-    uint64_t now = SDL_GetTicksNS();
+    uint64_t now = rt_now_ns();
     if (on && gpu_last_present_ns) fprintf(stderr, "present: %.1f ms\n", (double)(now - gpu_last_present_ns) / 1e6);
     if (gpu_last_present_ns && now - gpu_last_present_ns > 25000000ull) gpu_late++;
     gpu_last_present_ns = now;
@@ -540,7 +562,7 @@ static void vblank(void)
     if (!interp_owns_present()) {
         timed_vsync();
         present_log();
-    } else if (SDL_GetTicksNS() - gpu_last_present_ns > 33000000ull) {
+    } else if (rt_now_ns() - gpu_last_present_ns > 33000000ull) {
         /* Uncapped: the pacing wait shows the frames (interp_extra), but a VBlank over its time leaves no wait (and
          * tests' TM2PC_BENCH none at all). Nothing was shown then: every VBlank's drawing went into the same command
          * buffer, a frame shown only when the pacing clock gave up (a quarter second behind), and unpaced the buffer
