@@ -24,7 +24,7 @@ enum { FPS = 60, RATE = 44100, SAMPLES = RATE / FPS };
 
 static struct {
     char out[900], pictures[920], sound[920];
-    int on, failed, warm;  /* warm: waiting for the cinematic camera, nothing written yet */
+    int on, failed, warm, battle; /* warm: waiting for the cinematic camera, nothing written; battle: it has begun */
     uint64_t clock;   /* the video's time, ns, from the real time it began */
     uint64_t begun, pictures_n, dropped;
     SDL_Process *enc;
@@ -131,57 +131,21 @@ static void picture(const unsigned char *px) /* one picture, and its sixtieth of
     T.wav_n += SAMPLES;
     T.pictures_n++;
 }
-/* The card before the match (ui/options.c ui_tv_intro): out of black, held, then over the match's first pictures as it
- * goes. The game's clock stands still under it; the music plays on (the arena's own, from its beginning) */
-enum { CARD_IN = 20, CARD = 390, CARD_OUT = 24 };
-static unsigned char *card, *mixed;
-static int card_out;
-static void mix(const unsigned char *a, const unsigned char *b, int k, int of) /* k of `of` parts b (NULL: black) */
-{
-    size_t n = (size_t)T.w * (size_t)T.h * 4;
-    int kb = k * 256 / of, ka = 256 - kb;
-    for (size_t i = 0; i < n; i++) mixed[i] = (unsigned char)(((a ? a[i] * ka : 0) + (b ? b[i] * kb : 0)) >> 8);
-}
-static void intro(int bgr)
-{
-    const uint8_t *ui_tv_intro(int w, int h);
-    const uint8_t *p = ui_tv_intro(T.w, T.h);
-    size_t px = (size_t)T.w * (size_t)T.h;
-    if (!p || getenv("TM2PC_TV_NO_CARD") || !(card = malloc(px * 4)) || !(mixed = malloc(px * 4))) return;
-    for (size_t i = 0; i < px; i++) {
-        card[i * 4 + (bgr ? 2 : 0)] = p[i * 3];
-        card[i * 4 + 1] = p[i * 3 + 1];
-        card[i * 4 + (bgr ? 0 : 2)] = p[i * 3 + 2];
-        card[i * 4 + 3] = 255;
-    }
-    for (int i = 0; i < CARD && !T.failed; i++) {
-        if (i < CARD_IN) mix(NULL, card, i + 1, CARD_IN);
-        picture(i < CARD_IN ? mixed : card);
-    }
-    T.begun -= (uint64_t)CARD * 1000000000ull / FPS; /* (the match's own pictures: due when they were) */
-    card_out = CARD_OUT;
-}
 /* PSY-Z's, in each present: the finished picture, shown from the clock's time on */
 static void shown(const unsigned char *px, int w, int h, int bgr)
 {
     if (!T.on || T.failed) return;
     int killcam_cinema_ready(void); /* vplus/killcam.c */
-    if (T.warm && !killcam_cinema_ready()) { /* (the loading screen's last frames, then the player's own view: a flash at the start) */
+    if (T.warm && !killcam_cinema_ready()) { /* (the load, then the player's own view: a flash at the start) */
         while (due() <= T.clock) drop();
         return;
     }
     T.warm = 0;
-    if (!T.in) {
-        if (!encoder_open(w, h, bgr)) { T.failed = 1; return; }
-        intro(bgr);
-    }
+    if (!T.in && !encoder_open(w, h, bgr)) { T.failed = 1; return; }
     if (w != T.w || h != T.h) { fail("the window changed its size"); return; }
     size_t n = (size_t)w * (size_t)h * 4;
     while (T.last && due() + 1000000000ull / FPS <= T.clock && !T.failed) picture(T.last); /* (none shown for a while) */
-    if (due() <= T.clock) {
-        if (card_out > 0) mix(px, card, card_out--, CARD_OUT + 1), picture(mixed);
-        else picture(px);
-    }
+    if (due() <= T.clock) picture(px);
     if (!T.last) T.last = malloc(n);
     if (T.last) memcpy(T.last, px, n);
 }
@@ -193,7 +157,15 @@ int tv_wait(uint64_t vblank_ns)
     return 1;
 }
 void tv_none(uint64_t vblank_ns) { if (vblank_ns > T.clock) T.clock = vblank_ns; }
+void tv_cut(void) { if (T.on) T.warm = 1; }
 void tv_start(void)
+{
+    if (!T.on) tv_open();
+    tv_cut();
+    T.battle = 1;
+    tv_director_reset();
+}
+void tv_open(void)
 {
     if (!tv_wanted() || T.on) return;
     snprintf(T.pictures, sizeof T.pictures, "%s.pictures.mkv", T.out);
@@ -204,8 +176,7 @@ void tv_start(void)
     picture_settings();
     Psyz_AudioPause(); /* (the sound: taken here, by the video's clock) */
     T.begun = T.clock = T.real_from = SDL_GetTicksNS();
-    T.on = T.warm = 1;
-    tv_director_reset();
+    T.on = 1;
     void rt_pace_restart(void); /* main.c */
     rt_pace_restart();
     Psyz_VideoSetPresentCallback(shown);
@@ -242,6 +213,7 @@ void tv_vblank(void)
     uint64_t replay_parted(void); /* vplus/replay.c */
     if (replay_parted()) fail("the replay plays differently here than it was recorded (another version's?): no video");
     if (T.failed) tv_stop("given up");
+    if (!T.battle) return;
     out = feats_in_battle() ? 0 : out + 1;
     if (out > 30) tv_stop("the battle is over");
 }

@@ -24,6 +24,7 @@
 #include <SDL3/SDL.h>
 #include <psyz/video.h>
 #include <psyz/spu.h>
+#include "tv/tv.h"
 #include "runtime.h"
 #include "rebase_table.h"
 #include "vplus/hud_layout.h"
@@ -16864,6 +16865,7 @@ static void net_play(CPU *c, int resume)
     c->r[2] = TITLE_SCREEN_FN;
     fprintf(stderr, "title: NETWORK PLAY (menus only)\n");
 }
+static void tv_opening(int humans); /* (below) OpenTM2 TV: the card before the match */
 void ui_TitleScreen(CPU *c)
 {
     game_started = 1;
@@ -16900,7 +16902,8 @@ void ui_TitleScreen(CPU *c)
             /* black until the battle's round starts: not the game's low resolution globe while its level loads (the
              * user's 2026-12-04) */
             display_to_game(NULL);
-            display_hold_to_round(1);
+            if (tv_wanted()) tv_opening(rp); /* (OpenTM2 TV: the card, then the globe and the line-up as the game shows them) */
+            else display_hold_to_round(1);
             c->r[2] = to;
             return;
         }
@@ -21265,7 +21268,7 @@ static void draw_plate(const View *v, const MatchCar *m, int x, int y, int w, in
  * wins, then who plays: each player's portrait, name, and car; teams together, a border in the team's color ---- */
 typedef struct { char name[40]; int car, pic, team, human; } TvPlayer;
 int ui_match_human_picture(int h) { return match_human_picture(h); } /* (vplus/replay.c: recorded) */
-static int tv_players(TvPlayer *p, int max)
+static int tv_players(int humans, TvPlayer *p, int max)
 {
     int replay_human_picture(int h); /* vplus/replay.c */
     int n = 0;
@@ -21279,13 +21282,22 @@ static int tv_players(TvPlayer *p, int max)
         }
         return n;
     }
-    for (int i = 0; i < match_cars() && n < max; i++) {
-        const MatchCar *m = match_car(i);
-        if (sb_spectator(m)) continue;
+    /* before the load: from the session's settings, as the line-up's (the replay's own: replay_launch) */
+    int mod_cars_human_car(int h), four_computer_cars(void); /* vplus/mod_cars.c, four.c */
+    const uint32_t set = GA(0x8016475Cu);
+    int teams = battle_live && battle_match_teams(), opps = four_computer_cars();
+    for (int h = 0; h < humans && n < max; h++) {
         TvPlayer *q = &p[n++];
-        q->human = m->human >= 0, q->car = m->car, q->team = car_team(m);
-        q->pic = m->human >= 0 ? replay_human_picture(m->human) : -1;
-        snprintf(q->name, sizeof q->name, "%s", m->human >= 0 ? match_human_name(m->human) : m->car >= 0 ? car_label(m->car) : "CPU");
+        q->human = 1, q->car = mod_cars_human_car(h), q->pic = replay_human_picture(h);
+        q->team = teams ? battle_match()->player_team[h & 15] % BATTLE_TEAM_COLORS : -1;
+        snprintf(q->name, sizeof q->name, "%s", match_human_name(h));
+    }
+    for (int i = 0; i < opps && n < max; i++) {
+        if (i == vp_minion_opponent()) continue;
+        TvPlayer *q = &p[n++];
+        q->human = 0, q->car = (int16_t)guest_call(GA(0x8013783Cu), set, (uint32_t)i, 0, 0), q->pic = -1;
+        q->team = teams ? battle_match()->team[i % BATTLE_OPPONENT_SLOTS] % BATTLE_TEAM_COLORS : -1;
+        snprintf(q->name, sizeof q->name, "%s", q->car >= 0 ? car_label(q->car) : "CPU");
     }
     return n;
 }
@@ -21340,12 +21352,12 @@ static void tv_cards(const View *v, const TvPlayer *const *p, int n, float x, fl
     }
 }
 /* the card, w x h, RGB; NULL none */
-const uint8_t *ui_tv_intro(int w, int h)
+static const uint8_t *tv_card(int humans, int w, int h)
 {
     static Image c;
     static const uint8_t black[3] = {0, 0, 0};
     TvPlayer pl[32];
-    int n = tv_players(pl, 32);
+    int n = tv_players(humans, pl, 32);
     if (n < 1 || !image_resize(&c, w, h)) return NULL;
     View v = view_fit(&c);
     lettering();
@@ -21421,6 +21433,27 @@ const uint8_t *ui_tv_intro(int w, int h)
         tv_cards(&v, list, m, bx + 9, by + 27, bw - 18, bh - 36);
     }
     return c.px;
+}
+/* The video's opening, as a match begins in the game (the user's 2026-12-28: the card, the globe, the line-up, LOADING,
+ * the match): the card here, out of black, held, and into black; vplus/four.c has the globe, tournament_lineup the rest */
+static void tv_opening(int humans)
+{
+    enum { IN = 20, HELD = 350, OUT = 16 };
+    tv_open();
+    menu_loop_start(); /* (the menus' music, on through the globe and the line-up as in the game; the match stops it) */
+    PsyzSize size = menu_canvas_size();
+    const uint8_t *card = size.w > 0 && size.h > 0 && !getenv("TM2PC_TV_NO_CARD") ? tv_card(humans, size.w, size.h) : NULL;
+    Image shown = {0, 0, NULL};
+    if (!card || !image_resize(&shown, size.w, size.h)) return;
+    Psyz_VideoSetDisplayRGB24Fill(1);
+    for (int f = 0; f < IN + HELD + OUT; f++) {
+        int k = f < IN ? (f + 1) * 256 / IN : f < IN + HELD ? 256 : (IN + HELD + OUT - 1 - f) * 256 / OUT;
+        if (k < 256 || f == IN) for (size_t i = 0, n = (size_t)size.w * size.h * 3; i < n; i++) shown.px[i] = (uint8_t)(card[i] * k >> 8);
+        Psyz_VideoSetDisplayRGB24(shown.px, shown.w, shown.h);
+        rt_vblank();
+    }
+    display_to_game(&shown); /* (black, until the globe's first frames) */
+    image_free(&shown);
 }
 
 /* The table, in (x0, y0)-(x1, y1) of the 640x480 screen: the place (final),
@@ -23819,7 +23852,8 @@ static void tournament_lineup(void)
 {
     battle_overlay_off();
     int replay_online(void); /* vplus/replay.c */
-    if (replay_online()) return; /* (an online match's replay: its players' cars and the round's players come with the
+    int tv = tv_on(); /* (OpenTM2 TV: the players from the replay's settings, replay_launch) */
+    if (replay_online() && !tv) return; /* (an online match's replay: its players' cars and the round's players come with the
                                   * battle's keyframe, after this: all Hammerheads, every player of the server in a boss
                                   * round; Joodeh's 2026-12-01) */
     const uint32_t set = GA(0x8016475Cu); /* the session settings */
@@ -23839,7 +23873,7 @@ static void tournament_lineup(void)
           cards[n].car = mod_cars_human_car(i);
           /* (players 3..16: the cars four.c has for this match; the session's bytes for them are written at the load,
            * after the line-up: a Versus boss round's driver of player 5 showed their own car, not the boss, 2026-12-04) */
-          int base = i < 2 ? (int8_t)mem_r8(&M.cpu, set + 8 + (uint32_t)i) : four_car_of(i);
+          int base = tv ? -1 : i < 2 ? (int8_t)mem_r8(&M.cpu, set + 8 + (uint32_t)i) : four_car_of(i);
           if (base >= 0 && cards[n].car != base && mod_car_base(cards[n].car) != base) cards[n].car = base;
           if (cards[n].car < 0) cards[n].car = base; }
         cards[n].player = i + 1;
@@ -23870,7 +23904,7 @@ static void tournament_lineup(void)
     Psyz_VideoSetDisplayRGB24Fill(1);
     const char *test = getenv("TM2PC_TEST_LINEUP");
     /* the game's pace: 11 frames a card at 60, then on (its last picture stays through the loading); half a second here */
-    int trailer = getenv("TM2PC_TRAILER") != NULL; /* (trailer footage: scripted, but paced and heard as a player's game) */
+    int trailer = tv || getenv("TM2PC_TRAILER") != NULL; /* (trailer footage: scripted, but paced and heard as a player's game) */
     const int dealt = n * DEAL_FRAMES, hold = test && atoi(test) > 1 ? atoi(test) : script && !trailer ? 0 : 30;
     Image base = {0, 0, NULL}; /* the arena's picture, scaled once, and the cards that have landed */
     int in_base = 0;
@@ -23952,6 +23986,10 @@ static void tournament_lineup(void)
     if (getenv("TM2PC_LINEUP_SHOT") && canvas.px) image_save_bmp(&canvas, getenv("TM2PC_LINEUP_SHOT")); /* tests: the held picture */
     display_to_game(&canvas);
     display_hold_to_round(1);
+    if (tv) { /* (LOADING shown for a moment, however short the load is; the load itself is not in the video) */
+        for (int f = 0; f < 75; f++) rt_vblank();
+        tv_cut();
+    }
     image_free(&canvas);
     image_free(&base);
 }

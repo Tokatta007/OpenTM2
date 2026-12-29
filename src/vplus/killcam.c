@@ -908,7 +908,8 @@ static int sky_round(uint32_t cam)
     for (uint32_t i = 0; sky && i < 2; i++) mem_w32(&M.cpu, sky + 0xA8 + 4 * i, mem_r32(&M.cpu, cam + 0xA8 + 4 * i));
     return 1;
 }
-static int shot_new, shot_tight; /* place_camera: a new shot (nothing eased over from the one before); the level pushed the eye onto the car */
+static int shot_new, shot_tight; /* place_camera: a new shot (nothing eased over from the one before); a poor one (the level pushed the
+                                  * eye onto the car, or the car is far off): spectating cuts to another */
 static uint64_t cine_cut[4]; /* each view's cinematic shot (0 none): two steps of different ones have a cut between them */
 int killcam_camera(int view)
 {
@@ -1374,6 +1375,9 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
     { /* (nearer than any shot means to be, 260, and by the level: not its own place) */
         double cx = e[0] - v[0], cy = e[1] - v[1], cz = e[2] - v[2];
         shot_tight = wall_s * pull_s < 0.8 && shot != SHOT_CHASE && shot != SHOT_FLIGHT && cx * cx + cy * cy + cz * cz < 260.0 * 260;
+        /* (the shots from behind the other car, while it is far off: the car watched was a dot down an empty road for four
+         * seconds, and the eye once stood behind a scenery wall, which is not in the level's walls) */
+        if ((shot == SHOT_CHASE || shot == SHOT_FLIGHT) && cx * cx + cy * cy + cz * cz > 1000.0 * 1000) shot_tight = 1;
     }
     double fx = look[0] - e[0], fy = look[1] - e[1], fz = look[2] - e[2], h = sqrt(fx * fx + fy * fy);
     int yaw = (int)(atan2(fx, fy) * 4096 / (2 * M_PI)) & 4095, pitch = (int)(atan2(fz, h > 1 ? h : 1) * 4096 / (2 * M_PI));
@@ -1385,6 +1389,6 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
     static int clog = -1; /* tests: TM2PC_CIRCLE_LOG=1, each second the shot's eye, the car, and the pull (circling shot) */
     if (clog < 0) clog = getenv("TM2PC_CIRCLE_LOG") != NULL;
     if (clog && M.vblanks % 30 == 0)
-        fprintf(stderr, "shot %d %llu: car %.0f %.0f %.0f eye %.0f %.0f %.0f pull %.2f lift %.0f wall %.2f heading %.2f %.2f\n", shot, (unsigned long long)M.vblanks,
+        fprintf(stderr, "shot %d %llu: other %.0f off, car %.0f %.0f %.0f eye %.0f %.0f %.0f pull %.2f lift %.0f wall %.2f heading %.2f %.2f\n", shot, (unsigned long long)M.vblanks, d,
                 v[0], v[1], v[2], e[0], e[1], e[2], pull_s, lift_s, wall_s, sin(side_heading), cos(side_heading));
 }

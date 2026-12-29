@@ -16,12 +16,14 @@ Matches as video for a stream. First: replays drawn ahead of time into 60 FPS vi
   end; both working files are removed then.
 - The picture settings are the video's own (Wobble None, 60 FPS, Farthest, the sharpest), whatever the computer's are, and
   the cameras come in the same order each time: the same replay gives the same video.
-- Before the match, a card for 6.5 seconds (`ui_tv_intro`, ui/options.c): the game type, the arena and what wins, then each
-  player's portrait, name, and car; teams together, a border in the team's color. The game's clock stands still under it
-  while the music plays, and it fades into the match. A replay has the portraits from v1.1.38 on; an older one shows each
-  car's own. Tests: `TM2PC_TV_TEST_INTRO=players,teams` (made up), `TM2PC_TV_NO_CARD=1`.
-- `src/tv/director.c` picks the car: the fight, no parked cars, no old wrecks; a car wrecked while it is watched is held
-  for 3.5 seconds. A change of shot is a clean cut, no in-between picture across it.
+- The opening, as a match begins in the game: a card for 6.5 seconds (`tv_opening`, ui/options.c: the game type, the arena
+  and what wins, then each player's portrait, name, and car; teams together, a border in the team's color), the globe
+  turning to the arena (`vp_GlobeScreen`; the secret arenas are not on it), the line-up dealt, LOADING, and the match. The
+  load itself is not in the video. The players come from the replay's settings, before its battle is loaded. A replay has
+  the portraits from v1.1.38 on; an older one shows each car's own. Tests: `TM2PC_TV_TEST_INTRO=players,teams` (made up),
+  `TM2PC_TV_NO_CARD=1`.
+- `src/tv/director.c` picks the car: the fight, no parked cars, no old wrecks; a car wrecked while it is watched is kept
+  to the end of that shot (1.5 seconds at least), and no new shot goes to a wreck. A change of shot is a clean cut, no in-between picture across it.
 - A replay that does not play as it was recorded (another version's) gives no video.
 
 Not there yet: the sign-in passed without a script (`TM2PC_UI_SCRIPT`), more than the file's first battle, the

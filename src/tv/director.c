@@ -1,5 +1,5 @@
 /* OpenTM2 TV's director: which car the cinematic camera watches (the user's 2026-12-28: no parked cars, no old wrecks; a
- * fresh wreck is held on for a while, never cut from at once). Called each step with the battle's cars; reads the game,
+ * car wrecked in a shot is kept to the end of that shot, never cut from at once). Called each step with the battle's cars; reads the game,
  * never writes it. The same replay gives the same picks (no clock, no chance). */
 #include <math.h>
 #include <string.h>
@@ -8,9 +8,9 @@
 #include "tv/tv.h"
 #include "vplus/cars.h"
 
-enum { N = CARS_HUMANS_MAX + CARS_MAX, SHOT = 240, HOLD = 210, PARKED = 150 }; /* (VBlanks: a shot, a wreck held, standing still) */
+enum { N = CARS_HUMANS_MAX + CARS_MAX, SHOT = 240, HOLD = 90, PARKED = 150 }; /* (VBlanks: a shot, a wreck held at least, standing still) */
 static struct { int seen, alive, hp; double x, y, heat; uint64_t moved_at, watched_at; } cars[N];
-static uint64_t since, died_at, last_now;
+static uint64_t since, died_at, leave_at, last_now;
 static int was = -1;
 
 void tv_director_reset(void) { memset(cars, 0, sizeof cars); since = died_at = last_now = 0; was = -1; }
@@ -60,9 +60,14 @@ int tv_director(int cur, const int *alive, uint64_t now, int *hold)
         if (s > top) top = s, best = i;
     }
     if (best < 0) { *hold = !alive[cur]; return cur; }
-    if (!alive[cur]) { /* wrecked: its shot goes on a while, then the next one */
-        if (!died_at) died_at = now;
-        if (now < died_at + HOLD) { *hold = 1; return cur; }
+    if (!alive[cur]) { /* wrecked: the shot on it goes on to its own end (a second and a half at least), then another car: no new
+                        * shot of a wreck (the user's 2026-12-28) */
+        if (!died_at) {
+            uint64_t end = now + SHOT - 6 - (now - since) % SHOT;
+            died_at = now;
+            leave_at = end > now + HOLD ? end : now + HOLD;
+        }
+        if (now < leave_at) { *hold = 1; return cur; }
         return best;
     }
     if (died_at) return best; /* (back in, somewhere else) */
