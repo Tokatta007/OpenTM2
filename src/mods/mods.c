@@ -564,6 +564,13 @@ static void check_arena(Mod *m)
             }
         }
     }
+    if ((v = ini_get(ini, "arena", "roof_chase")) != NULL) { /* (vplus/secret_routes.c; the Level Editor's request 43: its words) */
+        char *end;
+        long r = strtol(v, &end, 10);
+        while (*end == ' ' || *end == '\t') end++;
+        if (end == v || (*end && *end != ';') || r < 0 || r > 2) problem(m, "[arena] roof_chase = %s: 0, 1, or 2", v);
+        else if (verbose && r) printf("  note: roof chase: %s\n", r == 1 ? "own section only" : "none");
+    }
     for (int k = 1; k <= MOD_ARENA_SPINNERS; k++) { /* swinging spinners (mods/spinners.c; the Level Editor's request 38) */
         char key[24];
         snprintf(key, sizeof key, "spinner%d_swing", k);

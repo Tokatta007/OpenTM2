@@ -11,7 +11,8 @@
  * - worldWarpsSetup (80115310): the teleporters' pairs from arena.ini (warp1 .. warp3).
  * arena.ini ([arena]): name, sky = r, g, b, points (route points, at most 140), starts (route points, up to 15),
  * sections (GRP, at most 35), surfaces (RMP, at most 512 since v1.1.32: decomp request 140; was 225), sectionN = first,
- * last (section N's surfaces, for any past 255: the GRP's bytes hold 0..255), surfaces_extra, short_chase (0 or 1), and
+ * last (section N's surfaces, for any past 255: the GRP's bytes hold 0..255), surfaces_extra, short_chase (0 or 1),
+ * roof_chase (0 to 2: when a computer car leaves the route and drives straight at its target, vplus/secret_routes.c), and
  * warpN = x, y, z, to x, y, z, its pair (0..2), fall_limit and fall_death (the heights a car is lost and destroyed
  * at), lightningN = x, y, z, range (where the lightning weapon strikes), jumpN
  * (jump pads: jump_pads.c), and its people (personN, walkN, spotN: vplus/arena_people.c). Its music: music.wav / .mp3 / .flac / .ogg in its folder (music/music.c), else another arena's track. */
@@ -53,7 +54,7 @@ static void lightning_ram(void);
 static struct {
     char dir[600];
     char name[64];
-    int sky[3], points, starts[15], nstarts, sections, surfaces, extra, chase;
+    int sky[3], points, starts[15], nstarts, sections, surfaces, extra, chase, roof_chase;
     int range[35][2], has_range[35];   /* sectionN = first, last (MOD_SURFACES.md: the 16-bit ranges) */
     int warps, warp[3][7];
     int fall_limit, fall_death, has_fall_limit, has_fall_death;
@@ -241,6 +242,7 @@ static int read_ini(const char *path)
         }
         else if (!SDL_strcasecmp(key, "surfaces_extra") && numbers(val, one, 1)) ma.extra = one[0];
         else if (!SDL_strcasecmp(key, "short_chase") && numbers(val, one, 1)) ma.chase = one[0] != 0;
+        else if (!SDL_strcasecmp(key, "roof_chase") && numbers(val, one, 1)) ma.roof_chase = one[0] < 0 || one[0] > 2 ? 0 : one[0];
         else if (!SDL_strcasecmp(key, "ice_grip") && numbers(val, one, 1)) ma.ice_grip = one[0] < 5 ? 5 : one[0] > 100 ? 100 : one[0];
         else if (!SDL_strcasecmp(key, "ice_slow") && numbers(val, one, 1)) ma.ice_slow = one[0] < 0 ? 0 : one[0] > 100 ? 100 : one[0];
         else if (!SDL_strcasecmp(key, "fall_limit") && numbers(val, one, 1)) ma.fall_limit = one[0], ma.has_fall_limit = 1;
@@ -646,6 +648,7 @@ int mod_arena_loops(const MaLoop **out)
     *out = ma.loop;
     return ma.loops && mod_arena_on() ? ma.loops : 0;
 }
+int mod_arena_roof_chase(void) { return mod_arena_on() ? ma.roof_chase : 0; }
 int mod_arena_mover_roofs(void) { return mod_arena_on() ? ma.mover_roofs : 0; }
 int mod_arena_movers(const MaMover **out)
 {

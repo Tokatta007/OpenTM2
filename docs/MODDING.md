@@ -487,6 +487,18 @@ jump3 = 0, 1500, 16, 300, speed, 0, 3000                ; x, y, z, width, speed,
 After landing, a computer car drives on from the route point nearest to it, so put route points near the landing place.
 Computer cars drive onto a pad when their route leads over it. Older versions of the game leave these lines alone.
 
+**Roofs and gaps** (since v1.1.38): a computer car close to its target leaves the route and drives straight at it. Where
+the ground has gaps, that takes it over the edge. `roof_chase` in `arena.ini` limits it:
+
+```
+roof_chase = 2   ; 0 the game's own rule (as without the line), 1 only at a target in the car's own section, 2 never
+```
+
+- `1` suits an arena of separate roofs, each its own section with no holes in it, as Roof Tops. Only cars with a ram or
+  grab special still drive straight at a target, as on New York.
+- `2` suits sections that have gaps inside them: computer cars keep to the route points at all times, and still shoot.
+- `--check-mod` says `roof chase: own section only` or `roof chase: none`. Older versions of the game leave the line alone.
+
 **Floating teleporters** (since v1.1.32): a ball in the air, or on the ground, that sends any car touching it to another
 place, computer cars included. Up to 8, numbered 1, 2, 3... with no number left out. The game draws each in purple light: a
 ball with rings turning around it, and a faint ring on the ground where it lets out. `tele1_look = none` leaves teleporter
