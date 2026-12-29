@@ -98,6 +98,8 @@ SCENARIOS = {
               {'CBTest': {'battle': ['lives = 2']}}),
     'freeze': (90, 4400, dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_TEST_FREEZE='1@2900', TM2PC_TEST_KILL='1@2960',
                               TM2PC_PAD1_SCRIPT='3500:up', **TWO), {'CBTest': {'battle': ['lives = 3']}}),
+    'freeze_again': (100, 4200, dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_TEST_FRONT='1,500',  # (freezes one after another: feat_hooks.c)
+                                    TM2PC_TEST_ENERGY='0:3000:6:' + os.environ.get('FREEZE_EVERY', '120'), **TWO), {'CBTest': {'battle': ['lives = 3']}}),
     'feed': (80, 3700, dict(TM2PC_UI_SCRIPT=UI_CHALLENGE, TM2PC_TEST_FEED='1,2,3,4,5', **TWO), {}),
     'four': (200, 9000, dict(TM2PC_UI_SCRIPT=UI_FOUR, **FOUR), {}),
     'four_black': (100, 4200, dict(TM2PC_UI_SCRIPT=UI_FOUR, TM2PC_TEST_HUD_STYLE=os.environ.get('HS', '1'), **FOUR),

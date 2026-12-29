@@ -13,6 +13,7 @@
 #include "vplus/cars.h"
 #include "mods/mod_arena.h"
 #include "vplus/vplus.h"
+static int victim_of(int id, uint32_t *rec, int *human); /* (below) */
 uint32_t port_sym(const char *name);
 extern int killcam_replaying; /* vplus/killcam.c */
 void killcam_destroyed(int own, int killer);
@@ -247,7 +248,22 @@ void feat_WeaponHit(CPU *c) /* sub_800DC65C(hit, kind, sub, amount, dir, shooter
             set_pieces_floor_hit(p, (int)c->r[7]);
         }
     }
+    /* A freeze shot's own 7 damage thaws the car it just froze by 42 ticks (carApplyDamage: 6 a point): 4.3 seconds of the
+     * first freeze's 5, retail's, kept; but of the halves after it (VP_BAL_FREEZE: 150, 75, 37 ticks) it left 1.8 s, half
+     * a second, and nothing (Oaf's video, 2026-12-29). Those last their whole length; any other hit thaws as ever. */
+    int32_t ice = 0;
+    uint32_t ice_rec = 0;
+    int ice_human = 0;
+    static int as_before = -1; /* (tests: TM2PC_TEST_FREEZE_BEFORE=1, without this) */
+    if (as_before < 0) as_before = getenv("TM2PC_TEST_FREEZE_BEFORE") != NULL;
+    if (proj && r16s(proj + 2) == 14 && !as_before && vp_on(VP_BAL_FREEZE) && victim_of(hit, &ice_rec, &ice_human) >= 0 &&
+        mem_r8(&M.cpu, ice_rec + (ice_human ? 0xA9u : 0x79u))) {
+        ice = r16s(ice_rec + (ice_human ? 0x166u : 0x516u));
+        if (ice >= 300) ice = 0; /* (a first one) */
+    }
     F_800DC65C_orig(c);
+    if (ice > 0 && mem_r8(&M.cpu, ice_rec + (ice_human ? 0xA9u : 0x79u)) && !mem_r8(&M.cpu, ice_rec + (ice_human ? 0x9Cu : 0x6Cu)))
+        mem_w16(&M.cpu, ice_rec + (ice_human ? 0x166u : 0x516u), (uint16_t)ice);
     cur_attack = saved;
     cur_rear = saved_rear;
 }

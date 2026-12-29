@@ -3421,6 +3421,26 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
             mem_w32(&M.cpu, h2 + 0x710, mem_r32(&M.cpu, h1 + 0x710));
         }
     }
+    static int front[2] = {-2}; /* tests: TM2PC_TEST_FRONT=A,D: from round frame A player 2 kept D in front of player 1, and
+                                 * its freeze's countdown logged (with TM2PC_TEST_ENERGY=0:V:6:P: a freeze every P VBlanks) */
+    if (front[0] == -2) {
+        front[0] = -1;
+        if (getenv("TM2PC_TEST_FRONT")) sscanf(getenv("TM2PC_TEST_FRONT"), "%d,%d", &front[0], &front[1]);
+    }
+    if (front[0] >= 0 && vp_round_frames() >= front[0]) {
+        uint32_t h1 = HUMAN_REC(0), h2 = HUMAN_REC(1);
+        double a = (int32_t)mem_r32(&M.cpu, h1 + 0x710) * (6.283185307179586 / 4096.0);
+        mem_w32(&M.cpu, h2 + 0x6FC, mem_r32(&M.cpu, h1 + 0x6FC) + (uint32_t)(int32_t)lround(sin(a) * front[1]));
+        mem_w32(&M.cpu, h2 + 0x700, mem_r32(&M.cpu, h1 + 0x700) + (uint32_t)(int32_t)lround(cos(a) * front[1]));
+        mem_w32(&M.cpu, h2 + 0x704, mem_r32(&M.cpu, h1 + 0x704));
+        mem_w16(&M.cpu, h1 + 0x7F8, 1000); /* (its energy full) */
+        static int was, from;
+        int ice = mem_r8(&M.cpu, h2 + 0xA9) ? (int16_t)mem_r16(&M.cpu, h2 + 0x166) : 0, now = vp_round_frames();
+        if (ice > was) fprintf(stderr, "freeze: round frame %d: %d ticks (%d left before)\n", now, ice, was), from = now;
+        else if (was > 0 && ice <= 0) fprintf(stderr, "freeze: round frame %d: thawed, %.2f s after its last hit\n", now, (now - from) / 20.0);
+        else if (was - ice > 10) fprintf(stderr, "freeze: round frame %d: cut from %d to %d ticks\n", now, was, ice), from = now;
+        was = ice;
+    }
     static int warp_tour = -1; /* tests: TM2PC_TEST_WARP_TOUR=1, player 1 moved forward over each of the arena's teleporters in turn, 240
                                 * frames each from round frame 120 (2: set down on it, 3: from the
                                 * side); its place and whether the teleporter ran, logged */
