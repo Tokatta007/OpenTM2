@@ -1658,6 +1658,10 @@ static void frame_body(void)
             ng.sent_ms = now_ms();
             ses_send(ng.ses, ng.sent_ms);
         }
+        static long alone_at = -2; /* tests: TM2PC_NET_TEST_ALONE=N, at the match's step N: as if no one were heard for a minute */
+        if (alone_at == -2) alone_at = getenv("TM2PC_NET_TEST_ALONE") ? atol(getenv("TM2PC_NET_TEST_ALONE")) : -1;
+        int alone = alone_at >= 0 && (long)ng.steps >= alone_at;
+        if (alone) alone_at = -1, ng.advanced = 0;
         if (ng.advanced) {
             if (ng.rollback) end_due_told();
             if (ng.rollback && !caught && ses_behind(ng.ses) && !getenv("TM2PC_NET_NO_CATCHUP") && catch_up_step()) { /* (behind the host: the step just
@@ -1704,10 +1708,21 @@ static void frame_body(void)
             guest_call(GA(0x800D181Cu), 2, 0, 0, 0); /* (the battle quits, as the pause menu's Quit) */
             return;
         }
-        if (now_ms() - (ng.battle_steps < 8 ? t0 : heard_at) > (ng.battle_steps < 8 ? (ng.each_battle ? 180000u : 60000u) : 10000u) ||
+        if (alone || now_ms() - (ng.battle_steps < 8 ? t0 : heard_at) > (ng.battle_steps < 8 ? (ng.each_battle ? 180000u : 60000u) : 10000u) ||
             now_ms() - t0 > 60000u) { /* the other machine silent (a minute to load the match; in a battle, nothing from
                                        * anyone for 10 s, or a minute's wait while they talk: a state through the relay
                                        * to a machine coming back takes some seconds): on without it */
+            extern int main_dedicated; /* main.c */
+            if (main_dedicated && lob) { /* a dedicated server: nobody plays there, so no match to go on with. It had stayed in
+                                          * one for good, listed "in a match" with no players and taking up its place
+                                          * (Vossik's server, 2026-12-29; all_gone_check runs only while the match is on) */
+                fprintf(stderr, "dedicated: no machine of the match answers: it ends\n");
+                if (noticed) ui_net_wait_notice(NULL, NULL);
+                ng.in_frame = 0;
+                ng.gave_up = 1;
+                guest_call(GA(0x800D181Cu), 2, 0, 0, 0); /* (the battle quits, as the pause menu's Quit) */
+                return;
+            }
             fprintf(stderr, "network: the other machine is silent, the match goes on alone\n");
             ng.on = 0;
             return;

@@ -68,9 +68,14 @@ static void g_save(void *ctx, int32_t step)
     g->kept_step[step % RB_RING] = step;
 }
 
+static int too_deep, deepest; /* the game keeps RB_KEEP_STEPS states: a rollback further back finds none, and that machine's game
+                               * goes its own way from there (its resync held the whole match: 2026-12-29) */
 static void g_load(void *ctx, int32_t step)
 {
     Game *g = ctx;
+    int back = g->now.steps - step;
+    if (back > deepest) deepest = back;
+    too_deep += back > RB_KEEP_STEPS;
     if (g->kept_step[step % RB_RING] != step) { fprintf(stderr, "load of step %d not kept\n", step); abort(); }
     g->now = g->kept[step % RB_RING];
 }
@@ -83,17 +88,19 @@ static uint32_t g_checksum(void *ctx)
     return h;
 }
 
+static int state_pad; /* (a scenario's: the state this much larger, as the game's) */
 static int g_serialize(void *ctx, int32_t step, uint8_t *out, int cap)
 {
     Game *g = ctx;
-    if (g->kept_step[step % RB_RING] != step || cap < (int)sizeof(Toy)) return 0;
+    if (g->kept_step[step % RB_RING] != step || cap < (int)sizeof(Toy) + state_pad) return 0;
+    memset(out, 0, sizeof(Toy) + (size_t)state_pad);
     memcpy(out, &g->kept[step % RB_RING], sizeof(Toy));
-    return (int)sizeof(Toy);
+    return (int)sizeof(Toy) + state_pad;
 }
 
 static void g_deserialize(void *ctx, const uint8_t *in, int len)
 {
-    if (len == (int)sizeof(Toy)) memcpy(&((Game *)ctx)->now, in, sizeof(Toy));
+    if (len >= (int)sizeof(Toy)) memcpy(&((Game *)ctx)->now, in, sizeof(Toy));
 }
 
 /* a player: changes what it presses every few steps (so predictions are often wrong) */
@@ -123,6 +130,8 @@ typedef struct {
 
 static Net net;
 static int lag_node = -1, lag_ms; /* (the scenario's lag spikes) */
+static int slow_node = -1, slow_rate; /* (the scenario's slow line: bytes a second to it) */
+static double slow_free;
 static uint32_t clock_ms;
 static int alive[MACHINES], cut[MACHINES];
 static Session *ses[MACHINES];
@@ -158,6 +167,12 @@ static void net_send(void *c, int to, const void *data, int len)
     int j = net.jitter ? (int)(net_rand() % (uint32_t)(2 * net.jitter + 1)) - net.jitter : 0;
     int extra = lag_ms && (from == lag_node || to == lag_node) && clock_ms % 10000 >= 5000 && clock_ms % 10000 < 7000 ? lag_ms : 0;
     p->at = clock_ms + (uint32_t)(net.latency + j > 1 ? net.latency + j : 1) + (uint32_t)extra;
+    if (slow_rate && to == slow_node) { /* (its line: one packet after another; 300 ms of them wait, the rest is lost) */
+        if (slow_free < clock_ms) slow_free = clock_ms;
+        if (slow_free - clock_ms > 300) { net.n--; net.lost++; return; }
+        slow_free += len * 1000.0 / slow_rate;
+        p->at += (uint32_t)(slow_free - clock_ms);
+    }
     p->from = from;
     p->to = to;
     p->len = len;
@@ -176,7 +191,7 @@ static void deliver(void)
 
 static NetGame game_of(int m)
 {
-    NetGame g = {{&games[m], g_save, g_load, g_advance, g_checksum}, g_serialize, g_deserialize, (int)sizeof(Toy)};
+    NetGame g = {{&games[m], g_save, g_load, g_advance, g_checksum}, g_serialize, g_deserialize, (int)sizeof(Toy) + state_pad};
     return g;
 }
 
@@ -193,6 +208,8 @@ typedef struct {
     int talkers;                 /* machines talking (voice), each its own pitch */
     int lobby;                   /* chat, a playlist vote, a vote kick */
     int lag_node, lag_ms;        /* that machine's link this much slower (one way), 2 s of every 10 (lag spikes) */
+    int state_kb, slow_kbs;      /* the state's size, and desync_node's line (KB a second): its resync takes that long */
+    int gone;                    /* desync_node is out in the end, the others play on */
 } Scenario;
 
 static const Scenario scenarios[] = {
@@ -207,6 +224,11 @@ static const Scenario scenarios[] = {
     {"voice_cap", 12, 1, 60, 15, 3, 30, 0, 0, 0, 0, 12},
     {"lobby", 6, 1, 70, 15, 5, 60, 0, 0, 0, 0, 0, 1},
     {"laggy", 4, 1, 60, 10, 2, 90, 0, 0, 0, 0, 0, 0, 2, 600},
+    {"far", 4, 1, 60, 10, 2, 90, 0, 0, 0, 0, 0, 0, 2, 1500},
+    {"far_lossy", 4, 1, 100, 40, 12, 90, 0, 0, 0, 0, 0, 0, 2, 600},
+    {"slow_resync", 5, 1, 60, 10, 1, 120, 30, 2, 0, 0, 0, 0, 0, 0, 600, 30},
+    {"quick_resync", 5, 1, 60, 10, 1, 90, 30, 2, 0, 0, 0, 0, 0, 0, 600, 400},
+    {"dead_resync", 5, 1, 60, 10, 1, 150, 30, 2, 0, 0, 0, 0, 0, 0, 3000, 30, 1},
 };
 
 /* ---- the server's messages: chat, the playlist vote, a vote kick ---- */
@@ -321,6 +343,11 @@ static int run(const Scenario *sc)
     net.loss_pct = sc->loss;
     lag_node = sc->lag_ms ? sc->lag_node : -1;
     lag_ms = sc->lag_ms;
+    state_pad = sc->state_kb * 1024;
+    too_deep = deepest = 0;
+    slow_node = sc->slow_kbs ? sc->desync_node : -1;
+    slow_rate = sc->slow_kbs * 1024;
+    slow_free = 0;
     clock_ms = 0;
     memset(alive, 0, sizeof alive);
     memset(cut, 0, sizeof cut);
@@ -378,7 +405,8 @@ static int run(const Scenario *sc)
             ses[joiner] = ses_join(joiner, 0, &t, &g, delay, clock_ms);
             alive[joiner] = 1;
         }
-        if (sc->desync_at && clock_ms == (uint32_t)sc->desync_at * 1000)
+        if (sc->desync_at && (clock_ms == (uint32_t)sc->desync_at * 1000 || /* (a big state's: until seen; a rollback takes one back) */
+            (sc->state_kb && clock_ms > (uint32_t)sc->desync_at * 1000 && clock_ms % 50 == 0 && !ses_stats(ses[0])->desyncs_seen)))
             games[sc->desync_node].now.score[5] += 7; /* (a bug on one machine) */
         if (sc->host_leaves_at && clock_ms == (uint32_t)sc->host_leaves_at * 1000) {
             cut[0] = 1; /* (the host's machine off the network: gone) */
@@ -428,14 +456,17 @@ static int run(const Scenario *sc)
             compared++;
             if (v[a] == major) continue;
             int32_t step = k * SES_HASH_EVERY;
+            if (sc->gone && who[a] == sc->desync_node) continue;
             int excused = sc->desync_at && who[a] == sc->desync_node && step >= sc->desync_at * 20 - 40 &&
                           (resynced_at[who[a]] < 0 || step < resynced_at[who[a]]);
             if (!excused) mismatched++;
         }
     }
     if (steps_checked < 50 || mismatched) ok = 0;
+    if (too_deep) ok = 0;
     printf("%-8s %s: ", sc->name, ok ? "PASS" : "FAIL");
     printf("%d steps checked across the match (%d hashes, %d differ); ", steps_checked, compared, mismatched);
+    printf("the furthest rollback %d steps, %d too far%s; ", deepest, too_deep, too_deep ? " [further than the game keeps]" : "");
     int host = ref >= 0 ? ses_host(ses[ref]) : -1;
     for (int m = 0; m < MACHINES; m++) {
         if (!alive[m] || !ses[m]) continue;
@@ -446,12 +477,14 @@ static int run(const Scenario *sc)
         if (m == ref)
             printf("step %d of ~%d, rollbacks %d (longest %d, %d steps redone), stalls %d", now, expected, rs->rollbacks,
                    rs->longest, rs->resimulated, rs->stalls);
+        if (sc->state_kb) printf("; m%d at %d", m, now);
+        if (sc->gone && m == sc->desync_node) continue;
         if (now < expected * 8 / 10 - (sc->join_at && m == joiner ? sc->join_at * 20 : 0) - (sc->host_leaves_at ? 60 : 0)) {
             ok = 0;
             printf(" [machine %d fell behind: step %d]", m, now);
         }
         if (sc->lag_ms)
-            printf("; m%d stalls %d, steps %d, decided %d, own decided %d", m, rs->stalls, now, ss->fills, ss->fills_got);
+            printf("; m%d stalls %d (own %d), steps %d, decided %d, own decided %d", m, rs->stalls, ss->own_waits, now, ss->fills, ss->fills_got);
         if (m == host) {
             printf("; host %d: %d hashes checked, %d desyncs seen, %d resyncs sent, %d joins, %d host moves", m,
                    ss->hashes_checked, ss->desyncs_seen, ss->resyncs_sent, ss->joins, ss->migrations);
@@ -462,6 +495,13 @@ static int run(const Scenario *sc)
         }
     }
     if (sc->join_at && (!ses[joiner] || !ses_ready(ses[joiner]))) { ok = 0; printf(" [the joining machine never got in]"); }
+    if (sc->state_kb) { /* the others not held longer than the hold's end, the slow one in again (or out) */
+        int32_t lost = (int32_t)(clock_ms / SES_STEP_MS) - rb_now(ses_rollback(ses[0])), slow = rb_now(ses_rollback(ses[sc->desync_node]));
+        printf("; the match held %.1f s", lost * SES_STEP_MS / 1000.0);
+        if (lost * SES_STEP_MS > SES_HOLD_MS + 3000) { ok = 0; printf(" [too long]"); }
+        if (ses_present(ses[0], sc->desync_node) == sc->gone) { ok = 0; printf(" [the slow machine: %s]", sc->gone ? "still in" : "gone"); }
+        if (!sc->gone && rb_now(ses_rollback(ses[0])) - slow > 20) { ok = 0; printf(" [the slow machine never caught up]"); }
+    }
     if (sc->host_leaves_at && host == 0) { ok = 0; printf(" [the host never moved]"); }
     if (sc->talkers) { /* every listener heard each speaker (8 at most), at its pitch */
         int pairs = 0, good = 0, heard_max = 0;

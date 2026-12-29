@@ -184,6 +184,9 @@ def main():
         if jq:
             secs = int(jq[0][2])
         # (the scripts through the environment: a long run of '-,-,-' on a command line is refused on some PCs, Access is denied)
+        if e.get('NET_BUSY_PAD'):  # (--machine-env K:NET_BUSY_PAD=1: that player steering and shooting all the time, so a guess at
+            # its input is often wrong, as a real player's)
+            pad = ','.join('%d:%s' % (v, ('cross+left', 'cross+right', 'square', 'cross+left+l2', 'circle+right')[(v // 23) % 5]) for v in range(1200, 9000, 23))
         e.update(NET_ONE_SCRIPT=script, NET_ONE_PAD=pad)
         runs.append(subprocess.Popen([sys.executable, __file__, '--secs', str(secs), '--one', 'env', 'env'], env=e,
                                      stdout=subprocess.PIPE, text=True))

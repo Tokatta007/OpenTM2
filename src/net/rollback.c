@@ -137,7 +137,9 @@ int rb_remote_input(Rollback *rb, int i, int32_t f, RbInput in)
 int rb_override_input(Rollback *rb, int i, int32_t f, RbInput in)
 {
     if (i < 0 || i >= RB_MAX_SLOTS || f < 0 || f < rb->floor) return 0;
-    if (f >= rb->now + RB_RING / 2 || f <= rb->now - RB_RING / 2) return 0;
+    /* (sent once, so taken as far ahead as the ring holds: a machine whose state came more than half a ring after the match
+     * went on without it dropped the last of them, and differed again there; only its own slot's oldest steps make room) */
+    if (f >= rb->now + RB_RING - RB_FAR || f <= rb->now - RB_RING / 2) return 0;
     Slot *s = &rb->slot[i];
     if (!active(s, f) || f < s->start + rb->delay) return 0; /* (neutral there: nothing to decide) */
     int had = s->tag[f % RB_RING] == f;
