@@ -35,6 +35,7 @@
   "801096F4": "wrap:ma_DropWrite",
   "80109A9C": "wrap:ma_DropCheckHit",
   "800D6698": "wrap:ma_BombCheck",
+  "800E0C28": "wrap:ma_ContactResolve",
   "80125118": "wrap:ma_TargetDamage",
   "800E5628": "wrap:feat_Damage",
   "8011BE10": "wrap:feat_Destroyed",

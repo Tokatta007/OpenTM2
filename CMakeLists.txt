@@ -243,6 +243,7 @@ set(TM2_TARGET_SOURCES
     src/mods/mod_video.c
     src/mods/set_pieces.c
     src/mods/movers.c
+    src/mods/route_ways.c
     src/mods/sound_loops.c
     src/mods/jump_pads.c
     src/mods/teleporters.c

@@ -483,7 +483,8 @@ static void check_arena(Mod *m)
     else if (dmd > MOD_ARENA_DMD_LOW && verbose)
         printf("  note: arena.dmd is %ld bytes: past 737,300 it loads in the big level area (v1.1.37 and up)\n", dmd);
     if (tms > 737300) problem(m, "arena.tms is %ld bytes: at most 737,300 (it loads to the level memory first)", tms);
-    if (pts > 0xD20) problem(m, "arena.pts is %ld bytes: at most 3360 (140 route points)", pts);
+    const int points_max = mod_arena_point_limit(); /* (decomp request 147: 512) */
+    if (pts > 24L * points_max) problem(m, "arena.pts is %ld bytes: at most %d (%d route points)", pts, 24 * points_max, points_max);
     if (grp > 0 && grp != 6036) problem(m, "arena.grp is %ld bytes, not 6036 (the game's GRP)", grp);
     if (rmp > 0 && (rmp % 28 || rmp > 28L * MOD_ARENA_SURFACES))
         problem(m, "arena.rmp is %ld bytes: 28 a surface, at most %d surfaces", rmp, MOD_ARENA_SURFACES);
@@ -493,7 +494,8 @@ static void check_arena(Mod *m)
     if (!ini || !ini_read(path, ini)) { free(ini); return; }
     const char *v;
     int points = (v = ini_get(ini, "arena", "points")) ? atoi(v) : 0;
-    if (points < 1 || points > 140) problem(m, "[arena] points = %s: 1 to 140 (the route points in arena.pts)", v ? v : "(none)");
+    if (points < 1 || points > points_max) problem(m, "[arena] points = %s: 1 to %d (the route points in arena.pts)", v ? v : "(none)", points_max);
+    else if (points > 140 && verbose) printf("  note: %d route points: past 140, v1.1.38 and up\n", points);
     else if (pts >= 0 && points * 24 > pts) problem(m, "[arena] points = %d, but arena.pts holds %ld", points, pts / 24);
     v = ini_get(ini, "arena", "sections");
     if (!v || atoi(v) < 1 || atoi(v) > 35) problem(m, "[arena] sections = %s: 1 to 35 (arena.grp's)", v ? v : "(none)");
@@ -590,6 +592,71 @@ static void check_arena(Mod *m)
         else if (verbose)
             printf("  note: spinner %d swings from %g to %g degrees: out %g s, wait %g, back %g, wait %g (%s)\n", k, d[0], d[1], d[2],
                    d[3], d[4], d[5], n > 6 && d[6] == 1 ? "even speed" : "slowing at each end");
+    }
+    { /* movers' lines since v1.1.38 (mods/movers.c; the Level Editor's requests 34 to 36 and 39: its words), and hidden parts */
+        static MaMover mo[MOD_ARENA_MOVERS];
+        int has[MOD_ARENA_MOVERS] = {0}, events[MOD_ARENA_EVENTS] = {0};
+        memset(mo, 0, sizeof mo);
+        for (int i = 0; i < ini->n; i++) {
+            const char *key = ini->line[i].key, *val = ini->line[i].value;
+            if (SDL_strcasecmp(ini->line[i].section, "arena")) continue;
+            char *end;
+            if (!SDL_strncasecmp(key, "mover", 5) && key[5] >= '1' && key[5] <= '9') {
+                const long k = strtol(key + 5, &end, 10) - 1;
+                if (k >= MOD_ARENA_MOVERS) { problem(m, "[arena] %s: at most %d movers", key, MOD_ARENA_MOVERS); continue; }
+                if (!mod_arena_mover_line(&mo[k], end, val)) problem(m, "[arena] %s = %s: not understood", key, val);
+                else if (!*end) has[k] = 1;
+            } else if (!SDL_strncasecmp(key, "event", 5) && key[5] >= '1' && key[5] <= '9') {
+                const long k = strtol(key + 5, &end, 10) - 1;
+                if (k < MOD_ARENA_EVENTS && !*end) events[k] = 1;
+                if (k < MOD_ARENA_EVENTS && !SDL_strncasecmp(end, "_part", 5) && SDL_strcasestr(val, "hidden") && verbose)
+                    printf("  note: event %ld's %s: hidden until its delay is up\n", k + 1, end + 1);
+            }
+        }
+        int movers_n = 0, hitting = 0;
+        for (int k = 0; k < MOD_ARENA_MOVERS; k++) if (has[k]) movers_n = k + 1;
+        for (int k = 1; k <= MOD_ARENA_SPINNERS; k++) { /* spinners that hit (the Level Editor's request 42) */
+            char key[24], *end;
+            snprintf(key, sizeof key, "spinner%d_hit", k);
+            const char *h = ini_get(ini, "arena", key);
+            if (!h) continue;
+            const long d = strtol(h, &end, 10);
+            snprintf(key, sizeof key, "spinner%d", k);
+            if (!ini_get(ini, "arena", key)) problem(m, "[arena] spinner%d_hit without a spinner%d line", k, k);
+            if (end == h || d < 0 || d > 255) problem(m, "[arena] spinner%d_hit = %s: its damage, 0 to 255", k, h);
+            else if (verbose) printf("  note: spinner %d hits: damage %ld\n", k, d);
+            hitting++;
+        }
+        if (movers_n + hitting > MOD_ARENA_MOVERS && hitting)
+            problem(m, "[arena] %d movers and %d spinners that hit: %d in all at most", movers_n, hitting, MOD_ARENA_MOVERS);
+        for (int k = 0; k < MOD_ARENA_MOVERS; k++) {
+            const MaMover *q = &mo[k];
+            const int by = q->trigger - 1;
+            if (!q->more) continue;
+            if (!has[k]) { problem(m, "[arena] mover %d has lines, but no mover%d = speed, damage, ... line", k + 1, k + 1); continue; }
+            if (q->n < 1) problem(m, "[arena] mover %d has no points", k + 1);
+            if (q->event && !events[q->event - 1]) problem(m, "[arena] mover%d_event = %d: there is no event%d", k + 1, q->event, q->event);
+            if (q->until && !events[q->until - 1]) problem(m, "[arena] mover%d_until = %d: there is no event%d", k + 1, q->until, q->until);
+            if (q->trigger == 1 && (q->roof[0] <= 0 || q->roof[1] <= 0)) problem(m, "[arena] mover%d_trigger = 0 (a car on its roof), but it has no roof", k + 1);
+            if (by > 0 && (by == k + 1 || !has[by - 1])) problem(m, "[arena] mover%d_trigger = %d: %s", k + 1, by, by == k + 1 ? "itself" : "no such mover");
+            for (int i = q->n; i < MOD_ARENA_MOVER_POINTS; i++) if (q->wait[i]) problem(m, "[arena] mover%d_wait: point %d, but it has %d", k + 1, i + 1, q->n);
+            int waits = 0;
+            for (int i = 0; i < MOD_ARENA_MOVER_POINTS; i++) waits += q->wait[i] > 0;
+            if (!verbose) continue;
+            printf("  note: mover %d: %s", k + 1, q->loop == MA_MOVER_ONCE ? "once" : q->loop ? "a loop" : "back and forth");
+            if (q->event) printf(", starts with event %d", q->event);
+            if (q->trigger == 1) printf(", starts with a car on its roof");
+            if (by > 0) printf(", starts with mover %d", by);
+            if (q->level) printf(", level (facing %d)", (q->level_yaw * 360 + 2048) / 4096);
+            if (q->roll) printf(", rolls (radius %d)", q->roll);
+            if (q->facing) printf(", its front at %d degrees", (q->facing * 360 + 2048) / 4096);
+            if (q->turn) printf(", turns %d degrees a second at most", (q->turn * 360 + 2048) / 4096);
+            if (q->speeds) printf(", %d speed%s", q->speeds, q->speeds == 1 ? "" : "s");
+            if (waits) printf(", %d wait%s", waits, waits == 1 ? "" : "s");
+            if (q->until) printf(", gone %g s after event %d starts", q->until_ticks / 60.0, q->until);
+            if (q->loop == MA_MOVER_ONCE) printf(q->hide ? ", ends hidden" : ", ends there");
+            printf("\n");
+        }
     }
     for (int k = 1; k <= MOD_ARENA_LOOPS; k++) { /* sound loops' files (mods/sound_loops.c) */
         char key[24], why[80];
@@ -793,7 +860,7 @@ static void check_kind(Mod *m, const Ini *ini)
         need_file(m, "arena.tms");
         need_file(m, "arena.grp");
         need_file(m, "arena.rmp");
-        need_file(m, "arena.pts"); /* (the computer cars' route points: at most 140, 35 sections) */
+        need_file(m, "arena.pts"); /* (the computer cars' route points: at most 512, 35 sections) */
         need_file(m, "arena.ini");
         check_bmp(m, "card.bmp", 344, 260, 1);
         check_bmp(m, "wide.bmp", 512, 256, 0);

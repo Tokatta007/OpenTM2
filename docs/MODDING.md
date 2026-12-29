@@ -404,7 +404,8 @@ Then `tools/tm1/music.py` puts Twisted Metal 1's songs next to its arenas and in
 |---|---|---|
 | `arena.dmd`, `arena.tms` | geometry, objects and textures, the game's formats | pickups, breakables and pedestrians are objects in the DMD (ids 401-430, 500-520...); people: `arena.ini`'s `personN`, `walkN`, and `spotN` lines and the switches of kinds 514 and 501 (`src/vplus/arena_people.c`, the arena template's GUIDE.txt). Sizes: `arena.tms` up to 737,300 bytes; `arena.dmd` up to 2,097,152 bytes since v1.1.37 (737,300 before): a bigger one loads in its own area, still built for 0x80019C40 as the disc's are (the game moves its pointers as it loads), and a smaller one loads where the disc's do, as before. More polygons than a view draws a frame are left out (about 30,000 with one view). Breakables (objects 500-510 and 519-520): up to 256 since v1.1.37 (50 before; an older version loads the first 50), and `--check-mod` counts them |
 | `arena.grp`, `arena.rmp` | sections (floors, edges) and ramps/raised surfaces | the GRP holds the computer cars' route tables too |
-| `arena.pts` | **route points for computer cars**: at most 140 points and 35 sections | without them computer cars cannot drive it; `tools/routes/` shows how ours were made |
+| `arena.pts` | **route points for computer cars**: at most 512 points (140 before v1.1.38) and 35 sections. Past 140, the game works out the shortest ways between the points itself as the arena loads, so `arena.grp`'s exit tables aren't needed for the way (they only name points up to 127) | without them computer cars cannot drive it; `tools/routes/` shows how ours were made |
+| how large | places up to 64,000 from the middle each way (since v1.1.38: about 23,000 before; past it, computer cars and weapons got distances wrong) | |
 | `arena.ini` | name, start points (up to 15 route points), sky color and lighting, fall height, music track, cars it holds, King of the Hill's places (`hill1 = x, y, z`, up to 16), boss room | the game sets these per arena in code today: the mod's file replaces that |
 | `card.bmp` (required), `wide.bmp`, `lineup.bmp`, `radar.bmp` | its level-select card (344 x 260, 4:3, its name on it, as the game's `SC-*` cards: the browser, the lobbies), a 2:1 picture in the brick frame (Survival; made from the card if missing), the line-up's background, its radar map | a mod arena without a card is listed with the reason and cannot be turned on |
 | `music.*` (optional) | its music (MP3, FLAC, OGG or WAV, as Custom Music) | each mod arena that is on gets a row in Options > Custom Music (default: the "Mod arenas" row's choice, and with that on default too, its own music); saved as `arena.<its id>` in `[music]`, its own song folder is `music/<its id>` |
@@ -591,6 +592,43 @@ mover1_regen = 1                                          ; a player riding it r
   do; without it, riding gives nothing.
 - Each mover takes one of the arena's 512 surfaces, after its own (`surfaces`).
 
+**Lifts, hatches, and things that break loose** (since v1.1.38): more lines for a mover. One without any of them runs as
+above; versions before v1.1.38 leave them alone, and run the mover all match.
+
+```
+mover1 = 330, 0, 0                     ; a lift: up and back down
+mover1_points = 0, 0, 0, 0, 0, 900
+mover1_roof = 600, 540, 50
+mover1_level = 1, 0                    ; never turned or tilted; it faces 0 degrees (+y)
+mover1_trigger = 0                     ; a car on its roof starts it
+mover1_wait = 2, 1.5                   ; it waits 1.5 seconds at its second point
+mover1_speeds = 330, 400               ; up at 330, down at 400
+
+mover2 = 900, 30, 2                    ; a wheel: once, from its first point to its last
+mover2_event = 1                       ; when event 1 starts
+mover2_roll = 300, 20                  ; it rolls; its axle is 300 over its points; 20 degrees a second until it starts
+mover2_turn = 90
+mover2_end = hide
+```
+
+- `mover1 = speed, damage, 2`: once, from the first point to the last. `mover1_end = stop` (it stays there, solid) or `hide`.
+- When it starts (without one, as the match does):
+  - `mover1_event = K`: when event K starts. An event with nothing but its `eventK =` line will do.
+  - `mover1_trigger = 0`: when a car is on its roof, any car. It goes its round once, back to its first point (a loop, or there and
+    back), and can be set off again once no car is on it. `mover1_trigger = M`: when mover M starts its round.
+  - Until then it waits at its first point, as a wall.
+- `mover1_wait = point, seconds, ...`: it stops at these points. Points count from 1; a wait at point 1 counts from its start.
+- `mover1_speeds = s1, s2, ...`: a speed for each stretch in the order it goes over them. Back and forth, the way back comes after
+  the way out; stretches left out take the way out's, then `mover1`'s speed. More lines add more.
+- `mover1_level = 1, facing`: it never turns or tilts. Coming down on a car, it holds still until the car is out from under it, 5
+  seconds at most, and the movers it started hold with it.
+- `mover1_turn = degrees`: it turns to face its way this fast at most. `mover1_facing = degrees`: where the model's front points as
+  you made it (0 is +y, 90 is +x).
+- `mover1_roll = radius, degrees a second`: it rolls as far as it goes, about an axle `radius` over its origin; the second number is
+  how fast it turns before it starts. Its hit boxes roll with it, so give a wheel or a ball square ones.
+- `mover1_until = K, seconds`: it runs until that long after event K starts, and then it's gone: a car on its roof falls.
+- It only hits cars while it's on its way; standing still, it's a wall.
+
 Older versions of the game leave these lines alone.
 
 **Cranes** (since v1.1.32): a magnet crane, as in Twisted Metal 4's Construction Yard. A player who parks in its cab
@@ -719,6 +757,8 @@ event1_show = 4110
   - `4100, move, x, y, z, seconds, delay`: it slides that far, in world units (a gate, a lift, a bridge dropping). A part
     meant to vanish into the floor should end 100 or more below it: nearer, it can still show.
   - `delay` is seconds after the start, 0 if left out. Seconds can have a fraction (2.5).
+  - The word `hidden` anywhere in the line (since v1.1.38): the part isn't there, to see or to hit, until its own delay is up. For
+    things that fall in from nowhere, such as the wreck of a train.
 - When the last part has stopped:
   - `event1_ground = section, first, last, ...`: the section's drivable ground is now surfaces first to last of
     `arena.rmp`. Put both the old and the new ground in the file, and start the section on the old.
@@ -755,6 +795,9 @@ spinner1 = -15840, -515, 120, 0, 0, 1, 790    ; x, y, z of the point it turns ab
 
   It slows toward each end; a seventh number, 1, gives it an even speed instead. Tenths of a second are fine. Older
   versions of the game go round at the line's speed instead.
+- **Hitting** (since v1.1.38): `spinner1_hit = 30` makes it hit as a train does: a car it runs into takes the damage (0 to
+  255) once a pass, spins out, and is pushed the way the spinner moves there. Computer cars take it too. While a swinging one
+  waits, it's a wall. Movers and spinners that hit can be 16 in all, and each takes one of the arena's 512 surfaces.
 
 **Music that follows the fighting** (since v1.1.37): the arena's own `music.*` file can hold three songs, one for
 fights, one for driving around, and one for quiet moments, as Twisted Metal: Black's arenas have. Give their places in

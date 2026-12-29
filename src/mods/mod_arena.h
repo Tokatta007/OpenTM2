@@ -62,11 +62,29 @@ const char *mod_arena_dir(void);
 void sound_loops_frame(void);
 /* moverN = speed (units a second), damage, loop (1 a loop, 0 back and forth) and moverN_points = x, y, z, ... (more lines
  * add more): a model (arena.dmd's transform node 4120 + N - 1) running along the points (movers.c) */
+enum { MOD_ARENA_FAR = 70000 }; /* the farthest a line's place may be from the middle, each way (an arena up to 128,000 across, decomp request 143) */
 #define MOD_ARENA_MOVERS 16
 #define MOD_ARENA_MOVER_POINTS 64
 /* moverN_roof = width, length, height: a roof cars ride (centered on the path, its top that high over the points;
  * none = no riding); moverN_regen = 1: a player riding it regains health and weapons, as on Hong Kong's trains */
-typedef struct { int speed, damage, loop, n, roof[3], regen; int32_t pt[MOD_ARENA_MOVER_POINTS][3]; } MaMover;
+/* Since v1.1.38 (the Level Editor's requests 34, 35, 36, and 39), any of these (more: 1 with one; a mover without them runs
+ * as before): moverN's third number 2 = once, first point to last; moverN_event = K: it waits at its first point, solid,
+ * until event K starts; moverN_trigger = 0: until a car is on its roof, M: until mover M starts; then its round once, back to
+ * the first point, and again the next time; moverN_until = K, seconds: gone that long after event K starts; moverN_end =
+ * stop or hide (a once mover at its last point); moverN_speeds = s1, s2, ... (each stretch, in the order it goes over them:
+ * back and forth, the way back after the way out); moverN_wait = point, seconds, ... (points from 1); moverN_level = 1,
+ * facing: never turned or tilted; moverN_turn = degrees a second at most; moverN_facing = degrees: where the model's front
+ * points as it's made (0 = +y); moverN_roll = radius, degrees a second at rest: rolls about its axle, that high over its
+ * origin, by how far it goes */
+enum { MA_MOVER_LOOP = 1, MA_MOVER_ONCE = 2 };
+typedef struct {
+    int speed, damage, loop, n, roof[3], regen;
+    int32_t pt[MOD_ARENA_MOVER_POINTS][3];
+    int more, event, trigger, until, until_ticks, hide, level, level_yaw, turn, facing, roll, roll_rest; /* (trigger: M + 1, 0 none, 1 a car) */
+    int speeds, stretch[2 * MOD_ARENA_MOVER_POINTS], wait[MOD_ARENA_MOVER_POINTS];
+} MaMover;
+int mod_arena_mover_line(MaMover *mo, const char *what, const char *val); /* a moverN<what> line into mo: 1 read, 0 not */
+int mod_arena_event_started(int k); /* set_pieces.c: event k (0..) has started */
 int mod_arena_movers(const MaMover **out); /* how many (the highest N with a line), 0 none */
 int mod_arena_mover_roofs(void); /* the movers' surfaces at the table's end (decomp request 141), 0: none */
 void movers_publish(void);
@@ -93,10 +111,14 @@ typedef struct {
     int swing, even;    /* (spinnerN_swing: 1 when it has one; its speed even) */
     int from, to;       /* (its angles, 4096 a turn) */
     int t[4];           /* (ticks, 60 a second: out, wait, back, wait) */
+    int hits, damage;   /* (spinnerN_hit = damage, since v1.1.38, the Level Editor's request 42: 1 when it has one) */
 } MaSpinner;
 int mod_arena_spinners(const MaSpinner **out); /* how many (the highest N with a line), 0 none */
 void spinners_node(int k, uint32_t node, const int32_t place[3], int fine);
 void spinners_step(void);
+void spinners_hit_rows(uint32_t table, int first); /* movers.c: the hitting spinners' rows of portMovers, from the row `first` */
+int mod_arena_spinner_hits(void); /* how many spinners hit (a mover's row and object each) */
+uint32_t movers_object(int row, uint32_t node, int fine, int id); /* movers.c: a scene object with a copy of the node, 0 none */
 void spinners_reset(void);
 void spinners_keep(void);
 void spinners_forget(void);
@@ -162,7 +184,7 @@ int transports_carrying(int key); /* the transport carrying car key, -1 none */
 /* eventN and its lines: set pieces (set_pieces.c) */
 #define MOD_ARENA_EVENTS 4
 enum { MA_EVENT_NONE, MA_EVENT_BREAK, MA_EVENT_BOMB, MA_EVENT_TIME };
-typedef struct { int id, tip, to[3], toward, degrees, ticks, delay; } MaPart; /* to: the pivot (tip) or the way (move) */
+typedef struct { int id, tip, to[3], toward, degrees, ticks, delay, hidden; } MaPart; /* to: the pivot (tip) or the way (move); hidden: not there until its delay is up */
 typedef struct {
     int how, at[3], range; /* (a time: at[0], seconds) */
     int parts; MaPart part[8];
@@ -183,6 +205,10 @@ int mod_arena_floors(const int (**out)[5]);
 void set_pieces_floor_hit(const int32_t at[3], int amount);
 void set_pieces_forget(void);
 void set_pieces_reset(void);
+enum { MOD_ARENA_POINTS = 512 };        /* route points a mod arena may have (decomp request 147; the game's 140) */
+int mod_arena_point_limit(void);        /* route_ways.c: 512, or 140 in a build without them */
+void mod_arena_ways_step(void);
+void mod_arena_ways_load(void);
 enum { MOD_ARENA_SURFACES = 512 };      /* ground surfaces a mod arena may have (decomp request 140; the game's 225) */
 int mod_arena_surface_limit(void);      /* 512, or 225 in a build without the decomp's TM2_PORT_SURFACES */
 void mod_arena_section_set(int section, int first, int last); /* a section's surfaces (16-bit ranges, else bytes) */

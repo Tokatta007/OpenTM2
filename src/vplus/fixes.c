@@ -663,13 +663,13 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
     if (getenv("TM2PC_SPAWN_TRACE") && dumped != n) { /* tests: the arena's start points and route nodes */
         dumped = n;
         for (int k = 0; k < count && k < 15; k++) fprintf(stderr, "spawn: start point %d is node %d\n", k, (int16_t)mem_r16(c, START_IDS + 2u * (uint32_t)k));
-        for (int i = 0; i < n && i < 400; i++)
+        for (int i = 0; i < n && i < MOD_ARENA_POINTS; i++)
             fprintf(stderr, "spawn: node %d at %d %d z %d, %d links\n", i, (int32_t)mem_r32(c, ROUTE_NODES + 24u * (uint32_t)i),
                     (int32_t)mem_r32(c, ROUTE_NODES + 24u * (uint32_t)i + 4), (int16_t)mem_r16(c, ROUTE_NODES + 24u * (uint32_t)i + 8),
                     (int8_t)mem_r8(c, ROUTE_NODES + 24u * (uint32_t)i + 22));
     }
     if (getenv("TM2PC_SPAWN_TRACE")) fprintf(stderr, "spawn: the game picked node %d (from %08X)\n", id, pick_ra);
-    if (!vp_on(VP_SPAWN_SPACING) || id < 0 || n <= 0 || n > 400 || count <= 0 || count > 15) return;
+    if (!vp_on(VP_SPAWN_SPACING) || id < 0 || n <= 0 || n > MOD_ARENA_POINTS || count <= 0 || count > 15) return;
     int32_t x, y;
     /* the decomp's start along a route link (request 85, portStartLink: set, x, y, ...): the car's start puts it there,
      * the pick's node its first; kept */
@@ -710,7 +710,7 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
     if (best >= 0 && best_d >= clear2) {
         mem_w8(c, START_TAKEN + (uint32_t)best_k, 1);
     } else { /* the clearest route node still in use */
-        static uint8_t linked[400];
+        static uint8_t linked[MOD_ARENA_POINTS];
         memset(linked, 0, sizeof linked);
         for (int i = 0; i < n; i++) {
             uint32_t a = ROUTE_NODES + 24u * (uint32_t)i;
@@ -722,7 +722,7 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
         }
         /* only nodes on a floor many share (the ground, Paris's deck, a roof): not a ramp or a lift's path (Paris's
          * elevator, nodes 87-89: a car placed there started down its shaft, the user's 2026-10-29) */
-        static int16_t zs[400];
+        static int16_t zs[MOD_ARENA_POINTS];
         for (int i = 0; i < n; i++) zs[i] = (int16_t)mem_r16(c, ROUTE_NODES + 24u * (uint32_t)i + 8);
         best = -1;
         best_d = -1;
@@ -3129,7 +3129,7 @@ static void spawn_check_frame(void)
     if (vp_gv() % 30 == 0) {
         int n = (int)mem_r32(&M.cpu, ROUTE_NODE_COUNT), humans = (int)mem_r32(&M.cpu, GA(0x80181014u));
         int lowest = 32767;
-        for (int k = 0; k < n && k < 400; k++) {
+        for (int k = 0; k < n && k < MOD_ARENA_POINTS; k++) {
             int z = (int16_t)mem_r16(&M.cpu, ROUTE_NODES + 24u * (uint32_t)k + 8);
             if (z < lowest) lowest = z;
         }
@@ -3141,7 +3141,7 @@ static void spawn_check_frame(void)
              * its floor stands about 200 above it */
             int32_t cx = (int32_t)mem_r32(&M.cpu, rec + 0x6FC), cy = (int32_t)mem_r32(&M.cpu, rec + 0x700);
             int near = 32767;
-            for (int k = 0; k < n && k < 400; k++) {
+            for (int k = 0; k < n && k < MOD_ARENA_POINTS; k++) {
                 int64_t dx = (int32_t)mem_r32(&M.cpu, ROUTE_NODES + 24u * (uint32_t)k) - cx;
                 int64_t dy = (int32_t)mem_r32(&M.cpu, ROUTE_NODES + 24u * (uint32_t)k + 4) - cy;
                 int nz = (int16_t)mem_r16(&M.cpu, ROUTE_NODES + 24u * (uint32_t)k + 8);
