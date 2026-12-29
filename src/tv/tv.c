@@ -108,6 +108,7 @@ static int encoder_open(int w, int h, int bgr)
     const char *args[] = {ffmpeg(), "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", bgr ? "bgr0" : "rgb0", "-s", size, "-r", rate,
                           "-i", "-", "-an", "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
                           "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-g", "120",
+                          "-maxrate", "5500k", "-bufsize", "5500k", /* (Twitch takes 6000 with the sound, a key picture every 2 s at least) */
                           T.pictures, NULL};
     SDL_PropertiesID p = SDL_CreateProperties();
     SDL_SetPointerProperty(p, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)args);
