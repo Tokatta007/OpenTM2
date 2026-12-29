@@ -498,7 +498,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE, ACT_COP
        ACT_NET_BAN,
        ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_OPEN_FOLDER, ACT_QUIT_GAME, ACT_RP_WATCH, ACT_RP_RENAME, ACT_RP_DELETE,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
-       ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_ONLINE_CONN_TEST, ACT_NET_MODS_GET, ACT_NET_MODS_NO_SKINS, ACT_NET_PASSWORD, ACT_CONTROLS_RESET }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
+       ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_ONLINE_CONN_TEST, ACT_NET_MODS_GET, ACT_NET_PASSWORD, ACT_CONTROLS_RESET }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
 static void lobby_cpu_remove(void);
 static void opponent_values_init(void);
 static const char *car_label(int number);
@@ -1469,6 +1469,11 @@ static int get_cpu_skins(int a) { (void)a; return mods_cpu_skins(); }
 static void set_cpu_skins(int a, int v) { (void)a; mods_set_cpu_skins(v); }
 static int get_replay_skins(int a) { (void)a; return mods_replay_skins(); }
 static void set_replay_skins(int a, int v) { (void)a; mods_set_replay_skins(v); }
+static int net_mods_top;  /* (Server Mods: Download pressed: on Downloading, or the same row is Leave the server) */
+static int net_mods_redo; /* (Server Mods: its counts and list built again) */
+static int get_server_skins(int a) { (void)a; return lobby_mods_skins(); }
+static void set_server_skins(int a, int v) { (void)a; lobby_mods_set_skins(v); net_mods_redo = 1; }
+static const char *const noyes_values[] = {"NO", "YES"};
 static int get_download_skins(int a) { (void)a; return mods_download_skins(); }
 static void set_download_skins(int a, int v) { (void)a; mods_set_download_skins(v); }
 static int get_others_skins(int a) { (void)a; return !mods_skins_original(); }
@@ -4884,16 +4889,17 @@ static int net_sync(void)
             ms_seen = -1;
             return PAGE_NET_MODE;
         }
-        if (ms == LOBBY_MODS_ASK && getenv("TM2PC_NET_AUTOMODS") && atoi(getenv("TM2PC_NET_AUTOMODS"))) { /* tests: Download, as if pressed; 2: Skip Skins */
-            if (atoi(getenv("TM2PC_NET_AUTOMODS")) == 2) lobby_mods_skip_skins();
+        if (ms == LOBBY_MODS_ASK && getenv("TM2PC_NET_AUTOMODS") && atoi(getenv("TM2PC_NET_AUTOMODS"))) { /* tests: Download, as if pressed; 2: without its skins */
+            if (atoi(getenv("TM2PC_NET_AUTOMODS")) == 2) lobby_mods_set_skins(0);
             lobby_mods_download(settings_mod_download_mb > 0 ? settings_mod_download_mb * 1048576L : 0);
             ms = lobby_mods_state(&done, &total, &why);
         }
         if ((ms == LOBBY_MODS_ASK || ms == LOBBY_MODS_DOWNLOADING) && built_page != PAGE_NET_MODS) return PAGE_NET_MODS;
         if (ms == LOBBY_MODS_READY && built_page == PAGE_NET_MODS) { ms_seen = ms; return PAGE_NET_SERVER; }
-        if (ms != ms_seen || (ms == LOBBY_MODS_DOWNLOADING && done - done_seen >= 65536)) {
+        if (net_mods_redo || ms != ms_seen || (ms == LOBBY_MODS_DOWNLOADING && done - done_seen >= 65536)) {
             ms_seen = ms;
             done_seen = done;
+            net_mods_redo = 0;
             if (built_page == PAGE_NET_MODS) out = NET_REBUILD;
         }
     }
@@ -6737,11 +6743,8 @@ static int net_action(int act, int arg)
         net_pl_edit_end();
         return NET_BACK;
     case ACT_NET_MODS_GET: /* the server's mods: download them (up to the limit in Online Settings) */
+        net_mods_top = 1;
         lobby_mods_download(settings_mod_download_mb > 0 ? settings_mod_download_mb * 1048576L : 0);
-        return NET_REBUILD;
-    case ACT_NET_MODS_NO_SKINS: /* without its skins, this time (Options > Mods > Download Skins: always) */
-        lobby_mods_skip_skins();
-        if (lobby_mods_missing(NULL)) lobby_mods_download(settings_mod_download_mb > 0 ? settings_mod_download_mb * 1048576L : 0);
         return NET_REBUILD;
     case ACT_NET_LEAVE:
         fprintf(stderr, "network: left %s\n", net_server.name);
@@ -7077,24 +7080,37 @@ static void build(PageId page)
             add_locked("Downloading", "The server's mods are on their way. Each one is checked when it is in: data files "
                        "only, exactly the server's.", progress);
         } else {
-            snprintf(ask, sizeof ask, "This server uses %d mod%s you don't have. Download %s? Options > Mods can turn %s off "
-                     "when you play offline.", n, n == 1 ? "" : "s", n == 1 ? "it" : "them", n == 1 ? "it" : "them");
+            int skins_all, skins_here = lobby_mods_tally(MOD_SKIN, &skins_all);
+            if (skins_here < skins_all)
+                add_choice("Download Skins", "No: skins you don't have look like the normal car. Options > Mods sets what "
+                           "this starts on.", get_server_skins, set_server_skins, 0, noyes_values, 2);
+            if (n) snprintf(ask, sizeof ask, "Get the %d mod%s you need, and join. Options > Mods can turn %s off when you play "
+                            "offline.", n, n == 1 ? "" : "s", n == 1 ? "it" : "them");
+            else snprintf(ask, sizeof ask, "You have everything this server needs.");
             if (missing < 1048576) snprintf(total_text, sizeof total_text, "%ld KB", (missing + 1023) / 1024); /* (0.0 MB: a skin's 41 KB) */
             else snprintf(total_text, sizeof total_text, "%.1f MB", missing / 1048576.0);
-            add_page("Download", PAGE_ACTION, ask);
+            add_page(n ? "Download" : "Join", PAGE_ACTION, ask);
             rows[row_count - 1].act = ACT_NET_MODS_GET;
-            rows[row_count - 1].text = total_text;
-            int others = 0, skins = lobby_mods_missing_skins(&others);
-            if (skins) {
-                add_page("Skip Skins", PAGE_ACTION, others ? "Download the rest without the skins. Those cars look normal to you."
-                         : "Join without the skins. Those cars look normal to you.");
-                rows[row_count - 1].act = ACT_NET_MODS_NO_SKINS;
-            }
+            if (n) rows[row_count - 1].text = total_text;
         }
         add_page("Leave the server", PAGE_ACTION, "Back to Network Play, without the server's mods.");
         rows[row_count - 1].act = ACT_NET_LEAVE;
         if (st != LOBBY_MODS_DOWNLOADING) { /* (the list under them: a server can use 256, the buttons were below them all) */
-            add(ROW_HEADER, "Missing mods", NULL);
+            /* how many of each kind are here, of the server's (the user's 2026-12-29) */
+            static const struct { const char *label; int kind; } kinds[] = {{"Total Mods", -1}, {"Arena Mods", MOD_ARENA},
+                {"Car Mods", MOD_CHARACTER}, {"Skin Mods", MOD_SKIN}, {"Tournament Mods", MOD_TOURNAMENT}};
+            add(ROW_HEADER, "Mods you have", NULL);
+            for (int k = 0; k < (int)(sizeof kinds / sizeof kinds[0]); k++) {
+                int all, here = lobby_mods_tally(kinds[k].kind, &all);
+                if (kinds[k].kind == MOD_TOURNAMENT && !all) continue;
+                char t[24];
+                snprintf(t, sizeof t, "%d / %d", here, all);
+                Row *r = add_locked(kinds[k].label, "The mods you have, of the ones this server uses.", t);
+                r->small = 1;
+                r->info = 1;
+                r->locked = kinds[k].kind == MOD_SKIN && here < all && !lobby_mods_skins(); /* (not downloaded: gray) */
+            }
+            if (n) add(ROW_HEADER, "Missing mods", NULL);
             for (int i = 0, k = 0; i < lobby_mods_count() && k < LOBBY_MODS_MAX; i++) {
                 const LobbyMod *m = lobby_mods_get(i);
                 if (!lobby_mods_missing_one(i)) continue;
@@ -13118,6 +13134,7 @@ static int run(PageId start)
                         scroll = 0;
                     } else if (to == NET_REBUILD) {
                         build(page);
+                        if (net_mods_top) sel = net_mods_top = 0;
                         while (sel < row_count && !selectable(sel)) sel++; /* (a row more above: the next one, as the
                                                                              * playlist's new match after Add a match) */
                         if (sel >= row_count) sel = first_selectable();

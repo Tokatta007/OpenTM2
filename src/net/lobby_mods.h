@@ -28,8 +28,9 @@ int lobby_mods_cars_on_count(void); /* of them the skins and vehicles */ /* this
 const LobbyMod *lobby_mods_get(int i);
 int lobby_mods_missing(long *bytes);  /* the server's mods this machine lacks and would get (count, their size) */
 int lobby_mods_missing_one(int i);    /* mod i is one of them */
-int lobby_mods_missing_skins(int *others); /* of them the skins, which nobody needs; others: the rest */
-void lobby_mods_skip_skins(void);     /* the player's choice for this server: without its skins (their cars look normal) */
+int lobby_mods_tally(int kind, int *total); /* the server's mods of a kind (MOD_*, -1 all): how many are here, of how many */
+int lobby_mods_skins(void);           /* its skins are downloaded: Options > Mods > Download Skins, or the choice for this server */
+void lobby_mods_set_skins(int on);    /* that choice (before the download) */
 void lobby_mods_download(long limit); /* the player agreed: get them (limit: bytes, 0 none) */
 int lobby_mods_state(long *done, long *total, const char **reason);
 /* a dedicated server's mods from the player hosting it (their mods that are on, sent up once they host it) */

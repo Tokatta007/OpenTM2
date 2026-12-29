@@ -949,7 +949,7 @@ A failed mod is listed with the reason and stays off. The same checks as a comma
   it. Offline any number can be on.
 - **Joining:** missing or different mods are downloaded into `mods/` (only what the server lists, nothing else),
   checked, and turned on for that match. Everyone in a match runs exactly the same mods and version.
-  Skins are the exception since v1.1.39: they are optional (Options > Mods > Download Skins, or Skip Skins when joining).
+  Skins are the exception since v1.1.39: they are optional (Options > Mods > Download Skins, or Download Skins on the Server Mods page when joining).
 - **Safe downloads:**
   - only data files of the allowed types (the formats in sections 4-8; no programs, scripts or libraries), checked
     by content, not just by name;

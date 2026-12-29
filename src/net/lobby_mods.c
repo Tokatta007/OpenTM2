@@ -72,11 +72,13 @@ static const uint8_t *get_str(const uint8_t *r, const uint8_t *end, char *out, i
 }
 
 static int have(int i) { return mods_find(list[i].uid, list[i].fingerprint) >= 0; }
-static int skip_skins; /* (this server's, the player's choice: lobby_mods_skip_skins) */
+static int skins_choice = -1; /* (this server's, the player's on its Server Mods page; -1 none: Options > Mods > Download Skins) */
+int lobby_mods_skins(void) { return skins_choice < 0 ? mods_download_skins() : skins_choice; }
+void lobby_mods_set_skins(int on) { if (state == LOBBY_MODS_ASK) skins_choice = on != 0; }
 /* A skin is looks only (vplus/skin_original.c): one not here only shows its car, so nobody has to have it. The others (vehicles,
  * arenas, tournaments) everyone needs */
 static int optional(int i) { return list[i].kind == MOD_SKIN && list[i].base <= 14; }
-static int wanted(int i) { return !have(i) && !(optional(i) && (skip_skins || !mods_download_skins())); }
+static int wanted(int i) { return !have(i) && !(optional(i) && !lobby_mods_skins()); }
 static void set_online(void) /* the server's mods on, every other off */
 {
     int without = 0;
@@ -620,7 +622,8 @@ void lobby_mods_detach(void)
     if (rx.open) mod_receive_cancel(&rx);
     if (bound) lobby_on_ext(bound, NULL, NULL);
     bound = NULL;
-    list_n = list_known = skip_skins = 0;
+    list_n = list_known = 0;
+    skins_choice = -1;
     rx_mod = -1;
     offer_n = offered = 0;
     note[0] = 0;
@@ -685,23 +688,18 @@ int lobby_mods_missing(long *bytes)
     return n;
 }
 int lobby_mods_missing_one(int i) { return i >= 0 && i < list_n && wanted(i); }
-int lobby_mods_missing_skins(int *others)
+int lobby_mods_tally(int kind, int *total)
 {
-    int n = 0, o = 0;
+    int n = 0, t = 0;
     for (int i = 0; i < list_n; i++)
-        if (wanted(i)) { if (optional(i)) n++; else o++; }
-    if (others) *others = o;
+        if (kind < 0 || list[i].kind == kind) t++, n += have(i);
+    if (total) *total = t;
     return n;
-}
-void lobby_mods_skip_skins(void)
-{
-    if (!bound || lobby_is_host(bound) || state != LOBBY_MODS_ASK) return;
-    skip_skins = 1;
-    if (!lobby_mods_missing(NULL)) { set_online(); state = LOBBY_MODS_READY; }
 }
 void lobby_mods_download(long limit)
 {
     if (!bound || lobby_is_host(bound) || state != LOBBY_MODS_ASK) return;
+    if (!lobby_mods_missing(NULL)) { set_online(); state = LOBBY_MODS_READY; return; } /* (only skins, not wanted: in as it is) */
     memset(&asked, 0, sizeof asked);
     total_bytes = done_bytes = 0;
     for (int i = 0; i < list_n; i++)
