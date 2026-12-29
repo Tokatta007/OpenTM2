@@ -2753,6 +2753,7 @@ int vp_cinema_heading(int view) /* the car a cinematic view watches: its heading
     return view >= 0 && view < 4 && wv[view].on && watched_pos(view, &x, &y, NULL, &hd) ? hd & 4095 : -1;
 }
 int vp_cinema_held(int view) { return view >= 0 && view < 4 && wv[view].on && wv[view].cinema && wv[view].held; } /* (its shot kept) */
+int killcam_shot_left(int view); /* vplus/killcam.c: the VBlanks left in its shot */
 int vp_cinema_watch(int view, uint32_t *watched, uint32_t *other)
 {
     if (view < 0 || view > 3 || !wv[view].on || !wv[view].cinema || wv[view].free || killcam_replaying) return 0;
@@ -4578,8 +4579,8 @@ static void watch_frame_one(int p)
     uint16_t pad = p < 2 ? (uint16_t)~M.pad_buttons[p] : input_player_bits(p), pressed = (uint16_t)(pad & ~wv[p].prev);
     wv[p].prev = pad;
     int lost = wv[p].human >= 0 ? !watch_eligible_human(p, wv[p].human) : !ai_alive(wv[p].ai);
-    /* cinematic: the kill cam's shots on the car and the one it is after, a new shot every 4 seconds and a new car every
-     * 8; the D-pad turns the chase camera around the car; Triangle the HUD, then the banner too, then both back */
+    /* cinematic: the kill cam's shots on the car and the one it is after, a new shot every 4 to 10 seconds and a new car after
+     * 8 or more, at a shot's end; the D-pad turns the chase camera around the car; Triangle the HUD, then the banner too, then both back */
     if (pressed & 0x1000) wv[p].hide = (wv[p].hide + 1) % 3;
     /* cinematic: D-pad up or down holds the view (no new shot, no new car, until pressed again; X still the next car with
      * a new shot), the level editor's request 2026-12-23 */
@@ -4619,14 +4620,17 @@ static void watch_frame_one(int p)
         int alive[CARS_HUMANS_MAX + CARS_MAX] = {0}, cur = wv[p].human >= 0 ? wv[p].human : CARS_HUMANS_MAX + wv[p].ai;
         for (int o = 0; o < CARS_HUMANS_MAX; o++) alive[o] = watch_eligible_human(p, o);
         for (int k = 0; k < cars_ai_max() && k < CARS_MAX; k++) alive[CARS_HUMANS_MAX + k] = ai_alive(k);
-        int next = tv_director(cur, alive, vp_gv(), &wv[p].held);
+        int next = tv_director(cur, alive, vp_gv(), killcam_shot_left(p), &wv[p].held);
+        int ui_winner_car(int cur), won = ui_winner_car(cur); /* ("<NAME> WINS!" up: the winner in the picture, to the end) */
+        if (won >= 0 && won < CARS_HUMANS_MAX + CARS_MAX && (won == cur || alive[won])) next = won, wv[p].held = won == cur;
         if (next == cur) return;
         wv[p].human = next < CARS_HUMANS_MAX ? next : -1;
         if (next >= CARS_HUMANS_MAX) wv[p].ai = next - CARS_HUMANS_MAX;
         watch_snap(p, "the director's");
         return;
     }
-    if (lost || (pressed & 0x4000) || (wv[p].cinema && !wv[p].held && vp_gv() >= wv[p].switch_at)) {
+    if (lost || (pressed & 0x4000) || (wv[p].cinema && !wv[p].held && vp_gv() >= wv[p].switch_at && killcam_shot_left(p) <= 6)) { /* (at
+                                                       * its shot's end: never in the middle of one) */
         watch_step(p, 1);
         wv[p].switch_at = vp_gv() + 480;
     } else if (pressed & 0x2000) {

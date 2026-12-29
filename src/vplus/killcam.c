@@ -910,10 +910,16 @@ static int sky_round(uint32_t cam)
 }
 static int shot_new, shot_tight; /* place_camera: a new shot (nothing eased over from the one before); a poor one (the level pushed the
                                   * eye onto the car, or the car is far off): spectating cuts to another */
+static uint64_t cine_end[4]; /* each view's cinematic shot's end (VBlanks), 0 none */
+int killcam_shot_left(int view) /* VBlanks left in the view's cinematic shot, 0 over or none (fixes.c: a car's change comes there) */
+{
+    return view >= 0 && view < 4 && cine_end[view] > M.vblanks ? (int)(cine_end[view] - M.vblanks) : 0;
+}
 static uint64_t cine_cut[4]; /* each view's cinematic shot (0 none): two steps of different ones have a cut between them */
 int killcam_camera(int view)
 {
-    if (view >= 0 && view < 4) cine_cut[view] = 0;
+    uint64_t shot_end = view >= 0 && view < 4 ? cine_end[view] : 0;
+    if (view >= 0 && view < 4) cine_cut[view] = cine_end[view] = 0;
     if (view < 0 || view > 3 || (view != 0 && (rw || state == 2))) return 0; /* (split screen: each watching view's cinematic) */
     uint32_t cam = mem_r32(&M.cpu, RB_viewCameraObjects + 4u * (uint32_t)view), parent = mem_r32(&M.cpu, RB_viewCameraObjectTable + 4u * (uint32_t)view);
     uint32_t wo = 0, oo = 0;
@@ -929,9 +935,12 @@ int killcam_camera(int view)
     if (rw == 2) return photo_play_camera_put(cam), sky_round(cam); /* photo mode rewind playing: from photo mode's camera */
     if (fc) return photo_freecam_put(cam);     /* spectating: the free camera */
     double v[3], k[3];
-    if (state != 2) { /* spectating cinematic: the kill cam's shots on the car watched and the one it is after, a new one every 4 s */
+    if (state != 2) { /* spectating cinematic: the kill cam's shots on the car watched and the one it is after, each 4 to 10 s
+                         * (its own length by chance, the user's 2026-12-28: always 4 was too busy) */
+        enum { SHOT_LEAST = 240, SHOT_MOST = 600 };
         static int shots_v[4] = {-1, -1, -1, -1}; /* (each view its own shot) */
         static uint64_t shot_at_v[4];
+        static int len_v[4];
         static uint32_t was_v[4];
         int *shotp = &shots_v[view];
         uint64_t *atp = &shot_at_v[view], now = M.vblanks;
@@ -941,19 +950,22 @@ int killcam_camera(int view)
         static int tight_v[4];
         int tries = 0;
     again:
-        if (*shotp < 0 || tries || (tight_v[view] && now >= *atp + 40) || (now >= *atp + 240 && !vp_cinema_held(view)) || wo != was_v[view]) {
+        if (*shotp < 0 || tries || (tight_v[view] && now >= *atp + 40) || (now >= *atp + (uint64_t)len_v[view] && !vp_cinema_held(view)) || wo != was_v[view]) {
             int s;
             static int force = -2; /* tests: TM2PC_SPECT_SHOT=n, always that shot (5 the circling one, 6 and 7 the side ones) */
             if (force == -2) force = getenv("TM2PC_SPECT_SHOT") ? atoi(getenv("TM2PC_SPECT_SHOT")) : -1;
             do s = force >= 0 ? force : tv_wanted() ? tv_random(SHOT_SPECT_END) : (int)SDL_rand(SHOT_SPECT_END); while (force < 0 && s == *shotp);
             *shotp = s;
             *atp = now;
+            len_v[view] = SHOT_LEAST + (tv_wanted() ? tv_random(SHOT_MOST - SHOT_LEAST + 1) : (int)SDL_rand(SHOT_MOST - SHOT_LEAST + 1));
+            shot_end = now + (uint64_t)len_v[view];
             was_v[view] = wo;
             shot_new = 1;
         }
         int shot = *shotp;
         uint64_t shot_at = *atp;
         cine_cut[view] = shot_at + 1;
+        cine_end[view] = shot_end ? shot_end : shot_at + (uint64_t)len_v[view];
         static int tuned;
         if (!tuned && getenv("TM2PC_CIRCLE")) /* tests: the circling shot's numbers (above) */
             sscanf(getenv("TM2PC_CIRCLE"), "%lf,%lf,%lf,%lf,%lf", &circle_dist, &circle_pitch, &circle_seconds, &circle_start, &circle_look_up);
@@ -989,7 +1001,7 @@ int killcam_camera(int view)
         /* (the shots look at the first car, with the second coming at it: here the one watched and its target) */
         shot_secs = (double)(now - shot_at) / 60;
         kc_zoom = 1;
-        place_camera(cam, shot, (int)(shot_at / 240) & 1 ? -1 : 1, v, k, (double)(now - shot_at) / 240 * 0.8);
+        place_camera(cam, shot, (int)(shot_at / 240) & 1 ? -1 : 1, v, k, (double)(now - shot_at) / len_v[view] * 0.8); /* (its move over its whole length) */
         tight_v[view] = shot_tight;
         if (shot_tight && now == shot_at && tries++ < 8 && !getenv("TM2PC_SPECT_SHOT")) goto again;
         return 1;

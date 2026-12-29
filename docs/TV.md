@@ -23,8 +23,13 @@ Matches as video for a stream. First: replays drawn ahead of time into 60 FPS vi
   the portraits from v1.1.38 on; an older one shows each car's own. Tests: `TM2PC_TV_TEST_INTRO=players,teams` (made up),
   `TM2PC_TV_NO_CARD=1`.
 - `src/tv/director.c` picks the car: the fight, no parked cars, no old wrecks; a car wrecked while it is watched is kept
-  to the end of that shot (1.5 seconds at least), and no new shot goes to a wreck. A change of shot is a clean cut, no in-between picture across it.
+  to the end of that shot (3 seconds at least), and no new shot goes to a wreck. Each shot has a length of its own, 4 to 10
+  seconds by chance (vplus/killcam.c; spectating too), and the car changes only at a shot's end. A change of shot is a clean cut, no in-between picture across it.
+- The close (`tv_closing`, ui/options.c): the camera on the winner for "<NAME> WINS!" (`ui_winner_car`), the final scores
+  for 8 seconds as the game's results show them, then the main menu's picture with YOU'RE WATCHING OPENTM2 TV for 5
+  seconds (faded in and out over 1.5 each), the menus' music under it: the break before the next battle's card. A replay that stops before its match was
+  won has neither.
 - A replay that does not play as it was recorded (another version's) gives no video.
 
 Not there yet: the sign-in passed without a script (`TM2PC_UI_SCRIPT`), more than the file's first battle, the
-end card with the winner, choosing the replays, the stream itself.
+slow-motion replay of the match's best moment with words beside it, choosing the replays, the stream itself.

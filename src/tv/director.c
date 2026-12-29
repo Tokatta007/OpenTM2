@@ -8,7 +8,8 @@
 #include "tv/tv.h"
 #include "vplus/cars.h"
 
-enum { N = CARS_HUMANS_MAX + CARS_MAX, SHOT = 240, HOLD = 90, PARKED = 150 }; /* (VBlanks: a shot, a wreck held at least, standing still) */
+enum { N = CARS_HUMANS_MAX + CARS_MAX, HOLD = 180, PARKED = 150, TURN = 480, LONG = 1200 }; /* (VBlanks: a wreck held at least
+    * (3 s, the user's 2026-12-28), standing still; a car's turn, a long one) */
 static struct { int seen, alive, hp; double x, y, heat; uint64_t moved_at, watched_at; } cars[N];
 static uint64_t since, died_at, leave_at, last_now;
 static int was = -1;
@@ -42,8 +43,9 @@ static double score(int i, const int *alive, uint64_t now)
     if (cars[i].watched_at && now - cars[i].watched_at < 900) s -= 15; /* (each driver gets a turn) */
     return s;
 }
-/* cur: the car watched (humans 0.., then the computer cars), alive[N]; *hold 1: its shot kept. The car to watch now */
-int tv_director(int cur, const int *alive, uint64_t now, int *hold)
+/* cur: the car watched (humans 0.., then the computer cars), alive[N], left: the VBlanks left in the shot (each its own
+ * length); *hold 1: its shot kept. The car to watch now */
+int tv_director(int cur, const int *alive, uint64_t now, int left, int *hold)
 {
     *hold = 0;
     if (now < last_now) tv_director_reset();
@@ -60,10 +62,10 @@ int tv_director(int cur, const int *alive, uint64_t now, int *hold)
         if (s > top) top = s, best = i;
     }
     if (best < 0) { *hold = !alive[cur]; return cur; }
-    if (!alive[cur]) { /* wrecked: the shot on it goes on to its own end (a second and a half at least), then another car: no new
+    if (!alive[cur]) { /* wrecked: the shot on it goes on to its own end (three seconds at least), then another car: no new
                         * shot of a wreck (the user's 2026-12-28) */
         if (!died_at) {
-            uint64_t end = now + SHOT - 6 - (now - since) % SHOT;
+            uint64_t end = now + (uint64_t)(left > 6 ? left - 6 : 0);
             died_at = now;
             leave_at = end > now + HOLD ? end : now + HOLD;
         }
@@ -73,9 +75,9 @@ int tv_director(int cur, const int *alive, uint64_t now, int *hold)
     if (died_at) return best; /* (back in, somewhere else) */
     /* a car's change comes just before its shot's end, not after: else two cuts in a row */
     uint64_t on = now - since;
-    if (on < SHOT - 6 || on % SHOT < SHOT - 6) return cur;
+    if (left > 6) return cur;
     double mine = score(cur, alive, now) + 15; /* (without its own turn's) */
     if (mine < -50 && top > mine) return best;     /* parked */
-    if (on < 2 * SHOT - 6) return top > mine + 30 ? best : cur;
-    return top > mine - 25 || on >= 4 * SHOT - 6 ? best : cur;
+    if (on < TURN) return top > mine + 30 ? best : cur;
+    return top > mine - 25 || on >= LONG ? best : cur;
 }

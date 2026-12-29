@@ -888,9 +888,12 @@ void feats_frame(void)
         static FILE *trace;
         if (getenv("TM2PC_CAM_TRACE") && !trace) trace = fopen(getenv("TM2PC_CAM_TRACE"), "w");
         if (trace) { /* frame, view, the camera, its look-at point, the car, its yaw */
-            fprintf(trace, "%d %d  %d %d %d  %d %d %d  %d %d %d  %d\n", n, r32s(h + 0x10C), r32s(h + 0x14), r32s(h + 0x18),
+            fprintf(trace, "%d %d  %d %d %d  %d %d %d  %d %d %d  %d", n, r32s(h + 0x10C), r32s(h + 0x14), r32s(h + 0x18),
                     r32s(h + 0x1C), r32s(h + 0x38), r32s(h + 0x3C), r32s(h + 0x40), r32s(h + 0x6FC), r32s(h + 0x700),
                     r32s(h + 0x704), r32s(h + 0x710));
+            uint32_t h2 = human_rec(1); /* (and player 2's car: x, y, z, its three angles) */
+            fprintf(trace, "  %d %d %d  %d %d %d\n", r32s(h2 + 0x6FC), r32s(h2 + 0x700), r32s(h2 + 0x704), r32s(h2 + 0x708),
+                    r32s(h2 + 0x70C), r32s(h2 + 0x710));
             fflush(trace);
         }
         /* tests: TM2PC_CARS_TRACE=path, every 30 frames the player's and each computer car's x, y, z (arena routes and

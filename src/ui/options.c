@@ -13571,6 +13571,7 @@ static void scoreboard_frame(void);
 static const char *results_title;
 static const MatchCar *results_winner;
 static void compose_results(Image *c, int sel);
+static int results_no_choices; /* the results without REMATCH / EXIT (a server's playlist: the vote comes after) */
 static int carsel_info;                 /* car select's CAR INFO picture is up (2: just put away, car select not drawn yet; 3-4: drawn) */
 static int carsel_info_frames;          /* the game's frames since CAR INFO was put away */
 static int carsel_hd;                   /* car select's art is in the renderer's upscaled VRAM (no overlay) */
@@ -21149,6 +21150,8 @@ static const uint8_t SB_PLAYER[2][3] = {{228, 24, 36}, {40, 110, 230}};
 /* the match's player h's profile picture (online: their lobby picture; offline: this PC's players' profiles), -1 none */
 static int match_human_picture(int h)
 {
+    int replay_human_picture(int h); /* vplus/replay.c: a replay's, as recorded (never the viewer's own) */
+    if (replay_playing()) return replay_human_picture(h);
     Lobby *l = netplay_lobby();
     if (l && netplay_in_match()) {
         const LobbyView *v = lobby_view(l);
@@ -21454,6 +21457,62 @@ static void tv_opening(int humans)
     }
     display_to_game(&shown); /* (black, until the globe's first frames) */
     image_free(&shown);
+}
+
+/* The video's close (the user's 2026-12-28): after "<NAME> WINS!" over the cars, the final scores as the game's results
+ * show them (scores), into black, then the main menu's picture, its hair burning, YOU'RE WATCHING OPENTM2 TV where the menu
+ * is, a few seconds with the menus' music: the break before the next battle's card. The video ends there */
+static void tv_closing(int scores)
+{
+    enum { SCORES = 480, FADE = 24, BREAK = 300, SLOW = 90 }; /* (SLOW: the break screen's, 1.5 s each way) */
+    tv_ending();
+    PsyzSize size = menu_canvas_size();
+    Image page = {0, 0, NULL}, shown = {0, 0, NULL};
+    if (size.w > 0 && size.h > 0 && image_resize(&page, size.w, size.h) && image_resize(&shown, size.w, size.h)) {
+        size_t n = (size_t)size.w * size.h * 3;
+        Psyz_VideoSetOverlay(NULL, 0, 0, NULL, 0);
+        display_hold = 0;
+        Psyz_VideoSetDisplayRGB24Fill(1);
+        if (scores) {
+            results_no_choices = 1;
+            compose_results(&page, -1);
+            results_no_choices = 0;
+            for (int f = 0; f < SCORES + FADE; f++) {
+                int k = f < SCORES ? 256 : (SCORES + FADE - 1 - f) * 256 / FADE;
+                if (!f || k < 256) for (size_t i = 0; i < n; i++) shown.px[i] = (uint8_t)(page.px[i] * k >> 8);
+                tv_volume(k);
+                Psyz_VideoSetDisplayRGB24(shown.px, shown.w, shown.h);
+                rt_vblank();
+            }
+        }
+        void spu_all_keys_off(void); /* runtime/hw.c */
+        cd_audio_stop_music(); /* (the battle's song: silent by now) */
+        port_sounds_stop();
+        spu_all_keys_off();
+        tv_volume(256);
+        menu_loop_start();
+        for (int f = 0; f < SLOW + BREAK + SLOW; f++) {
+            int k = f < SLOW ? (f + 1) * 256 / SLOW : f < SLOW + BREAK ? 256 : (SLOW + BREAK + SLOW - 1 - f) * 256 / SLOW;
+            if (f % 2 == 0) { /* (the hair: 30 a second, as the menu's) */
+                compose_title(&page, -1, f / 2);
+                mhit_clear();
+                View v = view_fit(&page);
+                static const char words[] = "YOU'RE WATCHING OPENTM2 TV";
+                lettering();
+                int s = S(&v, 36), w = text_width(words, s), x = X(&v, 320) - w / 2, cy = Y(&v, TITLE_MENU_Y);
+                text_draw(&page, words, x, text_top_for_center(cy, s), s, WHITE);
+                plain_text();
+            }
+            if (k < 256) for (size_t i = 0; i < n; i++) shown.px[i] = (uint8_t)(page.px[i] * k >> 8);
+            else memcpy(shown.px, page.px, n);
+            if (f >= SLOW + BREAK) tv_volume(k);
+            Psyz_VideoSetDisplayRGB24(shown.px, shown.w, shown.h);
+            rt_vblank();
+        }
+    }
+    image_free(&page);
+    image_free(&shown);
+    tv_stop("the battle is over");
 }
 
 /* The table, in (x0, y0)-(x1, y1) of the 640x480 screen: the place (final),
@@ -22615,6 +22674,23 @@ int ui_quit_frame(void) /* 1: quit now */
  * of the screen with the winner's picture above it (a team's win: its players' pictures side by side; a computer car:
  * the words alone) until the results (vplus/fixes.c win_hold: the round's end that much later) */
 static int match_winner(int result, int mode, char *title, size_t n);
+/* OpenTM2 TV, in the winner's moment: the car to show (humans 0.., then the computer cars), cur if it is of the winning
+ * team already, -1 none (vplus/fixes.c) */
+int ui_winner_car(int cur)
+{
+    int vp_win_value(void), r = vp_win_value(), first = -1;
+    if (r < 0 || !battle_live) return -1;
+    char title[64];
+    int team = match_winner(r, mem_r8(&M.cpu, SETTINGS_BLOCK), title, sizeof title);
+    for (int i = 0; i < match_cars(); i++) {
+        const MatchCar *m = match_car(i);
+        int at = m->human >= 0 ? m->human : m->ai >= 0 ? CARS_HUMANS_MAX + m->ai : -1;
+        if (at < 0 || (team >= 0 ? car_team(m) != team || m->place != 0 : m != results_winner)) continue;
+        if (at == cur) return cur;
+        if (first < 0) first = at;
+    }
+    return first;
+}
 static int win_frame(Image *sb, int *shown)
 {
     int vp_win_value(void), killcam_busy(void);
@@ -22648,7 +22724,7 @@ static int win_frame(Image *sb, int *shown)
     if (bw > 620) bw = 620;
     float bx = 320 - bw / 2, by = 240 - bh / 2;
     int t = S(&v, 1.5f) > 1 ? S(&v, 1.5f) : 1;
-    portrait_any = netplay_in_match(); /* (another player's: their own picture, as the lobby's cards) */
+    portrait_any = netplay_in_match() || replay_playing(); /* (another player's: their own picture, as the lobby's cards) */
     for (int i = 0; i < np; i++) {
         int r = i / per, in_row = r < rows - 1 ? per : np - per * (rows - 1), k = i - r * per;
         float px = 320 - (in_row * pw + (in_row - 1) * gap) / 2 + k * (pw + gap), py = by + 16 + r * (ph + gap);
@@ -22887,7 +22963,6 @@ static void scoreboard_frame(void)
     shown_key = key;
 }
 
-static int results_no_choices;      /* the results without REMATCH / EXIT (a server's playlist: the vote comes after) */
 enum { NET_SCOREBOARD_MS = 8000 };  /* (a server's playlist: the final scoreboard this long before the vote) */
 static void compose_results(Image *c, int sel)
 {
@@ -23353,6 +23428,9 @@ static int match_winner(int result, int mode, char *title, size_t n)
         for (int i = 0; i < match_cars(); i++)
             if (match_car(i)->human == 0) results_winner = match_car(i);
     }
+    static int test = -2; /* tests: TM2PC_TEST_WINNER=h, player h the winner shown (from 0) */
+    if (test == -2) test = getenv("TM2PC_TEST_WINNER") ? atoi(getenv("TM2PC_TEST_WINNER")) : -1;
+    for (int i = 0; test >= 0 && i < match_cars(); i++) if (match_car(i)->human == test) results_winner = match_car(i);
     char name[48] = "";
     if (results_winner) scoreboard_name(results_winner, name, sizeof name);
     snprintf(title, n, "%s WINS", name);
@@ -23699,6 +23777,7 @@ static int battle_results(int result, int mode)
         else net_stats_report(team);
         stats_duel_w = stats_duel_b = stats_duel_b2 = -1; /* (the boss round's: its report only) */
     }
+    if (tv_on()) tv_closing(1); /* (OpenTM2 TV: the scores, the break screen, the video's end: it does not come back) */
     if (results_skip) return 0; /* (a custom tournament's stage: counted, no screen) */
     if (trun.versus) { /* a Versus Tournament's stage: the standings a while, then on (no choices: every machine the same) */
         if (versus_final_on()) { /* the players' medals to their Stats (each machine its own players) */

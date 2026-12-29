@@ -24,7 +24,7 @@ enum { FPS = 60, RATE = 44100, SAMPLES = RATE / FPS };
 
 static struct {
     char out[900], pictures[920], sound[920];
-    int on, failed, warm, battle; /* warm: waiting for the cinematic camera, nothing written; battle: it has begun */
+    int on, failed, warm, battle, volume; /* warm: waiting for the cinematic camera, nothing written; battle: it has begun */
     uint64_t clock;   /* the video's time, ns, from the real time it began */
     uint64_t begun, pictures_n, dropped;
     SDL_Process *enc;
@@ -127,6 +127,7 @@ static void picture(const unsigned char *px) /* one picture, and its sixtieth of
     Psyz_AudioLock();
     Psyz_SpuPullSamples(pcm, SAMPLES);
     Psyz_AudioUnlock();
+    if (T.volume < 256) for (int i = 0; i < SAMPLES * 2; i++) pcm[i] = (short)(pcm[i] * T.volume / 256);
     fwrite(pcm, 4, SAMPLES, T.wav);
     T.wav_n += SAMPLES;
     T.pictures_n++;
@@ -157,6 +158,8 @@ int tv_wait(uint64_t vblank_ns)
     return 1;
 }
 void tv_none(uint64_t vblank_ns) { if (vblank_ns > T.clock) T.clock = vblank_ns; }
+void tv_ending(void) { T.battle = T.warm = 0; }
+void tv_volume(int v) { T.volume = v < 0 ? 0 : v > 256 ? 256 : v; }
 void tv_cut(void) { if (T.on) T.warm = 1; }
 void tv_start(void)
 {
@@ -177,6 +180,7 @@ void tv_open(void)
     Psyz_AudioPause(); /* (the sound: taken here, by the video's clock) */
     T.begun = T.clock = T.real_from = SDL_GetTicksNS();
     T.on = 1;
+    T.volume = 256;
     void rt_pace_restart(void); /* main.c */
     rt_pace_restart();
     Psyz_VideoSetPresentCallback(shown);
