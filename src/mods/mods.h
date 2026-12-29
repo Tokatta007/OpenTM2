@@ -142,6 +142,10 @@ int mods_skin_portraits(void); /* car select shows a skin's own driver portrait 
 void mods_set_skin_portraits(int on);
 int mods_skins_original(void); /* other players' skins drawn as their original cars, on this PC only (vplus/skin_original.c) */
 void mods_set_skins_original(int on);
+int mods_download_skins(void); /* joining a server, the skins this PC lacks are downloaded (net/lobby_mods.c); off: not, their cars look normal */
+void mods_set_download_skins(int on);
+int mods_replay_skins(void); /* replays show the skins of the match (the ones here); off: every car its normal look */
+void mods_set_replay_skins(int on);
 /* Online: a server's mods are on and every other mod is off while it is set (uids: 32 hex digits each, and each one's
  * fingerprint: exactly that version; count of them); NULL clears it (back to Options > Mods). */
 void mods_online_set(const char (*uids)[40], const unsigned long long *fingerprints, int count);

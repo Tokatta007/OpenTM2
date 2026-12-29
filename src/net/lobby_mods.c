@@ -71,14 +71,23 @@ static const uint8_t *get_str(const uint8_t *r, const uint8_t *end, char *out, i
     return r + n;
 }
 
+static int have(int i) { return mods_find(list[i].uid, list[i].fingerprint) >= 0; }
+static int skip_skins; /* (this server's, the player's choice: lobby_mods_skip_skins) */
+/* A skin is looks only (vplus/skin_original.c): one not here only shows its car, so nobody has to have it. The others (vehicles,
+ * arenas, tournaments) everyone needs */
+static int optional(int i) { return list[i].kind == MOD_SKIN && list[i].base <= 14; }
+static int wanted(int i) { return !have(i) && !(optional(i) && (skip_skins || !mods_download_skins())); }
 static void set_online(void) /* the server's mods on, every other off */
 {
+    int without = 0;
+    for (int i = 0; i < list_n; i++) /* (its place in the list kept: every machine numbers the cars by it) */
+        if (!have(i) && optional(i)) without += mods_stand_in(list[i].uid, list[i].fingerprint, list[i].name, list[i].base, 0);
+    if (without) fprintf(stderr, "mods: %d skin%s not here: their cars look normal\n", without, without == 1 ? "" : "s");
     static char uids[LOBBY_MODS_MAX][40];
     static unsigned long long fps[LOBBY_MODS_MAX];
     for (int i = 0; i < list_n; i++) snprintf(uids[i], sizeof uids[i], "%s", list[i].uid), fps[i] = list[i].fingerprint;
     mods_online_set(uids, fps, list_n);
 }
-static int have(int i) { return mods_find(list[i].uid, list[i].fingerprint) >= 0; }
 
 /* ---- a machine: the list, the download ---- */
 static void ask_next_check(void)
@@ -86,7 +95,7 @@ static void ask_next_check(void)
     if (mask_any(&asked)) return;
     mods_rescan(); /* (the new ones in mods/) */
     for (int i = 0; i < list_n; i++)
-        if (!have(i)) {
+        if (!have(i) && !optional(i)) {
             state = LOBBY_MODS_FAILED;
             snprintf(why, sizeof why, "%s arrived but cannot be used", list[i].name);
             return;
@@ -108,8 +117,9 @@ static int read_list(const uint8_t *d, int len, LobbyMod *out) /* an LM_LIST / L
     int n = len >= 3 ? d[1] | d[2] << 8 : 0, got = 0; /* (the count: 2 bytes since v1.1.34) */
     for (int i = 0; i < n && i < LOBBY_MODS_MAX; i++) {
         LobbyMod *m = &out[got];
-        if (end - r < 1 + 32 + 8 + 4) break;
+        if (end - r < 2 + 32 + 8 + 4) break;
         m->kind = *r++;
+        m->base = *r++;
         memcpy(m->uid, r, 32);
         m->uid[32] = 0;
         r += 32;
@@ -201,6 +211,7 @@ static void send_list_of(int to, int kind, const LobbyMod *L, int n)
     *w++ = (uint8_t)(n >> 8);
     for (int i = 0; i < n; i++) {
         *w++ = L[i].kind;
+        *w++ = L[i].base;
         memcpy(w, L[i].uid, 32);
         w += 32;
         w = put64(w, L[i].fingerprint);
@@ -529,6 +540,14 @@ static void on_ext(void *ctx, int from, const uint8_t *d, int len)
     else if (!host && from == host_node && d[0] == LM_FILES) got_files(d, len);
     else if (!host && from == host_node && d[0] == LM_PART) got_part(d, len);
     else if (!host && from == host_node && d[0] == LM_FAIL && len >= 2 && d[1] < list_n) {
+        if (optional(d[1])) { /* (it does not have it itself, or it changed: without it) */
+            fprintf(stderr, "mods: the server could not send %s: its car looks normal\n", list[d[1]].name);
+            if (mask_get(&asked, d[1])) total_bytes -= list[d[1]].bytes;
+            if (rx.open && rx_mod == d[1]) { mod_receive_cancel(&rx); rx_mod = -1; }
+            mask_clr(&asked, d[1]);
+            if (state == LOBBY_MODS_DOWNLOADING) ask_next_check();
+            return;
+        }
         char t[160];
         snprintf(t, sizeof t, "the server could not send %s", list[d[1]].name);
         fail(t);
@@ -546,6 +565,7 @@ static int mods_on_list(LobbyMod *out) /* this PC's skins, characters, tournamen
         if ((m->kind != MOD_SKIN && m->kind != MOD_CHARACTER && m->kind != MOD_ARENA && m->kind != MOD_TOURNAMENT) || !mod_on(m)) continue;
         LobbyMod *e = &out[n++];
         e->kind = (uint8_t)m->kind;
+        e->base = m->base >= 0 && m->base <= 14 ? (uint8_t)m->base : 255;
         snprintf(e->id, sizeof e->id, "%s", m->id);
         snprintf(e->uid, sizeof e->uid, "%s", m->uid);
         snprintf(e->name, sizeof e->name, "%s", m->name);
@@ -600,7 +620,7 @@ void lobby_mods_detach(void)
     if (rx.open) mod_receive_cancel(&rx);
     if (bound) lobby_on_ext(bound, NULL, NULL);
     bound = NULL;
-    list_n = list_known = 0;
+    list_n = list_known = skip_skins = 0;
     rx_mod = -1;
     offer_n = offered = 0;
     note[0] = 0;
@@ -660,9 +680,24 @@ int lobby_mods_missing(long *bytes)
     int n = 0;
     long b = 0;
     for (int i = 0; i < list_n; i++)
-        if (!have(i)) { n++; b += list[i].bytes; }
+        if (wanted(i)) { n++; b += list[i].bytes; }
     if (bytes) *bytes = b;
     return n;
+}
+int lobby_mods_missing_one(int i) { return i >= 0 && i < list_n && wanted(i); }
+int lobby_mods_missing_skins(int *others)
+{
+    int n = 0, o = 0;
+    for (int i = 0; i < list_n; i++)
+        if (wanted(i)) { if (optional(i)) n++; else o++; }
+    if (others) *others = o;
+    return n;
+}
+void lobby_mods_skip_skins(void)
+{
+    if (!bound || lobby_is_host(bound) || state != LOBBY_MODS_ASK) return;
+    skip_skins = 1;
+    if (!lobby_mods_missing(NULL)) { set_online(); state = LOBBY_MODS_READY; }
 }
 void lobby_mods_download(long limit)
 {
@@ -670,12 +705,12 @@ void lobby_mods_download(long limit)
     memset(&asked, 0, sizeof asked);
     total_bytes = done_bytes = 0;
     for (int i = 0; i < list_n; i++)
-        if (!have(i)) { mask_set(&asked, i); total_bytes += list[i].bytes; }
+        if (wanted(i)) { mask_set(&asked, i); total_bytes += list[i].bytes; }
     limit_bytes = limit;
     if (limit > 0 && total_bytes > limit) {
         char t[160];
         int big = -1;
-        for (int i = 0; i < list_n; i++) if (!have(i) && (big < 0 || list[i].bytes > list[big].bytes)) big = i;
+        for (int i = 0; i < list_n; i++) if (wanted(i) && (big < 0 || list[i].bytes > list[big].bytes)) big = i;
         snprintf(t, sizeof t, "%.1f MB, over your download limit of %ld MB (Online Settings). The biggest: %.40s, %.1f MB",
                  total_bytes / 1048576.0, limit / 1048576, big >= 0 ? list[big].name : "", big >= 0 ? list[big].bytes / 1048576.0 : 0.0);
         fail(t);

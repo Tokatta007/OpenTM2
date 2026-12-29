@@ -182,7 +182,7 @@ int mod_next_look(int number)
     if (base < 0) return number;
     if (number == 14 && vp_dt_player_offered()) return LOOK_DT2; /* (Dark Tooth: his second phase next, then his skins) */
     for (int k = number < FIRST ? FIRST : number + 1; k < FIRST + mod_cars_count(); k++)
-        if (mod_car_base(k) == base && !mod_car_is_character(k) && mod_car_on(k)) return k;
+        if (mod_car_base(k) == base && !mod_car_is_character(k) && mod_car_on(k) && !skin_of(k)->stand_in) return k; /* (one not here: nothing to show) */
     return base;
 }
 int mod_car_has_looks(int car) { return mod_next_look(car) != car; } /* (the car has a skin on) */
@@ -413,8 +413,6 @@ void mod_cars_human_number(int h, int number)
     mem_w16(&M.cpu, numbers + 2u * (uint32_t)h, (uint16_t)(number >= FIRST && mod_car_on(number) ? number : -1));
 }
 
-static uint32_t box_r32(void *ctx, uint32_t o) { return mem_r32(&M.cpu, (uint32_t)(uintptr_t)ctx + o); }
-static void box_w32(void *ctx, uint32_t o, uint32_t v) { mem_w32(&M.cpu, (uint32_t)(uintptr_t)ctx + o, v); }
 static uint32_t read_into(const char *dir, const char *name, uint32_t at, uint32_t end)
 {
     char path[700];
@@ -435,6 +433,11 @@ static uint32_t read_into(const char *dir, const char *name, uint32_t at, uint32
  * server's mods). */
 static int group_number[33]; /* this load: each load group's mod number (0: the disc's car) */
 int mod_cars_group_number(int g) { return g >= 0 && g < 33 && group_number[g] ? group_number[g] : -1; }
+int mod_cars_group_file(int g) /* the same, when the group's files are the mod's too (a character's): a skin's are its car's, -1 */
+{
+    int number = mod_cars_group_number(g);
+    return mod_car_is_character(number) ? number : -1;
+}
 int mod_of_slot(int slot) /* the mod a car (its object slot) drives this match: its index in the mods list, else -1 */
 {
     static uint32_t groups = 1;
@@ -494,6 +497,7 @@ void mod_cars_load(int humans)
         mem_w8(&M.cpu, S + 9, (uint8_t)mod_car_base(FIRST + atoi(t2)));
     }
     int opponents = mem_r8(&M.cpu, S + 5);
+    void mod_sounds_preload(int mod); /* vplus/mod_sounds.c: their sounds read now, none mid-match (request 37) */
     struct { int m; uint32_t tms, tms_n, dmd, dmd_n; } read[16];
     int nread = 0;
     carsel_inplace_drop(); /* (car select's big models' buffers: MOD_FILES is this load's now) */
@@ -519,10 +523,15 @@ void mod_cars_load(int humans)
         int m = number - FIRST;
         if (m < 0 || m >= mod_cars_count() || !mod_car_on(number)) continue;
         const Mod *mod = mods_get(skin_mod[m]);
-        if (mod->stand_in) { /* (a replay's skin that is not here: its car's own files; its model comes with the
-                              * replay's state, drawn as the car's own: skin_original.c) */
+        if (mod->kind == MOD_SKIN) { /* (looks only, the user's 2026-12-29: the match has the car itself, the disc's files,
+                                      * the same on every machine; the skin is drawn in its place where it is wanted and here:
+                                      * skin_original.c. Until v1.1.38 its model was the match's, needed by everyone) */
             group_number[car + 1] = number;
-            fprintf(stderr, "mods: %s is not here: its car's own look\n", mod->name);
+            int seen = 0;
+            for (int g = 1; g <= car; g++) seen |= group_number[g] == number;
+            if (!seen && !mod->stand_in) mod_sounds_preload(skin_mod[m]);
+            if (car < humans) fprintf(stderr, "mods: player %d drives %s (%s's car)%s\n", car + 1, mod->name, mod->id, mod->stand_in ? ", not here: its car's own look" : "");
+            else fprintf(stderr, "mods: computer car %d drives %s (%s's car)%s\n", car - humans + 1, mod->name, mod->id, mod->stand_in ? ", not here: its car's own look" : "");
             continue;
         }
         int r = 0;
@@ -532,10 +541,6 @@ void mod_cars_load(int humans)
             uint32_t tms = at, tms_n = read_into(mod->dir, "car.tms", tms, MOD_FILES_END);
             uint32_t dmd = (tms + tms_n + 3) & ~3u, dmd_n = tms_n ? read_into(mod->dir, "car.dmd", dmd, MOD_FILES_END) : 0;
             if (!tms_n || !dmd_n) { fprintf(stderr, "mods: %s: its files did not fit (the car's own instead)\n", mod->name); continue; }
-            if (mod->kind == MOD_SKIN) { /* (a box some exporters wrote wrong: the car's own, as it plays the same: skin_box.c) */
-                SkinBoxIO io = {(void *)(uintptr_t)dmd, box_r32, box_w32};
-                if (skin_box_fix(&io, dmd_n, 1)) fprintf(stderr, "mods: %s: its collision box repaired\n", mod->id);
-            }
             read[nread].m = m, read[nread].tms = tms, read[nread].tms_n = tms_n, read[nread].dmd = dmd, read[nread].dmd_n = dmd_n;
             nread++;
             at = (dmd + dmd_n + 3) & ~3u;
@@ -556,7 +561,6 @@ void mod_cars_load(int humans)
         if (spec_load && tpl >= 0x10 && tpl < 0x100 && (0x2B22u >> (tpl >> 4) & 1))
             mem_w32(&M.cpu, spec_load, mem_r32(&M.cpu, spec_load) | 1u << (tpl >> 4));
     }
-    void mod_sounds_preload(int mod); /* vplus/mod_sounds.c: their sounds read now, none mid-match (request 37) */
     for (int r = 0; r < nread; r++) mod_sounds_preload(skin_mod[read[r].m]);
 }
 

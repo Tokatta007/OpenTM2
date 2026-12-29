@@ -8451,7 +8451,9 @@ static int car_of_group(int n) /* (during the load: the opponent list as vp_Sess
     int humans = mem_r8(&M.cpu, SETTINGS_BLOCK + 4);
     int four_car_of(int player); /* vplus/four.c: humans 3..'s (the settings hold 2) */
     if (n <= humans) return n <= 2 ? (int8_t)mem_r8(&M.cpu, SETTINGS_BLOCK + 8 + (uint32_t)(n - 1)) : four_car_of(n - 1);
-    return (int8_t)guest_call(GA(0x8013783Cu), SETTINGS_BLOCK, (uint32_t)(n - 1 - humans), 0, 0);
+    int car = (int8_t)guest_call(GA(0x8013783Cu), SETTINGS_BLOCK, (uint32_t)(n - 1 - humans), 0, 0);
+    int mod_cars_group_number(int g), skin = mod_cars_group_number(n); /* (a skin: its car, whose files these are) */
+    return skin >= 0x20 && !mod_car_is_character(skin) ? mod_car_base(skin) : car;
 }
 void F_80121A2C_orig(CPU *c);
 /* A team car's palette: the car's own body palette (image 0's, slot n*20+0 of vramTexSlots 80181034: 20 bytes each,
@@ -8706,10 +8708,10 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
     uint32_t buf = c->r[4];
     int n = (int)c->r[5];
     if (buf == 0x80019C40u) last_group = n; /* (the Santa's group: the next) */
-    int mod_cars_group_number(int g); /* vplus/mod_cars.c: the group's mod car number this load, -1 the disc's */
+    int mod_cars_group_file(int g); /* vplus/mod_cars.c: the group's mod car number, its files loaded; -1 the disc's (a skin's too) */
     const unsigned char *mod_car_team_paint(int number);
     void mod_car_team_look(int number, int *strength, int *brightness, int *lift);
-    int mod_number = buf == 0x80019C40u && n >= 1 ? mod_cars_group_number(n) : -1;
+    int mod_number = buf == 0x80019C40u && n >= 1 ? mod_cars_group_file(n) : -1;
     if (buf == 0x80019C40u && n >= 1 && mod_number < 0) team_split_apply(buf, n); /* (a mod's texture: not the base's layout) */
     if (buf == 0x80019C40u && n >= 1 && mod_number < 0) team_dark_tooth(buf, n);
     if (buf == 0x80019C40u && n == 0) team_carsel_test(buf);

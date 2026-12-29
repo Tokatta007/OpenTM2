@@ -498,7 +498,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE, ACT_COP
        ACT_NET_BAN,
        ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_OPEN_FOLDER, ACT_QUIT_GAME, ACT_RP_WATCH, ACT_RP_RENAME, ACT_RP_DELETE,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
-       ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_ONLINE_CONN_TEST, ACT_NET_MODS_GET, ACT_NET_PASSWORD, ACT_CONTROLS_RESET }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
+       ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_ONLINE_CONN_TEST, ACT_NET_MODS_GET, ACT_NET_MODS_NO_SKINS, ACT_NET_PASSWORD, ACT_CONTROLS_RESET }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
 static void lobby_cpu_remove(void);
 static void opponent_values_init(void);
 static const char *car_label(int number);
@@ -1467,6 +1467,10 @@ static int get_cpu_characters(int a) { (void)a; return mods_cpu_characters(); }
 static void set_cpu_characters(int a, int v) { (void)a; mods_set_cpu_characters(v); }
 static int get_cpu_skins(int a) { (void)a; return mods_cpu_skins(); }
 static void set_cpu_skins(int a, int v) { (void)a; mods_set_cpu_skins(v); }
+static int get_replay_skins(int a) { (void)a; return mods_replay_skins(); }
+static void set_replay_skins(int a, int v) { (void)a; mods_set_replay_skins(v); }
+static int get_download_skins(int a) { (void)a; return mods_download_skins(); }
+static void set_download_skins(int a, int v) { (void)a; mods_set_download_skins(v); }
 static int get_others_skins(int a) { (void)a; return !mods_skins_original(); }
 static void set_others_skins(int a, int v) { (void)a; mods_set_skins_original(!v); }
 static int get_skin_portraits(int a) { (void)a; return mods_skin_portraits(); }
@@ -6734,6 +6738,10 @@ static int net_action(int act, int arg)
     case ACT_NET_MODS_GET: /* the server's mods: download them (up to the limit in Online Settings) */
         lobby_mods_download(settings_mod_download_mb > 0 ? settings_mod_download_mb * 1048576L : 0);
         return NET_REBUILD;
+    case ACT_NET_MODS_NO_SKINS: /* without its skins, this time (Options > Mods > Download Skins: always) */
+        lobby_mods_skip_skins();
+        if (lobby_mods_missing(NULL)) lobby_mods_download(settings_mod_download_mb > 0 ? settings_mod_download_mb * 1048576L : 0);
+        return NET_REBUILD;
     case ACT_NET_LEAVE:
         fprintf(stderr, "network: left %s\n", net_server.name);
         netplay_leave();
@@ -7073,7 +7081,7 @@ static void build(PageId page)
             add(ROW_HEADER, "Missing mods", NULL);
             for (int i = 0, k = 0; i < lobby_mods_count() && k < LOBBY_MODS_MAX; i++) {
                 const LobbyMod *m = lobby_mods_get(i);
-                if (mods_find(m->uid, m->fingerprint) >= 0) continue;
+                if (!lobby_mods_missing_one(i)) continue;
                 const Mod *mine = NULL; /* (this PC's other version of it: the same uid, other files; the user's 2026-12-26:
                                          * which mod differs from the server's, said by name) */
                 for (int j = 0; j < mods_count(); j++)
@@ -7096,6 +7104,12 @@ static void build(PageId page)
             add_page("Download", PAGE_ACTION, ask);
             rows[row_count - 1].act = ACT_NET_MODS_GET;
             rows[row_count - 1].text = total_text;
+            int others = 0, skins = lobby_mods_missing_skins(&others);
+            if (skins) {
+                add_page("Skip Skins", PAGE_ACTION, others ? "Download the rest without the skins. Those cars look normal to you."
+                         : "Join without the skins. Those cars look normal to you.");
+                rows[row_count - 1].act = ACT_NET_MODS_NO_SKINS;
+            }
         }
         add_page("Leave the server", PAGE_ACTION, "Back to Network Play, without the server's mods.");
         rows[row_count - 1].act = ACT_NET_LEAVE;
@@ -7106,6 +7120,8 @@ static void build(PageId page)
                    get_rp_record, set_rp_record, 0, onoff_values, 2);
         add_choice("Replays kept", "How many recordings are kept: past it the oldest goes. A replay you rename is always kept.",
                    get_rp_keep, set_rp_keep, 0, rp_keep_values, 20);
+        add_choice("Show skins", "On: replays show the skins from the match, if you have them. Off: every car looks normal.",
+                   get_replay_skins, set_replay_skins, 0, onoff_values, 2);
         rp_n = replays_list(rp_list, RP_MAX);
         add(ROW_HEADER, rp_n ? "Recordings" : "No recordings yet", NULL);
         static char rp_label[RP_MAX][64], rp_text[RP_MAX][40], rp_desc[RP_MAX][300];
@@ -7183,6 +7199,8 @@ static void build(PageId page)
         rc->locked = !mods_used();
         add_choice("Show Others' Skins", "Off: other drivers' skins look like the normal car, on your screen only. Your own skin "
                    "stays.", get_others_skins, set_others_skins, 0, onoff_values, 2);
+        add_choice("Download Skins", "Off: joining a server never downloads its skins. Those cars look normal to you.",
+                   get_download_skins, set_download_skins, 0, onoff_values, 2);
         { /* the mods a server of yours would use, of the most it takes (the user's 2026-12-25) */
             int over = net_mods_over();
             Row *om = add_locked("Online Mods", over ? mods_over_desc() : "The skins, vehicles, arenas, and tournaments that "

@@ -227,7 +227,8 @@ static void header(void)
     w += snprintf(w, (size_t)(end - w), "format = 1\nversion = %s\nlayout = %s\ndate = %04d-%02d-%02d %02d:%02d\nonline = %d\n",
                   update_current(), replay_layout(), tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min,
                   netplay_in_match());
-    w += snprintf(w, (size_t)(end - w), "codes = 1\n"); /* (the energy codes' presses in the input: humans_codes_port) */
+    w += snprintf(w, (size_t)(end - w), "codes = 1\nlooks = 1\n"); /* (looks: skins are not in the match's state, v1.1.39 on; replay_old_skins)
+    * (the energy codes' presses in the input: humans_codes_port) */
     for (int i = 0; i < VP_COUNT && w < end - 64; i++) w += snprintf(w, (size_t)(end - w), "vp %s = %d\n", vp_changes[i].key, vp_value((VpChangeId)i));
     /* the mods: the mod cars in their table's order (the cars' numbers in the keyframe are 0x20 + their place), then the
      * other mods on (arenas); playback puts this list in force as a server's (mods_online_set) */
@@ -577,6 +578,7 @@ static struct {
     int live_end; uint64_t live_frames; /* its battle's last frame known */
     int fast, wait;       /* (live) running on unseen to where the match is; frames awaited */
     char date[24];        /* when it was recorded */
+    int looks;            /* skins only drawn, not in the state (v1.1.39 on) */
     int codes;            /* recorded with the energy codes' presses in the input (v1.1.13 on: humans_codes_port) */
     char path[900];       /* its file (RESTART: again) */
     char mod_uid[MODS_MAX][40], mod_name[MODS_MAX][64]; /* the mods it was recorded with, in order */
@@ -589,6 +591,7 @@ static int launch_at; /* the battle replay_launch sets up (0, or the next after 
 static int start_at;  /* the battle the viewer chose to start from (Options > Replays' Start from): RESTART's */
 #define CB (&P.b[P.cur < 0 ? 0 : P.cur])
 int replay_online(void) { return P.on && P.online; }
+int replay_old_skins(void) { return P.on && !P.looks; }
 int replay_old_codes(void) { return P.on && !P.codes; } /* (a replay from before the port read the energy codes) */
 const char *replay_human_name(int h) /* player h's name as recorded while a replay plays (NULL: none recorded) */
 {
@@ -615,6 +618,7 @@ static void play_header(const char *t, size_t n)
         unsigned long long fp;
         if (sscanf(line, "online = %d", &v) == 1) P.online = v;
         else if (sscanf(line, "codes = %d", &v) == 1) P.codes = v;
+        else if (sscanf(line, "looks = %d", &v) == 1) P.looks = v;
         else if (!strncmp(line, "date = ", 7)) snprintf(P.date, sizeof P.date, "%.23s", line + 7);
         else if (P.mods < MODS_MAX && sscanf(line, "mod = %39s %llx %63[^\n]", uid, &fp, name) >= 2) {
             snprintf(P.mod_uid[P.mods], 40, "%s", uid);
