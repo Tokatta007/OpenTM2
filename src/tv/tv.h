@@ -24,6 +24,7 @@ void tv_cut(void);                 /* nothing written from here to the cinematic
 void tv_start(void);               /* vplus/replay.c: the battle's first frame in place */
 void tv_ending(void);              /* ui/options.c tv_closing: the battle over, the scores and the break screen to come */
 void tv_volume(int v);             /* the sound's, 0..256 (its fade at the video's end) */
+void tv_fade_in(int pictures);     /* the next picture that is not black, and so many from it: out of black */
 void tv_stop(const char *why);     /* the battle over: the video finished, the game closed */
 int tv_on(void);                   /* being written now */
 uint64_t rt_now_ns(void);          /* the time the pictures are made for: the real one, or the video's own clock */

@@ -79,4 +79,15 @@ The day the match was played stands in the top right corner while it runs (`tv_d
 - On a server with no graphics card (2 cores, Mesa's lavapipe, `SDL_VIDEO_DRIVER=offscreen`), at idle priority: 75 s of
   720p60 video in 555 s, 7.4 times its length, 27 MB (8 cars, 2026-12-29).
 
-Not there yet: the stream itself.
+## The stream
+
+    python opentm2_tv.py stream
+
+- As `run`, to every channel in the streams file at once (YouTube, Twitch): one copy of the show at the speed it is watched,
+  handed to an ffmpeg a channel. One that goes away is tried again, and never holds the others up; it comes back at a whole
+  picture.
+- The keys are in the streams file alone (`chmod 600`; one that others can read is refused): never on a command line, where
+  every user of the computer can read them, nor in a log. Whoever owns the channels types them in.
+- `busy` in tv.ini: while that command says somebody plays on the computer the drawing stands still, and goes on where it was.
+- Tested with two receivers on one computer (2026-12-29): one closed and opened again, the other did not miss a picture.
+  Not tested yet: YouTube and Twitch themselves, and the drawing's stop and go on the server.

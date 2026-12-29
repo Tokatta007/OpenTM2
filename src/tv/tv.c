@@ -134,9 +134,26 @@ static void drop(void) /* a picture before the show: its time goes by, its sound
     sound(pcm);
     T.pictures_n++, T.dropped++, T.base_n++;
 }
+static int fade_len, fade_at; /* (the globe after the card, the user's 2026-12-29) */
+void tv_fade_in(int pictures) { fade_len = pictures, fade_at = 0; }
+static const unsigned char *faded(const unsigned char *px, size_t n)
+{
+    static unsigned char *b;
+    static size_t have;
+    if (!fade_at) { /* (black still: it waits) */
+        size_t i = 0;
+        while (i < n && px[i] < 24 && px[i + 1] < 24 && px[i + 2] < 24) i += 4 * 7;
+        if (i >= n) return px;
+    }
+    if (have < n) { free(b); b = malloc(n); have = b ? n : 0; }
+    if (!b || ++fade_at >= fade_len) { fade_len = 0; return px; }
+    for (size_t i = 0; i < n; i++) b[i] = (i & 3) == 3 ? px[i] : (unsigned char)(px[i] * fade_at / fade_len);
+    return b;
+}
 static void picture(const unsigned char *px) /* one picture, and its sixtieth of a second of sound */
 {
     size_t n = (size_t)T.w * (size_t)T.h * 4, at = 0;
+    if (fade_len) px = faded(px, n);
     while (at < n && !T.failed) {
         size_t k = SDL_WriteIO(T.in, px + at, n - at);
         at += k;
@@ -146,7 +163,11 @@ static void picture(const unsigned char *px) /* one picture, and its sixtieth of
     }
     short pcm[SAMPLES * 2];
     sound(pcm);
-    if (T.volume < 256) for (int i = 0; i < SAMPLES * 2; i++) pcm[i] = (short)(pcm[i] * T.volume / 256);
+    static int was = -1; /* (from the last picture's volume to this one's, sample by sample: a step is a click) */
+    if (was < 0) was = T.volume;
+    if (T.volume < 256 || was < 256)
+        for (int i = 0; i < SAMPLES * 2; i++) pcm[i] = (short)(pcm[i] * (was * SAMPLES + (T.volume - was) * (i / 2 + 1)) / (256 * SAMPLES));
+    was = T.volume;
     fwrite(pcm, 4, SAMPLES, T.wav);
     T.wav_n += SAMPLES;
     T.pictures_n++, T.base_n++;

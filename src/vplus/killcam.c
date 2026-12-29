@@ -1262,6 +1262,24 @@ int killcam_camera(int view)
             }
     }
     int ks = shots[pass % 3];
+    /* slowly, once the kill has landed: over to the one who did it, as it drives on (the camera stayed on the wreck's fire
+     * and zoomed in there, the cars gone out of the picture: the user's 2026-12-29). Not to one far off */
+    static double on_it;
+    static uint64_t on_it_of;
+    if (on_it_of != start_frame || t < 1) on_it = -1, on_it_of = start_frame;
+    double over = 0;
+    if (slow.on && replay_frame > kill_frame && killer_slot >= 0 && killer_slot != victim_slot &&
+        (ks == SHOT_BROADCAST || ks == SHOT_AERIAL || ks == SHOT_ORBIT || ks == SHOT_LOW || ks == SHOT_CIRCLE || ks == SHOT_FLIGHT)) {
+        double gx = k[0] - v[0], gy = k[1] - v[1], far = sqrt(gx * gx + gy * gy);
+        if (on_it < 0) on_it = far < 1200 ? 1 : far > 2000 ? 0 : (2000 - far) / 800;
+        over = ((double)replay_frame + interp_step_offset() - (double)kill_frame - 2) / 11;
+        over = over < 0 ? 0 : over > 1 ? 1 : over;
+        over = over * over * (3 - 2 * over) * on_it;
+        /* (the still and the high ones all the way; the ones that stand by the car looked at: most of it, or they would swing
+         * round as it gets there) */
+        double most = ks == SHOT_BROADCAST ? 0.9 : 0.65;
+        for (int i = 0; i < 3; i++) v[i] += (k[i] - v[i]) * most * over;
+    }
     shot_secs = t / 20; /* (steps: 20 a second) */
     kc_zoom = 1;
     if (ks == SHOT_SIDE_FRONT || ks == SHOT_SIDE_BACK || ks == SHOT_FRONT_VICTIM || ks == SHOT_CIRCLE) {
@@ -1288,6 +1306,7 @@ int killcam_camera(int view)
                                      * the victim as big as from 600 away, however far the camera stands */
             double z = u < 0.55 ? 0 : u > 0.95 ? 1 : (u - 0.55) / 0.4, most = bc_dist / 600;
             most = most < 1 ? 1 : most > 2.4 ? 2.4 : most; /* (more: the blast filled the picture) */
+            most = 1 + (most - 1) * (1 - 0.45 * over); /* (a little wider again as it goes with the winner) */
             kc_zoom = 1 + (most - 1) * z * z * (3 - 2 * z);
         }
     }

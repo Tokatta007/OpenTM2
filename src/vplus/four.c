@@ -283,6 +283,7 @@ void vp_GlobeScreen(CPU *c)
         const uint32_t map = GA(0x8016475Cu) + 37;
         uint8_t was = mem_r8(c, map), level = mem_r8(c, GA(0x8016475Cu) + 24);
         mem_w8(c, map, 1);
+        tv_fade_in(50);
         F_801334E8_orig(c);
         mem_w8(c, map, was);
         uint32_t to = c->r[2];

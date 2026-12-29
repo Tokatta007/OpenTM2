@@ -21470,7 +21470,7 @@ static const uint8_t *tv_card(int humans, int w, int h)
  * the match): the card here, out of black, held, and into black; vplus/four.c has the globe, tournament_lineup the rest */
 static void tv_opening(int humans)
 {
-    enum { IN = 20, HELD = 350, OUT = 16 };
+    enum { IN = 20, HELD = 350, OUT = 50 }; /* (out slowly, and the globe in as slowly: the user's 2026-12-29) */
     PsyzSize size = menu_canvas_size();
     Image black = {0, 0, NULL};
     if (size.w > 0 && size.h > 0 && image_resize(&black, size.w, size.h)) { /* (the game's title goes from the screen before
@@ -21488,6 +21488,7 @@ static void tv_opening(int humans)
     Psyz_VideoSetDisplayRGB24Fill(1);
     for (int f = 0; f < IN + HELD + OUT; f++) {
         int k = f < IN ? (f + 1) * 256 / IN : f < IN + HELD ? 256 : (IN + HELD + OUT - 1 - f) * 256 / OUT;
+        if (f <= IN) tv_volume(f < IN ? f * 256 / IN : 256); /* (the music out of silence too) */
         if (k < 256 || f == IN) for (size_t i = 0, n = (size_t)size.w * size.h * 3; i < n; i++) shown.px[i] = (uint8_t)(card[i] * k >> 8);
         Psyz_VideoSetDisplayRGB24(shown.px, shown.w, shown.h);
         rt_vblank();
@@ -21527,10 +21528,10 @@ static void tv_closing(int scores)
         cd_audio_stop_music(); /* (the battle's song: silent by now) */
         port_sounds_stop();
         spu_all_keys_off();
-        tv_volume(256);
-        menu_loop_start();
+        menu_loop_start(); /* (out of silence, with the picture: at once at full it popped, the user's 2026-12-29) */
         for (int f = 0; f < IN + BREAK + OUT; f++) {
             int k = f < IN ? (f + 1) * 256 / IN : f < IN + BREAK ? 256 : (IN + BREAK + OUT - 1 - f) * 256 / OUT;
+            if (f < IN) tv_volume(f < 6 ? 0 : (f - 5) * 256 / 60); /* (up in a second; first what the battle left in the sound chip dies out) */
             if (f % 2 == 0) { /* (the hair: 30 a second, as the menu's) */
                 compose_title(&page, -1, f / 2);
                 mhit_clear();
