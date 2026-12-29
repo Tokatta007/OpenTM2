@@ -2923,6 +2923,8 @@ static uint64_t win_end; /* (the round's end, VBlanks: the moment's overlay off 
                           * the last frame is the battle's alone) */
 int vp_win_value(void) { return win_value >= 0 && vp_gv() + 4 < win_end ? win_value : -1; }
 void vp_win_reset(void) { win_value = -1; }
+int vp_win_total(void) { return win_value; } /* (what the round ended with, the moment over or not) */
+int vp_win_over(void) { return win_value >= 0 && vp_gv() + 4 >= win_end; } /* (OpenTM2 TV: the moment shown, the round about to end) */
 static void win_hold(CPU *c, int replay)
 {
     if (!ui_round_ends_match((int)c->r[4])) return;
@@ -8268,6 +8270,12 @@ static int hill_status(int p, char *out, size_t n)
 /* ---- for the marks over the views (world_marks.c) ---- */
 #include "world_marks.h"
 int vp_slot_human(int slot) { return slot_human(slot); }
+int vp_slot_ai(int slot) { return slot_ai(slot); }
+int vp_team_score(int t) /* a team's score, as the HUD has it */
+{
+    int pool = vp_team_pool(t);
+    return vp_dm() ? car_kills_team(t, NULL, NULL) : pool >= 0 ? pool : team_cars_in(t);
+}
 /* hud_styles.c's teammate smiley: the car in slot `slot` (human `h`, -1 a computer car) is on the side of this view's
  * human `me`: a team match's same team, or a co-op game's other player (the co-op tournament, a Survival) */
 int vp_mark_teammate(int me, int slot, int h)

@@ -27,6 +27,8 @@ static struct {
     int on, failed, warm, battle, volume; /* warm: waiting for the cinematic camera, nothing written; battle: it has begun */
     uint64_t clock;   /* the video's time, ns, from the real time it began */
     uint64_t begun, pictures_n, dropped;
+    uint64_t base, base_n; /* the next picture's time: from here, base_n pictures on at the speed */
+    int rate; double pull; short tail[2]; /* (the speed, percent; the slowed sound: its part samples, its last one) */
     SDL_Process *enc;
     SDL_IOStream *in;
     FILE *wav;
@@ -40,10 +42,19 @@ static struct {
 int tv_wanted(void) { return T.out[0] != 0; }
 int tv_on(void) { return T.on; }
 void tv_want(const char *out) { snprintf(T.out, sizeof T.out, "%s", out); }
+static uint32_t seed = 2012;
+void tv_seed(const char *replay) /* (one fixed seed gave every video the same shots in the same order: the user's 2026-12-28) */
+{
+    const char *name = replay;
+    for (const char *q = replay; *q; q++) if (*q == '/' || *q == '\\') name = q + 1;
+    uint32_t h = 2166136261u;
+    for (; *name; name++) h = (h ^ (unsigned char)*name) * 16777619u;
+    seed = getenv("TM2PC_TV_SEED") ? (uint32_t)atoi(getenv("TM2PC_TV_SEED")) : h; /* (tests) */
+}
 int tv_random(int n)
 {
-    static uint32_t s = 2012;
-    s = s * 1103515245u + 12345u;
+    uint32_t s = seed;
+    seed = s = s * 1103515245u + 12345u;
     return n > 0 ? (int)((s >> 16) & 0x7FFF) % n : 0;
 }
 /* The video's picture settings, whatever this computer's are (for this run, not saved). Wobble None above all: at Smooth
@@ -62,7 +73,36 @@ static void picture_settings(void)
     settings_video.resolution = 0;
 }
 uint64_t rt_now_ns(void) { return T.on ? T.clock : SDL_GetTicksNS(); }
-static uint64_t due(void) { return T.begun + T.pictures_n * 1000000000ull / FPS; } /* the next picture's time */
+static uint64_t due(void) { return T.base + T.base_n * 10000000ull * (uint64_t)T.rate / FPS; } /* the next picture's time */
+int tv_rate(void) { return T.on ? T.rate : 100; }
+void tv_speed(int percent)
+{
+    if (!T.on || percent == T.rate) return;
+    T.base = due(), T.base_n = 0, T.rate = percent;
+}
+/* a picture's sixtieth of a second of sound; slowed, less of it pulled and drawn out: as much deeper */
+static void sound(short *pcm)
+{
+    short in[(SAMPLES + 2) * 2];
+    int n = SAMPLES;
+    if (T.rate != 100) {
+        T.pull += SAMPLES * T.rate / 100.0;
+        n = (int)T.pull;
+        T.pull -= n;
+    }
+    Psyz_AudioLock();
+    Psyz_SpuPullSamples(T.rate == 100 ? pcm : in + 2, n);
+    Psyz_AudioUnlock();
+    if (T.rate != 100) {
+        in[0] = T.tail[0], in[1] = T.tail[1]; /* (the one before: no step between two pictures) */
+        for (int i = 0; i < SAMPLES; i++) {
+            double at = (double)(i + 1) * n / SAMPLES;
+            int k = (int)at < n ? (int)at : n - 1;
+            for (int c = 0; c < 2; c++) pcm[i * 2 + c] = (short)(in[k * 2 + c] + (in[k * 2 + 2 + c] - in[k * 2 + c]) * (at - k));
+        }
+        T.tail[0] = in[n * 2], T.tail[1] = in[n * 2 + 1];
+    } else T.tail[0] = pcm[SAMPLES * 2 - 2], T.tail[1] = pcm[SAMPLES * 2 - 1];
+}
 
 static const char *ffmpeg(void)
 {
@@ -108,10 +148,8 @@ static void fail(const char *what)
 static void drop(void) /* a picture before the show: its time goes by, its sound too */
 {
     short pcm[SAMPLES * 2];
-    Psyz_AudioLock();
-    Psyz_SpuPullSamples(pcm, SAMPLES);
-    Psyz_AudioUnlock();
-    T.pictures_n++, T.dropped++;
+    sound(pcm);
+    T.pictures_n++, T.dropped++, T.base_n++;
 }
 static void picture(const unsigned char *px) /* one picture, and its sixtieth of a second of sound */
 {
@@ -124,20 +162,18 @@ static void picture(const unsigned char *px) /* one picture, and its sixtieth of
         else SDL_Delay(1); /* (it is behind) */
     }
     short pcm[SAMPLES * 2];
-    Psyz_AudioLock();
-    Psyz_SpuPullSamples(pcm, SAMPLES);
-    Psyz_AudioUnlock();
+    sound(pcm);
     if (T.volume < 256) for (int i = 0; i < SAMPLES * 2; i++) pcm[i] = (short)(pcm[i] * T.volume / 256);
     fwrite(pcm, 4, SAMPLES, T.wav);
     T.wav_n += SAMPLES;
-    T.pictures_n++;
+    T.pictures_n++, T.base_n++;
 }
 /* PSY-Z's, in each present: the finished picture, shown from the clock's time on */
 static void shown(const unsigned char *px, int w, int h, int bgr)
 {
     if (!T.on || T.failed) return;
     int killcam_cinema_ready(void); /* vplus/killcam.c */
-    if (T.warm && !killcam_cinema_ready()) { /* (the load, then the player's own view: a flash at the start) */
+    if (T.warm && (T.warm == 2 || !killcam_cinema_ready())) { /* (the load, then the player's own view: a flash at the start) */
         while (due() <= T.clock) drop();
         return;
     }
@@ -145,7 +181,7 @@ static void shown(const unsigned char *px, int w, int h, int bgr)
     if (!T.in && !encoder_open(w, h, bgr)) { T.failed = 1; return; }
     if (w != T.w || h != T.h) { fail("the window changed its size"); return; }
     size_t n = (size_t)w * (size_t)h * 4;
-    while (T.last && due() + 1000000000ull / FPS <= T.clock && !T.failed) picture(T.last); /* (none shown for a while) */
+    while (T.last && due() + 10000000ull * (uint64_t)T.rate / FPS <= T.clock && !T.failed) picture(T.last); /* (none shown for a while) */
     if (due() <= T.clock) picture(px);
     if (!T.last) T.last = malloc(n);
     if (T.last) memcpy(T.last, px, n);
@@ -160,6 +196,7 @@ int tv_wait(uint64_t vblank_ns)
 void tv_none(uint64_t vblank_ns) { if (vblank_ns > T.clock) T.clock = vblank_ns; }
 void tv_ending(void) { T.battle = T.warm = 0; }
 void tv_volume(int v) { T.volume = v < 0 ? 0 : v > 256 ? 256 : v; }
+void tv_skip(void) { if (T.on) T.warm = 2; }
 void tv_cut(void) { if (T.on) T.warm = 1; }
 void tv_start(void)
 {
@@ -178,7 +215,8 @@ void tv_open(void)
     wav_head();
     picture_settings();
     Psyz_AudioPause(); /* (the sound: taken here, by the video's clock) */
-    T.begun = T.clock = T.real_from = SDL_GetTicksNS();
+    T.begun = T.base = T.clock = T.real_from = SDL_GetTicksNS();
+    T.rate = 100;
     T.on = 1;
     T.volume = 256;
     void rt_pace_restart(void); /* main.c */

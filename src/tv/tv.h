@@ -5,6 +5,17 @@
 int tv_wanted(void);               /* --tv given */
 void tv_want(const char *out);     /* main.c: --tv <replay> <video> */
 int tv_random(int n);             /* 0 .. n - 1: the same ones in every video of a replay (the camera's shots) */
+void tv_seed(const char *replay); /* main.c: the replay's name, so each replay has its own */
+void tv_speed(int percent);       /* the battle's speed in the video (100, 50, 25): the pictures still 60 a second, the
+                                   * sound as much slower and deeper */
+int tv_rate(void);                /* that speed */
+void tv_skip(void);               /* nothing written from here to the scores (tv_ending) */
+/* The best play (vplus/killcam.c finds it and plays it again slowly; ui/options.c draws the panel beside it) */
+typedef struct { int attacker, victim, kills, damage; double secs; } TvPlay; /* (the cars' slots) */
+int tv_panel(const TvPlay *p, double *pan_x, double *pan_y); /* its panel up; where the picture's middle goes, in screen
+                                   * widths to the right and heights up. 0: none */
+void tv_panel_off(void);
+int killcam_slow_on(void);         /* it plays now */
 int tv_director(int cur, const int *alive, uint64_t now, int left, int *hold); /* tv/director.c: the car to watch */
 void tv_director_reset(void);
 void tv_open(void);                /* ui/options.c: a replay chosen: the video begins (the card, the globe, the line-up) */

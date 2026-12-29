@@ -412,6 +412,8 @@ void feat_Damage(CPU *c) /* sub_800E5628(victim id, amount, dir, type, attacker 
         void wm_note_damage(int attacker_slot, int victim_slot, int attack, int amount);
         void vp_damage_message(int attacker_slot, int attack, int amount, int car); /* vplus/fixes.c */
         int dealt = (before > 0 ? before : 0) - (after > 0 ? after : 0);
+        void killcam_play_hit(int attacker, int victim, int amount, int kill); /* vplus/killcam.c: OpenTM2 TV's best play */
+        killcam_play_hit(attacker, victim_slot, dealt, 0);
         wm_note_damage(attacker, victim_slot, attack, dealt);
         vp_damage_message(attacker, attack, dealt, attack == A_SPECIAL && !port_special ? car_of_slot(attacker) : -1);
     }

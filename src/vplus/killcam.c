@@ -34,6 +34,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <SDL3/SDL.h>
+#include <psyz/video.h>
 #include "runtime/runtime.h"
 #include "runtime/rebase_table.h"
 #include "runtime/gpu_backend.h"
@@ -216,6 +217,14 @@ static uint64_t rw_frame;            /* rewinding: the frame about to run */
 #define RW_EVERY 120                 /* VBlanks of the gameplay clock between them (2 s) */
 static Snap rw_snaps[RW_SNAPS], rw_now;
 static uint64_t rw_last_gv, rw_target, rw_frame_gv[REC]; /* per frame: the gameplay clock at its start */
+/* OpenTM2 TV's slow motion of the battle's best play (below) */
+static struct {
+    int on, was;                       /* playing; the state it began in */
+    int nk, kv[8]; uint64_t kf[8];     /* its kills: whom, when */
+    int style; uint64_t start, end, slower; /* the frames shown; from slower on at 25% */
+    double px, py;                     /* where the picture's middle is put (the panel's beside it) */
+} slow;
+int killcam_slow_on(void) { return slow.on; }
 /* the shots: three of them picked for each kill cam */
 enum { SHOT_ORBIT, SHOT_AERIAL, SHOT_CHASE, SHOT_FLIGHT, SHOT_LOW, SHOT_COUNT, SHOT_CIRCLE = SHOT_COUNT,
        SHOT_SIDE_FRONT, SHOT_SIDE_BACK, SHOT_SPECT_END,
@@ -394,6 +403,8 @@ uint32_t killcam_input(int kind, int player, uint32_t live)
     live = replay_input(kind, player, live);
     if (player < 0 || player > 15 || kind < 0 || kind > 3 || !in_battle_now) return live;
     uint32_t i = (uint32_t)((rw ? rw_frame : state == 2 ? replay_frame : frame_no - (rerun_back > 0 ? (uint64_t)rerun_back : 0)) % REC);
+    uint32_t replay_input_at(int kind, int player, uint64_t f);
+    if (state == 2 && slow.on) return replay_input_at(kind, player, replay_frame); /* (the ring may have it no more) */
     if (state == 2 || rw) {
         uint32_t v = rec_set[i][player][kind] ? rec[i][player][kind] : live;
         /* Start never pressed again in a replay: a pause made then opens only when it is pressed (active low: set) */
@@ -416,8 +427,10 @@ int killcam_rec_get(uint64_t frame, uint32_t v[16][4], uint8_t set[16][4], uint3
     *hash = rec_hash[i];
     return 1;
 }
+void killcam_play_hit(int attacker, int victim, int amount, int kill);
 void killcam_destroyed(int own, int killer) /* feat_hooks.c: a car destroyed */
 {
+    killcam_play_hit(killer, own, 0, 1);
     if (state >= 2 || rw) return;
     victim_slot = own;
     killer_slot = killer;
@@ -678,6 +691,177 @@ void killcam_keep_init(void) /* the port's gameplay blocks registered (once; net
     static int registered;
     if (!registered) { registered = 1; vp_keep_register(); }
 }
+/* ---- OpenTM2 TV: the battle's best play again, slowly (the user's 2026-12-28) ----
+ * While a video is made, each hit and each kill is noted with its frame. After each frame with one, the attacker's last
+ * four seconds (longer while the kills go on) are judged: the damage dealt, and a kill 60, two 180, three 360, four 600; a
+ * quarter more with little health left. The best so far keeps the machine as it was before it (a copy of the snapshot).
+ * When "<NAME> WINS!" has been shown and the round is about to end, the machine is kept, that snapshot comes back, plays
+ * unseen to the play's start, and then slowly, beside a panel (ui/options.c tv_panel), from one of the kill cam's shots;
+ * the kept machine comes back and the battle ends. The inputs are the replay's own, so it plays as it did. 10 seconds of
+ * video (the user's: 8 might be too quick): 50% (5 s of the battle), 25% (2.5 s), or 50% and then 25% (4 s); kills far
+ * apart longer, 14 at most. */
+#define STEPS 20 /* the battle's steps a second */
+typedef struct { uint64_t f; int a, v, amount, kill; } Hit;
+static Hit hits[512];
+static unsigned hits_n, hits_seen;
+static struct { double score; TvPlay p; uint64_t first, climax; int nk, kv[8]; uint64_t kf[8]; double far; Snap from; } best;
+static void play_reset(void) { hits_n = hits_seen = 0; best.score = 0; slow.on = 0; }
+void killcam_play_hit(int attacker, int victim, int amount, int kill)
+{
+    if (!tv_on() || killcam_replaying || attacker < 0 || attacker == victim) return;
+    int vp_team_of_slot(int slot); /* vplus/fixes.c */
+    if (vp_team_of_slot(attacker) >= 0 && vp_team_of_slot(attacker) == vp_team_of_slot(victim)) return;
+    Hit h = {frame_no, attacker, victim, amount, kill};
+    hits[hits_n++ % 512] = h;
+}
+static int slot_health(int slot) /* a car's health left, -1 unknown */
+{
+    int vp_slot_human(int slot), vp_slot_ai(int slot); /* vplus/fixes.c */
+    int h = vp_slot_human(slot), k = h < 0 ? vp_slot_ai(slot) : -1;
+    return h >= 0 ? (int32_t)mem_r32(&M.cpu, HUMAN_REC(h) + 0x1F0u) : k >= 0 ? (int32_t)mem_r32(&M.cpu, AI_REC(k) + 0x5A0u) : -1;
+}
+static void obj_pos(int slot, double p[3]);
+static void play_judge(void)
+{
+    if (state == 1 || killcam_replaying) { hits_seen = hits_n; return; } /* (after the last kill: the final kill cam's) */
+    for (; hits_seen != hits_n; hits_seen++) {
+        int a = hits[hits_seen % 512].a, nk = 0, kv[8], sum = 0, big = 0, victim = -1;
+        uint64_t kf[8], first = 0, climax = 0, now = hits[hits_seen % 512].f, back = now;
+        for (unsigned i = hits_seen; i + 511 > hits_seen; i--) { /* back from it: the hits, until a gap */
+            const Hit *h = &hits[i % 512];
+            if (h->a == a) {
+                if (h->f + 4 * STEPS < now && !(h->kill && h->f + 4 * STEPS >= back && h->f + 5 * STEPS >= now)) break;
+                if (h->kill) {
+                    if (nk < 8) kv[nk] = h->v, kf[nk] = h->f, nk++;
+                    back = h->f;
+                }
+                sum += h->amount;
+                if (h->amount > big) big = h->amount, climax = h->f, victim = h->v;
+                first = h->f;
+            }
+            if (!i) break;
+        }
+        if (nk) climax = kf[0], victim = kv[0], first = kf[nk - 1];
+        else first = climax;
+        static const double worth[5] = {0, 60, 180, 360, 600};
+        double s = sum + (nk < 5 ? worth[nk] : 600 + 200 * (nk - 4));
+        int hp = slot_health(a);
+        if (hp > 0 && hp <= 25) s *= 1.25;
+        if (victim < 0 || s <= best.score) continue;
+        uint64_t need = climax > 70 ? climax - 70 : 0; /* the longest lead there is, below */
+        if (first < need + 16) need = first > 16 ? first - 16 : 0;
+        const Snap *from = NULL;
+        for (int i = 0; i < SNAPS; i++)
+            if (snaps[i].used && snaps[i].frame <= need && (!from || snaps[i].frame > from->frame)) from = &snaps[i];
+        if (!from) for (int i = 0; i < SNAPS; i++) if (snaps[i].used && (!from || snaps[i].frame < from->frame)) from = &snaps[i];
+        if (!from || from->frame >= first) continue;
+        Snap *to = &best.from;
+        if (!to->ram && !(to->ram = malloc(RAM_SIZE))) return;
+        if (!to->host && keep_bytes && !(to->host = malloc(keep_bytes))) return;
+        uint8_t *ram = to->ram, *host = to->host;
+        *to = *from;
+        to->ram = ram, to->host = host;
+        memcpy(ram, from->ram, RAM_SIZE);
+        if (host && from->host) memcpy(host, from->host, keep_bytes);
+        double pa[3], pv[3];
+        obj_pos(a, pa), obj_pos(victim, pv);
+        best.score = s, best.first = first, best.climax = climax, best.nk = nk;
+        best.far = hypot(pa[0] - pv[0], pa[1] - pv[1]);
+        for (int i = 0; i < nk; i++) best.kv[i] = kv[nk - 1 - i], best.kf[i] = kf[nk - 1 - i]; /* (in their order) */
+        best.p = (TvPlay){a, victim, nk, sum, (double)(climax - first) / STEPS};
+    }
+}
+static int slow_begin(void) /* 1: the machine is at the play now */
+{
+    int vp_win_over(void), replay_playing(void); /* vplus/fixes.c */
+    static int off = -1;
+    if (off < 0) off = getenv("TM2PC_TV_NO_SLOW") != NULL;
+    if (off || slow.on || best.score <= 0 || state == 1 || state == 2 || !replay_playing() || !vp_win_over()) return 0;
+    int force = getenv("TM2PC_TV_SLOW_STYLE") ? atoi(getenv("TM2PC_TV_SLOW_STYLE")) : -1; /* (tests) */
+    uint64_t span = best.climax - best.first;
+    /* 0: 50%, 1: 25%, 2: 50% then 25%. Kills one after another: 50%; a big hit alone: any; a kill: mostly the last */
+    int style = force >= 0 ? force : span > 20 ? 0 : best.nk ? (tv_random(4) ? 2 : tv_random(2)) : tv_random(3);
+    static const int lead[3] = {62, 32, 66}, after[3] = {38, 18, 14};
+    uint64_t start = best.climax > (uint64_t)lead[style] ? best.climax - lead[style] : 0, end = best.climax + after[style];
+    if (span > 46) start = best.first > 16 ? best.first - 16 : 0;
+    if (end - start > 7 * STEPS) start = end - 7 * STEPS;
+    if (start < best.from.frame + 1) start = best.from.frame + 1;
+    if (end > frame_no) end = frame_no;
+    if (end < start + 20) return 0;
+    double px = 0, py = 0;
+    if (!tv_panel(&best.p, &px, &py)) return 0; /* (read from the battle as it is now: the scores) */
+    slow.style = style, slow.start = start, slow.end = end, slow.px = px, slow.py = py;
+    slow.slower = style == 2 ? best.climax - 6 : style == 1 ? 0 : ~0ull;
+    slow.nk = best.nk;
+    memcpy(slow.kv, best.kv, sizeof slow.kv), memcpy(slow.kf, best.kf, sizeof slow.kf);
+    /* the shot: never from in front of the one attacking (what it does is behind the camera there); from by or behind it
+     * only with the other near; kills one after another: with it from kill to kill */
+    static const int near_shots[] = {SHOT_CHASE, SHOT_SIDE_BACK, SHOT_FLIGHT, SHOT_ORBIT, SHOT_LOW, SHOT_AERIAL, SHOT_CIRCLE, SHOT_VICTIM_VIEW, SHOT_BROADCAST};
+    int shot = best.far < 400 ? near_shots[2 + tv_random(7)] /* (nose to nose: from by it, its own wheels hide the other) */
+             : best.nk > 1 && best.far < 1500 ? near_shots[tv_random(2)] : best.far < 1100 ? near_shots[tv_random(9)] : near_shots[3 + tv_random(6)];
+    if (getenv("TM2PC_TV_SLOW_SHOT")) shot = atoi(getenv("TM2PC_TV_SLOW_SHOT")) % SHOT_KC_END; /* (tests) */
+    sounds_stop();
+    save(&now_snap);
+    for (int i = 0; i < 5; i++) task_word[i] = mem_r32(&M.cpu, GA(0x80181158u) + 4u * (uint32_t)i);
+    audio_get_volumes(&music_saved, &effects_saved);
+    audio_set_volumes(0, 0);
+    slow.was = state, slow.on = 1;
+    killcam_replaying = 1;
+    state = 2, pass = 0, diverged_at = 0, shots[0] = shot;
+    victim_slot = best.p.victim, killer_slot = best.p.attacker;
+    kill_frame = best.climax, start_frame = start;
+    load(&best.from);
+    player_loops_stop();
+    replay_frame = best.from.frame;
+    rt_fast_forward = 1;
+    fprintf(stderr, "tv: the best play: %d kills, %d damage, %.1f s, score %.0f: frames %llu to %llu (the climax %llu), style %d, shot %s, %.0f apart\n",
+            best.nk, best.p.damage, best.p.secs, best.score, (unsigned long long)start, (unsigned long long)end,
+            (unsigned long long)best.climax, style, shot_names[shot], best.far);
+    return 1;
+}
+static void slow_step(void) /* a frame of it begins */
+{
+    int replay_hash_at(uint64_t f, uint32_t *hash); /* vplus/replay.c */
+    uint32_t want;
+    if (!diverged_at && replay_hash_at(replay_frame, &want) && want != cars_hash()) {
+        diverged_at = replay_frame;
+        fprintf(stderr, "tv: the best play differs from frame %llu\n", (unsigned long long)replay_frame);
+    }
+    replay_frame++;
+    if (rt_fast_forward && replay_frame >= slow.start) { /* from here on seen and heard */
+        rt_fast_forward = 0;
+        sounds_stop();
+        audio_set_volumes(0, effects_saved);
+        void interp_snap(void);
+        interp_snap();
+    }
+    if (rt_fast_forward) return;
+    if (replay_frame < slow.end) { tv_speed(replay_frame >= slow.slower ? 25 : 50); return; }
+    sounds_stop();
+    load(&now_snap);
+    for (int i = 0; i < 5; i++) mem_w32(&M.cpu, GA(0x80181158u) + 4u * (uint32_t)i, task_word[i]);
+    killcam_replaying = 0;
+    audio_set_volumes(music_saved, effects_saved);
+    tv_speed(100);
+    tv_skip(); /* (the battle's last frames: seen before it) */
+    tv_panel_off();
+    slow.on = 0, state = slow.was;
+    best.score = 0;
+    fprintf(stderr, "tv: the best play shown%s\n", diverged_at ? "" : ", every frame as it was");
+}
+/* whom the shot looks at: the one hit, or with several kills each in turn, over to the next in under half a second */
+static void slow_victim(double v[3])
+{
+    int i = 0;
+    while (i + 1 < slow.nk && replay_frame > slow.kf[i] + 5) i++;
+    obj_pos(slow.nk ? slow.kv[i] : victim_slot, v);
+    double w = i ? (double)(replay_frame - slow.kf[i - 1] - 5) / 9 : 1;
+    if (w >= 1) return;
+    double p[3];
+    obj_pos(slow.kv[i - 1], p);
+    w = w * w * (3 - 2 * w);
+    for (int k = 0; k < 3; k++) v[k] = p[k] + (v[k] - p[k]) * w;
+}
 void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's */
 {
     killcam_keep_init();
@@ -685,6 +869,7 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
     static int seeded;
     void replay_battle_frame(uint64_t frame), replay_out_of_battle(void); /* vplus/replay.c */
     if (!battle) {
+        play_reset();
         replay_out_of_battle(); /* (before the reset: its last frames still in the ring) */
         if (state || frame_no) reset();
         frame_no = 0;
@@ -758,6 +943,7 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
     static uint16_t skip_prev;
     if (state != 2) skip_prev = 0xFFFF; /* (X held from the battle into the kill cam: not a press) */
     if (rw) { rw_step(); return; }
+    if (state == 2 && slow.on) { slow_step(); return; }
     if (state == 2 && rw_requested) { /* photo mode rewind asked for during the kill cam: the battle back, then the moment */
         sounds_stop();
         load(&now_snap);
@@ -817,6 +1003,7 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
         if (dbg_rec) dbg_copy(dbg_rec[frame_no % REC]);
     }
     frame_no++;
+    if (tv_on()) { play_judge(); if (slow_begin()) return; }
     rw_frame_gv[frame_no % REC] = vp_gv();
     if (rw_enabled() && state != 2 && (snap_now || vp_gv() >= rw_last_gv + RW_EVERY || vp_gv() < rw_last_gv)) { /* photo mode rewind's */
         int oldest = 0;
@@ -915,7 +1102,34 @@ int killcam_shot_left(int view) /* VBlanks left in the view's cinematic shot, 0 
 {
     return view >= 0 && view < 4 && cine_end[view] > M.vblanks ? (int)(cine_end[view] - M.vblanks) : 0;
 }
+/* The next cinematic shot: each of the eight once, in an order by chance, before any comes again (the user's 2026-12-28: an
+ * equal chance; by chance alone the poor ones, cut from at once, came less and the others more). again: the one just picked
+ * had no room here: it comes back later in the round, once */
+static int cine_pick(int view, int was, int again)
+{
+    static struct { int n, shot[SHOT_SPECT_END]; unsigned late; } bag[4];
+    int n = bag[view].n;
+    if (again && n > 0 && n < SHOT_SPECT_END && !(bag[view].late >> was & 1)) {
+        memmove(bag[view].shot + 1, bag[view].shot, sizeof(int) * (size_t)n);
+        bag[view].shot[0] = was, bag[view].late |= 1u << was, n++;
+    }
+    if (n <= 0) {
+        for (n = 0; n < SHOT_SPECT_END; n++) bag[view].shot[n] = n;
+        for (int i = n - 1; i > 0; i--) {
+            int k = tv_wanted() ? tv_random(i + 1) : (int)SDL_rand(i + 1), t = bag[view].shot[i];
+            bag[view].shot[i] = bag[view].shot[k], bag[view].shot[k] = t;
+        }
+        bag[view].late = 0;
+    }
+    if (bag[view].shot[n - 1] == was && n > 1) { /* (never the same twice running) */
+        int t = bag[view].shot[n - 1];
+        bag[view].shot[n - 1] = bag[view].shot[0], bag[view].shot[0] = t;
+    }
+    bag[view].n = n - 1;
+    return bag[view].shot[n - 1];
+}
 static uint64_t cine_cut[4]; /* each view's cinematic shot (0 none): two steps of different ones have a cut between them */
+double interp_step_offset(void); /* vplus/interp.c: an in-between frame's place, in steps from this one */
 int killcam_camera(int view)
 {
     uint64_t shot_end = view >= 0 && view < 4 ? cine_end[view] : 0;
@@ -954,7 +1168,7 @@ int killcam_camera(int view)
             int s;
             static int force = -2; /* tests: TM2PC_SPECT_SHOT=n, always that shot (5 the circling one, 6 and 7 the side ones) */
             if (force == -2) force = getenv("TM2PC_SPECT_SHOT") ? atoi(getenv("TM2PC_SPECT_SHOT")) : -1;
-            do s = force >= 0 ? force : tv_wanted() ? tv_random(SHOT_SPECT_END) : (int)SDL_rand(SHOT_SPECT_END); while (force < 0 && s == *shotp);
+            s = force >= 0 ? force : cine_pick(view, *shotp, tries > 0);
             *shotp = s;
             *atp = now;
             len_v[view] = SHOT_LEAST + (tv_wanted() ? tv_random(SHOT_MOST - SHOT_LEAST + 1) : (int)SDL_rand(SHOT_MOST - SHOT_LEAST + 1));
@@ -1004,9 +1218,9 @@ int killcam_camera(int view)
         place_camera(cam, shot, (int)(shot_at / 240) & 1 ? -1 : 1, v, k, (double)(now - shot_at) / len_v[view] * 0.8); /* (its move over its whole length) */
         tight_v[view] = shot_tight;
         if (shot_tight && now == shot_at && tries++ < 8 && !getenv("TM2PC_SPECT_SHOT")) goto again;
+        if (tv_on() && now == shot_at && interp_step_offset() == 0) fprintf(stderr, "tv: shot %d, %.1f s: %s\n", shot, len_v[view] / 60.0, shot_names[shot]);
         return 1;
     }
-    double interp_step_offset(void); /* vplus/interp.c: an in-between frame's place, in steps from this one */
     double t = (double)(replay_frame - start_frame) + interp_step_offset();
     double span = (double)(kill_frame > start_frame ? kill_frame - start_frame : 1), u = t / span; /* 0 at the start, 1 at the kill */
     /* the cars where they are drawn: an in-between frame shows them between two steps (interp.c), so the camera follows
@@ -1014,7 +1228,8 @@ int killcam_camera(int view)
     enum { HIST = 8 };
     static double hv[HIST][3], hk[HIST][3];
     static int hf[HIST] = {-1, -1, -1, -1, -1, -1, -1, -1};
-    obj_pos(victim_slot, v);
+    if (slow.on) slow_victim(v);
+    else obj_pos(victim_slot, v);
     obj_pos(killer_slot >= 0 && killer_slot != victim_slot ? killer_slot : victim_slot, k);
     int at = replay_frame & (HIST - 1);
     if (interp_step_offset() == 0 || getenv("TM2PC_KILLCAM_STEPPOS")) { /* a step's own frame: its places kept (tests: always, as before) */
@@ -1331,7 +1546,19 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
     /* the close shots 12% farther from what they look at (the user's 2026-11-03: "a bit too close", 10-15%); the aerial
      * one is far already */
     if (shot != SHOT_AERIAL && shot != SHOT_CIRCLE && shot != SHOT_SIDE_FRONT && shot != SHOT_SIDE_BACK && shot != SHOT_BROADCAST)
-        for (int i = 0; i < 3; i++) e[i] = look[i] + (e[i] - look[i]) * 1.12;
+        for (int i = 0; i < 3; i++) e[i] = look[i] + (e[i] - look[i]) * (slow.on ? 1.4 : 1.12); /* (slowly, and beside a panel: farther) */
+    if (slow.on && shot != SHOT_CHASE && shot != SHOT_SIDE_BACK) { /* over the other car, not into it: its wheel filled the picture */
+        double up = 0;
+        for (int s = 0; s < 15; s++) { /* (any car's: Mr. Slam's stood before it too) */
+            double p[3];
+            obj_pos(s, p);
+            double ax = e[0] - p[0], ay = e[1] - p[1], az = e[2] - p[2], off = sqrt(ax * ax + ay * ay);
+            if (s == victim_slot || off >= 480 || az >= 300 || az < -300) continue;
+            double w = off < 240 ? 1 : (480 - off) / 240;
+            if ((300 - az) * w > up) up = (300 - az) * w;
+        }
+        e[2] += up;
+    }
     /* in the arena: over a floor near the victim's (not over a drop or outside the map: nearer then), above it; the pull
      * and the lift eased over a few frames, not jumped: over lava's and paths' edges the floor test flipped from frame
      * to frame and the shot shook (the user's chase shot, 2026-10-29) */
@@ -1374,13 +1601,23 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
             if (room > wall + 0.1) wall = room, low = lows[i];
         }
     }
-    low_s = same ? low_s + (low - low_s) * 0.15 : low;
-    if (low_s < 0.999) {
+    if (slow.on && wall < 0.9) { /* (slowly, beside a panel: over a wall in the way, still as far out, not in close to the car) */
+        double up = e[2] - look[2] > 60 ? e[2] - look[2] : 60;
+        static const double highs[4] = {300, 480, 700, 950};
+        for (int i = 0; i < 4 && wall < 0.9; i++) {
+            double at[3] = {e[0], e[1], look[2] + highs[i]}, room = highs[i] > up ? wall_room(look, at) : 0;
+            if (room > wall + 0.1) wall = room, low = highs[i] / up;
+        }
+        if (e[2] - look[2] < 60) e[2] = look[2] + 60;
+    }
+    low_s = same ? low_s + (low - low_s) * (slow.on ? 0.06 : 0.15) : low;
+    if (low_s < 0.999 || low_s > 1.001) {
         e[2] = look[2] + (e[2] - look[2]) * low_s;
         wall = wall_room(look, e); /* (where it is on its way down) */
     }
     if (wall < 0.99 && getenv("TM2PC_KILLCAM_WALL_LOG")) fprintf(stderr, "kc wall: shot %d eye pulled to %.2f\n", shot, wall);
     wall_s = !same || wall < wall_s ? wall : wall_s + (wall - wall_s) * 0.15;
+    if (slow.on && wall_s < 0.7) wall_s = 0.7;
     for (int i = 0; i < 3; i++) e[i] = look[i] + (e[i] - look[i]) * wall_s;
     if (wall_s < 0.999) /* (nearer: the look's lead toward the other car less too, or the car watched left the picture) */
         for (int i = 0; i < 2; i++) look[i] = v[i] + (look[i] - v[i]) * wall_s;
@@ -1392,7 +1629,14 @@ static void place_camera(uint32_t cam, int shot, int sign, const double v[3], co
         if ((shot == SHOT_CHASE || shot == SHOT_FLIGHT) && cx * cx + cy * cy + cz * cz > 1000.0 * 1000) shot_tight = 1;
     }
     double fx = look[0] - e[0], fy = look[1] - e[1], fz = look[2] - e[2], h = sqrt(fx * fx + fy * fy);
-    int yaw = (int)(atan2(fx, fy) * 4096 / (2 * M_PI)) & 4095, pitch = (int)(atan2(fz, h > 1 ? h : 1) * 4096 / (2 * M_PI));
+    double turn = 0, tilt = 0;
+    if (slow.on && state == 2) { /* the panel beside it: the picture's middle in the part left (the user's: that part is the screen) */
+        PsyzSize size = Psyz_VideoGetDisplaySize();
+        double aspect = size.h > 0 ? (double)size.w / size.h : 4 / 3.0, lens = 228 * kc_zoom; /* (the view's scale, H) */
+        turn = -atan(slow.px * 240 * aspect / lens);
+        tilt = -atan(slow.py * 240 / lens);
+    }
+    int yaw = (int)((atan2(fx, fy) + turn) * 4096 / (2 * M_PI)) & 4095, pitch = (int)((atan2(fz, h > 1 ? h : 1) + tilt) * 4096 / (2 * M_PI));
     mem_w16(&M.cpu, cam + 0xA0, (uint16_t)(int16_t)-pitch); /* (the camera's x rotation: down positive) */
     mem_w16(&M.cpu, cam + 0xA2, 0);
     mem_w16(&M.cpu, cam + 0xA4, (uint16_t)(int16_t)yaw);

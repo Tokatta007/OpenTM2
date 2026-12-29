@@ -1006,6 +1006,13 @@ static void play_frame(uint64_t frame)
     /* (the recording stopped before the battle ended: a player left, the game was closed. A second on, the battle quits) */
     if (P.ended && frame >= CB->first + CB->n + 60 && P.cur == P.nb - 1) play_quit("the recording is over");
 }
+int replay_hash_at(uint64_t f, uint32_t *hash) /* the cars' hash a recorded frame ended with; 0 none */
+{
+    if (!P.on || !P.started || f < CB->first || f >= CB->first + CB->n) return 0;
+    *hash = CB->fr[f - CB->first].hash;
+    return 1;
+}
+uint32_t replay_input_at(int kind, int player, uint64_t f);
 /* killcam_input's: a frame's input while a replay plays (the recorded one; Start the viewer's own) */
 uint32_t replay_input(int kind, int player, uint32_t live)
 {
@@ -1016,7 +1023,12 @@ uint32_t replay_input(int kind, int player, uint32_t live)
     const uint32_t idle = kind == 0 ? 0xFFFFu : kind == 1 || kind == 3 ? 4096u : 0u;
     if (!P.started || !P.key_in) return idle;
     int killcam_battle_frame(void);
-    uint64_t f = (uint64_t)killcam_battle_frame();
+    return replay_input_at(kind, player, (uint64_t)killcam_battle_frame());
+}
+/* the input recorded at a frame (OpenTM2 TV's best play: played again from the replay itself, however far back) */
+uint32_t replay_input_at(int kind, int player, uint64_t f)
+{
+    const uint32_t idle = kind == 0 ? 0xFFFFu : kind == 1 || kind == 3 ? 4096u : 0u;
     if (f < CB->first || f >= CB->first + CB->n) return idle;
     const PFrame *pf = &CB->fr[f - CB->first];
     uint32_t v = (pf->mask >> (4 * player + kind) & 1) ? pf->v[4 * player + kind] : idle;

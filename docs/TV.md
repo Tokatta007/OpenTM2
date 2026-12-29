@@ -31,5 +31,18 @@ Matches as video for a stream. First: replays drawn ahead of time into 60 FPS vi
   won has neither.
 - A replay that does not play as it was recorded (another version's) gives no video.
 
-Not there yet: the sign-in passed without a script (`TM2PC_UI_SCRIPT`), more than the file's first battle, the
-slow-motion replay of the match's best moment with words beside it, choosing the replays, the stream itself.
+The best play, slowly: between "<NAME> WINS!" and the final scores, 10 seconds of the match's best play (killcam.c, `slow`:
+the most damage and the most kills in a short time; a double, triple, or quadruple kill counts for more and more), from
+before it to a little after: at 50%, at 25%, or at 50% and then 25%. The battle is put back to a snapshot and played again
+from the replay's own inputs, then put forward again; the log says whether every frame was as it was. Beside it a panel
+(options.c, `tv_panel`): the play, Play of the Game, who won (a team: up to 4 portraits; a last car standing with 15 health
+or less left: how much), the final score (teams: a part each, two to four; else the top three), or Match Awards. On the left
+or the right third, straight or slanted, or the bottom quarter; the action is in the middle of the rest. Each replay has its
+own order of shots, every shot once before any comes again.
+
+Tests: `TM2PC_TV_PANEL=kind,right,slant`, `TM2PC_TV_SLOW_STYLE=0-2`, `TM2PC_TV_SLOW_SHOT=n`, `TM2PC_TV_SEED=n`,
+`TM2PC_TV_NO_SLOW=1`, `TM2PC_TV_TEST_TEAMS=n`, `TM2PC_TV_PANEL_SHEET=path` (every kind into pictures), and
+`TM2PC_TEST_NAMES=a,b,...` (the players' names, then the computer cars').
+
+Not there yet: the sign-in passed without a script (`TM2PC_UI_SCRIPT`), more than the file's first battle, an
+Up Next panel and a Download OpenTM2 one, choosing the replays, the stream itself.
