@@ -4,7 +4,7 @@ package opentm2.com;
 final class ScrubTest {
     public static void main(String[] a){
         String[][] t={
-            {"joined 40.160.239.165:47010 ok","joined [address]:47010 ok"},
+            {"joined 203.0.113.5:47010 ok","joined [address]:47010 ok"},
             {"OpenTM2 v1.1.37 at 12:34:56 gv 1:2:3","OpenTM2 v1.1.37 at 12:34:56 gv 1:2:3"},
             {"from 2607:5300:203:abcd::1 now","from [address] now"},{"[fe80::1ff:fe23:4567:890a]:47010","[[address]]:47010"},
             {"2001:db8:0:0:0:0:2:1","[address]"},{"mail me@some.where.com","mail [email]"},
