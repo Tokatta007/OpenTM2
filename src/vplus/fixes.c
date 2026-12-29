@@ -3866,10 +3866,27 @@ void vp_messages_clock_check(void); /* (below, with the kill feed) */
  * Grasshopper's leap, Outlaw's taser and a computer car's player (aiGetTargetCar at -1) pass a teammate. Each step, from
  * the match's teams (every machine the same); all 0 without teams (retail's pick) */
 enum { TEAM_LOCK_SLOTS = 64 }; /* (TM2_MAX_CAR_SLOTS: 2 x TM2_PORT_CARS_LOADED) */
-static void team_locks_frame(void)
+static int coop_match(void);           /* (below, with team_aim: the missiles' same rules) */
+static int versus_boss_side(int h);
+static int mode_side(int slot);
+static uint32_t team_locks_tab(void)
 {
     static uint32_t tab = 1;
     if (tab == 1) tab = port_sym("portCarTeam");
+    return tab;
+}
+/* Juggernaut, Hunted without teams: the others lock only onto the special cars (team_aim's rule). Only while a leap or a
+ * taser picks its car (four.c): in the table all along it would also change whom the computer cars drive at */
+void vp_side_locks(int on)
+{
+    uint32_t tab = team_locks_tab();
+    if (!tab || teams_on() || mode_side(-1) < 0) return;
+    for (int s = 0; s < TEAM_LOCK_SLOTS; s++) mem_w8(&M.cpu, tab + (uint32_t)s, on && !mode_side(s) ? 1 : 0);
+}
+static void leap_probe(void);
+static void team_locks_frame(void)
+{
+    uint32_t tab = team_locks_tab();
     if (!tab) return;
     uint8_t t[TEAM_LOCK_SLOTS] = {0};
     if (teams_on()) {
@@ -3882,9 +3899,49 @@ static void team_locks_frame(void)
             int s = (int16_t)mem_r16(&M.cpu, AI_REC(k) + 6);
             if (s >= 0 && s < TEAM_LOCK_SLOTS) t[s] = (uint8_t)(team_of_ai(k) + 1);
         }
+    } else if (mode_side(-1) < 0 && (coop_match() || versus_boss_side(0) >= 0)) { /* co-op: the players a team; a Versus 2-boss
+            * round: the bosses one (the computer cars none: whom they pick stays) */
+        int H = (int)mem_r32(&M.cpu, GA(0x80181014u)), coop = coop_match();
+        for (int h = 0; h < H && h < CARS_HUMANS_MAX; h++) {
+            int s = (int16_t)mem_r16(&M.cpu, HUMAN_REC(h) + 4);
+            if (s >= 0 && s < TEAM_LOCK_SLOTS) t[s] = (uint8_t)(coop ? 1 : versus_boss_side(h) + 1);
+        }
     }
     for (int s = 0; s < TEAM_LOCK_SLOTS; s++)
         if (mem_r8(&M.cpu, tab + (uint32_t)s) != t[s]) mem_w8(&M.cpu, tab + (uint32_t)s, t[s]);
+    leap_probe();
+}
+/* tests: TM2PC_TEST_LEAP_PICK=N, each N steps whom player 1's leap would pick with the other player 100 ahead and an enemy
+ * computer car 250 ahead (their objects moved for the pick alone, everything put back) */
+static void leap_probe(void)
+{
+    static int every = -1;
+    if (every < 0) every = getenv("TM2PC_TEST_LEAP_PICK") ? atoi(getenv("TM2PC_TEST_LEAP_PICK")) : 0;
+    if (every <= 0 || vp_gv() % (uint64_t)every || (int)mem_r32(&M.cpu, GA(0x80181014u)) < 2 || (int)mem_r32(&M.cpu, GA(0x8018101Cu)) < 1) return;
+    uint32_t st = GA(0x80184DD4u), keep[15], at[2][3];
+    int k = 0, n = (int)mem_r32(&M.cpu, GA(0x8018101Cu)), mine = teams_on() ? team_of_human(0) : -2;
+    while (k < n && k < cars_ai_max() && ((int32_t)mem_r32(&M.cpu, AI_REC(k) + 0x5A0) <= 0 || (mine >= 0 && team_of_ai(k) == mine))) k++;
+    if (k >= n || k >= cars_ai_max()) return; /* (no living enemy) */
+    uint32_t obj[2] = {guest_call(GA(0x8011CB50u), 1, 0, 0, 0), mem_r32(&M.cpu, GA(0x80188B38u) + 4u * (uint32_t)k)};
+    if (!obj[0] || !obj[1]) return;
+    double a = (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x710) * 6.283185307 / 4096;
+    for (int i = 0; i < 15; i++) keep[i] = mem_r32(&M.cpu, st + 4u * (uint32_t)i);
+    for (int o = 0; o < 2; o++) {
+        double d = o ? 2000 : 800, v[3] = {sin(a) * d, cos(a) * d, 0};
+        for (uint32_t i = 0; i < 3; i++) {
+            at[o][i] = mem_r32(&M.cpu, obj[o] + 0xA8 + 4 * i);
+            mem_w32(&M.cpu, obj[o] + 0xA8 + 4 * i, mem_r32(&M.cpu, HUMAN_REC(0) + 0x6FC + 4 * i) + (uint32_t)(int32_t)v[i]);
+        }
+    }
+    mem_w8(&M.cpu, st, 0);
+    guest_call(GA(0x8010EF44u), HUMAN_REC(0), 1, 0, 0);
+    int id = mem_r8(&M.cpu, st) ? (int)mem_r16(&M.cpu, st + 0x10) : -1;
+    fprintf(stderr, "leap pick: %s (teams %d, same team %d, co-op %d, sides of players %d %d, of the computer car %d)\n", id < 0 ? "nobody" : id == (int)(mem_r32(&M.cpu, obj[0] + 0x118) & 0xFFFF) ?
+            "the other player" : id == (int)(mem_r32(&M.cpu, obj[1] + 0x118) & 0xFFFF) ? "the computer car" : "another car",
+            teams_on(), mine >= 0 && mine == team_of_human(1), coop_match(), mode_side((int16_t)mem_r16(&M.cpu, HUMAN_REC(0) + 4)),
+            mode_side((int16_t)mem_r16(&M.cpu, HUMAN_REC(1) + 4)), mode_side((int16_t)mem_r16(&M.cpu, AI_REC(k) + 6)));
+    for (int o = 0; o < 2; o++) for (uint32_t i = 0; i < 3; i++) mem_w32(&M.cpu, obj[o] + 0xA8 + 4 * i, at[o][i]);
+    for (int i = 0; i < 15; i++) mem_w32(&M.cpu, st + 4u * (uint32_t)i, keep[i]);
 }
 /* tests: TM2PC_WRECK_DEBUG, each change of a player's wreck mark (decomp request 126: set at the death, cleared when the
  * wreck is blown apart 22 s later or at a respawn) */
@@ -5552,6 +5609,10 @@ static int ai_aim(CPU *c) /* weaponFindTarget*(owner, out, mode): 1 when done he
  * -y >= |x|, -y < 8001; the nearest; the computer cars first, the players only when none qualifies. */
 static int mode_side(int slot); /* (below: Juggernaut, Hunted without teams: 1 the special cars, 0 the others; -1 no sides) */
 static int versus_boss_side(int h); /* (below: a Versus 2-boss round, 1 its bosses, 0 the others; -1 not one) */
+static int coop_match(void) /* co-op: the tournament's, Survival's with 2 or more players */
+{
+    return !teams_on() && (mem_r8(&M.cpu, GA(0x8016475Cu)) == 2 || (ui_survival() && (int)mem_r32(&M.cpu, GA(0x80181014u)) >= 2));
+}
 static int team_aim(CPU *c, int behind, int ffa_dead) /* (ffa_dead: free for all, the game's pick was a dead player: again
                                                     * without the dead, no teams) */
 {
@@ -5559,7 +5620,7 @@ static int team_aim(CPU *c, int behind, int ffa_dead) /* (ffa_dead: free for all
     int sides = !teams_on() && mode_side(-1) >= 0; /* Juggernaut, Hunted: the others lock only onto the special car (the user's) */
     /* co-op (the tournament's, Survival's with 2 or more): the players one side, the computer cars the other: a player's
      * homing never on another player (the user's online take: missiles, napalm on the teammates; their hits still hurt) */
-    int coop = !teams_on() && !sides && (mem_r8(c, GA(0x8016475Cu)) == 2 || (ui_survival() && (int)mem_r32(c, GA(0x80181014u)) >= 2));
+    int coop = !sides && coop_match();
     /* a Versus 2-boss round: the bosses a team, their homing only on the stage's winner (the user's 2026-12-05) */
     int bosses = !teams_on() && !sides && !coop && versus_boss_side(0) >= 0;
     if (!(c->r[6] & 0xFF) || (!ffa_dead && !teams_on() && !sides && !coop && !bosses) || owner < 0 || owner >= CARS_HUMANS_MAX) return 0; /* a player's shot in a team game */
