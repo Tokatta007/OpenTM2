@@ -566,6 +566,17 @@ static void check_arena(Mod *m)
             }
         }
     }
+    if ((v = ini_get(ini, "arena", "fog")) != NULL) { /* (runtime/gpu_psyz.c; the Level Editor's request 29) */
+        int f[5], n = 0;
+        for (const char *p = v; *p && n < 5;) {
+            char *end;
+            const long x = strtol(p, &end, 10);
+            if (end == p) { p++; continue; }
+            f[n++] = (int)x, p = end;
+        }
+        if (n < 5 || f[0] < 0 || f[1] <= f[0]) problem(m, "[arena] fog = %s: near, far, r, g, b (far past near)", v);
+        else if (verbose) printf("  note: fog from %d to %d, color %d, %d, %d\n", f[0], f[1], f[2], f[3], f[4]);
+    }
     if ((v = ini_get(ini, "arena", "roof_chase")) != NULL) { /* (vplus/secret_routes.c; the Level Editor's request 43: its words) */
         char *end;
         long r = strtol(v, &end, 10);

@@ -430,6 +430,12 @@ static void resolution_vblank(void)
     gte_precise_on = settings_video.wobble % 3; /* (gte.c, gpu.c: between frames, the GP0 queue just flushed) */
     gpu_depth_on = settings_video.depth;
     Psyz_VideoSetSmoothTextures(settings_video.smooth_textures); /* (psx.frag.glsl: a bit of the HD block, each draw) */
+    {
+        const int *f;
+        int mod_arena_fog(const int **out); /* mods/mod_arena.c (the Level Editor's request 29); a precise w is in the cars' units */
+        if (mod_arena_fog(&f)) Psyz_VideoSetFog((float)f[0], (float)f[1], (float)f[2] / 255, (float)f[3] / 255, (float)f[4] / 255);
+        else Psyz_VideoSetFog(0, 0, 0, 0, 0);
+    }
     gte_precise_vblank();
     if (getenv("TM2PC_PRECISE_DEBUG") && count % 120 == 0) {
         extern unsigned gte_precise_stats[6];

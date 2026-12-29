@@ -54,6 +54,7 @@ static void lightning_ram(void);
 static struct {
     char dir[600];
     char name[64];
+    int fog[5]; /* near, far, r, g, b; far 0: none (the Level Editor's request 29) */
     int sky[3], points, starts[15], nstarts, sections, surfaces, extra, chase, roof_chase;
     int range[35][2], has_range[35];   /* sectionN = first, last (MOD_SURFACES.md: the 16-bit ranges) */
     int warps, warp[3][7];
@@ -275,6 +276,11 @@ static int read_ini(const char *path)
         int one[1];
         if (!SDL_strcasecmp(key, "name")) snprintf(ma.name, sizeof ma.name, "%s", val);
         else if (!SDL_strcasecmp(key, "sky")) numbers(val, ma.sky, 3);
+        else if (!SDL_strcasecmp(key, "fog")) {
+            int v[5];
+            if (numbers(val, v, 5) == 5 && v[0] >= 0 && v[1] > v[0])
+                for (int i = 0; i < 5; i++) ma.fog[i] = within(v[i], i < 2 ? 100 : 0, i < 2 ? 200000 : 255);
+        }
         else if (!SDL_strcasecmp(key, "points") && numbers(val, one, 1)) ma.points = one[0];
         else if (!SDL_strcasecmp(key, "starts")) ma.nstarts = numbers(val, ma.starts, 15);
         else if (!SDL_strcasecmp(key, "sections") && numbers(val, one, 1)) ma.sections = one[0];
@@ -684,6 +690,7 @@ int mod_arena_loops(const MaLoop **out)
     *out = ma.loop;
     return ma.loops && mod_arena_on() ? ma.loops : 0;
 }
+int mod_arena_fog(const int **out) { *out = ma.fog; return mod_arena_on() && ma.fog[1] > ma.fog[0]; } /* (drawing only) */
 int mod_arena_roof_chase(void) { return mod_arena_on() ? ma.roof_chase : 0; }
 int mod_arena_mover_roofs(void) { return mod_arena_on() ? ma.mover_roofs : 0; }
 int mod_arena_movers(const MaMover **out)

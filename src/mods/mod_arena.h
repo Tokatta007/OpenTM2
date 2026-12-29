@@ -157,6 +157,7 @@ void crane_keep(void);
 void crane_input(uint32_t rec);
 void crane_tick(uint32_t rec, int human, int key);
 int crane_driver(uint32_t rec);
+int mod_arena_fog(const int **out); /* fog = near, far, r, g, b: 1 when it has one (runtime/gpu_psyz.c) */
 int mod_arena_roof_chase(void); /* roof_chase: 0 the plain rule, 1 straight only at a target in the car's own section, 2 never */
 int mod_arena_ice_grip(void); /* ice_grip (percent), 0 off a mod arena */
 int mod_arena_ice_slow(void); /* ice_slow (percent of speed a second), 0 off a mod arena */

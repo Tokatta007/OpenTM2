@@ -488,6 +488,17 @@ jump3 = 0, 1500, 16, 300, speed, 0, 3000                ; x, y, z, width, speed,
 After landing, a computer car drives on from the route point nearest to it, so put route points near the landing place.
 Computer cars drive onto a pad when their route leads over it. Older versions of the game leave these lines alone.
 
+**Fog** (since v1.1.38): the arena fades into a color with distance.
+
+```
+fog = 3000, 12000, 120, 130, 140   ; where it starts, where it's full (units from the camera), its color
+```
+
+- Everything past the second distance is that color. The sky's model fades by its own distance, and it's often built close by:
+  for thick fog, paint the sky in the fog's color, and set `sky` to it. The HUD, the radar, and the pickups' signs have none.
+- It's only a look: computer cars and weapons see through it. It needs Options > Video > Wobble at
+  None (the default) and Hidden Surfaces at its default; with others there's none.
+
 **Roofs and gaps** (since v1.1.38): a computer car close to its target leaves the route and drives straight at it. Where
 the ground has gaps, that takes it over the edge. `roof_chase` in `arena.ini` limits it:
 
