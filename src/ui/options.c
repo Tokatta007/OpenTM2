@@ -1710,8 +1710,8 @@ static const char *const energy_names[ENERGY_COUNT] = {"Freeze", "Mines", "Napal
                                                        "Minion's volley", "Weapons for health"};
 static const char *const fall_values[FALL_COUNT] = {"DEATH", "10% DAMAGE", "25% DAMAGE", "50% DAMAGE", "75% DAMAGE",
                                                     "NO PENALTY"};
-/* the game brings back a random pickup every 200 frames: about every 7 seconds */
-static const char *const pickups_values[PICKUPS_COUNT] = {"DEFAULT", "3 SECONDS", "13 SECONDS", "NEVER"};
+/* the game brings back a random pickup every 200 steps, 10 seconds (20 steps a second; vp_PickupReset: less with more players) */
+static const char *const pickups_values[PICKUPS_COUNT] = {"DEFAULT", "4.5 SECONDS", "20 SECONDS", "NEVER"};
 static const char *const pickups_words[PICKUPS_COUNT] = {"", "Faster pickup respawn", "Slower pickup respawn",
                                                          "Pickups never respawn"};
 static const char *const number_values[16] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15",
@@ -2613,7 +2613,7 @@ static void build_battle(PageId page)
                        onoff_values, 2)->icon = ICON_HEALTH + 1;
             add_choice("Turbo", "Turbo pickups on or off (off: they give nothing).", get_gt_flag, set_gt_flag, GT_TURBO,
                        onoff_values, 2)->icon = ICON_TURBO + 1;
-            add_choice("Pickup respawn time", "How often a pickup comes back (Default: about every 7 seconds). Weapon pickups "
+            add_choice("Pickup respawn time", "How often a pickup comes back (Default: 10 seconds, less with more players). Weapon pickups "
                        "refill the level's weapon.", get_gt_flag, set_gt_flag, GT_RESPAWN, pickups_values, PICKUPS_COUNT);
             break;
         }
@@ -2678,7 +2678,7 @@ static void build_battle(PageId page)
                    onoff_values, 2);
         add_choice("Infinite turbo", "The players' turbo stays full.", get_gt_flag, set_gt_flag, GT_INFINITE_TURBO,
                    onoff_values, 2);
-        add_choice("Pickup respawn time", "How often a pickup comes back (Default: about every 7 seconds).",
+        add_choice("Pickup respawn time", "How often a pickup comes back (Default: 10 seconds, less with more players).",
                    get_gt_flag, set_gt_flag, GT_RESPAWN, pickups_values, PICKUPS_COUNT);
         Row *sr = add_choice("Special recharge", "How fast a car gets its specials back (Default: its own time; None: pickups only).",
                              get_gt_flag, set_gt_flag, GT_RECHARGE, recharge_values, RECHARGE_SHOWN);
