@@ -114,7 +114,8 @@ Details: [docs/RUNTIME.md](docs/RUNTIME.md) (the runtime), [docs/HYBRID.md](docs
 
 ## Credits
 
-- Team colors: every car's paint marked by hand by Gibbers.
+- Mac and Linux ports: Milenko.
+- Team colors and kill feed icons: Gibbers, who marked every car's paint and drew the icons by hand.
 
 ## License
 
