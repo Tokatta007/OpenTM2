@@ -567,6 +567,7 @@ static struct {
     int nb, cur;          /* the battles; the one playing (-1 none yet) */
     int started, ended;   /* this battle: its keyframe in place; 1 its recording over, 2 reported */
     uint64_t parted;      /* this battle: the first frame whose cars differed (+1), 0 none */
+    int parted_won;       /* and that was after the match was won */
     uint64_t ndiff;       /* this battle: the frames whose cars differed */
     int pause_req;        /* the viewer's Start: the pause menu next */
     uint64_t checked;
@@ -787,7 +788,8 @@ static int play_load(const char *path)
     return P.nb > 0;
 }
 int replay_playing(void) { return P.on; }
-uint64_t replay_parted(void) { return P.on ? P.parted : 0; } /* (tv/tv.c) the frame it began to differ from the recording, 0: as recorded */
+uint64_t replay_parted(void) { return P.on && !P.parted_won ? P.parted : 0; } /* (tv/tv.c) the frame it began to differ from the recording,
+ * 0: as recorded, to the win at least (two of a server's matches, 2026-12-29: another place for a car in the moment after it) */
 static void play_report(void);
 static void play_quit(const char *why);
 
@@ -1027,7 +1029,8 @@ static void play_frame(uint64_t frame)
         P.checked++;
         P.ndiff += hash != CB->fr[done - CB->first].hash;
         if (hash != CB->fr[done - CB->first].hash && !P.parted) {
-            P.parted = done + 1;
+            int vp_win_total(void); /* vplus/fixes.c: the round's result, -1 none yet */
+            P.parted = done + 1, P.parted_won = vp_win_total() >= 0;
             fprintf(stderr, "replay: frame %llu differs from the recording (cars %08x, recorded %08x)\n", (unsigned long long)done,
                     hash, CB->fr[done - CB->first].hash);
         }
