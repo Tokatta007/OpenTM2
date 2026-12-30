@@ -282,6 +282,8 @@ void hle_VSync(CPU *c)
         c->r[2] = 0;
         return;
     }
+    void four_replay_ticks(uint32_t ra); /* vplus/four.c: a split screen battle's replay in one view */
+    if (mode == 0) four_replay_ticks(c->r[31]);
     void interp_vsync(void); /* vplus/interp.c: an in-between frame drawn for this VBlank */
     if (mode == 0) interp_vsync();
     uint64_t target = mode == 0 ? M.vblanks + 1 : M.last_vsync + (uint64_t)mode;
@@ -319,6 +321,8 @@ void interp_frame_start(void); /* vplus/interp.c */
 void netplay_frame(void);      /* net/game_tm2.c: online, the step waits for every machine's inputs */
 void hle_SetFrameStart(CPU *c)
 {
+    void four_replay_step(void); /* vplus/four.c */
+    four_replay_step();
     void rbs_pose_check(int resim); /* net/rb_state.c: tests (TM2PC_NET_POSECHK) */
     if (feats_in_battle()) rbs_pose_check(rbs_resimulating);
     if (rbs_resimulating) { /* a step run again (rollback): only its own work, its input already written */

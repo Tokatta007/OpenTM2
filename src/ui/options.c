@@ -16946,7 +16946,8 @@ void ui_TitleScreen(CPU *c)
             int replay_battle_live(void);
             play_players = rp;
             int replay_online(void); /* vplus/replay.c */
-            if (replay_online()) { /* an online match's: every player another PC's, as a spectator's (one view, no pad
+            int replay_several(void);
+            if (replay_several()) { /* 2 or more players, online or not: every player another PC's, as a spectator's (one view, no pad
                                     * of the viewer's driving a car; Joodeh's 2026-12-01: four views and his pad on
                                     * Roadkill) */
                 int8_t none[16];
@@ -22341,8 +22342,8 @@ void photo_legend(int show)
         by += 28; bh = 26; /* the buttons under it */
     }
     const char *const items[] = {"PHOTO MODE", "L1 R1: DOWN, UP", /* (the sticks: self-explanatory) */
-                                 SQUARE " PICTURE", TRIANGLE " HIDE", CIRCLE " BACK"};
-    enum { ITEMS = 5, FIRST_GLYPH = 2 };
+                                 menu_legend_kind() == 3 ? "P: PICTURE" : menu_legend_kind() == 2 ? "RS: PICTURE" : "R3: PICTURE", SQUARE " NEXT CAR", TRIANGLE " HIDE", CIRCLE " BACK"};
+    enum { ITEMS = 6, FIRST_GLYPH = 3 };
     int ls = S(&v, 10), ty = text_top_for_center(Y(&v, by + bh / 2), ls), gap = S(&v, 14), glyph = S(&v, 10), total = 0;
     for (int k = 0; k < ITEMS; k++) total += text_width(items[k], ls) + (k ? gap : 0) + (k >= FIRST_GLYPH ? glyph : 0); /* (a button's picture: wider) */
     int x = X(&v, bx) + (S(&v, bw) - total) / 2; /* spread evenly, measured */

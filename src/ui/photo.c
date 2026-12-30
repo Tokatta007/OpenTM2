@@ -12,9 +12,10 @@
  * view keeps the zoom it had (view mode 1's H, put back after).
  *
  * Controls: left stick (or the D-pad's up/down) moves, right stick (or the
- * D-pad's left/right) turns, L1/R1 down/up, hold X to move
- * faster, Square saves a picture (screenshots/ by the game), Triangle hides
- * the legend, O goes back to the pause menu.
+ * D-pad's left/right) turns, L1/R1 down/up, L3 held: faster, Square goes to
+ * the next car (the camera as free there: Square is the camera's button in
+ * replays and spectating too), R3 saves a picture (screenshots/ by the game),
+ * (P on the keyboard), Triangle hides the legend, O goes back to the pause menu.
  *
  * Photo mode rewind (Vanilla Plus, vplus/killcam.c): a timeline over the
  * legend; L2/R2 move its mark back and forward through the last 30 seconds, held: faster the harder pressed (the
@@ -309,6 +310,7 @@ static double last_floor; /* the floor under the camera last (session) */
  * move and turn it (dpad_turn: Left/Right turn), R1/L1 up and down, R2/L2 zoom, fast with `fast`; kept near the
  * player's car (car), over the floor, not too high */
 static double cam_far; /* the spectators' freecam: farther (the whole arena; the user's on Cyburbia), 0 photo mode's */
+static int under_roof; /* the camera under a roof or a bridge (photo_next_car) */
 static void cam_step(uint16_t b, const int ax[6], int dpad_turn, int fast, int zooms, const double car[3])
 {
     int timeline = !dpad_turn;
@@ -338,6 +340,11 @@ static void cam_step(uint16_t b, const int ax[6], int dpad_turn, int fast, int z
     if (d > far) { x = car[0] + dx * far / d; y = car[1] + dy * far / d; }
     keep_machine(); /* (the ground's lookup: on a copy too) */
     double floor_z = ground_at(x, y, z + 200);
+    if (under_roof) { /* (Square went to a car in a tunnel: its floor, not its roof, until the camera is out of it) */
+        double low = ground_at(x, y, z);
+        if (floor_z > z && fabs(low - last_floor) < 200) floor_z = low;
+        else under_roof = 0;
+    }
     put_machine_back();
     /* past the arena's edge (nothing under it but the map's bottom): as if the last floor went on */
     if (last_floor > -1e8 && floor_z < last_floor - 2000) floor_z = last_floor; /* (a real drop, a roof to the street, is less) */
@@ -348,6 +355,40 @@ static void cam_step(uint16_t b, const int ax[6], int dpad_turn, int fast, int z
     if (zooms && (b & 0x0100 || ax[4] > 8000)) zoom /= 1.02; /* L2 */
     if (zoom < 100) zoom = 100;
     if (zoom > 1200) zoom = 1200;
+}
+
+/* Square: behind the next car, and free from there; the camera's bounds follow (the car it went to last) */
+int vp_photo_car(int at, int step, double pos[3], int *heading); /* vplus/fixes.c */
+static int photo_car;
+static void photo_center(double car[3])
+{
+    int hd;
+    if (photo_car > 0 && vp_photo_car(photo_car, 0, car, &hd) >= 0) return;
+    for (uint32_t i = 0; i < 3; i++) car[i] = (int32_t)mem_r32(&M.cpu, RB_humanCars + 0x6FC + 4 * i);
+}
+static void photo_next_car(double car[3])
+{
+    double to[3];
+    int hd, k = vp_photo_car(photo_car, 1, to, &hd);
+    if (k < 0) return;
+    photo_car = k;
+    for (int i = 0; i < 3; i++) car[i] = to[i];
+    yaw = hd, pitch = 233;
+    double a = yaw * 2 * M_PI / 4096;
+    /* nearer where the ground behind it is higher, a bank or a roof's edge: it was seen from on top of that, the car not;
+     * in a tunnel or under a bridge the camera is in there with it, lower */
+    static const int behind[] = {400, 300, 200, 120};
+    keep_machine(); /* (the ground's lookup: on a copy) */
+    double low = ground_at(car[0], car[1], car[2] + 60);
+    under_roof = ground_at(car[0], car[1], car[2] + 360) > car[2] + 60;
+    z = car[2] + (under_roof ? 100 : 160);
+    for (int i = 0; i < 4; i++) {
+        x = car[0] - sin(a) * behind[i], y = car[1] - cos(a) * behind[i];
+        if (ground_at(x, y, under_roof ? z : z + 200) + ABOVE_GROUND_MIN <= z) break;
+    }
+    put_machine_back();
+    last_floor = under_roof ? low : -1e9;
+    fprintf(stderr, "photo mode: at car %d (%.0f %.0f %.0f, heading %d)\n", k, car[0], car[1], car[2], hd);
 }
 
 /* ---- the spectators' freecam: photo mode's camera while the battle goes on (vplus/fixes.c: one player out, Square
@@ -361,6 +402,7 @@ void photo_freecam_begin(double cx, double cy, double cz, int heading) /* behind
     yaw = heading & 4095, pitch = 233, zoom = (int32_t)h_saved > 0 ? (int32_t)h_saved : 228;
     double a0 = yaw * 2 * M_PI / 4096;
     x = cx - sin(a0) * 400, y = cy - cos(a0) * 400, z = cz + 160;
+    under_roof = 0;
     free_origin[0] = cx, free_origin[1] = cy, free_origin[2] = cz;
     last_floor = -1e9;
     free_last = M.vblanks;
@@ -397,7 +439,7 @@ int photo_play_camera_put(uint32_t cam)
     int ax[6];
     input_player_axes(0, ax);
     double car[3];
-    for (uint32_t i = 0; i < 3; i++) car[i] = (int32_t)mem_r32(&M.cpu, RB_humanCars + 0x6FC + 4 * i);
+    photo_center(car);
     for (uint64_t i = 0; i < n; i++) cam_step(b, ax, 1, (b & 0x0002) != 0, 0, car);
     return photo_camera_put(cam);
 }
@@ -412,7 +454,8 @@ static int session(int rewound)
     uint32_t h_saved = mem_r32(c, VIEW_MODE1_H);
     /* the camera: behind the player's car and a little above it, as the chase camera, looking at it */
     double car[3];
-    for (uint32_t i = 0; i < 3; i++) car[i] = (int32_t)mem_r32(c, RB_humanCars + 0x6FC + 4 * i);
+    if (!rewound || !pose_kept) photo_car = under_roof = 0;
+    photo_center(car);
     if (!rewound || !pose_kept) {
         yaw = (int32_t)mem_r32(c, RB_humanCars + 0x710) & 4095, pitch = 233, zoom = (int32_t)h_saved > 0 ? (int32_t)h_saved : 228;
         double a0 = yaw * 2 * M_PI / 4096;
@@ -447,13 +490,18 @@ static int session(int rewound)
     uint16_t prev = 0xFFFF;
     int test = getenv("TM2PC_PHOTO_TEST") ? atoi(getenv("TM2PC_PHOTO_TEST")) : 0, frame = 0; /* tests: N frames forward, a picture, out */
     int still = getenv("TM2PC_PHOTO_STILL") ? atoi(getenv("TM2PC_PHOTO_STILL")) : 0; /* tests: N frames still, a picture, out */
+    int hops = getenv("TM2PC_PHOTO_NEXT") ? 2 * atoi(getenv("TM2PC_PHOTO_NEXT")) : 0; /* tests: with STILL, Square N times first */
+    double quiet_yaw = yaw, quiet_pitch = pitch; /* (the view when the right stick was last let go) */
+    int turning = 0;
     fprintf(stderr, "photo mode: on\n");
     for (;;) {
         uint16_t b = input_player_pad_buttons(0);
         int menu_key = 0;
         b |= input_menu_buttons(&menu_key);
-        if (test) b = ++frame >= test ? 0x2000 : frame == test - 1 ? 0x8000 : frame < test / 3 ? 0x0810 : frame < 2 * test / 3 ? 0x0020 : 0x0010;
-        if (still) b = ++frame > still ? 0x2000 : frame == still ? 0x8000 : 0;
+        const bool *keys = SDL_GetKeyboardState(NULL);
+        if (keys && keys[SDL_SCANCODE_P]) b |= 0x0004; /* (the keyboard's R3: the picture) */
+        if (test) b = ++frame >= test ? 0x2000 : frame == test - 1 ? 0x0004 : frame < test / 3 ? 0x0810 : frame < 2 * test / 3 ? 0x0020 : 0x0010;
+        if (still) b = ++frame > still ? 0x2000 : frame == still ? 0x0004 : frame <= hops ? (frame & 1 ? 0x8000 : 0) : 0;
         uint16_t pr = (uint16_t)(b & ~prev);
         prev = b;
         if (rt && timeline) { /* tests */
@@ -462,7 +510,7 @@ static int session(int rewound)
             b = 0; pr = 0;
             if (!rewound && frame == 5) sel = r_now > r_old + (uint64_t)back ? r_now - (uint64_t)back : r_old;
             else if (!rewound && frame == 6) pr = 0x4000;
-            else if (rewound && r_at < r_now && frame == 5) pr = 0x8000;
+            else if (rewound && r_at < r_now && frame == 5) pr = 0x0004;
             else if (rewound && r_at < r_now && frame == 8) pr = 0x4000;
             else if (frame >= 8) pr = 0x2000;
         }
@@ -495,21 +543,28 @@ static int session(int rewound)
                                                                                   * out then reopened photo mode) */
         }
         if (pr & 0x1000) hidden = !hidden;
+        if (pr & 0x8000) photo_next_car(car), quiet_yaw = yaw, quiet_pitch = pitch;
         int ax[6];
         input_player_axes(0, ax);
+        /* R3 is the right stick's own click, and the stick turns the camera: pushed a little on the way down, the view
+         * is the one from before the push; while it is down it does not turn. (Turning on purpose, longer: as it is) */
+        if (abs(ax[2]) < 6554 && abs(ax[3]) < 6554) quiet_yaw = yaw, quiet_pitch = pitch, turning = 0;
+        else turning++;
+        if ((pr & 0x0004) && turning > 0 && turning <= 10) yaw = quiet_yaw, pitch = quiet_pitch;
+        if (b & 0x0004) ax[2] = ax[3] = 0;
         uint16_t held = test || still || rt ? b : input_player_dpad_buttons(0); /* (the real D-pad: the sticks are the sticks) */
         cam_step(held, ax, 1, (held & 0x0002) != 0, 0, car); /* (L3: faster; no zoom: moving closer does it) */
         extern int64_t gpu_culled_prims;
         int64_t culled_before = gpu_culled_prims;
         render_frame();
-        if ((pr & 0x8000) && getenv("TM2PC_PHOTO_STATS")) { /* tests: what the picture's frame drew (decomp HIDDEN_AREAS.md 7) */
+        if ((pr & 0x0004) && getenv("TM2PC_PHOTO_STATS")) { /* tests: what the picture's frame drew (decomp HIDDEN_AREAS.md 7) */
             int render_stats_now(char *out, size_t n);
             char line[200] = "";
             render_stats_now(line, sizeof line);
             fprintf(stderr, "photo stats: at %.0f %.0f %.0f yaw %.0f pitch %.0f; polygons over the size limit dropped %lld; %s\n",
                     x, y, z, yaw, pitch, (long long)(gpu_culled_prims - culled_before), line);
         }
-        if (pr & 0x8000) { /* Square: the picture, without the legend */
+        if (pr & 0x0004) { /* R3: the picture, without the legend */
             if (!hidden) { photo_legend(0); render_frame(); }
             save_picture();
             if (!rt) { shutter_sound(); shutter_show(); render_frame(); } /* (the rewind's baseline: its VBlanks as before) */

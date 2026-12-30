@@ -596,6 +596,7 @@ static struct {
     int first_battle;     /* the battle replay_launch set up: the first to play */
     int key_in;           /* this battle's keyframe in place */
     int online;           /* recorded online: the online rules while it plays (vp_online_rules) */
+    int several;          /* 2 or more players on the recording PC: none is this PC's here (one view) */
     int live;             /* a match watched as it is played (net/spectate.h): its frames still coming */
     int live_end; uint64_t live_frames; /* its battle's last frame known */
     int fast, wait;       /* (live) running on unseen to where the match is; frames awaited */
@@ -613,6 +614,7 @@ static int launch_at; /* the battle replay_launch sets up (0, or the next after 
 static int start_at;  /* the battle the viewer chose to start from (Options > Replays' Start from): RESTART's */
 #define CB (&P.b[P.cur < 0 ? 0 : P.cur])
 int replay_online(void) { return P.on && P.online; }
+int replay_several(void) { return P.on && (P.online || P.several); } /* no player of it is this PC's: one view, the viewer's */
 int replay_old_skins(void) { return P.on && !P.looks; }
 int replay_old_codes(void) { return P.on && !P.codes; } /* (a replay from before the port read the energy codes) */
 const char *replay_human_name(int h) /* player h's name as recorded while a replay plays (NULL: none recorded) */
@@ -1207,12 +1209,11 @@ static void play_frame(uint64_t frame)
         if (P.live ? !live_key() : !net_state_whole_load(CB->key, CB->key_n)) { fprintf(stderr, "replay: the keyframe did not load\n"); play_quit("no keyframe"); return; }
         void killcam_state_replaced(void); /* vplus/killcam.c: the snapshots from the keyframe on */
         killcam_state_replaced();
-        if (P.online) { /* (its PC's views came with it: one view here, the viewer's, as a spectator's) */
-            void four_one_view_again(void); /* vplus/four.c */
+        { /* its PC's views came with it: one view here, the viewer's, as a spectator's */
+            void four_one_view_again(void), four_replay_views(int n); /* vplus/four.c */
+            int split = mem_r32(&M.cpu, GA(0x801809E4u)) != 0, n = (int)mem_r32(&M.cpu, GA(0x80181014u)); /* viewSplitScreenMode, the humans */
+            four_replay_views(P.online || !split ? 0 : n > 4 ? 4 : n < 2 ? 2 : n);
             four_one_view_again();
-        } else {
-            void four_replay_views(void); /* vplus/four.c */
-            four_replay_views();
         }
         fprintf(stderr, "replay: battle %d of %d, from frame %llu%s\n", P.cur + 1, P.nb, (unsigned long long)CB->key_frame,
                 P.online ? " (an online match's)" : "");
@@ -1495,6 +1496,7 @@ static uint32_t launch_one(int *players)
     launch_at = 0;
     /* (online: "players here" is the match's players, every PC's, up to 16; offline the PC's, up to 4) */
     int most = P.online ? 16 : 4;
+    P.several = bt->players > 1;
     *players = bt->players < 1 ? 1 : bt->players > most ? most : bt->players;
     fprintf(stderr, "replay: battle %d set up (arena %d, %d player%s here, %s)\n", P.first_battle + 1, mem_r8(&M.cpu, GA(0x8016475Cu) + 24), *players,
             *players == 1 ? "" : "s", bt->type.name);
@@ -1511,7 +1513,7 @@ void replay_stop(void)
     void ui_replay_survival_set(int v);
     ui_replay_survival_set(0);
     if (!P.live) mods_online_set(NULL, NULL, 0); /* (the player's own mods again) */
-    if (P.online) { void humans_set_map(int n, const int8_t *slots); humans_set_map(0, NULL); } /* (every human local again) */
+    { void humans_set_map(int n, const int8_t *slots), four_replay_views(int n); humans_set_map(0, NULL); four_replay_views(0); } /* (every human local again) */
     P.on = 0;
     if (P.live) { live_fast(0, 0); spec_done(); play_free(); return; } /* (the server's lobby: the next battle as it comes) */
     int replay_pending(void);

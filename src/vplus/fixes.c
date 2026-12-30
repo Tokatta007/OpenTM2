@@ -4502,6 +4502,22 @@ int vp_watching(int player) /* player watching in split screen (their banner): 0
     return 1 + wv[player].cinema;
 }
 int replay_playing(void); /* vplus/replay.c */
+/* ui/photo.c, Square: the car (a player's 0.., a computer car's CARS_HUMANS_MAX..) `step` 1 the next one driving after
+ * `at` (round), 0 that one itself: where it is and its heading; -1 none */
+static int ai_alive(int k);
+int vp_photo_car(int at, int step, double pos[3], int *heading)
+{
+    int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)), all = CARS_HUMANS_MAX + cars_ai_max();
+    for (int n = 0; n < all; n++) {
+        int k = ((at < 0 ? 0 : at) + (step ? n + 1 : n)) % all, ai = k - CARS_HUMANS_MAX;
+        if (k < CARS_HUMANS_MAX ? k >= humans || vp_player_out(k) || mem_r8(&M.cpu, HUMAN_REC(k) + 0x9C) : !ai_alive(ai)) { if (step) continue; return -1; }
+        uint32_t r = k < CARS_HUMANS_MAX ? HUMAN_REC(k) + 0x6FC : AI_REC(ai) + 0x73C;
+        for (uint32_t i = 0; i < 3; i++) pos[i] = (int32_t)mem_r32(&M.cpu, r + 4 * i);
+        *heading = (int16_t)mem_r16(&M.cpu, r + 0x14) & 4095;
+        return k;
+    }
+    return -1;
+}
 static int watch_eligible_human(int p, int o) /* player o, for view p's player to watch: driving (a replay: its own too) */
 {
     return o >= 0 && o < CARS_HUMANS_MAX && (o != humans_of_slot(p) || replay_playing()) && (int)mem_r32(&M.cpu, GA(0x80181014u)) > o && !vp_player_out(o) &&
@@ -4580,8 +4596,8 @@ static void watcher_frame(void)
     extern int rbs_resimulating;
     /* (an online match's replay too: every player another PC's there, as a watcher's; its camera stood still, Joodeh's
      * 2026-12-01) */
-    int replay_online(void); /* vplus/replay.c */
-    if ((netplay_watching() || replay_online()) && wv[0].on && !wv[0].free && feats_in_battle() && !rbs_resimulating && !killcam_replaying)
+    int replay_several(void); /* vplus/replay.c */
+    if ((netplay_watching() || replay_several()) && wv[0].on && !wv[0].free && feats_in_battle() && !rbs_resimulating && !killcam_replaying)
         guest_call(GA(0x80102BE8u), view_rec(0), 0, 0, 0); /* viewCarCameraUpdate(the record, view 0) */
 }
 void vp_watch_again(void) /* (net/game_tm2.c) a state from the host in place */
