@@ -2936,9 +2936,12 @@ static uint32_t burn_wait = 180; /* the game's wait before a destroyed player co
 void vp_ScheduleEvent(CPU *c) /* rtScheduleEvent(value, delay) */
 {
     int value = (int)c->r[4], mode = mem_r8(c, GA(0x8016475Cu));
-    if (killcam_replaying) { vp_port_event = 0; win_hold(c, 1); F_800D181C_orig(c); return; } /* the kill cam's replay: the battle's end is the
-                                                                               * original's (the port's decision replayed: used up) */
-    if (vp_port_event) { vp_port_event = 0; killcam_round_end(); win_hold(c, 0); F_800D181C_orig(c); return; }
+    /* the kill cam's, a rewind's, or OpenTM2 TV's replay: the same rules as in the battle (a life taken, the car back later,
+     * a player out). It went to the original's round end for every death, right for a match's last one only: a death with
+     * lives left cost none in the replayed seconds, so the car stayed a wreck, the others went on without it, and the slow
+     * motion parted from the match (2026-12-29) */
+    int replay = killcam_replaying;
+    if (vp_port_event) { vp_port_event = 0; killcam_round_end(); win_hold(c, replay); F_800D181C_orig(c); return; }
     int duo = vp_duo();
     if (duo && value == 3) return; /* 2 players and computer cars: the round's end is the port's (vp_duo_frame) */
     if (value == 3 && ui_survival() && vp_survival_cleared()) { killcam_round_end(); return; } /* a wave cleared (its kill cam): the next one */
@@ -2988,7 +2991,7 @@ void vp_ScheduleEvent(CPU *c) /* rtScheduleEvent(value, delay) */
             burn_wait = c->r[5]; /* (the computer cars wait it too) */
             life[i].at = vp_gv() + (uint64_t)c->r[5] + 60u * (uint64_t)respawn_extra();
             watch_at[i] = respawn_extra() > 0 ? vp_gv() + (uint64_t)c->r[5] : 0;
-            fprintf(stderr, "lives: player %d lost a life (vblank %llu, back at %llu)\n", i + 1, (unsigned long long)vp_gv(),
+            if (!replay) fprintf(stderr, "lives: player %d lost a life (vblank %llu, back at %llu)\n", i + 1, (unsigned long long)vp_gv(),
                     (unsigned long long)life[i].at);
             if (duo) continue; /* the other may be down too */
             return; /* no round end */
@@ -2996,7 +2999,7 @@ void vp_ScheduleEvent(CPU *c) /* rtScheduleEvent(value, delay) */
     }
     if (duo && value == 1) return; /* a player down: the port's rules go on */
     if (!(value == 1 && (mode == 1 || mode == 2))) killcam_round_end(); /* (not a tournament's lost life) */
-    win_hold(c, 0);
+    win_hold(c, replay);
     F_800D181C_orig(c);
 }
 
@@ -4542,7 +4545,7 @@ static void watch_begin(int h) /* player h out: their view follows another playe
 }
 static void watch_begin_view(int i, int h) /* view i (its car human h's record) follows another player, else a computer car */
 {
-    if (i < 0 || i > 3) return;
+    if (i < 0 || i > 3 || killcam_replaying) return; /* (a replay's seconds: the views are the present's) */
     wv[i].on = 1;
     wv[i].prev = 0xFFFF;
     wv[i].human = -1;
@@ -4719,7 +4722,7 @@ static void watch_frame_one(int p)
 }
 static void watch_end_one(int p) /* view p's player back: their own view (view_last) */
 {
-    if (p < 0 || p > 3 || !wv[p].on) return;
+    if (p < 0 || p > 3 || !wv[p].on || killcam_replaying) return; /* (a replay: the views are the present's) */
     uint32_t rec = view_rec(p);
     guest_call(GA(0x800E7380u), rec, mem_r32(&M.cpu, rec + 0x110), 0, 0);
     wv[p].on = 0;
@@ -9200,7 +9203,7 @@ static int duo_player_out(int i)
     if (coop_out[i]) return 1;
     coop_out[i] = 1;
     if (versus.on && !versus.out_at[i]) versus.out_at[i] = vp_gv() + 1;
-    fprintf(stderr, "lives: player %d is out\n", i + 1);
+    if (!killcam_replaying) fprintf(stderr, "lives: player %d is out\n", i + 1);
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)), others = 0;
     for (int o = 0; o < humans && o < CARS_HUMANS_MAX; o++) others |= o != i && !coop_out[o];
     (void)others;
@@ -9480,7 +9483,7 @@ static int sd_on(void)
 {
     const GameType *t = battle_rules();
     int end, start, vs = ui_versus_sudden(&end, &start);
-    return t && sd_secs() > 0 && (t->mode == MODE_LAST_CAR || vs >= 0) && !ui_survival() && !vp_dm() && !killcam_replaying;
+    return t && sd_secs() > 0 && (t->mode == MODE_LAST_CAR || vs >= 0) && !ui_survival() && !vp_dm();
 }
 static int sd_left(int *car, int n_max) /* the cars still in (their ids: a player's 1.., a computer car's 50 + k) */
 {
@@ -9522,7 +9525,7 @@ static int sd_from_start(void)
 }
 static int sd_seconds_left(void) /* (the countdown on screen: -1 none) */
 {
-    if (!sd_start || !sd_on()) return -1;
+    if (!sd_start || killcam_replaying || !sd_on()) return -1;
     uint64_t total = 60ull * (uint64_t)sd_secs(), gone = vp_gv() - (sd_start - 1);
     return gone >= total ? 0 : (int)((total - gone + 59) / 60);
 }
@@ -9542,6 +9545,7 @@ static void sd_frame(void)
     if (from_start ? n < 2 : sides != 2) { sd_start = 0; return; }
     if (!sd_start) {
         sd_start = vp_gv() + 1;
+        if (killcam_replaying) return; /* (told once) */
         snprintf(flash_text, sizeof flash_text, "SUDDEN DEATH");
         flash_until = vp_gv() + 150;
         fprintf(stderr, "sudden death: %d cars left: %d seconds\n", n, sd_secs());

@@ -495,6 +495,8 @@ static int devices_load(const uint8_t *r, size_t len)
             gpu_backend->upload_bank((int)b, 0, 0, 1024, 512, (const uint16_t *)mine);
         }
     }
+    void hdtex_banks_replaced(void); /* vplus/hd_textures.c */
+    hdtex_banks_replaced();
     Psyz_AudioLock();
     unsigned t = Psyz_SpuGetTransferAddr();
     Psyz_SpuSetTransferAddr(0);

@@ -473,7 +473,7 @@ void killcam_new_round(void) /* fixes.c: a round starts (a rematch too): the kil
 void killcam_forget(void) { if (!rw) victim_slot = -1; } /* fixes.c: the round ends without a kill (time up): no kill cam */
 void killcam_round_end(void) /* fixes.c: the round's end scheduled */
 {
-    if (rw) return; /* (a rewind's replay: it was seen when played) */
+    if (rw || killcam_replaying) return; /* (a replay's: it was seen when played) */
     if (state != 0|| !vp_on(VP_FINAL_KILL_CAM) || victim_slot < 0 || frame_no > last_destroyed_frame + 120) {
         if (vp_on(VP_FINAL_KILL_CAM) && !state) /* (Survival asks every frame of a wave's end: told once) */
             fprintf(stderr, "final kill cam: none (%s)\n", victim_slot < 0 ? "no kill" : "the last kill too long before");
