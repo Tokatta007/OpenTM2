@@ -1,0 +1,14 @@
+diff -ruN a/psyz/src/platform/sdl3_gpu.c b/psyz/src/platform/sdl3_gpu.c
+--- a/psyz/src/platform/sdl3_gpu.c	2026-12-29 18:58:55.122980600 -0500
++++ b/psyz/src/platform/sdl3_gpu.c	2026-12-29 19:00:45.944184200 -0500
+@@ -2854,7 +2854,9 @@
+ int Psyz_VideoSetTextureColorsHDBank(int slot, int bank, int page_x, int page_y, int clut, int u0, int v0, int u1, int v1,
+                                      const unsigned char* rgba, int w, int h) {
+     if (bank < 0 || bank > 127) return 0;
+-    return HdSet(slot, page_x, page_y, clut, u0, v0, u1, v1, rgba, w, h, 1, bank);
++    // (the shader knows a bank by its layer, handed out in the order the banks were first used)
++    if (bank && !bank_layer[bank]) return 0;
++    return HdSet(slot, page_x, page_y, clut, u0, v0, u1, v1, rgba, w, h, 1, bank_layer[bank]);
+ }
+ 
+ void Psyz_VideoClearTextureHD(int slot) {

@@ -208,10 +208,12 @@ static int nodes_left, nchains;
 static struct { uint32_t node, to; } chains[16];
 static int relocate(uint32_t n, uint32_t delta, uint32_t lo, uint32_t hi, const Image *im, int images, int bank, int depth)
 {
-    if (n < lo || n + 0x2C > hi || (n & 3) || depth > 24 || --nodes_left < 0) return 0;
+    /* (each type's bytes before its children: a model may end with its root, as TM1's skins do) */
+    static const uint8_t own[13] = {0x14, 0x18, 0x14, 0x20, 0x14, 0x28, 4, 4, 4, 0x10, 4, 8, 8};
+    if (n < lo || n + 4 > hi || (n & 3) || depth > 24 || --nodes_left < 0) return 0;
     int t = mem_r8(&M.cpu, n);
     if (mem_r8(&M.cpu, n + 1) == 0xB1) return 1; /* (moved already: shared by two parents) */
-    if (t > 12) return 0;
+    if (t > 12 || n + own[t] > hi) return 0;
     if (t == 0) {
         for (uint32_t o = 4; o <= 0x0C; o += 4) mem_w32(&M.cpu, n + o, mem_r32(&M.cpu, n + o) + delta);
         mem_w8(&M.cpu, n + 1, 0xB1);
