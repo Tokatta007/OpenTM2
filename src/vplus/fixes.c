@@ -2936,9 +2936,12 @@ static uint32_t burn_wait = 180; /* the game's wait before a destroyed player co
 void vp_ScheduleEvent(CPU *c) /* rtScheduleEvent(value, delay) */
 {
     int value = (int)c->r[4], mode = mem_r8(c, GA(0x8016475Cu));
-    if (killcam_replaying) { vp_port_event = 0; win_hold(c, 1); F_800D181C_orig(c); return; } /* the kill cam's replay: the battle's end is the
-                                                                               * original's (the port's decision replayed: used up) */
-    if (vp_port_event) { vp_port_event = 0; killcam_round_end(); win_hold(c, 0); F_800D181C_orig(c); return; }
+    /* the kill cam's, a rewind's, or OpenTM2 TV's replay: the same rules as in the battle (a life taken, the car back later,
+     * a player out). It went to the original's round end for every death, right for a match's last one only: a death with
+     * lives left cost none in the replayed seconds, so the car stayed a wreck, the others went on without it, and the slow
+     * motion parted from the match (2026-12-29) */
+    int replay = killcam_replaying;
+    if (vp_port_event) { vp_port_event = 0; killcam_round_end(); win_hold(c, replay); F_800D181C_orig(c); return; }
     int duo = vp_duo();
     if (duo && value == 3) return; /* 2 players and computer cars: the round's end is the port's (vp_duo_frame) */
     if (value == 3 && ui_survival() && vp_survival_cleared()) { killcam_round_end(); return; } /* a wave cleared (its kill cam): the next one */
@@ -2988,7 +2991,7 @@ void vp_ScheduleEvent(CPU *c) /* rtScheduleEvent(value, delay) */
             burn_wait = c->r[5]; /* (the computer cars wait it too) */
             life[i].at = vp_gv() + (uint64_t)c->r[5] + 60u * (uint64_t)respawn_extra();
             watch_at[i] = respawn_extra() > 0 ? vp_gv() + (uint64_t)c->r[5] : 0;
-            fprintf(stderr, "lives: player %d lost a life (vblank %llu, back at %llu)\n", i + 1, (unsigned long long)vp_gv(),
+            if (!replay) fprintf(stderr, "lives: player %d lost a life (vblank %llu, back at %llu)\n", i + 1, (unsigned long long)vp_gv(),
                     (unsigned long long)life[i].at);
             if (duo) continue; /* the other may be down too */
             return; /* no round end */
@@ -2996,7 +2999,7 @@ void vp_ScheduleEvent(CPU *c) /* rtScheduleEvent(value, delay) */
     }
     if (duo && value == 1) return; /* a player down: the port's rules go on */
     if (!(value == 1 && (mode == 1 || mode == 2))) killcam_round_end(); /* (not a tournament's lost life) */
-    win_hold(c, 0);
+    win_hold(c, replay);
     F_800D181C_orig(c);
 }
 
@@ -3866,10 +3869,27 @@ void vp_messages_clock_check(void); /* (below, with the kill feed) */
  * Grasshopper's leap, Outlaw's taser and a computer car's player (aiGetTargetCar at -1) pass a teammate. Each step, from
  * the match's teams (every machine the same); all 0 without teams (retail's pick) */
 enum { TEAM_LOCK_SLOTS = 64 }; /* (TM2_MAX_CAR_SLOTS: 2 x TM2_PORT_CARS_LOADED) */
-static void team_locks_frame(void)
+static int coop_match(void);           /* (below, with team_aim: the missiles' same rules) */
+static int versus_boss_side(int h);
+static int mode_side(int slot);
+static uint32_t team_locks_tab(void)
 {
     static uint32_t tab = 1;
     if (tab == 1) tab = port_sym("portCarTeam");
+    return tab;
+}
+/* Juggernaut, Hunted without teams: the others lock only onto the special cars (team_aim's rule). Only while a leap or a
+ * taser picks its car (four.c): in the table all along it would also change whom the computer cars drive at */
+void vp_side_locks(int on)
+{
+    uint32_t tab = team_locks_tab();
+    if (!tab || teams_on() || mode_side(-1) < 0) return;
+    for (int s = 0; s < TEAM_LOCK_SLOTS; s++) mem_w8(&M.cpu, tab + (uint32_t)s, on && !mode_side(s) ? 1 : 0);
+}
+static void leap_probe(void);
+static void team_locks_frame(void)
+{
+    uint32_t tab = team_locks_tab();
     if (!tab) return;
     uint8_t t[TEAM_LOCK_SLOTS] = {0};
     if (teams_on()) {
@@ -3882,9 +3902,49 @@ static void team_locks_frame(void)
             int s = (int16_t)mem_r16(&M.cpu, AI_REC(k) + 6);
             if (s >= 0 && s < TEAM_LOCK_SLOTS) t[s] = (uint8_t)(team_of_ai(k) + 1);
         }
+    } else if (mode_side(-1) < 0 && (coop_match() || versus_boss_side(0) >= 0)) { /* co-op: the players a team; a Versus 2-boss
+            * round: the bosses one (the computer cars none: whom they pick stays) */
+        int H = (int)mem_r32(&M.cpu, GA(0x80181014u)), coop = coop_match();
+        for (int h = 0; h < H && h < CARS_HUMANS_MAX; h++) {
+            int s = (int16_t)mem_r16(&M.cpu, HUMAN_REC(h) + 4);
+            if (s >= 0 && s < TEAM_LOCK_SLOTS) t[s] = (uint8_t)(coop ? 1 : versus_boss_side(h) + 1);
+        }
     }
     for (int s = 0; s < TEAM_LOCK_SLOTS; s++)
         if (mem_r8(&M.cpu, tab + (uint32_t)s) != t[s]) mem_w8(&M.cpu, tab + (uint32_t)s, t[s]);
+    leap_probe();
+}
+/* tests: TM2PC_TEST_LEAP_PICK=N, each N steps whom player 1's leap would pick with the other player 100 ahead and an enemy
+ * computer car 250 ahead (their objects moved for the pick alone, everything put back) */
+static void leap_probe(void)
+{
+    static int every = -1;
+    if (every < 0) every = getenv("TM2PC_TEST_LEAP_PICK") ? atoi(getenv("TM2PC_TEST_LEAP_PICK")) : 0;
+    if (every <= 0 || vp_gv() % (uint64_t)every || (int)mem_r32(&M.cpu, GA(0x80181014u)) < 2 || (int)mem_r32(&M.cpu, GA(0x8018101Cu)) < 1) return;
+    uint32_t st = GA(0x80184DD4u), keep[15], at[2][3];
+    int k = 0, n = (int)mem_r32(&M.cpu, GA(0x8018101Cu)), mine = teams_on() ? team_of_human(0) : -2;
+    while (k < n && k < cars_ai_max() && ((int32_t)mem_r32(&M.cpu, AI_REC(k) + 0x5A0) <= 0 || (mine >= 0 && team_of_ai(k) == mine))) k++;
+    if (k >= n || k >= cars_ai_max()) return; /* (no living enemy) */
+    uint32_t obj[2] = {guest_call(GA(0x8011CB50u), 1, 0, 0, 0), mem_r32(&M.cpu, GA(0x80188B38u) + 4u * (uint32_t)k)};
+    if (!obj[0] || !obj[1]) return;
+    double a = (int32_t)mem_r32(&M.cpu, HUMAN_REC(0) + 0x710) * 6.283185307 / 4096;
+    for (int i = 0; i < 15; i++) keep[i] = mem_r32(&M.cpu, st + 4u * (uint32_t)i);
+    for (int o = 0; o < 2; o++) {
+        double d = o ? 2000 : 800, v[3] = {sin(a) * d, cos(a) * d, 0};
+        for (uint32_t i = 0; i < 3; i++) {
+            at[o][i] = mem_r32(&M.cpu, obj[o] + 0xA8 + 4 * i);
+            mem_w32(&M.cpu, obj[o] + 0xA8 + 4 * i, mem_r32(&M.cpu, HUMAN_REC(0) + 0x6FC + 4 * i) + (uint32_t)(int32_t)v[i]);
+        }
+    }
+    mem_w8(&M.cpu, st, 0);
+    guest_call(GA(0x8010EF44u), HUMAN_REC(0), 1, 0, 0);
+    int id = mem_r8(&M.cpu, st) ? (int)mem_r16(&M.cpu, st + 0x10) : -1;
+    fprintf(stderr, "leap pick: %s (teams %d, same team %d, co-op %d, sides of players %d %d, of the computer car %d)\n", id < 0 ? "nobody" : id == (int)(mem_r32(&M.cpu, obj[0] + 0x118) & 0xFFFF) ?
+            "the other player" : id == (int)(mem_r32(&M.cpu, obj[1] + 0x118) & 0xFFFF) ? "the computer car" : "another car",
+            teams_on(), mine >= 0 && mine == team_of_human(1), coop_match(), mode_side((int16_t)mem_r16(&M.cpu, HUMAN_REC(0) + 4)),
+            mode_side((int16_t)mem_r16(&M.cpu, HUMAN_REC(1) + 4)), mode_side((int16_t)mem_r16(&M.cpu, AI_REC(k) + 6)));
+    for (int o = 0; o < 2; o++) for (uint32_t i = 0; i < 3; i++) mem_w32(&M.cpu, obj[o] + 0xA8 + 4 * i, at[o][i]);
+    for (int i = 0; i < 15; i++) mem_w32(&M.cpu, st + 4u * (uint32_t)i, keep[i]);
 }
 /* tests: TM2PC_WRECK_DEBUG, each change of a player's wreck mark (decomp request 126: set at the death, cleared when the
  * wreck is blown apart 22 s later or at a respawn) */
@@ -4485,7 +4545,7 @@ static void watch_begin(int h) /* player h out: their view follows another playe
 }
 static void watch_begin_view(int i, int h) /* view i (its car human h's record) follows another player, else a computer car */
 {
-    if (i < 0 || i > 3) return;
+    if (i < 0 || i > 3 || killcam_replaying) return; /* (a replay's seconds: the views are the present's) */
     wv[i].on = 1;
     wv[i].prev = 0xFFFF;
     wv[i].human = -1;
@@ -4662,7 +4722,7 @@ static void watch_frame_one(int p)
 }
 static void watch_end_one(int p) /* view p's player back: their own view (view_last) */
 {
-    if (p < 0 || p > 3 || !wv[p].on) return;
+    if (p < 0 || p > 3 || !wv[p].on || killcam_replaying) return; /* (a replay: the views are the present's) */
     uint32_t rec = view_rec(p);
     guest_call(GA(0x800E7380u), rec, mem_r32(&M.cpu, rec + 0x110), 0, 0);
     wv[p].on = 0;
@@ -5552,6 +5612,10 @@ static int ai_aim(CPU *c) /* weaponFindTarget*(owner, out, mode): 1 when done he
  * -y >= |x|, -y < 8001; the nearest; the computer cars first, the players only when none qualifies. */
 static int mode_side(int slot); /* (below: Juggernaut, Hunted without teams: 1 the special cars, 0 the others; -1 no sides) */
 static int versus_boss_side(int h); /* (below: a Versus 2-boss round, 1 its bosses, 0 the others; -1 not one) */
+static int coop_match(void) /* co-op: the tournament's, Survival's with 2 or more players */
+{
+    return !teams_on() && (mem_r8(&M.cpu, GA(0x8016475Cu)) == 2 || (ui_survival() && (int)mem_r32(&M.cpu, GA(0x80181014u)) >= 2));
+}
 static int team_aim(CPU *c, int behind, int ffa_dead) /* (ffa_dead: free for all, the game's pick was a dead player: again
                                                     * without the dead, no teams) */
 {
@@ -5559,7 +5623,7 @@ static int team_aim(CPU *c, int behind, int ffa_dead) /* (ffa_dead: free for all
     int sides = !teams_on() && mode_side(-1) >= 0; /* Juggernaut, Hunted: the others lock only onto the special car (the user's) */
     /* co-op (the tournament's, Survival's with 2 or more): the players one side, the computer cars the other: a player's
      * homing never on another player (the user's online take: missiles, napalm on the teammates; their hits still hurt) */
-    int coop = !teams_on() && !sides && (mem_r8(c, GA(0x8016475Cu)) == 2 || (ui_survival() && (int)mem_r32(c, GA(0x80181014u)) >= 2));
+    int coop = !sides && coop_match();
     /* a Versus 2-boss round: the bosses a team, their homing only on the stage's winner (the user's 2026-12-05) */
     int bosses = !teams_on() && !sides && !coop && versus_boss_side(0) >= 0;
     if (!(c->r[6] & 0xFF) || (!ffa_dead && !teams_on() && !sides && !coop && !bosses) || owner < 0 || owner >= CARS_HUMANS_MAX) return 0; /* a player's shot in a team game */
@@ -8451,7 +8515,9 @@ static int car_of_group(int n) /* (during the load: the opponent list as vp_Sess
     int humans = mem_r8(&M.cpu, SETTINGS_BLOCK + 4);
     int four_car_of(int player); /* vplus/four.c: humans 3..'s (the settings hold 2) */
     if (n <= humans) return n <= 2 ? (int8_t)mem_r8(&M.cpu, SETTINGS_BLOCK + 8 + (uint32_t)(n - 1)) : four_car_of(n - 1);
-    return (int8_t)guest_call(GA(0x8013783Cu), SETTINGS_BLOCK, (uint32_t)(n - 1 - humans), 0, 0);
+    int car = (int8_t)guest_call(GA(0x8013783Cu), SETTINGS_BLOCK, (uint32_t)(n - 1 - humans), 0, 0);
+    int mod_cars_group_number(int g), skin = mod_cars_group_number(n); /* (a skin: its car, whose files these are) */
+    return skin >= 0x20 && !mod_car_is_character(skin) ? mod_car_base(skin) : car;
 }
 void F_80121A2C_orig(CPU *c);
 /* A team car's palette: the car's own body palette (image 0's, slot n*20+0 of vramTexSlots 80181034: 20 bytes each,
@@ -8706,10 +8772,10 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
     uint32_t buf = c->r[4];
     int n = (int)c->r[5];
     if (buf == 0x80019C40u) last_group = n; /* (the Santa's group: the next) */
-    int mod_cars_group_number(int g); /* vplus/mod_cars.c: the group's mod car number this load, -1 the disc's */
+    int mod_cars_group_file(int g); /* vplus/mod_cars.c: the group's mod car number, its files loaded; -1 the disc's (a skin's too) */
     const unsigned char *mod_car_team_paint(int number);
     void mod_car_team_look(int number, int *strength, int *brightness, int *lift);
-    int mod_number = buf == 0x80019C40u && n >= 1 ? mod_cars_group_number(n) : -1;
+    int mod_number = buf == 0x80019C40u && n >= 1 ? mod_cars_group_file(n) : -1;
     if (buf == 0x80019C40u && n >= 1 && mod_number < 0) team_split_apply(buf, n); /* (a mod's texture: not the base's layout) */
     if (buf == 0x80019C40u && n >= 1 && mod_number < 0) team_dark_tooth(buf, n);
     if (buf == 0x80019C40u && n == 0) team_carsel_test(buf);
@@ -9137,7 +9203,7 @@ static int duo_player_out(int i)
     if (coop_out[i]) return 1;
     coop_out[i] = 1;
     if (versus.on && !versus.out_at[i]) versus.out_at[i] = vp_gv() + 1;
-    fprintf(stderr, "lives: player %d is out\n", i + 1);
+    if (!killcam_replaying) fprintf(stderr, "lives: player %d is out\n", i + 1);
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)), others = 0;
     for (int o = 0; o < humans && o < CARS_HUMANS_MAX; o++) others |= o != i && !coop_out[o];
     (void)others;
@@ -9417,7 +9483,7 @@ static int sd_on(void)
 {
     const GameType *t = battle_rules();
     int end, start, vs = ui_versus_sudden(&end, &start);
-    return t && sd_secs() > 0 && (t->mode == MODE_LAST_CAR || vs >= 0) && !ui_survival() && !vp_dm() && !killcam_replaying;
+    return t && sd_secs() > 0 && (t->mode == MODE_LAST_CAR || vs >= 0) && !ui_survival() && !vp_dm();
 }
 static int sd_left(int *car, int n_max) /* the cars still in (their ids: a player's 1.., a computer car's 50 + k) */
 {
@@ -9459,7 +9525,7 @@ static int sd_from_start(void)
 }
 static int sd_seconds_left(void) /* (the countdown on screen: -1 none) */
 {
-    if (!sd_start || !sd_on()) return -1;
+    if (!sd_start || killcam_replaying || !sd_on()) return -1;
     uint64_t total = 60ull * (uint64_t)sd_secs(), gone = vp_gv() - (sd_start - 1);
     return gone >= total ? 0 : (int)((total - gone + 59) / 60);
 }
@@ -9479,6 +9545,7 @@ static void sd_frame(void)
     if (from_start ? n < 2 : sides != 2) { sd_start = 0; return; }
     if (!sd_start) {
         sd_start = vp_gv() + 1;
+        if (killcam_replaying) return; /* (told once) */
         snprintf(flash_text, sizeof flash_text, "SUDDEN DEATH");
         flash_until = vp_gv() + 150;
         fprintf(stderr, "sudden death: %d cars left: %d seconds\n", n, sd_secs());

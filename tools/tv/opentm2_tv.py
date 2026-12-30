@@ -6,6 +6,7 @@
     python opentm2_tv.py draw [--count N]        the best ones not drawn yet, drawn (every one there is, or N)
     python opentm2_tv.py play OUT [--count N]    the videos one after another into OUT: a file, or a stream's address
     python opentm2_tv.py run OUT                 both, forever: a picture never waits for the drawing
+    python opentm2_tv.py stream                  as run, to every channel in the streams file (YouTube and Twitch at once)
 
 Settings: tv.ini beside this file, or --config FILE:
 
@@ -13,10 +14,19 @@ Settings: tv.ini beside this file, or --config FILE:
     game = /opt/opentm2/OpenTM2          the game (its folder is where it runs)
     replays = /var/lib/a/replays;/var/lib/b/replays
     library = /var/lib/opentm2-tv        the videos and what is known of each
-    version = v1.1.38                    the replays shown: this version's only (another's may not play the same)
+    version = v1.1.39                    the replays shown: this version's only (another's may not play the same)
     keep_gb = 20                         the library's size at most: the least worth keeping goes first
     any_match = no                       yes: computer cars and every kind of match too (tests)
     players = https://.../tm2_players.json   the website's players (a file or an address): only a name shown there is shown
+    streams = /etc/opentm2-tv/streams.ini    the channels: a file only its owner can read (chmod 600), a part for each:
+                                         [youtube]
+                                         address = rtmps://a.rtmps.youtube.com/live2
+                                         key = the channel's stream key
+    busy = /opt/opentm2-tv/busy.sh       a command that ends with 0 while somebody plays on this computer: the drawing stands
+                                         still until nobody does (Linux), and goes on where it was
+
+The keys are never shown, logged, or on a command line. A channel that goes away is tried again (after 5 seconds, then longer, up
+to a minute); the other channels never wait for it.
 
 A player is named as on the website: whoever has not put their name there (Options > Online) is PLAYER and four letters, the
 same ones in every video. Without the list everyone is. A name taken off the website: the videos with it go, and are drawn again.
@@ -32,12 +42,17 @@ import hashlib
 import hmac
 import json
 import os
+import queue
 import random
 import re
 import secrets
+import shutil
+import signal
+import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -160,6 +175,145 @@ def key_of(b):
 
 
 # ---- the library: a folder of videos, each with a .json of what it is ----
+class Channel:
+    """one channel of the stream: an ffmpeg of its own fed from a queue, started again whenever it stops. The feeding never
+    waits: a channel that takes nothing for a while loses its place and begins again at what is on by then"""
+    ROOM = 400  # (parts of 64 KB at most: about 25 MB, half a minute)
+
+    def __init__(self, name, address, key):
+        self.name, self.address, self.key = name, address, key
+        self.q = queue.Queue(self.ROOM)
+        self.full = False
+        self.begun = False     # (a channel begins at a whole picture)
+        self.up = 0            # (since when, 0: not up)
+        self.closing = False
+        self.t = threading.Thread(target=self.work, daemon=True)
+        self.t.start()
+
+    @staticmethod
+    def begins(part):
+        """where a picture that needs none before it begins in a part (whole packets of 188 bytes), with the stream's tables before
+        it; -1: none here"""
+        tables = 0
+        for at in range(0, len(part) - 187, 188):
+            pid = (part[at + 1] & 0x1F) << 8 | part[at + 2]
+            if pid == 0:
+                tables = at
+            elif pid == 0x100 and part[at + 1] & 0x40 and part[at + 3] & 0x20 and part[at + 4] and part[at + 5] & 0x40:
+                return tables
+        return -1
+
+    def feed(self, part):
+        if self.full:
+            return
+        if not self.begun:
+            at = self.begins(part)
+            if at < 0:
+                return
+            part, self.begun = part[at:], True
+        try:
+            self.q.put_nowait(part)
+        except queue.Full:
+            self.full = True
+
+    def say(self, text):
+        print('%s: %s' % (self.name, text.replace(self.key, '...') if self.key else text), flush=True)
+
+    def start(self):
+        cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-f', 'mpegts', '-i', '-', '-c', 'copy']
+        preset = None
+        if self.key:  # (a command line is there for everyone on the computer to read: the key in a file, gone once it is read)
+            fd, preset = tempfile.mkstemp(suffix='.ffpreset')  # (mkstemp: only its owner can read it)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write('rtmp_playpath=%s\n' % self.key)
+            cmd += ['-fpre', preset]
+        cmd += ['-flvflags', 'no_duration_filesize', '-f', 'flv', self.address]
+        return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE), preset
+
+    def errors(self, p):
+        for n, line in enumerate(p.stderr):
+            if n < 10:  # (the first ones say why)
+                self.say(line.decode('utf-8', 'replace').strip())
+
+    def work(self):
+        wait = 5
+        while not self.closing:
+            while True:  # (what is on now, not what was)
+                try:
+                    self.q.get_nowait()
+                except queue.Empty:
+                    break
+            self.full = self.begun = False
+            p, preset = self.start()
+            threading.Thread(target=self.errors, args=(p,), daemon=True).start()
+            t0, sent = time.time(), 0
+            try:
+                while not self.full:
+                    part = self.q.get()
+                    if part is None:
+                        break
+                    p.stdin.write(part)
+                    p.stdin.flush()
+                    sent += len(part)
+                    if p.poll() is not None:
+                        break
+                    if preset and time.time() - t0 > 10:
+                        Path(preset).unlink(missing_ok=True)
+                        preset = None
+                    if not self.up and time.time() - t0 > 15:
+                        self.up, wait = t0, 5
+                        self.say('on the air')
+            except OSError:
+                pass
+            if self.closing:
+                try:
+                    p.stdin.close()
+                    p.wait(10)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+            try:
+                p.stdin.close()
+            except OSError:  # (what was still on its way to it)
+                pass
+            if preset:
+                Path(preset).unlink(missing_ok=True)
+            self.up = 0
+            if not self.closing:
+                self.say('%s after %d s: again in %d s' % ('too slow' if self.full else 'gone', time.time() - t0, wait))
+                time.sleep(wait)
+                wait = min(wait * 2, 60)
+
+    def close(self):
+        self.closing = True
+        try:
+            self.q.put(None, timeout=5)
+        except queue.Full:
+            self.full = True
+        self.t.join(15)
+
+
+def channels_of(path):
+    """the streams file's channels. One that others can read is refused (the keys)"""
+    p = Path(path)
+    if not path or not p.exists():
+        sys.exit('no streams file (tv.ini: streams = ...)')
+    if os.name != 'nt' and p.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        sys.exit('the streams file can be read by others: chmod 600 %s' % p)
+    c = configparser.ConfigParser(interpolation=None)
+    try:
+        c.read(p, encoding='utf-8')
+    except configparser.Error:
+        sys.exit('the streams file could not be read: [name], address = ..., key = ...')  # (its lines are not shown: the keys)
+    out = [Channel(n, c[n]['address'].strip().rstrip('/'), c[n].get('key', '').strip()) for n in c.sections()
+           if c[n].get('address', '').strip() and (c[n].get('key', '').strip() or c[n].get('on', '') == 'yes')]
+    if not out:
+        sys.exit('no channel in the streams file has its address and key')
+    return out
+
+
 class Tv:
     def __init__(self, a):
         c = configparser.ConfigParser(interpolation=None)
@@ -173,11 +327,14 @@ class Tv:
         self.any = s.get('any_match', 'no').lower() in ('yes', 'on', '1', 'true')
         self.library.mkdir(parents=True, exist_ok=True)
         self.players = s.get('players', '').strip()
+        self.streams = s.get('streams', '').strip()
+        self.busy = s.get('busy', '').strip()
         self.names, self.names_at = None, 0
         self.shown = []        # the keys shown, the last ones
         self.last = None       # the video shown last
         self.lock = threading.Lock()
         self.playing = None
+        self.tell = None       # (a signal to the game drawing now)
 
     def state(self, name, value=None):
         """a small file of the library: read, or written whole (a stop half way leaves the old one)"""
@@ -265,12 +422,59 @@ class Tv:
                 out.append(v)
         return out
 
+    def somebody_plays(self):
+        if not self.busy or os.name == 'nt':
+            return False
+        try:
+            return subprocess.run(self.busy, shell=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0
+        except subprocess.TimeoutExpired:
+            return True
+
+    def drawn(self, cmd, limit, **how):
+        """the game run to its end: its exit code, or why it was stopped. While somebody plays on this computer it stands still,
+        with everything it started (the video's clock is its own: nothing is lost), and that time does not count"""
+        if os.name != 'nt':
+            how['start_new_session'] = True
+        while self.somebody_plays():
+            time.sleep(10)
+        p = subprocess.Popen(cmd, **how)
+        used, still, t = 0.0, False, time.time()
+
+        def tell(sig):
+            try:
+                os.killpg(p.pid, sig)
+            except ProcessLookupError:
+                pass
+        self.tell = tell if os.name != 'nt' else lambda sig: p.kill()
+        try:
+            while True:
+                try:
+                    return p.wait(3)
+                except subprocess.TimeoutExpired:
+                    pass
+                now = time.time()
+                if not still:
+                    used += now - t
+                t = now
+                if used > limit:
+                    return 'too slow'
+                plays = self.somebody_plays()
+                if plays != still:
+                    still = plays
+                    tell(signal.SIGSTOP if still else signal.SIGCONT)
+                    print('the drawing %s' % ('stands still: somebody plays' if still else 'goes on'), flush=True)
+        finally:
+            if p.poll() is None:
+                self.tell(getattr(signal, 'SIGKILL', signal.SIGTERM))
+                p.wait()
+
     def draw_one(self, b):
         """one match into a video: 1 done. One that fails is noted and not tried again"""
         key, work = b['key'], self.library / 'work'
         work.mkdir(exist_ok=True)
         out = work / (key + '.mp4')
         env = dict(os.environ, SDL_AUDIO_DRIVER='dummy', TM2PC_NO_STATS_ASK='1')
+        env.setdefault('TM2PC_TEST_WINDOW', '1280x720')  # (a server has no screen to take the size from: it was 1280x960)
         real = [b['set'].get('name %d' % h, '') for h in range(16)]
         names = [self.shown_name(n) if n else '' for n in real]
         env['TM2PC_TV_NAMES'] = '\n'.join(names)
@@ -286,20 +490,18 @@ class Tv:
         if os.name == 'nt':
             extra['creationflags'] = 0x40  # (IDLE_PRIORITY_CLASS)
         else:
-            cmd = ['nice', '-n', '19'] + cmd
+            cmd = (['chrt', '-i', '0'] if shutil.which('chrt') else ['nice', '-n', '19']) + cmd  # (only when nothing else wants the processor)
         t0 = time.time()
         limit = 600 + b['seconds'] * 60  # (a slow server: up to a minute for each second)
         with open(work / (key + '.log'), 'wb') as log:
             try:
-                code = subprocess.run(cmd, cwd=self.game.parent, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, timeout=limit, **extra).returncode
-            except subprocess.TimeoutExpired:
-                code = 'too slow'
+                code = self.drawn(cmd, limit, cwd=self.game.parent, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, **extra)
             except OSError as e:
                 sys.exit('the game did not start: %s' % e)
         if code != 0 or not out.exists():
             why = 'it stopped (%s)' % code
             for line in (work / (key + '.log')).read_text(encoding='utf-8', errors='replace').splitlines():
-                if 'no video' in line or 'it needs the mod' in line:
+                if 'it needs the mod' in line or ('no video' in line and 'it needs the mod' not in why):
                     why = line.strip()
             failed = self.state('failed')
             failed[key] = {'file': b['file'], 'number': b['number'], 'why': why}
@@ -367,13 +569,33 @@ class Tv:
 
     def play(self, out, count):
         """video after video into one stream: each passed on as it is (nothing drawn or encoded again)"""
-        live = '://' in out
+        live = isinstance(out, list) or '://' in out
         cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y'] + (['-re'] if live else []) + ['-f', 'mpegts', '-i', '-', '-c', 'copy']
-        if out.startswith('rtmp'):
+        if isinstance(out, list):  # (the channels: at the speed it is watched into this program, a copy to each)
+            cmd += ['-f', 'mpegts', '-mpegts_flags', '+pat_pmt_at_frames', '-muxdelay', '0', '-muxpreload', '0', '-']
+        elif out.startswith('rtmp'):
             cmd += ['-f', 'flv']
         elif not live:
             cmd += ['-movflags', '+faststart']
-        sink = subprocess.Popen(cmd + [out], stdin=subprocess.PIPE)
+        copying = None
+        if isinstance(out, list):
+            sink = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+            def copies():
+                rest = b''
+                while True:
+                    part = sink.stdout.read1(1 << 16)
+                    if not part:
+                        break
+                    part = rest + part
+                    whole = len(part) // 188 * 188  # (whole packets)
+                    part, rest = part[:whole], part[whole:]
+                    for c in out:
+                        c.feed(part)
+            copying = threading.Thread(target=copies, daemon=True)
+            copying.start()
+        else:
+            sink = subprocess.Popen(cmd + [out], stdin=subprocess.PIPE)
         at, n = 1.0, 0  # (from 1 s: at 0 the first video's times, a little before it, were moved on, and its end met the next)
         while not count or n < count:
             with self.lock:
@@ -409,7 +631,12 @@ class Tv:
                 print('not readable, removed: %s' % v['title'], flush=True)
                 (self.library / (v['key'] + '.json')).unlink(missing_ok=True)
         sink.stdin.close()
-        return sink.wait()
+        code = sink.wait()
+        if copying:
+            copying.join(10)
+            for c in out:
+                c.close()
+        return code
 
 
 def worth(v):
@@ -433,7 +660,7 @@ def title(b):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('what', choices=('list', 'draw', 'play', 'run'))
+    ap.add_argument('what', choices=('list', 'draw', 'play', 'run', 'stream'))
     ap.add_argument('out', nargs='?')
     ap.add_argument('--count', type=int, default=0)
     ap.add_argument('--config', default=str(Path(__file__).resolve().parent / 'tv.ini'))
@@ -454,7 +681,9 @@ def main():
             n += tv.draw_one(b)
         print('%d drawn, %d in the library' % (n, len(tv.videos())))
         return 0
-    if a.what == 'run':
+    if a.what == 'stream':
+        a.out = channels_of(tv.streams)
+    if a.what in ('run', 'stream'):
         def drawing():
             while True:
                 tv.upkeep()
@@ -464,7 +693,16 @@ def main():
                 else:
                     time.sleep(60)
         threading.Thread(target=drawing, daemon=True).start()
-    return tv.play(a.out, a.count)
+    def stop(*_):  # (the service stopped: the game too)
+        if tv.tell:
+            tv.tell(getattr(signal, 'SIGKILL', signal.SIGTERM))
+        os._exit(0)
+    signal.signal(signal.SIGTERM, stop)
+    while True:
+        code = tv.play(a.out, a.count)
+        if a.what != 'stream' or a.count:
+            return code
+        time.sleep(3)  # (the copying stopped: again, the channels kept)
 
 
 if __name__ == '__main__':

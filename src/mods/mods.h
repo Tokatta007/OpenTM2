@@ -84,6 +84,8 @@ typedef struct {
                            * used only online, with a server that has exactly it; offline the player's own is (mod_on) */
     int test;             /* the --test-arena folder (the level editor's Test in game): this run only, always on, not in
                            * Options > Mods; an installed arena with its id or uid is left out */
+    int stand_in;         /* a replay's mod car whose files are not here (mods_stand_in): its place in the list only, no
+                           * folder; drawn as its base car */
 } Mod;
 
 extern const char *const mod_kind_folders[MOD_KINDS]; /* "characters", "skins", "arenas", "tournaments", "textures", "voices" */
@@ -140,9 +142,15 @@ int mods_skin_portraits(void); /* car select shows a skin's own driver portrait 
 void mods_set_skin_portraits(int on);
 int mods_skins_original(void); /* other players' skins drawn as their original cars, on this PC only (vplus/skin_original.c) */
 void mods_set_skins_original(int on);
+int mods_download_skins(void); /* joining a server, the skins this PC lacks are downloaded (net/lobby_mods.c); off: not, their cars look normal */
+void mods_set_download_skins(int on);
+int mods_replay_skins(void); /* replays show the skins of the match (the ones here); off: every car its normal look */
+void mods_set_replay_skins(int on);
 /* Online: a server's mods are on and every other mod is off while it is set (uids: 32 hex digits each, and each one's
  * fingerprint: exactly that version; count of them); NULL clears it (back to Options > Mods). */
 void mods_online_set(const char (*uids)[40], const unsigned long long *fingerprints, int count);
+/* A replay's mod car that is not here (vplus/replay.c): in the list until the replay's set goes (mods_online_set NULL). 1 if it fits */
+int mods_stand_in(const char *uid, unsigned long long fingerprint, const char *name, int base, int character);
 int mods_online_mod(int i); /* the server's i-th mod: its index here (that uid and those files), -1 */
 int mods_online(void); /* the server's set is in force */
 const char *mods_online_uid(int i); /* its i-th mod's uid, in the server's order; NULL past the end */

@@ -1467,6 +1467,15 @@ static int get_cpu_characters(int a) { (void)a; return mods_cpu_characters(); }
 static void set_cpu_characters(int a, int v) { (void)a; mods_set_cpu_characters(v); }
 static int get_cpu_skins(int a) { (void)a; return mods_cpu_skins(); }
 static void set_cpu_skins(int a, int v) { (void)a; mods_set_cpu_skins(v); }
+static int get_replay_skins(int a) { (void)a; return mods_replay_skins(); }
+static void set_replay_skins(int a, int v) { (void)a; mods_set_replay_skins(v); }
+static int net_mods_top;  /* (Server Mods: Download pressed: on Downloading, or the same row is Leave the server) */
+static int net_mods_redo; /* (Server Mods: its counts and list built again) */
+static int get_server_skins(int a) { (void)a; return lobby_mods_skins(); }
+static void set_server_skins(int a, int v) { (void)a; lobby_mods_set_skins(v); net_mods_redo = 1; }
+static const char *const noyes_values[] = {"NO", "YES"};
+static int get_download_skins(int a) { (void)a; return mods_download_skins(); }
+static void set_download_skins(int a, int v) { (void)a; mods_set_download_skins(v); }
 static int get_others_skins(int a) { (void)a; return !mods_skins_original(); }
 static void set_others_skins(int a, int v) { (void)a; mods_set_skins_original(!v); }
 static int get_skin_portraits(int a) { (void)a; return mods_skin_portraits(); }
@@ -2425,8 +2434,8 @@ static void build_battle(PageId page)
                  gt->hazards && gt->destructibles ? "ALL ON" : !gt->hazards && !gt->destructibles ? "ALL OFF" : "CUSTOM");
         add_page("Arena hazards", PAGE_BATTLE_HAZARDS, "The arenas' hazards and destructibles, and falling off the map.");
         rows[row_count - 1].text = battle_text[4];
-        add_choice("Physics", "PC: a car straightens out about twice as fast after a hit, a spin, a roll, or a landing, and "
-                   "ground fires catch sooner. Speed and turning are the same.", get_battle, set_battle, BF_PHYSICS, physics_values, 2)->unranked =
+        add_choice("Physics", "PC: cars straighten out twice as fast after hits, spins, rolls, and landings, and "
+                   "ground fires catch sooner. Same speed.", get_battle, set_battle, BF_PHYSICS, physics_values, 2)->unranked =
             unranked_physics;
         if (gt->mode == MODE_LAST_CAR || gt->mode == MODE_DEATHMATCH || gt->mode == MODE_ODDBALL || gt->mode == MODE_KING_OF_THE_HILL) { /* a page: how many, and each car's team */
             snprintf(battle_text[2], sizeof battle_text[2], "%s", team_count_values[m->teams >= 2 && m->teams <= 4 ? m->teams - 1 : 0]);
@@ -4880,15 +4889,17 @@ static int net_sync(void)
             ms_seen = -1;
             return PAGE_NET_MODE;
         }
-        if (ms == LOBBY_MODS_ASK && getenv("TM2PC_NET_AUTOMODS")) { /* tests: Download, as if pressed */
+        if (ms == LOBBY_MODS_ASK && getenv("TM2PC_NET_AUTOMODS") && atoi(getenv("TM2PC_NET_AUTOMODS"))) { /* tests: Download, as if pressed; 2: without its skins */
+            if (atoi(getenv("TM2PC_NET_AUTOMODS")) == 2) lobby_mods_set_skins(0);
             lobby_mods_download(settings_mod_download_mb > 0 ? settings_mod_download_mb * 1048576L : 0);
             ms = lobby_mods_state(&done, &total, &why);
         }
         if ((ms == LOBBY_MODS_ASK || ms == LOBBY_MODS_DOWNLOADING) && built_page != PAGE_NET_MODS) return PAGE_NET_MODS;
         if (ms == LOBBY_MODS_READY && built_page == PAGE_NET_MODS) { ms_seen = ms; return PAGE_NET_SERVER; }
-        if (ms != ms_seen || (ms == LOBBY_MODS_DOWNLOADING && done - done_seen >= 65536)) {
+        if (net_mods_redo || ms != ms_seen || (ms == LOBBY_MODS_DOWNLOADING && done - done_seen >= 65536)) {
             ms_seen = ms;
             done_seen = done;
+            net_mods_redo = 0;
             if (built_page == PAGE_NET_MODS) out = NET_REBUILD;
         }
     }
@@ -6732,6 +6743,7 @@ static int net_action(int act, int arg)
         net_pl_edit_end();
         return NET_BACK;
     case ACT_NET_MODS_GET: /* the server's mods: download them (up to the limit in Online Settings) */
+        net_mods_top = 1;
         lobby_mods_download(settings_mod_download_mb > 0 ? settings_mod_download_mb * 1048576L : 0);
         return NET_REBUILD;
     case ACT_NET_LEAVE:
@@ -7068,12 +7080,41 @@ static void build(PageId page)
             add_locked("Downloading", "The server's mods are on their way. Each one is checked when it is in: data files "
                        "only, exactly the server's.", progress);
         } else {
-            snprintf(ask, sizeof ask, "This server uses %d mod%s you don't have. Download %s? Options > Mods can turn %s off "
-                     "when you play offline.", n, n == 1 ? "" : "s", n == 1 ? "it" : "them", n == 1 ? "it" : "them");
-            add(ROW_HEADER, "Missing mods", NULL);
+            int skins_all, skins_here = lobby_mods_tally(MOD_SKIN, &skins_all);
+            if (skins_here < skins_all)
+                add_choice("Download Skins", "No: skins you don't have look like the normal car. Options > Mods sets what "
+                           "this starts on.", get_server_skins, set_server_skins, 0, noyes_values, 2);
+            if (n) snprintf(ask, sizeof ask, "Get the %d mod%s you need, and join. Options > Mods can turn %s off when you play "
+                            "offline.", n, n == 1 ? "" : "s", n == 1 ? "it" : "them");
+            else snprintf(ask, sizeof ask, "You have everything this server needs.");
+            if (missing < 1048576) snprintf(total_text, sizeof total_text, "%ld KB", (missing + 1023) / 1024); /* (0.0 MB: a skin's 41 KB) */
+            else snprintf(total_text, sizeof total_text, "%.1f MB", missing / 1048576.0);
+            add_page(n ? "Download and join" : "Join", PAGE_ACTION, ask);
+            rows[row_count - 1].act = ACT_NET_MODS_GET;
+            if (n) rows[row_count - 1].text = total_text;
+        }
+        add_page("Leave the server", PAGE_ACTION, "Back to Network Play, without the server's mods.");
+        rows[row_count - 1].act = ACT_NET_LEAVE;
+        for (int i = 0; i < row_count; i++) rows[i].small = 1; /* (the texts whole, and the first missing mods in view) */
+        if (st != LOBBY_MODS_DOWNLOADING) { /* (the list under them: a server can use 256, the buttons were below them all) */
+            /* how many of each kind are here, of the server's (the user's 2026-12-29) */
+            static const struct { const char *label; int kind; } kinds[] = {{"Total Mods", -1}, {"Arena Mods", MOD_ARENA},
+                {"Car Mods", MOD_CHARACTER}, {"Skin Mods", MOD_SKIN}, {"Tournament Mods", MOD_TOURNAMENT}};
+            add(ROW_HEADER, "Mods you have", NULL);
+            for (int k = 0; k < (int)(sizeof kinds / sizeof kinds[0]); k++) {
+                int all, here = lobby_mods_tally(kinds[k].kind, &all);
+                if (kinds[k].kind == MOD_TOURNAMENT && !all) continue;
+                char t[24];
+                snprintf(t, sizeof t, "%d / %d", here, all);
+                Row *r = add_locked(kinds[k].label, "The mods you have, of the ones this server uses.", t);
+                r->small = 1;
+                r->info = 1;
+                r->locked = kinds[k].kind == MOD_SKIN && here < all && !lobby_mods_skins(); /* (not downloaded: gray) */
+            }
+            if (n) add(ROW_HEADER, "Missing mods", NULL);
             for (int i = 0, k = 0; i < lobby_mods_count() && k < LOBBY_MODS_MAX; i++) {
                 const LobbyMod *m = lobby_mods_get(i);
-                if (mods_find(m->uid, m->fingerprint) >= 0) continue;
+                if (!lobby_mods_missing_one(i)) continue;
                 const Mod *mine = NULL; /* (this PC's other version of it: the same uid, other files; the user's 2026-12-26:
                                          * which mod differs from the server's, said by name) */
                 for (int j = 0; j < mods_count(); j++)
@@ -7091,14 +7132,7 @@ static void build(PageId page)
                 add_locked(m->name[0] ? m->name : m->id, desc, sizes[k])->small = 1;
                 k++;
             }
-            if (missing < 1048576) snprintf(total_text, sizeof total_text, "%ld KB", (missing + 1023) / 1024); /* (0.0 MB: a skin's 41 KB) */
-            else snprintf(total_text, sizeof total_text, "%.1f MB", missing / 1048576.0);
-            add_page("Download", PAGE_ACTION, ask);
-            rows[row_count - 1].act = ACT_NET_MODS_GET;
-            rows[row_count - 1].text = total_text;
         }
-        add_page("Leave the server", PAGE_ACTION, "Back to Network Play, without the server's mods.");
-        rows[row_count - 1].act = ACT_NET_LEAVE;
         break;
     }
     case PAGE_REPLAYS: { /* the settings, then each replay (newest first) */
@@ -7106,6 +7140,8 @@ static void build(PageId page)
                    get_rp_record, set_rp_record, 0, onoff_values, 2);
         add_choice("Replays kept", "How many recordings are kept: past it the oldest goes. A replay you rename is always kept.",
                    get_rp_keep, set_rp_keep, 0, rp_keep_values, 20);
+        add_choice("Show skins", "On: replays show the skins from the match, if you have them. Off: every car looks normal.",
+                   get_replay_skins, set_replay_skins, 0, onoff_values, 2);
         rp_n = replays_list(rp_list, RP_MAX);
         add(ROW_HEADER, rp_n ? "Recordings" : "No recordings yet", NULL);
         static char rp_label[RP_MAX][64], rp_text[RP_MAX][40], rp_desc[RP_MAX][300];
@@ -7183,6 +7219,8 @@ static void build(PageId page)
         rc->locked = !mods_used();
         add_choice("Show Others' Skins", "Off: other drivers' skins look like the normal car, on your screen only. Your own skin "
                    "stays.", get_others_skins, set_others_skins, 0, onoff_values, 2);
+        add_choice("Download Skins", "Off: joining a server never downloads its skins. Those cars look normal to you.",
+                   get_download_skins, set_download_skins, 0, onoff_values, 2);
         { /* the mods a server of yours would use, of the most it takes (the user's 2026-12-25) */
             int over = net_mods_over();
             Row *om = add_locked("Online Mods", over ? mods_over_desc() : "The skins, vehicles, arenas, and tournaments that "
@@ -13097,6 +13135,7 @@ static int run(PageId start)
                         scroll = 0;
                     } else if (to == NET_REBUILD) {
                         build(page);
+                        if (net_mods_top) sel = net_mods_top = 0;
                         while (sel < row_count && !selectable(sel)) sel++; /* (a row more above: the next one, as the
                                                                              * playlist's new match after Add a match) */
                         if (sel >= row_count) sel = first_selectable();
@@ -16890,11 +16929,19 @@ void ui_TitleScreen(CPU *c)
         static int replay_tried;
         uint32_t replay_launch(int *players);
         int replay_pending(void); void replay_pending_clear(void);
-        int rp = 1, live = replay_live();
-        uint32_t to = replay_pending() ? replay_launch(&rp) : 0;
+        int rp = 1, live = replay_live(), asked = replay_pending();
+        uint32_t to = asked ? replay_launch(&rp) : 0;
         (void)replay_tried;
         replay_pending_clear(); /* (tests' file: once; Options > Replays and RESTART: each one asked for) */
         if (live && !to) { spec_done(); net_return = 1; } /* (a server's match that did not open here: its lobby) */
+        if (tv_wanted() && asked && !to) { /* (OpenTM2 TV: it sat on the title for good) */
+            fprintf(stderr, "tv: the replay does not open here (above: why): no video\n");
+            exit(1);
+        }
+        if (asked && !live && !to) { /* (none of its battles opens here: the list again, not the title) */
+            replay_back = 1;
+            fprintf(stderr, "replays: it does not open here\n");
+        }
         if (to) {
             int replay_battle_live(void);
             play_players = rp;
@@ -21466,7 +21513,7 @@ static const uint8_t *tv_card(int humans, int w, int h)
  * the match): the card here, out of black, held, and into black; vplus/four.c has the globe, tournament_lineup the rest */
 static void tv_opening(int humans)
 {
-    enum { IN = 20, HELD = 350, OUT = 16 };
+    enum { IN = 20, HELD = 350, OUT = 50 }; /* (out slowly, and the globe in as slowly: the user's 2026-12-29) */
     PsyzSize size = menu_canvas_size();
     Image black = {0, 0, NULL};
     if (size.w > 0 && size.h > 0 && image_resize(&black, size.w, size.h)) { /* (the game's title goes from the screen before
@@ -21484,6 +21531,7 @@ static void tv_opening(int humans)
     Psyz_VideoSetDisplayRGB24Fill(1);
     for (int f = 0; f < IN + HELD + OUT; f++) {
         int k = f < IN ? (f + 1) * 256 / IN : f < IN + HELD ? 256 : (IN + HELD + OUT - 1 - f) * 256 / OUT;
+        if (f <= IN) tv_volume(f < IN ? f * 256 / IN : 256); /* (the music out of silence too) */
         if (k < 256 || f == IN) for (size_t i = 0, n = (size_t)size.w * size.h * 3; i < n; i++) shown.px[i] = (uint8_t)(card[i] * k >> 8);
         Psyz_VideoSetDisplayRGB24(shown.px, shown.w, shown.h);
         rt_vblank();
@@ -21523,10 +21571,10 @@ static void tv_closing(int scores)
         cd_audio_stop_music(); /* (the battle's song: silent by now) */
         port_sounds_stop();
         spu_all_keys_off();
-        tv_volume(256);
-        menu_loop_start();
+        menu_loop_start(); /* (out of silence, with the picture: at once at full it popped, the user's 2026-12-29) */
         for (int f = 0; f < IN + BREAK + OUT; f++) {
             int k = f < IN ? (f + 1) * 256 / IN : f < IN + BREAK ? 256 : (IN + BREAK + OUT - 1 - f) * 256 / OUT;
+            if (f < IN) tv_volume(f < 6 ? 0 : (f - 5) * 256 / 60); /* (up in a second; first what the battle left in the sound chip dies out) */
             if (f % 2 == 0) { /* (the hair: 30 a second, as the menu's) */
                 compose_title(&page, -1, f / 2);
                 mhit_clear();
@@ -21552,7 +21600,7 @@ static void tv_closing(int scores)
 
 /* The table, in (x0, y0)-(x1, y1) of the 640x480 screen: the place (final),
  * the player (profile name, or CPU), the car's card, KILLS, DEATHS, DAMAGE,
- * and LIVES left (Last Car Standing with more than one; PING online, later).
+ * and a mode's points or level (PING online, later).
  * More than 8 cars: two columns side by side (up to 16). */
 /* the board's fourth column: 1 lives (Last Car Standing with lives), 2 points (Juggernaut, Hunted), 3 the Gun Game level */
 static int scoreboard_lives(void)
@@ -21641,7 +21689,8 @@ static void draw_scoreboard(const View *v, int x0, int y0, int x1, int y1, int f
     static const uint8_t panel[3] = {8, 8, 10}, line[3] = {188, 188, 196};
     int order[2 * MATCH_MAX], n = scoreboard_order(order), head = 30, cols, tc[4], g1 = 0;
     int rowh = scoreboard_rows(y0, y1, &cols), per = (n + cols - 1) / cols, lives = scoreboard_lives();
-    /* Last Car Standing: lives in place of deaths (what decides it), the cars out greyed (the user's 2026-11-01) */
+    /* Last Car Standing: the most lives left first, the cars out greyed (the user's 2026-11-01); its column the deaths, as in the
+     * other modes: the lives counted the one in play, one more than the HUD's (Noopy, Gibbers, and Oaf, 2026-12-29) */
     int lcs = battle_live && !survival_on && battle_match_type()->mode == MODE_LAST_CAR;
     if (lcs) lives = 0;
     int split = scoreboard_split(order, &per, tc, &g1), teams = n && car_team(match_car(0)) >= 0;
@@ -21666,8 +21715,8 @@ static void draw_scoreboard(const View *v, int x0, int y0, int x1, int y1, int f
         int namew = num0 - numw / 2 - 16 - cw - cx_player; /* the name, then the card right after it */
         if (namew > 240) namew = 240;
         int cx_card = cx_player + namew + 8;
-        const char *heads[4] = {"KILLS", lcs ? "LIVES" : "DEATHS", "DAMAGE", lives == 2 ? "POINTS" : lives == 3 ? "LEVEL" : "LIVES"};
-        const char *short_heads[4] = {"K", lcs ? "L" : "D", "DMG", lives == 2 ? "PTS" : lives == 3 ? "LVL" : "L"};
+        const char *heads[4] = {"KILLS", "DEATHS", "DAMAGE", lives == 2 ? "POINTS" : lives == 3 ? "LEVEL" : "LIVES"};
+        const char *short_heads[4] = {"K", "D", "DMG", lives == 2 ? "PTS" : lives == 3 ? "LVL" : "L"};
         int col_of[4] = {0, 1, 2, 3};
         if (drop_damage) col_of[2] = 3; /* the third column: lives */
         lettering();
@@ -21712,8 +21761,7 @@ static void draw_scoreboard(const View *v, int x0, int y0, int x1, int y1, int f
                 static const uint8_t dim[3] = {0, 0, 0};
                 draw_fill(v->c, X(v, cx_card), Y(v, ry + (rowh - ch) / 2), S(v, cw), S(v, ch), dim, 170);
             }
-            int left = m->place != 0 ? 0 : m->lives > 0 ? m->lives : 1; /* (Last Car Standing: the lives left, this one too) */
-            int vals[4] = {m->kills, lcs ? left : m->deaths, m->damage, lives == 2 ? m->points : lives == 3 ? m->points + 1 : m->lives};
+            int vals[4] = {m->kills, m->deaths, m->damage, lives == 2 ? m->points : lives == 3 ? m->points + 1 : m->lives};
             for (int k = 0; k < nums; k++) {
                 snprintf(num, sizeof num, "%d", vals[col_of[k]]);
                 text_draw(v->c, num, X(v, num0 + k * numw) - text_width(num, size) / 2, ty, size, c);
@@ -21728,9 +21776,9 @@ static void draw_scoreboard(const View *v, int x0, int y0, int x1, int y1, int f
         }
         plain_text();
     }
-    /* teams: each team's kills and cars left, along the board's bottom (two teams: under each column) */
+    /* teams: each team's kills and deaths, along the board's bottom (two teams: under each column) */
     if (teams) {
-        int kills[BATTLE_TEAM_COLORS] = {0}, left[BATTLE_TEAM_COLORS] = {0}, cars[BATTLE_TEAM_COLORS] = {0}, pts[BATTLE_TEAM_COLORS] = {0};
+        int kills[BATTLE_TEAM_COLORS] = {0}, deaths[BATTLE_TEAM_COLORS] = {0}, cars[BATTLE_TEAM_COLORS] = {0}, pts[BATTLE_TEAM_COLORS] = {0};
         for (int i = 0; i < match_cars(); i++) {
             const MatchCar *m = match_car(i);
             int team = car_team(m);
@@ -21738,7 +21786,7 @@ static void draw_scoreboard(const View *v, int x0, int y0, int x1, int y1, int f
             cars[team]++;
             kills[team] += m->kills;
             pts[team] += m->points;
-            left[team] += m->place == 0 ? (m->lives > 0 ? m->lives : 1) : 0; /* the lives the team has left */
+            deaths[team] += m->deaths;
         }
         int list[BATTLE_TEAM_COLORS], nt = 0;
         for (int k = 0; k < BATTLE_TEAM_COLORS; k++) if (cars[k]) list[nt++] = k;
@@ -21759,8 +21807,8 @@ static void draw_scoreboard(const View *v, int x0, int y0, int x1, int y1, int f
             else if (mode == MODE_DEATHMATCH)
                 snprintf(text, sizeof text, "%s  %d KILL%s", team_values[k], kills[k], kills[k] == 1 ? "" : "S");
             else
-                snprintf(text, sizeof text, "%s  %d KILL%s, %d %s LEFT", team_values[k], kills[k], kills[k] == 1 ? "" : "S", left[k],
-                         left[k] == 1 ? "LIFE" : "LIVES");
+                snprintf(text, sizeof text, "%s  %d KILL%s, %d DEATH%s", team_values[k], kills[k], kills[k] == 1 ? "" : "S", deaths[k],
+                         deaths[k] == 1 ? "" : "S"); /* (deaths, as the column: the user's 2026-12-29) */
             int w = sq + S(v, 6) + text_width(text, ts), x = X(v, x0 + colw * (j % per_line) + colw / 2) - w / 2;
             draw_fill(v->c, x, cy - sq / 2, sq, sq, TEAM_COLOR[k], 255);
             text_draw(v->c, text, x + sq + S(v, 6), text_top_for_center(cy, ts), ts, WHITE);

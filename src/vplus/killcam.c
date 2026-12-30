@@ -441,7 +441,9 @@ void killcam_destroyed(int own, int killer) /* feat_hooks.c: a car destroyed */
  * the guessed steps: forgotten (a replay starts from an older one, with the inputs as they were) */
 void killcam_rerun_step(int back)
 {
-    if (state >= 2 || rw || back < 0 || (uint64_t)back > frame_no) return;
+    /* (state 3, the kill cam over and the match's last seconds on, is as before it: it was left out, so a button that came
+     * late then was put right in the match but not in the recording, whose replay parted from it there, 2026-12-29) */
+    if (state == 2 || rw || back < 0 || (uint64_t)back > frame_no) return;
     if (rerun_back < 0) { /* (the batch's first step: from it on, the snapshots are of guessed steps) */
         uint64_t from = frame_no - (uint64_t)back;
         if (getenv("TM2PC_NET_DEBUG")) fprintf(stderr, "kill cam: frames from %llu run again\n", (unsigned long long)from);
@@ -453,8 +455,8 @@ void killcam_rerun_step(int back)
 int killcam_catching_up; /* (net/game_tm2.c catch_up_step) the step running is one caught up, not one run again */
 void killcam_rerun_frame(void) /* (hle.c: a step run again ends) the cars' hash its frame ends with */
 {
-    if (rerun_back >= 0 && state < 2 && !rw) rec_hash[(frame_no - (uint64_t)rerun_back) % REC] = cars_hash();
-    else if (killcam_catching_up && state < 2 && !rw && in_battle_now) { /* a step caught up (net/game_tm2.c catch_up_step: no
+    if (rerun_back >= 0 && state != 2 && !rw) rec_hash[(frame_no - (uint64_t)rerun_back) % REC] = cars_hash();
+    else if (killcam_catching_up && state != 2 && !rw && in_battle_now) { /* a step caught up (net/game_tm2.c catch_up_step: no
                                          * rollback, no drawing): a frame of its own as killcam_frame makes one, the frame
                                          * before it ended, its inputs in a new one (else they took the live step's slot and
                                          * the replay ran a step short from there on) */
@@ -473,7 +475,7 @@ void killcam_new_round(void) /* fixes.c: a round starts (a rematch too): the kil
 void killcam_forget(void) { if (!rw) victim_slot = -1; } /* fixes.c: the round ends without a kill (time up): no kill cam */
 void killcam_round_end(void) /* fixes.c: the round's end scheduled */
 {
-    if (rw) return; /* (a rewind's replay: it was seen when played) */
+    if (rw || killcam_replaying) return; /* (a replay's: it was seen when played) */
     if (state != 0|| !vp_on(VP_FINAL_KILL_CAM) || victim_slot < 0 || frame_no > last_destroyed_frame + 120) {
         if (vp_on(VP_FINAL_KILL_CAM) && !state) /* (Survival asks every frame of a wave's end: told once) */
             fprintf(stderr, "final kill cam: none (%s)\n", victim_slot < 0 ? "no kill" : "the last kill too long before");
@@ -1262,6 +1264,24 @@ int killcam_camera(int view)
             }
     }
     int ks = shots[pass % 3];
+    /* slowly, once the kill has landed: over to the one who did it, as it drives on (the camera stayed on the wreck's fire
+     * and zoomed in there, the cars gone out of the picture: the user's 2026-12-29). Not to one far off */
+    static double on_it;
+    static uint64_t on_it_of;
+    if (on_it_of != start_frame || t < 1) on_it = -1, on_it_of = start_frame;
+    double over = 0;
+    if (slow.on && replay_frame > kill_frame && killer_slot >= 0 && killer_slot != victim_slot &&
+        (ks == SHOT_BROADCAST || ks == SHOT_AERIAL || ks == SHOT_ORBIT || ks == SHOT_LOW || ks == SHOT_CIRCLE || ks == SHOT_FLIGHT)) {
+        double gx = k[0] - v[0], gy = k[1] - v[1], far = sqrt(gx * gx + gy * gy);
+        if (on_it < 0) on_it = far < 1200 ? 1 : far > 2000 ? 0 : (2000 - far) / 800;
+        over = ((double)replay_frame + interp_step_offset() - (double)kill_frame - 2) / 11;
+        over = over < 0 ? 0 : over > 1 ? 1 : over;
+        over = over * over * (3 - 2 * over) * on_it;
+        /* (the still and the high ones all the way; the ones that stand by the car looked at: most of it, or they would swing
+         * round as it gets there) */
+        double most = ks == SHOT_BROADCAST ? 0.9 : 0.65;
+        for (int i = 0; i < 3; i++) v[i] += (k[i] - v[i]) * most * over;
+    }
     shot_secs = t / 20; /* (steps: 20 a second) */
     kc_zoom = 1;
     if (ks == SHOT_SIDE_FRONT || ks == SHOT_SIDE_BACK || ks == SHOT_FRONT_VICTIM || ks == SHOT_CIRCLE) {
@@ -1288,6 +1308,7 @@ int killcam_camera(int view)
                                      * the victim as big as from 600 away, however far the camera stands */
             double z = u < 0.55 ? 0 : u > 0.95 ? 1 : (u - 0.55) / 0.4, most = bc_dist / 600;
             most = most < 1 ? 1 : most > 2.4 ? 2.4 : most; /* (more: the blast filled the picture) */
+            most = 1 + (most - 1) * (1 - 0.45 * over); /* (a little wider again as it goes with the winner) */
             kc_zoom = 1 + (most - 1) * z * z * (3 - 2 * z);
         }
     }

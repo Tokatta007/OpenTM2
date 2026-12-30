@@ -3,7 +3,7 @@
 </p>
 <h3 align="center"><a href="https://discord.gg/SNBEBt9geQ">💬 Join the Discord</a></h3>
 <p align="center">
-  <a href="https://youtu.be/QdJrzCkjSc8">▶ Watch the release trailer</a> · <a href="https://opentm2.pages.dev">Website: opentm2.pages.dev</a>
+  <a href="https://youtu.be/QdJrzCkjSc8">▶ Watch the release trailer</a> · <a href="https://opentm2.com">Website: OpenTM2.com</a>
 </p>
 
 <p align="center"><a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
@@ -12,7 +12,7 @@
 A PC port of **Twisted Metal 2** (PlayStation, 1996) for Windows, macOS, and Linux. The game's own code is recompiled from your copy of
 the game and runs on a native PC runtime, with online play, split-screen and many optional improvements.
 
-OpenTM2 includes no game files. You need your own copy of Twisted Metal 2 for the PlayStation (USA).
+The game's art, music, and other files aren't included. You need your own copy of Twisted Metal 2 for the PlayStation (USA).
 
 ## Features
 
@@ -114,12 +114,15 @@ Details: [docs/RUNTIME.md](docs/RUNTIME.md) (the runtime), [docs/HYBRID.md](docs
 
 ## Credits
 
-- Team colors: every car's paint marked by hand by Gibbers.
+- Mac and Linux ports: Milenko.
+- Team colors and kill feed icons: Gibbers, who marked every car's paint and drew the icons by hand.
 
 ## License
 
-OpenTM2's own code is under the MIT License ([LICENSE](LICENSE)). Twisted Metal 2, its code and content are © their
-respective owners; no game files are included and no license to the game is granted. Third-party code keeps its own
-license. The menu lettering (`assets/fonts/flexure.atlas`) is used by permission of T26: it isn't covered by the MIT
-License, may be used only in OpenTM2 and its derivatives, and no Flexure font file may be added
-([its notice](assets/fonts/Flexure-NOTICE.txt)).
+OpenTM2 is free software under the GNU General Public License, version 3 or later ([LICENSE](LICENSE)). You can use it,
+change it, and share it, and any version you release has to stay open too, with its own name and logo. [LICENSING.md](LICENSING.md) has the details:
+the parts under other licenses, the permission for the game's own code, and the name and logo. Versions up to v1.1.38
+were released under the MIT License.
+
+Twisted Metal 2, its code, and its content are © their respective owners. The game's art,
+music, and other files aren't included, so you need your own disc, and no license to the game is granted.

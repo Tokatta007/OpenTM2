@@ -24,6 +24,7 @@
 #include "runtime/runtime.h"
 #include "runtime/update.h"
 #include "mods/mods.h"
+#define MOD_NAMES 0x80E60000u /* (vplus/mod_cars.c: 64 bytes a mod car's name) */
 #include "mods/mod_arena.h"
 #include "vplus.h"
 #include "tv/tv.h"
@@ -53,6 +54,7 @@ static struct {
     int f_written;        /* this battle: frame chunks written */
     uint64_t next;        /* the next frame to write */
     int have_key;         /* this battle has a keyframe */
+    int over;             /* its results are written: what still runs behind them is not recorded */
     uint8_t *blk;         /* the frames waiting (raw) */
     size_t blk_n, blk_cap;
     uint64_t blk_first;
@@ -219,15 +221,20 @@ static const char *layout_of_version(const char *version)
     return "";
 }
 
-static void header(void)
+/* its text (room for every mod: it was 8 KB, and a server's list past 94 mods lost its last ones, the arenas: 2026-12-29) */
+static char header_now[MODS_MAX * 128 + VP_COUNT * 64 + 1024];
+static size_t header_same; /* where the part starts that is the same for as long as its mods and rules are (past the date) */
+static void header_text(void)
 {
-    char t[8192], *w = t, *end = t + sizeof t;
+    char *t = header_now, *w = t, *end = t + sizeof header_now;
     time_t now = time(NULL);
     struct tm tm = *localtime(&now);
-    w += snprintf(w, (size_t)(end - w), "format = 1\nversion = %s\nlayout = %s\ndate = %04d-%02d-%02d %02d:%02d\nonline = %d\n",
-                  update_current(), replay_layout(), tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min,
-                  netplay_in_match());
-    w += snprintf(w, (size_t)(end - w), "codes = 1\n"); /* (the energy codes' presses in the input: humans_codes_port) */
+    w += snprintf(w, (size_t)(end - w), "format = 1\nversion = %s\nlayout = %s\ndate = %04d-%02d-%02d %02d:%02d\n",
+                  update_current(), replay_layout(), tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
+    header_same = (size_t)(w - t);
+    w += snprintf(w, (size_t)(end - w), "online = %d\n", netplay_in_match());
+    w += snprintf(w, (size_t)(end - w), "codes = 1\nlooks = 1\n"); /* (looks: skins are not in the match's state, v1.1.39 on; replay_old_skins)
+    * (the energy codes' presses in the input: humans_codes_port) */
     for (int i = 0; i < VP_COUNT && w < end - 64; i++) w += snprintf(w, (size_t)(end - w), "vp %s = %d\n", vp_changes[i].key, vp_value((VpChangeId)i));
     /* the mods: the mod cars in their table's order (the cars' numbers in the keyframe are 0x20 + their place), then the
      * other mods on (arenas); playback puts this list in force as a server's (mods_online_set) */
@@ -241,7 +248,13 @@ static void header(void)
         if (mod_on(m) && m->kind != MOD_SKIN && m->kind != MOD_CHARACTER && m->kind != MOD_TEXTURES)
             w += snprintf(w, (size_t)(end - w), "mod = %s %016llx %s\n", m->uid, m->fingerprint, m->name);
     }
-    chunk_text('H', t);
+}
+static char *file_same; /* the open file's */
+static void header(void) { header_text(); chunk_text('H', header_now); }
+static int header_changed(void) /* other mods or rules than the open file's (another server, a switch in Options) */
+{
+    header_text();
+    return !file_same || strcmp(file_same, header_now + header_same) != 0;
 }
 static void open_file(void)
 {
@@ -258,6 +271,8 @@ static void open_file(void)
     if (!R.f) { fprintf(stderr, "replay: cannot write %s\n", R.path); return; }
     fwrite("OTM2RPL1", 1, 8, R.f);
     header();
+    free(file_same);
+    file_same = SDL_strdup(header_now + header_same); /* (SDL's and C's are the same here: free) */
     R.battles = 0;
     R.online = netplay_in_match();
     fprintf(stderr, "replay: recording into %s\n", R.path);
@@ -413,11 +428,17 @@ void replay_battle_frame(uint64_t frame)
     int live = spec_keep_on(), file = rec_on || test_rec; /* (live: the match's spectators') */
     if (!file && !live && !R.f && !R.have_key) return;
     if (rbs_resimulating) return;
+    if (frame == 0) R.over = 0;
+    if (R.over) return;
     key_finish(0); /* (a keyframe packed meanwhile: written) */
     /* a battle's start (frame 0): its chunk; its keyframe a frame later, at frame 1's start, once the port's battle-start
      * work has run (where the cars start, its own blocks set: some of it reads the port's state outside the keyframe; a
      * tournament's replay parted at frame 1) */
     if (frame == 0 || (frame >= 1 && R.key_due) || !R.have_key) {
+        /* (a file is of one set of mods and rules, its header's: joining a server within two minutes of a match offline, or
+         * of another server's, went on in the same file, and its cars were looked up in the wrong list: rainbow textures and a
+         * replay gone its own way: 2026-12-29) */
+        if (frame == 0 && R.f && file && header_changed()) { key_finish(1); close_file(); }
         if (!R.f && file) open_file();
         if (!R.f && !live) return;
         if (frame == 0) { /* a battle's start */
@@ -488,7 +509,7 @@ void replay_battle_frame(uint64_t frame)
 /* net/game_tm2.c: the host's state just put in place (a joining PC's battle start, a resync) */
 void replay_state_loaded(void)
 {
-    if (!R.f && !R.have_key && !R.key_due) return;
+    if (R.over || (!R.f && !R.have_key && !R.key_due)) return;
     if (L.have) L.have = 0, L.setup_on = 1; /* (the spectators', were this machine the host: the battle from this state on) */
     /* (its keyframe at the next frame's start, as every keyframe: taken here, in the middle of the frame's work, a replay
      * loading it at a frame's start ran a frame unlike the battle's; the frames before it are not written) */
@@ -527,6 +548,7 @@ void replay_battle_over(const char *result)
     chunk_text('E', e);
     if (R.f) fflush(R.f);
     R.have_key = 0;
+    R.over = 1;
 }
 /* killcam_frame, out of battle: the battle's last frames written; a while out of battle, the file closed */
 void replay_out_of_battle(void)
@@ -566,6 +588,7 @@ static struct {
     int nb, cur;          /* the battles; the one playing (-1 none yet) */
     int started, ended;   /* this battle: its keyframe in place; 1 its recording over, 2 reported */
     uint64_t parted;      /* this battle: the first frame whose cars differed (+1), 0 none */
+    int parted_won;       /* and that was after the match was won */
     uint64_t ndiff;       /* this battle: the frames whose cars differed */
     int pause_req;        /* the viewer's Start: the pause menu next */
     uint64_t checked;
@@ -577,6 +600,7 @@ static struct {
     int live_end; uint64_t live_frames; /* its battle's last frame known */
     int fast, wait;       /* (live) running on unseen to where the match is; frames awaited */
     char date[24];        /* when it was recorded */
+    int looks;            /* skins only drawn, not in the state (v1.1.39 on) */
     int codes;            /* recorded with the energy codes' presses in the input (v1.1.13 on: humans_codes_port) */
     char path[900];       /* its file (RESTART: again) */
     char mod_uid[MODS_MAX][40], mod_name[MODS_MAX][64]; /* the mods it was recorded with, in order */
@@ -589,6 +613,7 @@ static int launch_at; /* the battle replay_launch sets up (0, or the next after 
 static int start_at;  /* the battle the viewer chose to start from (Options > Replays' Start from): RESTART's */
 #define CB (&P.b[P.cur < 0 ? 0 : P.cur])
 int replay_online(void) { return P.on && P.online; }
+int replay_old_skins(void) { return P.on && !P.looks; }
 int replay_old_codes(void) { return P.on && !P.codes; } /* (a replay from before the port read the energy codes) */
 const char *replay_human_name(int h) /* player h's name as recorded while a replay plays (NULL: none recorded) */
 {
@@ -615,6 +640,7 @@ static void play_header(const char *t, size_t n)
         unsigned long long fp;
         if (sscanf(line, "online = %d", &v) == 1) P.online = v;
         else if (sscanf(line, "codes = %d", &v) == 1) P.codes = v;
+        else if (sscanf(line, "looks = %d", &v) == 1) P.looks = v;
         else if (!strncmp(line, "date = ", 7)) snprintf(P.date, sizeof P.date, "%.23s", line + 7);
         else if (P.mods < MODS_MAX && sscanf(line, "mod = %39s %llx %63[^\n]", uid, &fp, name) >= 2) {
             snprintf(P.mod_uid[P.mods], 40, "%s", uid);
@@ -649,6 +675,7 @@ static void play_free(void)
 }
 int netplay_in_match(void);
 /* a chunk of a replay (a file's, a live one's): 0 past the battles there is room for */
+static int bt_over;        /* its end was read: what follows it, up to the next battle, is not of it */
 static int frames_seen;    /* its frames have begun (a keyframe after them: a resync's) */
 static int play_chunk(char tag, const uint8_t *b, uint32_t n)
 {
@@ -657,7 +684,7 @@ static int play_chunk(char tag, const uint8_t *b, uint32_t n)
     if (tag == 'B') {
         if (P.nb >= PB_MAX) return 0;
         bt = bt_in = &P.b[P.nb++];
-        frames_seen = 0;
+        frames_seen = bt_over = 0;
         char t[1900];
         size_t k = n < sizeof t - 1 ? n : sizeof t - 1;
         memcpy(t, b, k);
@@ -692,7 +719,8 @@ static int play_chunk(char tag, const uint8_t *b, uint32_t n)
         bt->arena_music = mm ? atoi(mm + 12) : 0;
         return 1;
     }
-    if (!bt) return 1;
+    if (tag == 'E') bt_over = 1;
+    if (!bt || bt_over) return 1;
     if (tag == 'S' && n == LIVE_SET_BYTES) { memcpy(bt->set, b, n); bt->have_set = 1; return 1; }
     if (tag == 'M' && n == sizeof(MatchSetup)) { memcpy(&bt->match, b, n); bt->have_match = 1; return 1; }
     if (tag == 'M' && n == offsetof(MatchSetup, rules)) { /* (v1.1.35's, before Rules: OpenTM2) */
@@ -783,9 +811,13 @@ static int play_load(const char *path)
     return P.nb > 0;
 }
 int replay_playing(void) { return P.on; }
-uint64_t replay_parted(void) { return P.on ? P.parted : 0; } /* (tv/tv.c) the frame it began to differ from the recording, 0: as recorded */
+uint64_t replay_parted(void) { return P.on && !P.parted_won ? P.parted : 0; } /* (tv/tv.c) the frame it began to differ from the recording,
+ * 0: as recorded, to the win at least (two of a server's matches, 2026-12-29: another place for a car in the moment after it) */
 static void play_report(void);
 static void play_quit(const char *why);
+int replay_more_battles(void);
+void replay_next_request(void);
+static int playable(int i) { return P.b[i].key && P.b[i].n; } /* (its keyframe and frames in the file) */
 
 /* ---- a match watched as it is played (a spectator: net/spectate.h) ----
  * The same playback: the battle's setup comes first (replay_live_begin), its state at its first frame is this machine's
@@ -956,6 +988,14 @@ static void play_frame(uint64_t frame)
         if (P.cur >= 0 && P.started) play_report();
         if (next >= P.nb) { play_quit("no more battles recorded"); return; }
         P.cur = next;
+        if (!P.live && !playable(next)) { /* (nothing of it in the file: the one after it) */
+            P.started = 1;
+            P.ended = 2;
+            P.quit = 0;
+            if (replay_more_battles()) replay_next_request();
+            play_quit("nothing of this battle was recorded");
+            return;
+        }
         P.started = 1;
         P.ended = 0;
         P.parted = P.checked = 0;
@@ -1023,7 +1063,8 @@ static void play_frame(uint64_t frame)
         P.checked++;
         P.ndiff += hash != CB->fr[done - CB->first].hash;
         if (hash != CB->fr[done - CB->first].hash && !P.parted) {
-            P.parted = done + 1;
+            int vp_win_total(void); /* vplus/fixes.c: the round's result, -1 none yet */
+            P.parted = done + 1, P.parted_won = vp_win_total() >= 0;
             fprintf(stderr, "replay: frame %llu differs from the recording (cars %08x, recorded %08x)\n", (unsigned long long)done,
                     hash, CB->fr[done - CB->first].hash);
         }
@@ -1033,8 +1074,12 @@ static void play_frame(uint64_t frame)
         fprintf(stderr, "replay: the recording's end at frame %llu: %s\n", (unsigned long long)frame,
                 P.parted ? "it differed" : "every frame as recorded");
     }
-    /* (the recording stopped before the battle ended: a player left, the game was closed. A second on, the battle quits) */
-    if (P.ended && frame >= CB->first + CB->n + 60 && P.cur == P.nb - 1) play_quit("the recording is over");
+    /* (the recording stopped before the battle ended: a player left, the game was closed. Three seconds on, the battle quits,
+     * and the next one recorded begins: with one still to come it went on for good, everybody frozen: 2026-12-29) */
+    if (P.ended && frame >= CB->first + CB->n + 60 && !P.quit) {
+        if (replay_more_battles()) replay_next_request();
+        play_quit("the recording is over");
+    }
 }
 int replay_hash_at(uint64_t f, uint32_t *hash) /* the cars' hash a recorded frame ended with; 0 none */
 {
@@ -1113,19 +1158,120 @@ void replay_next_cars(void)
  * (screenWorldGlobe: a Challenge Match's goes straight to the session, which loads the arena and the cars). At the
  * battle's first frame its keyframe takes the machine. Returns the screen to go to, 0 when there is nothing to play;
  * *players: the views the recording PC had */
+/* The replay's mods that are not here (the user's 2026-12-29: OpenTM2 TV without everyone's skins): a skin changes only the
+ * looks, and its model is in the keyframe's RAM, so its place in the list is enough (the cars' numbers are places) and it
+ * is drawn as its car. The keyframe's table of mod cars (portModCars, as many as the list begins with) has each one's car.
+ * Needed: a mod car (character) or a mod arena that is played. 0: such a one is missing */
+static int needs(int i)
+{
+    fprintf(stderr, "replay: it needs the mod %s (that version), not here\n", P.mod_name[i][0] ? P.mod_name[i] : P.mod_uid[i]);
+    return 0;
+}
+static int stand_ins(const PBattle *bt)
+{
+    enum { TABLE = 128, ENTRY = 0x20 };
+    int net_state_whole_peek(const uint8_t *in, size_t len, uint32_t addr, void *out, size_t n); /* net/game_tm2.c */
+    static uint8_t t[TABLE * ENTRY];
+    uint8_t human[2 * 16], cpu[2 * 16];
+    int missing = 0, skins = 0;
+    for (int i = 0; i < P.mods; i++) missing += mods_find(P.mod_uid[i], P.mod_fp[i]) < 0;
+    if (!missing) return 1;
+    const uint32_t table = port_sym("portModCars"), h = port_sym("portSettingsHumanCar"), c = port_sym("portSettingsOpponentCar");
+    int known = table && h && c && bt->key && net_state_whole_peek(bt->key, bt->key_n, table, t, sizeof t) &&
+                net_state_whole_peek(bt->key, bt->key_n, h, human, sizeof human) && net_state_whole_peek(bt->key, bt->key_n, c, cpu, sizeof cpu);
+    for (int i = 0; i < P.mods; i++) {
+        if (mods_find(P.mod_uid[i], P.mod_fp[i]) >= 0) continue;
+        if (!known || !strcmp(P.mod_uid[i], bt->arena_uid)) return needs(i);
+        const uint8_t *e = t + ENTRY * i;
+        if (i >= TABLE || !(e[4] | e[5] | e[6] | e[7])) continue; /* (no mod car: an arena, a tournament that is not played) */
+        int character = e[0x14] == 1 && !(e[0x15] | e[0x16] | e[0x17]), number = 0x20 + i; /* (mod_cars_sync's) */
+        for (int k = 0; k < 16 && character; k++)
+            if ((human[2 * k] | human[2 * k + 1] << 8) == number || (cpu[2 * k] | cpu[2 * k + 1] << 8) == number) return needs(i);
+        if (!mods_stand_in(P.mod_uid[i], P.mod_fp[i], P.mod_name[i], e[1], character)) return needs(i);
+        skins += !character;
+    }
+    fprintf(stderr, "replay: %d of its mods not here, none needed (%d skins: their cars' own looks)\n", missing, skins);
+    return 1;
+}
+/* The list as the keyframe has it: a file from before v1.1.39 can have lost its last mods (past 8 KB), or have another
+ * server's (its header is its first battle's). The keyframe's table of mod cars has each one's name and car in order: with
+ * others in the list, each looked up again among the mods here (its name and car; none: a stand-in, by its name); and the
+ * arena played, the version here */
+static void list_mend(const PBattle *bt)
+{
+    enum { TABLE = 128, ENTRY = 0x20 };
+    int net_state_whole_peek(const uint8_t *in, size_t len, uint32_t addr, void *out, size_t n); /* net/game_tm2.c */
+    static uint8_t t[TABLE * ENTRY], names[TABLE * 64];
+    const uint32_t table = port_sym("portModCars");
+    if (!bt->key) return;
+    if (table && net_state_whole_peek(bt->key, bt->key_n, table, t, sizeof t) && net_state_whole_peek(bt->key, bt->key_n, MOD_NAMES, names, sizeof names)) {
+        static char uid[TABLE][40], nm[TABLE][64];
+        static unsigned long long fp[TABLE];
+        int n = 0, wrong = 0, here = 0;
+        for (; n < TABLE; n++) {
+            const uint8_t *e = t + ENTRY * n;
+            const char *name = (const char *)names + 64 * n;
+            uint32_t at;
+            memcpy(&at, e + 4, 4);
+            if (!at) break;
+            int character = e[0x14] == 1 && !(e[0x15] | e[0x16] | e[0x17]);
+            /* the listed one first: the same name (as the game has it, its first letters) and, if it is here, the same car */
+            int i = n < P.mods ? mods_find(P.mod_uid[n], P.mod_fp[n]) : -1;
+            int fits = n < P.mods && !strncmp(P.mod_name[n], name, MOD_NAME_MAX) && (i < 0 || mods_get(i)->base == e[1]);
+            if (fits) { snprintf(uid[n], 40, "%s", P.mod_uid[n]); snprintf(nm[n], 64, "%s", P.mod_name[n]); fp[n] = P.mod_fp[n]; continue; }
+            wrong++;
+            int best = -1;
+            for (int k = 0; k < mods_count(); k++) {
+                const Mod *m = mods_get(k);
+                if (!m->ok || m->base != e[1] || m->kind != (character ? MOD_CHARACTER : MOD_SKIN) || strncmp(m->name, name, MOD_NAME_MAX)) continue;
+                int used = 0;
+                for (int j = 0; j < n; j++) used |= !strcmp(uid[j], m->uid) && fp[j] == m->fingerprint;
+                if (!used && (best < 0 || (mods_get(best)->alt && !m->alt))) best = k;
+            }
+            if (best >= 0) here++, snprintf(uid[n], 40, "%s", mods_get(best)->uid), fp[n] = mods_get(best)->fingerprint;
+            else snprintf(uid[n], 40, "not-listed-%d", n), fp[n] = 0;
+            snprintf(nm[n], 64, "%.*s", MOD_NAME_MAX, name);
+        }
+        if (wrong) {
+            for (int i = 0; i < n; i++) { snprintf(P.mod_uid[i], 40, "%s", uid[i]); snprintf(P.mod_name[i], 64, "%s", nm[i]); P.mod_fp[i] = fp[i]; }
+            P.mods = n;
+            fprintf(stderr, "replay: its list had other mod cars than the match: %d of its %d looked up again, %d of them here\n", wrong, n, here);
+        }
+    }
+    if (!bt->arena_uid[0] || P.mods >= MODS_MAX) return;
+    for (int i = 0; i < P.mods; i++) if (!strcmp(P.mod_uid[i], bt->arena_uid)) return;
+    int at = -1;
+    for (int k = 0; k < mods_count(); k++) {
+        const Mod *m = mods_get(k);
+        if (m->ok && m->kind == MOD_ARENA && !strcmp(m->uid, bt->arena_uid) && (at < 0 || (mods_get(at)->alt && !m->alt))) at = k;
+    }
+    if (at < 0) return; /* (not here: stand_ins says so) */
+    snprintf(P.mod_uid[P.mods], 40, "%s", bt->arena_uid);
+    snprintf(P.mod_name[P.mods], 64, "%s", mods_get(at)->name);
+    P.mod_fp[P.mods++] = mods_get(at)->fingerprint;
+    fprintf(stderr, "replay: its arena %s was not in its list: the one here\n", mods_get(at)->name);
+}
+static uint32_t launch_one(int *players);
 uint32_t replay_launch(int *players)
 {
     play_check();
     if (!P.on) return 0;
+    uint32_t to;
+    while (!(to = launch_one(players)) && !P.live && !tv_wanted() && launch_at + 1 < P.nb) { /* (a mod it needs is not here: the next) */
+        launch_at++;
+        P.on = 1;
+    }
+    if (!to) launch_at = 0;
+    return to;
+}
+static uint32_t launch_one(int *players)
+{
     if (launch_at >= P.nb) launch_at = 0; /* (a battle past its end: its first) */
+    while (!P.live && launch_at + 1 < P.nb && !playable(launch_at)) launch_at++; /* (the last one always is: play_load) */
     PBattle *bt = &P.b[launch_at];
     if (!bt->have_match || !bt->have_type) { P.on = 0; return 0; }
-    for (int i = 0; i < P.mods && !P.live; i++) /* (live: the mods that matter are the server's, here already; its host's own others are not) */
-        if (mods_find(P.mod_uid[i], P.mod_fp[i]) < 0) {
-            fprintf(stderr, "replay: it needs the mod %s (that version), not here\n", P.mod_name[i][0] ? P.mod_name[i] : P.mod_uid[i]);
-            P.on = 0;
-            return 0;
-        }
+    if (!P.live) list_mend(bt);
+    if (!P.live && !stand_ins(bt)) { mods_online_set(NULL, NULL, 0); P.on = 0; return 0; } /* (live: the mods that matter are the server's, here already; its host's own others are not) */
     if (!P.live) mods_online_set((const char (*)[40])P.mod_uid, P.mod_fp, P.mods); /* (exactly its mods, in its order; live: the
                                                                                    * server's are on already, lobby_mods.c) */
     void mod_cars_sync(int online); /* vplus/mod_cars.c: its table of mod cars now, not at the next battle frame: the cars load
@@ -1206,6 +1352,7 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
     if (!f) return 0;
     char magic[8];
     if (fread(magic, 1, 8, f) != 8 || memcmp(magic, "OTM2RPL1", 8)) { fclose(f); return 0; }
+    int no_arena = 0, mod_cars = 0; /* battles in an arena that is not here; battles with mod cars */
     for (;;) {
         int tag = fgetc(f);
         uint32_t n;
@@ -1231,6 +1378,13 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
                 if (o->battles <= REPLAY_INFO_BATTLES) o->arenas[o->battles - 1] = (unsigned char)atoi(v + 8);
             } else if (tag == 'B') {
                 if (!o->battles && (v = strstr(t, "arena = "))) o->arena = atoi(v + 8);
+                char uid[40];
+                if ((v = strstr(t, "mod arena = ")) && sscanf(v + 12, "%39s", uid) == 1) {
+                    int here = 0;
+                    for (int k = 0; k < mods_count(); k++) here |= mods_get(k)->ok && mods_get(k)->kind == MOD_ARENA && !strcmp(mods_get(k)->uid, uid);
+                    no_arena += !here;
+                }
+                mod_cars += !(v = strstr(t, "mod cars = ")) || atoi(v + 11) > 0; /* (an older file does not say) */
                 if (o->battles < REPLAY_INFO_BATTLES && (v = strstr(t, "arena = "))) o->arenas[o->battles] = (unsigned char)atoi(v + 8);
                 o->battles++;
             } else if (tag == 'T' && n == sizeof(GameType) && !o->type[0]) {
@@ -1241,6 +1395,10 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
             free(b);
         } else if (fseek(f, (long)n, SEEK_CUR)) break;
     }
+    /* (a skin that is not here is not needed: only a mod car, or the arena of every battle. One battle's arena missing: it is
+     * passed over, replay_launch) */
+    if (!mod_cars) o->missing[0] = 0;
+    if (no_arena && no_arena == o->battles) snprintf(o->missing, sizeof o->missing, "%s", "of its arena");
     fseek(f, 0, SEEK_END);
     o->bytes = ftell(f);
     fclose(f);

@@ -1093,6 +1093,9 @@ int mods_scan(const char *game_folder)
 {
     if (game_folder != scanned_folder) snprintf(scanned_folder, sizeof scanned_folder, "%s", game_folder);
     generation++; /* (the mods' indices may change: their users rebuild) */
+    static Mod kept[MODS_MAX]; /* (a server's or a replay's skins that are not here: still so after it, but for one that came) */
+    int nkept = 0;
+    for (int i = 0; i < count; i++) if (mods[i].stand_in) kept[nkept++] = mods[i];
     count = 0;
     for (int k = 0; k < MOD_KINDS; k++) {
         char dir[600];
@@ -1130,6 +1133,7 @@ int mods_scan(const char *game_folder)
         fprintf(stderr, "mods: test arena %s (%s)%s\n", keep.dir, keep.id, keep.ok ? "" : ": has problems");
     }
     check_across();
+    for (int i = 0; i < nkept && count < MODS_MAX; i++) if (mods_find(kept[i].uid, kept[i].fingerprint) < 0) mods[count++] = kept[i];
     qsort(mods, (size_t)count, sizeof mods[0], by_kind_and_name);
     int ok = 0;
     for (int i = 0; i < count; i++) {
@@ -1208,8 +1212,31 @@ void mods_set_skins_original(int on)
     skins_original = on;
     settings_save_section("mods");
 }
+static int download_skins = 1; /* (off: the user's 2026-12-29, for players who want the original cars only) */
+int mods_download_skins(void)
+{
+    static int test = -2; /* tests: TM2PC_TEST_DOWNLOAD_SKINS=0 / 1 */
+    if (test == -2) test = getenv("TM2PC_TEST_DOWNLOAD_SKINS") ? atoi(getenv("TM2PC_TEST_DOWNLOAD_SKINS")) : -1;
+    return test >= 0 ? test : download_skins;
+}
+void mods_set_download_skins(int on)
+{
+    if (download_skins == on) return;
+    download_skins = on;
+    settings_save_section("mods");
+}
+static int replay_skins = 1;
+int mods_replay_skins(void) { return replay_skins; }
+void mods_set_replay_skins(int on)
+{
+    if (replay_skins == on) return;
+    replay_skins = on;
+    settings_save_section("mods");
+}
 void mods_ini_key(const char *key, const char *val)
 {
+    if (!SDL_strcasecmp(key, "replay_skins")) { replay_skins = SDL_strcasecmp(val, "off") != 0; return; }
+    if (!SDL_strcasecmp(key, "download_skins")) { download_skins = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "other_skins")) { skins_original = SDL_strcasecmp(val, "original") == 0; return; }
     if (!SDL_strcasecmp(key, "use_mods")) { use_mods = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "random_skins")) { cpu_skins = SDL_strcasecmp(val, "off") != 0; return; }
@@ -1231,6 +1258,10 @@ void mods_ini_write(FILE *f)
     fprintf(f, "skin_portraits = %s\n", skin_portraits ? "on" : "off");
     fprintf(f, "; other_skins: other players' and computer cars' skins on this PC: shown, or original (their car's own look)\n");
     fprintf(f, "other_skins = %s\n", skins_original ? "original" : "shown");
+    fprintf(f, "; download_skins: joining a server, get the skins it uses that are not here: on, or off (their cars look normal)\n");
+    fprintf(f, "download_skins = %s\n", download_skins ? "on" : "off");
+    fprintf(f, "; replay_skins: replays show the match's skins that are here: on, or off (every car looks normal)\n");
+    fprintf(f, "replay_skins = %s\n", replay_skins ? "on" : "off");
     fprintf(f, "; each mod on or off (Options > Mods), by its uid; a mod not listed is on\n");
     for (int i = 0; i < switch_count; i++) {
         const char *name = "";
@@ -1242,8 +1273,32 @@ void mods_ini_write(FILE *f)
 static char online_uids[MODS_MAX][40];
 static unsigned long long online_fps[MODS_MAX];
 static int online_count = -1; /* -1: no server's set */
+int mods_stand_in(const char *uid, unsigned long long fingerprint, const char *name, int base, int character)
+{
+    if (count >= MODS_MAX || base < 0 || base > 14) return 0;
+    Mod *m = &mods[count++];
+    memset(m, 0, sizeof *m);
+    snprintf(m->dir, sizeof m->dir, "%smods/?/", scanned_folder); /* (no such folder: each of its files is missing) */
+    snprintf(m->uid, sizeof m->uid, "%s", uid);
+    snprintf(m->name, sizeof m->name, "%s", name[0] ? name : uid);
+    snprintf(m->id, sizeof m->id, "not-here");
+    m->kind = character ? MOD_CHARACTER : MOD_SKIN;
+    m->base = base;
+    m->fingerprint = fingerprint;
+    m->ok = m->alt = m->stand_in = 1;
+    generation++;
+    return 1;
+}
+static void stand_ins_gone(void)
+{
+    int n = 0;
+    for (int i = 0; i < count; i++)
+        if (!mods[i].stand_in && n++ != i) mods[n - 1] = mods[i];
+    if (n != count) count = n, generation++;
+}
 void mods_online_set(const char (*uids)[40], const unsigned long long *fingerprints, int count)
 {
+    if (!uids) stand_ins_gone();
     online_count = uids ? (count < 0 ? 0 : count > MODS_MAX ? MODS_MAX : count) : -1;
     for (int i = 0; i < online_count; i++) {
         snprintf(online_uids[i], sizeof online_uids[i], "%s", uids[i]);

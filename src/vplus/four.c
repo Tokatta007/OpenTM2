@@ -283,6 +283,7 @@ void vp_GlobeScreen(CPU *c)
         const uint32_t map = GA(0x8016475Cu) + 37;
         uint8_t was = mem_r8(c, map), level = mem_r8(c, GA(0x8016475Cu) + 24);
         mem_w8(c, map, 1);
+        tv_fade_in(50);
         F_801334E8_orig(c);
         mem_w8(c, map, was);
         uint32_t to = c->r[2];
@@ -954,10 +955,22 @@ static void pick_without_out(CPU *c, void (*f)(CPU *), const char *what)
  * (portBalanceTaserRetry, in weaponArcsDraw: interp.c) the same way, by place (several shooters there, one id no use):
  * the out cars' objects far away meanwhile */
 void F_801075C8_orig(CPU *c);
+void vp_side_locks(int on); /* fixes.c: Juggernaut, Hunted: the cars no missile locks onto, for this pick */
 void vp_TaserTarget(CPU *c)
 {
+    vp_side_locks(1);
     if (vp_on(VP_BAL_OUTLAW2)) pick_without_out(c, F_801075C8_orig, "taser");
     else F_801075C8_orig(c);
+    vp_side_locks(0);
+}
+/* weaponHomingLeapInit (8010EF44, Grasshopper's leap): the nearest car ahead, by the missiles' rules on who is a target
+ * (Da Toasty Mane's report, 2026-12-29: in co-op she leapt at her teammates; team games had it since request 123) */
+void F_8010EF44_orig(CPU *c);
+void vp_LeapInit(CPU *c)
+{
+    vp_side_locks(1);
+    F_8010EF44_orig(c);
+    vp_side_locks(0);
 }
 static uint32_t far_objs[16], far_at[16][3];
 static int far_n;

@@ -12,6 +12,7 @@ enum { LOBBY_MODS_NONE, LOBBY_MODS_WAITING /* for the host's list */, LOBBY_MODS
        LOBBY_MODS_DOWNLOADING, LOBBY_MODS_READY, LOBBY_MODS_FAILED };
 typedef struct {
     uint8_t kind;            /* MOD_* (mods/mods.h) */
+    uint8_t base;            /* a skin's or a vehicle's car (0..14; since v1.1.39: a skin that is not downloaded is that car) */
     char id[48], uid[40], name[64], version[16]; /* (version: its mod.ini's, words only; listed since v1.1.34) */
     uint64_t fingerprint;
     uint32_t bytes;
@@ -25,7 +26,11 @@ int lobby_mods_on_count(void);
 int lobby_mods_cars_on_count(void); /* of them the skins and vehicles */ /* this PC's mods a server of its would list (skins, vehicles, arenas, tournaments that are
                                * on): over LOBBY_MODS_MAX it cannot host (Create server grayed) */
 const LobbyMod *lobby_mods_get(int i);
-int lobby_mods_missing(long *bytes);  /* the server's mods this machine lacks (count, their size) */
+int lobby_mods_missing(long *bytes);  /* the server's mods this machine lacks and would get (count, their size) */
+int lobby_mods_missing_one(int i);    /* mod i is one of them */
+int lobby_mods_tally(int kind, int *total); /* the server's mods of a kind (MOD_*, -1 all): how many are here, of how many */
+int lobby_mods_skins(void);           /* its skins are downloaded: Options > Mods > Download Skins, or the choice for this server */
+void lobby_mods_set_skins(int on);    /* that choice (before the download) */
 void lobby_mods_download(long limit); /* the player agreed: get them (limit: bytes, 0 none) */
 int lobby_mods_state(long *done, long *total, const char **reason);
 /* a dedicated server's mods from the player hosting it (their mods that are on, sent up once they host it) */

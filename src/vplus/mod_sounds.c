@@ -23,6 +23,7 @@
 #include <SDL3/SDL.h>
 #include "mods/mod_files.h"
 #include "mods/mods.h"
+#include "tv/tv.h"
 
 #define BANK_BYTES (512u * 1024u) /* (PSYZ_SPU_RAM_SIZE: the decoder's addresses wrap within it) */
 enum { KIND_ENGINE = 1, KIND_SPECIAL = 2, KIND_SCREAM = 3 };
@@ -198,6 +199,7 @@ static int present(int mod)
     if (gen != mods_generation()) gen = mods_generation(), memset(have, 0, sizeof have);
     const Mod *m = mods_get(mod);
     if (!m || mod < 0 || mod >= MODS_MAX || (m->kind != MOD_CHARACTER && m->kind != MOD_SKIN)) return 0;
+    if (m->kind == MOD_SKIN && tv_on()) return 0; /* (OpenTM2 TV: a skin's car looks and sounds as the game's own) */
     if (!(have[mod] & 1 << 30)) {
         int bits = 1 << 30;
         for (int f = m->kind == MOD_CHARACTER ? 0 : 1; f < FILES; f++) {

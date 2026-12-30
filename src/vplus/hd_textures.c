@@ -407,6 +407,23 @@ void hdtex_upload(int bank, int x, int y, int w, int h, const uint16_t *pix)
         else if (shown) Psyz_VideoClearTextureHD(FIRST_SLOT + i);
     }
 }
+/* (net/game_tm2.c) a whole state's texture banks went in (a replay's keyframe, the host's): each car's picture only while
+ * its own texture is still there. They were left on: over another car's textures, wherever the other machine's cars lay
+ * elsewhere */
+void hdtex_banks_replaced(void)
+{
+    for (int i = 0; i < nslots; i++) {
+        Slot *s = &slots[i];
+        if (!s->bank) continue;
+        int on = bank_crc(s->bank, s->x, s->y, s->w16, s->h) == s->pix_crc && (!s->cw || bank_crc(s->bank, s->cx, s->cy, s->cw, s->ch) == s->clut_crc);
+        if (on == s->on) continue;
+        s->on = on;
+        if (!shown) continue;
+        if (on) set_slot(i);
+        else Psyz_VideoClearTextureHD(FIRST_SLOT + i);
+        if (getenv("TM2PC_HD_DEBUG")) fprintf(stderr, "hd textures: car %d's at %d,%d: %s\n", s->bank, s->x, s->y, on ? "its own again" : "another texture there now");
+    }
+}
 void hdtex_car_begin(void) /* (vplus/fixes.c) a car's textures load now */
 {
     capturing = 1, nups = 0;

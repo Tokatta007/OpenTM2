@@ -36,6 +36,13 @@ def main():
                 n += 1
         z.write(REPO / 'recomplauncher.json', top + 'recomplauncher.json')  # (from the repository: RecompLauncher reads it)
         n += 1
+        tp = REPO / 'third_party'  # (the licenses: OpenTM2's own, and those of the code it is built with)
+        for src, name in ((REPO / 'LICENSE', 'LICENSE.txt'), (REPO / 'LICENSING.md', 'LICENSING.txt'), (REPO / 'LICENSES' / 'MIT.txt', 'MIT.txt'),
+                          (tp / 'psyz' / 'LICENSE', 'PSY-Z.txt'), (tp / 'psyz' / 'psyz' / 'src' / 'platform' / 'LICENSE', 'PSY-Z-MPL-2.0.txt'),
+                          (tp / 'psyz' / 'external' / 'SDL' / 'LICENSE.txt', 'SDL.txt'), (tp / 'opus' / 'COPYING', 'Opus.txt'),
+                          (tp / 'miniz' / 'LICENSE', 'miniz.txt')):
+            z.write(src, top + 'licenses/' + name)
+            n += 1
         mods = REPO / 'assets' / 'mods'  # (the guides from the repository, never a test mod in build/port/mods)
         guides = [mods / 'README.txt'] + sorted(q for q in mods.glob('*/_TEMPLATE/*') if q.is_file())
         for f in guides:
