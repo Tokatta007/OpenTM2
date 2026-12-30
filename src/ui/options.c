@@ -16938,6 +16938,10 @@ void ui_TitleScreen(CPU *c)
             fprintf(stderr, "tv: the replay does not open here (above: why): no video\n");
             exit(1);
         }
+        if (asked && !live && !to) { /* (none of its battles opens here: the list again, not the title) */
+            replay_back = 1;
+            fprintf(stderr, "replays: it does not open here\n");
+        }
         if (to) {
             int replay_battle_live(void);
             play_players = rp;
