@@ -441,7 +441,9 @@ void killcam_destroyed(int own, int killer) /* feat_hooks.c: a car destroyed */
  * the guessed steps: forgotten (a replay starts from an older one, with the inputs as they were) */
 void killcam_rerun_step(int back)
 {
-    if (state >= 2 || rw || back < 0 || (uint64_t)back > frame_no) return;
+    /* (state 3, the kill cam over and the match's last seconds on, is as before it: it was left out, so a button that came
+     * late then was put right in the match but not in the recording, whose replay parted from it there, 2026-12-29) */
+    if (state == 2 || rw || back < 0 || (uint64_t)back > frame_no) return;
     if (rerun_back < 0) { /* (the batch's first step: from it on, the snapshots are of guessed steps) */
         uint64_t from = frame_no - (uint64_t)back;
         if (getenv("TM2PC_NET_DEBUG")) fprintf(stderr, "kill cam: frames from %llu run again\n", (unsigned long long)from);
@@ -453,8 +455,8 @@ void killcam_rerun_step(int back)
 int killcam_catching_up; /* (net/game_tm2.c catch_up_step) the step running is one caught up, not one run again */
 void killcam_rerun_frame(void) /* (hle.c: a step run again ends) the cars' hash its frame ends with */
 {
-    if (rerun_back >= 0 && state < 2 && !rw) rec_hash[(frame_no - (uint64_t)rerun_back) % REC] = cars_hash();
-    else if (killcam_catching_up && state < 2 && !rw && in_battle_now) { /* a step caught up (net/game_tm2.c catch_up_step: no
+    if (rerun_back >= 0 && state != 2 && !rw) rec_hash[(frame_no - (uint64_t)rerun_back) % REC] = cars_hash();
+    else if (killcam_catching_up && state != 2 && !rw && in_battle_now) { /* a step caught up (net/game_tm2.c catch_up_step: no
                                          * rollback, no drawing): a frame of its own as killcam_frame makes one, the frame
                                          * before it ended, its inputs in a new one (else they took the live step's slot and
                                          * the replay ran a step short from there on) */
