@@ -36,7 +36,8 @@ If you change OpenTM2, you may extend this permission to your version, but you d
 ## What the GPL doesn't cover
 
 - **Twisted Metal 2** itself, its code (which the build recompiles from your own copy of the game), art, music, and other
-  content: © their respective owners. No game files are in this repository or its releases.
+  content: © their respective owners. The game's art, music, and other files aren't included, so you
+  need your own disc.
 - **Third-party code** in `third_party/` and its submodules: each part under its own license, beside it. The patches in
   `third_party/patches` are under the license of the code they change.
 - **The menu lettering**, `assets/fonts/flexure.atlas`, and the logo, `docs/images/opentm2-logo.png`: the Flexure

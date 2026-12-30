@@ -12,7 +12,7 @@
 A PC port of **Twisted Metal 2** (PlayStation, 1996) for Windows, macOS, and Linux. The game's own code is recompiled from your copy of
 the game and runs on a native PC runtime, with online play, split-screen and many optional improvements.
 
-OpenTM2 includes no game files. You need your own copy of Twisted Metal 2 for the PlayStation (USA).
+The game's art, music, and other files aren't included. You need your own copy of Twisted Metal 2 for the PlayStation (USA).
 
 ## Features
 
@@ -124,5 +124,5 @@ change it, and share it, and any version you release has to stay open too. [LICE
 the parts under other licenses, the permission for the game's own code, and the name and logo. Versions up to v1.1.38
 were released under the MIT License.
 
-Twisted Metal 2, its code, and its content are © their respective owners. No game files are included, and no license to
-the game is granted.
+Twisted Metal 2, its code, and its content are © their respective owners. The game's art,
+music, and other files aren't included, so you need your own disc, and no license to the game is granted.
