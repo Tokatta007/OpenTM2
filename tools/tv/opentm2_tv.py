@@ -14,7 +14,7 @@ Settings: tv.ini beside this file, or --config FILE:
     game = /opt/opentm2/OpenTM2          the game (its folder is where it runs)
     replays = /var/lib/a/replays;/var/lib/b/replays
     library = /var/lib/opentm2-tv        the videos and what is known of each
-    version = v1.1.38                    the replays shown: this version's only (another's may not play the same)
+    version = v1.1.39                    the replays shown: this version's only (another's may not play the same)
     keep_gb = 20                         the library's size at most: the least worth keeping goes first
     any_match = no                       yes: computer cars and every kind of match too (tests)
     players = https://.../tm2_players.json   the website's players (a file or an address): only a name shown there is shown
