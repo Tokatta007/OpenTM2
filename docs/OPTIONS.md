@@ -209,6 +209,11 @@ specials and rams, and pickups. They are kept in the profile's `[stats]` section
 `online_<count>`, with their own check; edited counts are cleared), counted by `src/profile/feats.c` with the
 feats: `stat_add` counts into the set of the play it is (`stats_online`: online play, when it comes). A profile from
 before the stats starts its local set from its feats' counters. Test: the `stats` scenario (a match won by player 1).
+Four tabs (Left/Right on the first row): Overview (the profile's picture and the main numbers), Cars (the time in
+each, most first, with matches won), Weapons (kills and damage, each with its own scale), and All Stats (every count, the list).
+The time, matches, wins, and kills in each car and the damage of each weapon are in the profile's `[car_stats]` section, only
+those not 0, with a check of their own; they start at 0 (nothing before them was counted by car). `TM2PC_TEST_STATS=<tab>` shows
+sample numbers.
 
 **Names** (up to 16 letters, digits, spaces, `-`, `.`, `_`) are entered on a letter
 grid with the controller (X types, O or Square erases, O on an empty name goes back,
