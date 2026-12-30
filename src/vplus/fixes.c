@@ -8442,17 +8442,26 @@ int vp_hill_mark(int i, double *x, double *y, double *z, double *half, uint8_t r
  * yaw, the camera and the body roll follow steer. For a human with the stick
  * tilted part way, the limit is scaled by the tilt for the call (and put
  * back): a partial lock at the game's own ramp. At full tilt, and on the
- * D-pad or keyboard, the game's. */
+ * D-pad or keyboard, the game's. With Instant steering (Controls) the stick's
+ * lock is reached in the same step; letting go eases back as the game does. */
 void F_800DD304_orig(CPU *c);
 void vp_ThrottleSteer(CPU *c) /* carThrottleSteer(car, human) */
 {
     uint32_t rec = c->r[4];
     int human = (c->r[5] & 0xFF) != 0, p = human ? (int16_t)mem_r16(c, rec) : -1;
     int humans_on(void), humans_steer(int h); /* vplus/humans.c */
-    int amount = p >= 0 && humans_on() ? humans_steer(p) : p >= 0 && p <= 3 ? (int)killcam_input(1, p, (uint32_t)input_steer_amount(p)) : 4096;
+    uint32_t humans_stick_steer(int L);
+    int amount = p >= 0 && humans_on() ? humans_steer(p) : p >= 0 && p <= 3 ? (int)killcam_input(1, p, humans_stick_steer(p)) : 4096;
+    int now = amount > 4096;
+    if (now) amount = amount >= 8191 ? 4096 : amount - 4096;
     int mod_specials_throttle_begin(uint32_t rec, int human); /* vplus/mod_specials.c: overdrive, venom */
     void mod_specials_throttle_end(uint32_t rec, int human, int token);
     int token = mod_specials_throttle_begin(rec, human);
+    if (now && !mem_r8(c, rec + 0xA9)) { /* (not frozen: the game lets go of the wheel then) past any limit before the call:
+                                          * the game's own clamp leaves it at this step's (air, handbrake, venom) */
+        if (mem_r8(c, rec + 0xE0)) mem_w16(c, rec + 0x6DC, 30000);
+        else if (mem_r8(c, rec + 0xDF)) mem_w16(c, rec + 0x6DC, (uint16_t)-30000);
+    }
     if (amount >= 4096) { F_800DD304_orig(c); mod_specials_throttle_end(rec, human, token); return; }
     uint16_t saved = mem_r16(c, rec + 0x1B0);
     int lim = (int16_t)saved * amount / 4096;

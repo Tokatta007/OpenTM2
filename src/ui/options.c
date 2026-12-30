@@ -1071,9 +1071,11 @@ static int get_widescreen(int a) { (void)a; return settings_video.widescreen; }
 static void set_widescreen(int a, int v) { (void)a; settings_video.widescreen = v; changed |= SAVE_VIDEO; }
 static int get_jump_combo(int p) { return bind_jump_combo(p); }
 static int get_analog_steer(int p) { return bind_analog_steer(p); }
+static int get_instant_steer(int p) { return bind_instant_steer(p); }
+static void set_instant_steer(int p, int v) { bind_set_instant_steer(p, v); changed |= SAVE_CONTROLS; }
 static int get_steer_keep(int p) { return bind_steer_keep(p); }
 static void set_steer_keep(int p, int v) { bind_set_steer_keep(p, v); changed |= SAVE_CONTROLS; }
-static void set_analog_steer(int p, int v) { bind_set_analog_steer(p, v); changed |= SAVE_CONTROLS; }
+static void set_analog_steer(int p, int v) { bind_set_analog_steer(p, v); changed |= SAVE_CONTROLS; rebuild_page = 1; } /* (Instant stick steering) */
 static int get_analog_throttle(int p) { return bind_analog_throttle(p); }
 static void set_analog_throttle(int p, int v) { bind_set_analog_throttle(p, v); changed |= SAVE_CONTROLS; }
 static void set_jump_combo(int p, int v) { bind_set_jump_combo(p, v); changed |= SAVE_CONTROLS; rebuild_page = 1; } /* (its safety row) */
@@ -8132,6 +8134,12 @@ static void build(PageId page)
                        onoff_values, 2)->small = 1;
         add_choice("Analog steering", "The stick turns as far as it is tilted. Off: any tilt turns fully, as the D-pad.",
                    get_analog_steer, set_analog_steer, p, onoff_values, 2)->small = 1;
+        { /* (right under it, grayed while it is off: it is the stick's) */
+            Row *is = add_choice("Instant stick steering", "The car turns right away, as on PC. Off: the turn builds up, as on PlayStation. "
+                                 "The D-pad and keys always build up.", get_instant_steer, set_instant_steer, p, onoff_values, 2);
+            is->small = 1;
+            is->locked = !bind_analog_steer(p);
+        }
         add_choice("Analog throttle", "The car goes as fast as accelerate or reverse is pressed, on a trigger or a stick. "
                    "Off: any press is full speed.", get_analog_throttle, set_analog_throttle, p, onoff_values, 2)->small = 1;
         add_choice("Disable backwards steering", "On: backing up, Left still turns the nose left. Off (the original): backing up, "

@@ -116,6 +116,12 @@ stick direction's tilt or a trigger's press; a button or a key is full. The D-pa
 while it is the D-pad's) steer by the left stick's tilt as before; Forward / Reverse on the D-pad are always full. Each
 PC sends the amounts (0..4096), not the buttons, so any binding is the same number on every machine online.
 
+**Instant stick steering** (`instant_steering`, per player, off by default, gray while Analog steering is off): the car
+turns as far as the stick is tilted in the same step, as in the PC version. Off, the turn builds up as on the
+PlayStation (up to about a second at speed). The top turning speed is the same either way, letting go eases back as the
+original does, and the D-pad and keys always build up. The amount is sent as 4097..8191 (4096 + the tilt), so every
+machine online turns the car the same (`at_once` in `src/vplus/humans.c`, `vp_ThrottleSteer` in `src/vplus/fixes.c`).
+
 The controller's own Select, L1 and R1 go with the input
 separately: L1 + R1's jump and Select's buttons are those, whatever actions they have.
 
