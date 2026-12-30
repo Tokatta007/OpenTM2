@@ -1,6 +1,6 @@
 /* Replays (vplus/replay.c, docs/REPLAYS.md): Options > Replays' side */
 #pragma once
-enum { REPLAY_INFO_BATTLES = 40 };
+enum { REPLAY_INFO_BATTLES = 40, REPLAY_INFO_CARS = 16 };
 typedef struct {
     char file[256];      /* its file name in replays/ */
     char name[64];       /* as shown: the file's name without .tm2r */
@@ -15,6 +15,9 @@ typedef struct {
     int battles, online, named, same_version;
     int same_layout;     /* this version can play it: the same version, or another at the same layout (may differ) */
     long bytes;
+    int seconds;         /* its battles' lengths together (0: not known) */
+    int ncars;           /* its last finished battle's cars, by place (a file without a result: its players) */
+    struct { signed char human, place; short car, pic; } cars[REPLAY_INFO_CARS]; /* (human -1 a computer car; pic -1 none) */
 } ReplayInfo;
 int replays_list(ReplayInfo *out, int max);         /* the files, newest first */
 int replay_rename(const char *file, const char *name); /* 1 done (renamed: kept for good) */

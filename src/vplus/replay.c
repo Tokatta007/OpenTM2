@@ -1556,7 +1556,9 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
     if (!f) return 0;
     char magic[8];
     if (fread(magic, 1, 8, f) != 8 || memcmp(magic, "OTM2RPL1", 8)) { fclose(f); return 0; }
-    int no_arena = 0, mod_cars = 0; /* battles in an arena that is not here; battles with mod cars */
+    short pics[REPLAY_INFO_CARS];
+    for (int i = 0; i < REPLAY_INFO_CARS; i++) pics[i] = -1;
+    int ended = 0, typed = 0, no_arena = 0, mod_cars = 0; /* battles in an arena that is not here; battles with mod cars */
     for (;;) {
         int tag = fgetc(f);
         uint32_t n;
@@ -1588,13 +1590,44 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
                     for (int k = 0; k < mods_count(); k++) here |= mods_get(k)->ok && mods_get(k)->kind == MOD_ARENA && !strcmp(mods_get(k)->uid, uid);
                     no_arena += !here;
                 }
+                if (!ended) o->ncars = 0;
+                for (int i = 0; i < REPLAY_INFO_CARS; i++) {
+                    char key[16];
+                    snprintf(key, sizeof key, "\npic %d = ", i);
+                    pics[i] = (short)((v = strstr(t, key)) ? atoi(v + strlen(key)) : -1);
+                    if (v && !ended) { /* (until a battle has its result: the players) */
+                        o->cars[o->ncars].human = (signed char)i;
+                        o->cars[o->ncars].place = -1;
+                        o->cars[o->ncars].car = -1;
+                        o->cars[o->ncars++].pic = pics[i];
+                    }
+                }
+                if (!o->type[0] && (v = strstr(t, "kind = "))) sscanf(v + 7, "%39[^\n]", o->type);
                 mod_cars += !(v = strstr(t, "mod cars = ")) || atoi(v + 11) > 0; /* (an older file does not say) */
                 if (o->battles < REPLAY_INFO_BATTLES && (v = strstr(t, "arena = "))) o->arenas[o->battles] = (unsigned char)atoi(v + 8);
                 o->battles++;
-            } else if (tag == 'T' && n == sizeof(GameType) && !o->type[0]) {
+            } else if (tag == 'T' && n == sizeof(GameType) && !typed) {
+                typed = 1;
                 snprintf(o->type, sizeof o->type, "%s", ((const GameType *)b)->name);
             } else if (tag == 'E' && (v = strstr(t, "result = "))) {
                 sscanf(v + 9, "%63[^\n]", o->result);
+                if ((v = strstr(t, "seconds = "))) o->seconds += atoi(v + 10);
+                int got = 0;
+                for (v = strstr(t, "\ncar "); v; v = strstr(v + 5, "\ncar ")) {
+                    int k, human, car, kills, deaths, damage, place;
+                    if (sscanf(v, "\ncar %d = %d %d %d %d %d %d", &k, &human, &car, &kills, &deaths, &damage, &place) != 7) continue;
+                    int at = got; /* (kept in the order of the places) */
+                    while (at > 0 && o->cars[at - 1].place > place) at--;
+                    if (at >= REPLAY_INFO_CARS) continue;
+                    int last = got < REPLAY_INFO_CARS ? got : REPLAY_INFO_CARS - 1;
+                    memmove(&o->cars[at + 1], &o->cars[at], (size_t)(last - at) * sizeof o->cars[0]);
+                    o->cars[at].human = (signed char)human;
+                    o->cars[at].place = (signed char)place;
+                    o->cars[at].car = (short)car;
+                    o->cars[at].pic = human >= 0 && human < REPLAY_INFO_CARS ? pics[human] : -1;
+                    if (got < REPLAY_INFO_CARS) got++;
+                }
+                if (got) o->ncars = got, ended = 1;
             }
             free(b);
         } else if (fseek(f, (long)n, SEEK_CUR)) break;

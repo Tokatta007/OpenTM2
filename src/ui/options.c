@@ -111,7 +111,7 @@ enum {
     TITLE_X = INNER_LEFT, TITLE_Y = 34, TITLE_SIZE_AVERIA = 34,
     LIST_X = INNER_LEFT, LIST_TOP = 104, LIST_BOTTOM = 378,
     ITEM_SIZE_AVERIA = 28, ITEM_PITCH = 36, HEADER_SIZE = 18, HEADER_PITCH = 28,
-    SMALL_SIZE = 18, SMALL_PITCH = 24,  /* rows of long lists (the Vanilla Plus changes) */
+    CARD_PITCH = 54, SMALL_SIZE = 18, SMALL_PITCH = 24,  /* rows of long lists (the Vanilla Plus changes) */
     TINY_SIZE = 15, TINY_PITCH = 18,    /* the button rows of the Controls page */
     BATTLE_SIZE = 16,                   /* the Challenge Match pages' rows (beside their summary; SMALL_PITCH) */
     VALUE_RIGHT = INNER_RIGHT, LEVEL_W = 200, PAD_COLUMN = INNER_RIGHT - 259, ALT_COLUMN = INNER_RIGHT - 144, /* (Controls: CONTROLLER, CONTROLLER ALT, KEYBOARD) */ BAR_LEFT = LEGEND_X + 2, BAR_PAD = 12,
@@ -470,6 +470,7 @@ typedef struct {
     int padrow;                       /* a binding row for Start / Select (bindings.h BIND_START ...): + 1 (arg: player * 16 + it) */
     int meter;                        /* the mic test: a level read live, the open mic's threshold marked on it */
     int music;                        /* a Custom Music row: playback and song columns */
+    int card;                         /* a replay's card (Options > Replays): rp_list[arg], CARD_PITCH high */
     int tiny;                         /* drawn smaller still (the button rows) */
     const char *col1, *col2;          /* a header's column titles (over the two value columns) */
     const char *col_alt;              /* (Controls) the CONTROLLER ALT column's title, between them */
@@ -7191,26 +7192,23 @@ static void build(PageId page)
     }
     case PAGE_REPLAYS: { /* the settings, then each replay (newest first) */
         add_choice("Always record", "On: every match you play, online and offline, is recorded (beta). A match takes a few MB.",
-                   get_rp_record, set_rp_record, 0, onoff_values, 2);
+                   get_rp_record, set_rp_record, 0, onoff_values, 2)->small = 1;
         add_choice("Replays kept", "How many recordings are kept: past it the oldest goes. A replay you rename is always kept.",
-                   get_rp_keep, set_rp_keep, 0, rp_keep_values, 20);
+                   get_rp_keep, set_rp_keep, 0, rp_keep_values, 20)->small = 1;
         add_choice("Show skins", "On: replays show the skins from the match, if you have them. Off: every car looks normal.",
-                   get_replay_skins, set_replay_skins, 0, onoff_values, 2);
+                   get_replay_skins, set_replay_skins, 0, onoff_values, 2)->small = 1;
         rp_n = replays_list(rp_list, RP_MAX);
         add(ROW_HEADER, rp_n ? "Recordings" : "No recordings yet", NULL);
-        static char rp_label[RP_MAX][64], rp_text[RP_MAX][40], rp_desc[RP_MAX][300];
+        static char rp_label[RP_MAX][64], rp_desc[RP_MAX][300];
         for (int i = 0; i < rp_n; i++) {
             const ReplayInfo *ri = &rp_list[i];
             snprintf(rp_label[i], sizeof rp_label[i], "%s", ri->named ? ri->name : ri->date); /* (2026-11-30 15:32: the user's) */
-            snprintf(rp_text[i], sizeof rp_text[i], "%s", ri->arena >= 0 && ri->arena < 13 ? tournament_arenas[ri->arena] : "");
-            snprintf(rp_desc[i], sizeof rp_desc[i], "%s%s%s, %d battle%s%s%s. %s, version %s%s",
-                     ri->type[0] ? ri->type : "A match", ri->online ? " online" : "", "", ri->battles, ri->battles == 1 ? "" : "s",
-                     ri->result[0] ? ": " : "", ri->result, ri->date, ri->version,
+            snprintf(rp_desc[i], sizeof rp_desc[i], "Recorded %s%s, version %s%s", ri->date, ri->online ? ", online" : "", ri->version,
                      ri->same_version ? "." : ri->same_layout ? ": this version may play it differently."
                      : ": watch it with that version (GitHub's releases).");
             add_page(rp_label[i], PAGE_REPLAY, rp_desc[i]);
             rows[row_count - 1].arg = i;
-            rows[row_count - 1].text = rp_text[i];
+            rows[row_count - 1].card = 1;
             if (!ri->same_layout) rows[row_count - 1].custom = 1; /* (its name dimmed blue: another version's, not playable here) */
         }
         break;
@@ -9019,6 +9017,7 @@ static void draw_level(const View *v, int x, int cy, int size, int level, int ma
 static float row_pitch(int i)
 {
     if (rows[i].kind == ROW_HEADER) return HEADER_PITCH;
+    if (rows[i].card) return CARD_PITCH;
     if (rows[i].tiny) return TINY_PITCH;
     if (rows[i].small) return SMALL_PITCH;
     /* a page of big rows only a little too long (Options with Profile): closer together rather than scrolling */
@@ -9027,6 +9026,70 @@ static float row_pitch(int i)
     if (big == row_count && big * ITEM_PITCH > LIST_BOTTOM - LIST_TOP && big * (ITEM_PITCH - 4) <= LIST_BOTTOM - LIST_TOP)
         return (float)(LIST_BOTTOM - LIST_TOP) / big;
     return ITEM_PITCH;
+}
+
+/* Options > Replays, one recording: the winner's portrait, its name (or day), the result, what was played, and the others'
+ * portraits by place. */
+static void draw_car_portrait(const View *v, int car, int n, int x, int y, int w, int h);
+static void draw_portrait_image(const View *v, int pic, int x, int y, int w, int h);
+static int portrait_any;
+static void draw_replay_face(const View *v, const ReplayInfo *ri, int k, int x, int y, int w, const uint8_t frame[3])
+{
+    int t = S(v, 1.2f) > 1 ? S(v, 1.2f) : 1, was = portrait_any;
+    draw_fill(v->c, x - t, y - t, w + 2 * t, 2 * w + 2 * t, frame, 255);
+    portrait_any = 1; /* (as they were in the match) */
+    if (ri->cars[k].pic >= 0) draw_portrait_image(v, ri->cars[k].pic, x, y, w, 2 * w);
+    else draw_car_portrait(v, ri->cars[k].car, 0, x, y, w, 2 * w);
+    portrait_any = was;
+}
+static void draw_replay_card(const View *v, const Row *r, float y, int chosen, int slide)
+{
+    static const uint8_t dark[3] = {0, 0, 0}, copper[3] = {214, 123, 41}, gold[3] = {244, 190, 60}, gray[3] = {120, 120, 128};
+    const ReplayInfo *ri = &rp_list[r->arg];
+    int left = X(v, LIST_X) + slide, right = X(v, VALUE_RIGHT) + slide, top = Y(v, y + 2), h = Y(v, y + CARD_PITCH - 2) - top;
+    int pad = S(v, 6), t = S(v, 1.5f) > 1 ? S(v, 1.5f) : 1;
+    draw_fill(v->c, left - pad, top, right - left + 2 * pad, h, dark, chosen ? 200 : 110);
+    if (chosen) {
+        draw_fill(v->c, left - pad, top, right - left + 2 * pad, t, copper, 255);
+        draw_fill(v->c, left - pad, top + h - t, right - left + 2 * pad, t, copper, 255);
+    }
+    int w = S(v, 21), fy = top + (h - 2 * w) / 2, tx = left, first = 0;
+    /* a car of its own (a mod's) without its picture here is left out: its number is the recording PC's */
+    #define FACE(k) (ri->cars[k].pic >= 0 || (ri->cars[k].car >= 0 && ri->cars[k].car <= 14))
+    if (ri->ncars && ri->cars[0].place == 0 && FACE(0)) {
+        draw_replay_face(v, ri, 0, tx, fy, w, gold);
+        tx += w;
+        first = 1;
+    }
+    tx = left + w + S(v, 12);
+    int sw = S(v, 15), step = sw + S(v, 5), shown = 0, more = 0, sx = right;
+    for (int k = first; k < ri->ncars; k++) if (FACE(k)) { if (shown < 7) shown++; else more++; }
+    sx = right - shown * step + (step - sw);
+    if (!shown) sx = right;
+    if (more) {
+        char s[8];
+        int ms = S(v, 13);
+        snprintf(s, sizeof s, "+%d", more);
+        sx -= text_width(s, ms) + S(v, 6);
+        text_draw(v->c, s, right - text_width(s, ms), text_top_for_center(top + h / 2, ms), ms, GRAY);
+    }
+    for (int k = first, n = 0; k < ri->ncars && n < shown; k++)
+        if (FACE(k)) draw_replay_face(v, ri, k, sx + n++ * step, top + (h - 2 * sw) / 2, sw, gray);
+    #undef FACE
+    char line[200], what[200], len[24] = "";
+    int room = sx - tx - S(v, 10), s1 = S(v, 17), s2 = S(v, 12.5f), cy = top + h / 2;
+    fit_text(line, sizeof line, r->label, room, s1);
+    text_draw(v->c, line, tx, text_top_for_center(cy - S(v, 15), s1), s1, r->custom || ri->missing[0] ? GRAY : WHITE);
+    snprintf(what, sizeof what, "%s", ri->result[0] ? ri->result : "NO RESULT");
+    fit_text(line, sizeof line, what, room, s2);
+    text_draw(v->c, line, tx, text_top_for_center(cy + S(v, 2), s2), s2, ri->result[0] ? ORANGE : GRAY);
+    if (ri->seconds >= 3600) snprintf(len, sizeof len, ", %d:%02d:%02d", ri->seconds / 3600, ri->seconds / 60 % 60, ri->seconds % 60);
+    else if (ri->seconds) snprintf(len, sizeof len, ", %d:%02d", ri->seconds / 60, ri->seconds % 60);
+    if (ri->battles > 1) snprintf(what, sizeof what, "%s, %d battles%s", ri->type[0] ? ri->type : "A match", ri->battles, len);
+    else snprintf(what, sizeof what, "%s%s%s%s", ri->type[0] ? ri->type : "A match", ri->arena >= 1 && ri->arena < 13 ? ", " : "",
+                  ri->arena >= 1 && ri->arena < 13 ? tournament_arenas[ri->arena] : "", len);
+    fit_text(line, sizeof line, what, room, s2);
+    text_draw(v->c, line, tx, text_top_for_center(cy + S(v, 17), s2), s2, PALE);
 }
 
 /* A solid triangle pointing up (dir -1) or down (1), centered on x, its tip
@@ -11830,6 +11893,9 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                 if (r->col2)
                     text_draw(c, r->col2, r->music ? X(&v, MUSIC_SONG_X) : X(&v, list_right(page)) - text_width(r->col2, cs),
                               cy0, cs, COPPER);
+            } else if (r->card) {
+                if (selectable(i)) mhit(X(&v, BAR_LEFT), Y(&v, y), X(&v, list_right(page)) + S(&v, BAR_PAD), Y(&v, y + pitch), i);
+                draw_replay_card(&v, r, y, i == sel, slide_dx(&v, i));
             } else {
                 int size = S(&v, r->tiny ? TINY_SIZE : page == PAGE_HUD ? 13 : BATTLE_PAGE(page) ? BATTLE_SIZE : r->small ? SMALL_SIZE : ITEM_SIZE),
                     cy = Y(&v, y + pitch / 2);
