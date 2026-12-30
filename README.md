@@ -120,7 +120,7 @@ Details: [docs/RUNTIME.md](docs/RUNTIME.md) (the runtime), [docs/HYBRID.md](docs
 ## License
 
 OpenTM2 is free software under the GNU General Public License, version 3 or later ([LICENSE](LICENSE)). You can use it,
-change it, and share it, and any version you release has to stay open too. [LICENSING.md](LICENSING.md) has the details:
+change it, and share it, and any version you release has to stay open too, with its own name and logo. [LICENSING.md](LICENSING.md) has the details:
 the parts under other licenses, the permission for the game's own code, and the name and logo. Versions up to v1.1.38
 were released under the MIT License.
 

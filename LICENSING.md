@@ -13,6 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public 
 
 - You can play it, share it, change it, and build on it.
 - If you release your own version, you share its source code under the GPL too, and keep the credits.
+- Your own version needs its own name and logo.
 - This section is only a summary. The license is what counts.
 
 ## Versions before the change
@@ -49,5 +50,11 @@ If you change OpenTM2, you may extend this permission to your version, but you d
 
 ## The name and logo
 
-The GPL covers the code, not the name. You can say that your version is based on OpenTM2, but please give it its own name
-and logo, so players know which one they have.
+The GPL covers the code, not the name. These are additional terms under section 7 (c) and (e) of the GNU General Public
+License, version 3:
+
+- A changed version needs its own name and its own logo. Don't call it OpenTM2 or use OpenTM2's logo for it.
+- Don't present a changed version as the official OpenTM2, or as made or approved by its developers.
+- You can say that your version is based on OpenTM2, and link to it.
+
+You can share OpenTM2 itself, unchanged, under its own name and logo.
