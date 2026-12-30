@@ -1,0 +1,12 @@
+; /etc/opentm2-tv/tv.ini (docs/TV.md; every setting: opentm2_tv.py)
+[tv]
+game = /opt/opentm2-tv/OpenTM2.AppImage
+replays = /var/lib/opentm2/1/data/OpenTM2/replays;/var/lib/opentm2/2/data/OpenTM2/replays;/var/lib/opentm2/3/data/OpenTM2/replays
+library = /var/lib/opentm2-tv/library
+; the version in game: only its replays are drawn (the videos of older ones stay)
+version = v1.1.39
+keep_gb = 15
+players = https://stats.opentm2.com/tm2_players.json
+busy = /opt/opentm2-tv/busy.sh
+; the channels and their keys: whoever owns them types them in there (its owner opentm2tv, chmod 600)
+streams = /etc/opentm2-tv/streams.ini

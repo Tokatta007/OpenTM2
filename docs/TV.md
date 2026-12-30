@@ -90,4 +90,9 @@ The day the match was played stands in the top right corner while it runs (`tv_d
   every user of the computer can read them, nor in a log. Whoever owns the channels types them in.
 - `busy` in tv.ini: while that command says somebody plays on the computer the drawing stands still, and goes on where it was.
 - Tested with two receivers on one computer (2026-12-29): one closed and opened again, the other did not miss a picture.
-  Not tested yet: YouTube and Twitch themselves, and the drawing's stop and go on the server.
+  Not tested yet: YouTube and Twitch themselves.
+- On the server (`tools/tv/deploy`): `opentm2-tv.service`, `tv.ini.example`, and `busy.sh`, which reads in the dedicated
+  servers' logs whether anybody is on one of them, in a match or in its lobby. Tested there 2026-12-29 with a pretend player:
+  the drawing stands still within seconds, takes no processor time until the player is gone, and goes on.
+- A real match from the server (v1.1.38, 5 players, 4 of them with skins that were not on the drawing computer): 8267 frames, every
+  one as recorded.

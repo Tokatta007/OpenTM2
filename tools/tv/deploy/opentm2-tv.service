@@ -1,0 +1,27 @@
+# OpenTM2 TV on a server (docs/TV.md): draws the replays while nobody plays there, and streams the videos.
+# /etc/systemd/system/opentm2-tv.service, then: systemctl daemon-reload; systemctl enable --now opentm2-tv
+[Unit]
+Description=OpenTM2 TV
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=opentm2tv
+# (adm: to read the dedicated servers' logs, busy.sh)
+SupplementaryGroups=adm
+StateDirectory=opentm2-tv
+WorkingDirectory=/var/lib/opentm2-tv
+Environment=XDG_DATA_HOME=/var/lib/opentm2-tv/data SDL_VIDEO_DRIVER=offscreen APPIMAGE_EXTRACT_AND_RUN=1 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
+ExecStart=/usr/bin/python3 -u /opt/opentm2-tv/opentm2_tv.py stream --config /etc/opentm2-tv/tv.ini
+Restart=always
+RestartSec=30
+# the servers first, always: the drawing is at idle priority too, and stands still while somebody plays
+Nice=5
+MemoryMax=1500M
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

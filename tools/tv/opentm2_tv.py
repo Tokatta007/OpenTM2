@@ -46,6 +46,7 @@ import queue
 import random
 import re
 import secrets
+import shutil
 import signal
 import stat
 import struct
@@ -489,7 +490,7 @@ class Tv:
         if os.name == 'nt':
             extra['creationflags'] = 0x40  # (IDLE_PRIORITY_CLASS)
         else:
-            cmd = ['nice', '-n', '19'] + cmd
+            cmd = (['chrt', '-i', '0'] if shutil.which('chrt') else ['nice', '-n', '19']) + cmd  # (only when nothing else wants the processor)
         t0 = time.time()
         limit = 600 + b['seconds'] * 60  # (a slow server: up to a minute for each second)
         with open(work / (key + '.log'), 'wb') as log:
