@@ -1483,7 +1483,7 @@ static int get_download_skins(int a) { (void)a; return mods_download_skins(); }
 static void set_download_skins(int a, int v) { (void)a; mods_set_download_skins(v); }
 static int get_replay_colors(int a) { (void)a; return mods_replay_colors(); }
 static void set_replay_colors(int a, int v) { (void)a; mods_set_replay_colors(v); }
-static int get_others_colors(int a) { (void)a; return !mods_colors_hidden(); }
+static int get_others_colors(int a) { (void)a; return !mods_colors_hidden() && vp_on(VP_CAR_COLORS); }
 static void set_others_colors(int a, int v) { (void)a; mods_set_colors_hidden(!v); }
 static int get_others_skins(int a) { (void)a; return !mods_skins_original(); }
 static void set_others_skins(int a, int v) { (void)a; mods_set_skins_original(!v); }
@@ -3390,7 +3390,7 @@ static struct {
     int colors;                     /* (host) Car colors: the players' own (vplus/car_paint.h) shown, 0 every car its usual look */
     int rules;                      /* (host) Rules: VP_RULES_x (the user's 2026-12-27: presets only online); to the players
                                      * as NetSettings.match.rules, each match's */
-} net_server = {"", 0, NET_GAME_CHALLENGE, 8, 15, 1, 0, 1, 1, 0, 0, 0, 0, 0, NULL, "", .spec_slots = 4, .colors = 1};
+} net_server = {"", 0, NET_GAME_CHALLENGE, 8, 15, 1, 0, 1, 1, 0, 0, 0, 0, 0, NULL, "", .spec_slots = 4}; /* (colors: off, the user's 2026-12-30: a host turns them on) */
 static int net_join_select;           /* Select pressed on the browser's server, not X */
 static int net_join_spec;             /* this PC joins (or joined) to watch only: the browser's Select */
 static char net_join_where[64], net_join_password[LOBBY_PASSWORD]; /* a private server's join: where, the password typed */
@@ -4345,9 +4345,9 @@ static void net_send_settings(void) /* (host) the game as it is now; (a dedicate
                  : 1 + (vp_value(VP_FINAL_KILL_CAM) & 3);
     s.lag_wait = net_server.lag_wait;
     s.spec_slots = net_server.spec_slots;
-    static int test_colors = -1; /* tests: TM2PC_NET_TEST_NO_COLORS, a server with Car colors off */
-    if (test_colors < 0) test_colors = getenv("TM2PC_NET_TEST_NO_COLORS") != NULL;
-    if (test_colors) net_server.colors = 0;
+    static int test_colors = -1; /* tests: TM2PC_NET_TEST_COLORS, a server with Car colors on */
+    if (test_colors < 0) test_colors = getenv("TM2PC_NET_TEST_COLORS") != NULL;
+    if (test_colors) net_server.colors = 1;
     s.colors = net_server.colors;
     if (lobby_is_host(l)) lobby_set_spec_slots(l, net_server.spec_slots);
     s.visibility = net_server.visibility;
@@ -5778,7 +5778,7 @@ static int car_paint(int p)
             if (q) q++;
         }
     }
-    if (p < 0 || p > 3) return -1;
+    if (p < 0 || p > 3 || !vp_on(VP_CAR_COLORS)) return -1; /* (off: the pick kept for when it is on again) */
     return paint_test[p] != -2 ? paint_test[p] : p < 2 ? profile_paint(p) : paint34[p - 2];
 }
 static void car_paint_set(int p, int v)
@@ -5791,7 +5791,7 @@ int ui_human_paint(int h, int shown)
 {
     int replay_human_paint(int h); /* vplus/replay.c */
     int humans_slot(int h);        /* vplus/humans.c: this PC's player, -1 another's */
-    const int hide = shown && (replay_playing() && !replay_live() ? !mods_replay_colors() : mods_colors_hidden()); /* (a replay: its page's Show colors) */
+    const int hide = shown && (replay_playing() && !replay_live() ? !mods_replay_colors() : mods_colors_hidden() || !vp_on(VP_CAR_COLORS)); /* (a replay: its page's Show colors) */
     if (replay_playing()) return hide ? -1 : replay_human_paint(h);
     Lobby *l = netplay_lobby();
     if (l && netplay_in_match()) {
@@ -7333,8 +7333,9 @@ static void build(PageId page)
         rc->locked = !mods_used();
         add_choice("Show Others' Skins", "Off: other drivers' skins look like the normal car, on your screen only. Your own skin "
                    "stays.", get_others_skins, set_others_skins, 0, onoff_values, 2);
-        add_choice("Show Others' Colors", "Off: other players' cars keep their usual colors, on your screen only. Pick yours with "
-                   "Triangle on car select.", get_others_colors, set_others_colors, 0, onoff_values, 2);
+        add_choice("Show Others' Colors", vp_on(VP_CAR_COLORS) ? "Off: other players' cars keep their usual colors, on your screen only. Pick yours with "
+                   "Triangle on car select." : "Car colors are off in Vanilla Plus.", get_others_colors, set_others_colors, 0, onoff_values,
+                   2)->locked = !vp_on(VP_CAR_COLORS);
         add_choice("Download Skins", "Off: joining a server never downloads its skins. Those cars look normal to you.",
                    get_download_skins, set_download_skins, 0, onoff_values, 2);
         { /* the mods a server of yours would use, of the most it takes (the user's 2026-12-25) */
@@ -8460,6 +8461,20 @@ static int step_selection(int sel, int dir)
         if (selectable(sel)) return sel;
     }
     return sel;
+}
+/* a long list: L2 and R2 (Page Up, Page Down) go ten rows at a time, held faster and faster (the user's 2026-12-30: a
+ * thousand matches in Replays); the ends stop it */
+static int page_long(PageId page)
+{
+    return row_count > 24 && page != PAGE_LOBBY && page != PAGE_NET_SERVER && page != PAGE_NET_BROWSER && page != PAGE_NET_VOTE &&
+           page != PAGE_MOVIE_LIST && page != PAGE_MOD_ENDINGS && page != PAGE_PASSWORD && page != PAGE_LOAD;
+}
+static int jump_selection(int sel, int dir, int rows_by)
+{
+    int at = sel;
+    for (int i = sel + dir, n = 0; i >= 0 && i < row_count && n < rows_by; i += dir)
+        if (selectable(i)) at = i, n++;
+    return at;
 }
 
 /* ---- art ---- */
@@ -11440,10 +11455,10 @@ static void draw_lobby_screen(const View *v, int sel, int online)
     }
     if (online) { /* the host's Laggy players, the rules' first line (the user's: everyone in the lobby sees how it is set) */
         int wait = net_server.host ? net_server.lag_wait : 0;
-        if (!net_server.colors) { /* (and that it leaves the players' colors out) */
+        if (net_server.colors) { /* (and that it shows the players' own colors; off is the usual) */
             if (nl >= 40) nl = 39;
             memmove(lines[1], lines[0], sizeof lines[0] * (size_t)nl);
-            snprintf(lines[0], sizeof lines[0], "CAR COLORS: OFF");
+            snprintf(lines[0], sizeof lines[0], "CAR COLORS: ON");
             nl++;
         }
         if (!net_server.host && netplay_lobby()) {
@@ -12345,6 +12360,12 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
         draw_legend(&v, rows[sel].keys && menu_legend_kind() == 3 ? legend_press_keys : legend_press, 4);
         return;
     }
+    if (page == PAGE_REPLAYS && page_long(page)) { /* (and how to go through it fast) */
+        const char *const fast = menu_legend_kind() == 3 ? "PGUP PGDN = FAST" : glyph_kind == 2 ? "LT RT = FAST" : "L2 R2 = FAST";
+        const char *const legend_fast[] = {sel >= 0 && rows[sel].kind == ROW_CHOICE ? ARROWS " = CHANGE" : CROSS " = SELECT", fast, CIRCLE " = BACK"};
+        draw_legend(&v, legend_fast, 3);
+        return;
+    }
     if (sel >= 0 && rows[sel].kind == ROW_CHOICE && (rows[sel].locked || rows[sel].info))
         draw_legend(&v, legend_back, 1);
     else
@@ -12415,8 +12436,9 @@ static uint16_t menu_script_input(int *menu_key)
     };
     uint64_t t = script_tick++;
     *menu_key = 0;
-    if (t < 600 || (t - 600) % 12 >= 3)
+    if (t < 600)
         return 0;
+    const int let_go = (t - 600) % 12 >= 3;
     uint64_t n = (t - 600) / 12;
     const char *p = script;
     while (n-- && p) {
@@ -12426,6 +12448,9 @@ static uint16_t menu_script_input(int *menu_key)
     if (!p || !*p)
         return 0;
     size_t len = strcspn(p, ",");
+    const int held = len > 1 && p[len - 1] == '~'; /* ("r2~,r2~": held into the next step) */
+    if (let_go && !held) return 0;
+    len -= (size_t)held;
     if ((t - 600) % 12 == 0 && len && *p != '-')
         fprintf(stderr, "script: step %d %.*s on %s\n", (int)((t - 600) / 12), (int)len, p,
                 page_titles[built_page]);
@@ -12820,6 +12845,13 @@ static int run(PageId start)
             if (!(b & dirs[d])) { held_for[d] = 0; continue; }
             held_for[d]++;
             if (held_for[d] > 18 && (held_for[d] - 18) % 5 == 0) pressed |= dirs[d];
+        }
+        int jump = 0; /* (L2, R2 on a long list: jump_selection) */
+        if (open && page_long(page) && capturing < 0 && !capture_release && !naming.active && !delhold.active) {
+            static int jump_held;
+            int back = (b & (1 << 8)) || key_held(SDL_SCANCODE_PAGEUP), on = (b & (1 << 9)) || key_held(SDL_SCANCODE_PAGEDOWN);
+            if (back == on) jump_held = 0;
+            else if (++jump_held == 1 || (jump_held > 18 && jump_held % 4 == 0)) jump = (on ? 1 : -1) * (jump_held > 90 ? 25 : 10);
         }
         prev = b;
         if (open && canvas.w > 0) { /* the mouse: its row marked, a click X there, the right button O, the wheel Up / Down */
@@ -13331,6 +13363,12 @@ static int run(PageId start)
                 pressed = (uint16_t)((pressed & ~(B_LEFT | B_RIGHT)) | ((pressed & B_LEFT) ? B_UP : B_DOWN));
             else if (page == PAGE_LOAD)
                 pressed &= (uint16_t)~(B_UP | B_DOWN);
+            if (jump) {
+                int to = jump_selection(sel, jump < 0 ? -1 : 1, jump < 0 ? -jump : jump);
+                if (to != sel) { sel = to; menu_sound(0); dirty = 1; }
+                pressed = 0;
+                r = &rows[sel];
+            }
             if (pressed & (B_UP | B_DOWN)) {
                 sel = step_selection(sel, (pressed & B_UP) ? -1 : 1);
                 menu_sound(0);
@@ -19260,7 +19298,7 @@ int net_carsel_neutral(void);
 /* the player whose turn it is on the game's own car select (two in turn: the settings' count of picks) */
 static int carsel_turn(void) { return mem_r8(&M.cpu, GA(0x8016475Cu) + 4) == 2 && mem_r8(&M.cpu, GA(0x8016475Cu) + 6) ? 1 : 0; }
 static int carsel_teams(void) { return battle_live && !survival_on && battle_match_teams() >= 2 && !net_carsel_neutral(); }
-static int carsel_paints(void) { return !carsel_teams() && (!netplay_lobby() || net_server.colors); } /* the players' own colors (a server's Car colors off: none) */
+static int carsel_paints(void) { return !carsel_teams() && vp_on(VP_CAR_COLORS) && (!netplay_lobby() || net_server.colors); } /* the players' own colors (a server's Car colors off: none) */
 int vp_carsel_teams(void) { return carsel_teams(); } /* (vplus/fixes.c: Minion's car select texture) */
 int vp_carsel_team(int p) /* (vplus/mod_cars.c: Dark Tooth's truck) player p's color in car select: their team's, without
                            * teams their own; -1 the car's */
@@ -19454,7 +19492,7 @@ static void ot_paint(CPU *c, uint32_t frame)
             s = 30 * af; /* (a view is small: larger squares, still over the arrow) */
             x = ax + x * af, y = ay + y * af, w = split_wu;
         } else if (cl.on && cl.n > 2) x = 320 + 2 * shared_dx(p), y = 112, s = 16; /* (one screen: the cars and names clear; over their
-                                                                                  * portrait's lower half, above the CHANGE COLOR line) */
+                                                                                  * portrait's lower half) */
         else if (cl.on) x = p ? 410 : 230, y = 158, s = 18; /* (two: beside their portrait, under the buttons' lines) */
         int px = (int)(s * 320 / w + 0.5f), py = (int)(s / 2 + 0.5f), x0 = (int)(x * 320 / w + 0.5f) - px * PAINT_COLS / 2, y0 = (int)(y / 2 + 0.5f);
         int now = car_paint(p);
@@ -19789,7 +19827,7 @@ static void carsel_compose2_art(const View *vp, Image *ovp, int item, int rects[
         int size = S(&v, 19), w = legend_text(&v, legend[i], 0, 0, size, 0);
         legend_text(&v, legend[i], X(&v, 320) - w / 2, text_top_for_center(Y(&v, 50 + i * 30), size), size, 1);
     }
-    if (n > 2 && lines == 4) {
+    if (n > 2 && carsel_teams()) { /* (3-4 players: no room for the buttons' lines; CHANGE COLOR goes with them, the user's 2026-12-30) */
         int size = S(&v, 16), w = legend_text(&v, legend[3], 0, 0, size, 0);
         legend_text(&v, legend[3], X(&v, 320) - w / 2, text_top_for_center(Y(&v, CS_PORTRAIT_Y + 212), size), size, 1);
     }

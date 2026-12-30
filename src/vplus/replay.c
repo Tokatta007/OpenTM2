@@ -43,7 +43,7 @@ extern int rbs_resimulating;
 enum { BLOCK = 150, IDLE_CLOSE = 120 * 60 }; /* (frames: about 5 s a block; 2 minutes out of battle) */
 int netplay_unconfirmed_steps(void); /* net/game_tm2.c: online, the frames run but not final yet */
 static uint64_t final_to; /* the battle's frames before this one are final (online: their inputs all known) */
-static int rec_on = 1, keep_n = 20; /* (on from v1.1.5: every match recorded, the 20 newest kept) */
+static int rec_on = 1, keep_n = 50; /* (on from v1.1.5: every match recorded; the 50 newest kept, 20 before v1.1.40) */
 /* Replays kept: 10 to 200, in tens (the user's 2026-11-30); 20 by default */
 void replays_set_keep(int n) { n = (n + 5) / 10 * 10; keep_n = n < 10 ? 10 : n > 200 ? 200 : n; }
 static struct {
@@ -852,7 +852,7 @@ static void play_rules(int on) /* the file's Vanilla Plus values in place while 
     if (on == P.vp_on_now) return;
     P.vp_on_now = on;
     for (int j = 0; j < VP_COUNT; j++) {
-        if (!P.vp_had[j]) continue;
+        if (!P.vp_had[j] || j == VP_CAR_COLORS) continue; /* (looks: the player's own; a replay's colors: its page's Show colors) */
         if (on) { P.vp_saved[j] = vp_value((VpChangeId)j); vp_set((VpChangeId)j, P.vp[j]); }
         else vp_set((VpChangeId)j, P.vp_saved[j]);
     }

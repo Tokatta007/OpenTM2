@@ -2,7 +2,7 @@
 
 The user's design: every match (online and offline) recorded automatically; Options > Replays lists them (date,
 version, arena, game type, players), watch, rename, delete; renamed ones are kept, the others overwritten oldest first
-past the "Replays kept" setting (and "Always record" on/off). Watching is photo mode on the replay: pause, rewind, speed,
+past the "Replays kept" setting, 50 unless changed (and "Always record" on/off). Watching is photo mode on the replay: pause, rewind, speed,
 every camera and the free camera; each battle plays to its end with the final kill cam (if it was on), the winner banner
 and the results; a Versus Tournament or a playlist is one file, battle after battle. A replay needs the mods it was
 made with. Another version plays it when the game's memory layout is the same (the header's `layout`, below): the menu

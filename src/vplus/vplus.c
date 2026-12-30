@@ -27,7 +27,7 @@ const char *const vp_category_names[VP_CAT_COUNT] = {
 
 /* the user's order (2026-10-28): like options side by side; the characters as car select has them (Roadkill first) */
 const VpChangeId vp_menu_order[VP_COUNT] = {
-    VP_SECRET_CARS_LAST, VP_HIDE_LOCKED_DRIVERS, VP_CARSEL_PORTRAITS, VP_CARINFO_STATS, VP_CARSEL_SOUNDS,
+    VP_SECRET_CARS_LAST, VP_HIDE_LOCKED_DRIVERS, VP_CARSEL_PORTRAITS, VP_CARINFO_STATS, VP_CARSEL_SOUNDS, VP_CAR_COLORS,
     VP_CARSEL_MULTI, VP_CARSEL_BORDERS, VP_DUPLICATE_CARS,
     VP_NO_MENU_TIMEOUT, VP_PASSWORDS_OFF, VP_PHOTO_REWIND,
     VP_KILL_MESSAGE, VP_KILL_STREAKS, VP_FINAL_KILL_CAM, VP_FIRST_PERSON, VP_AUTO_FAR_CAM, VP_CAM_TIGHT, VP_SANTA, VP_HEALTH_HEART,
@@ -78,6 +78,8 @@ const VpChange vp_changes[VP_COUNT] = {
         "Players may pick the same vehicle." },
     [VP_CARSEL_SOUNDS] = { "carsel_sounds", "Car select special sounds", VP_CAT_CAR_SELECT,
         "Highlighting a driver in the car select menu plays their special weapon sound, like in Twisted Metal 1." },
+    [VP_CAR_COLORS] = { "car_colors", "Car colors", VP_CAT_CAR_SELECT,
+        "Players can change their car's color in car select. Off: every car keeps its usual colors for you, online too." },
     [VP_KILL_MESSAGE] = { "kill_message", "Kill message", VP_CAT_BATTLE,
         "Destroying a car shows YOU KILLED and its driver, in every battle." },
     [VP_KILL_STREAKS] = { "kill_streaks", "Kill streaks", VP_CAT_BATTLE,

@@ -96,6 +96,7 @@ typedef enum {
     VP_BAL_INVIS,           /* invisibility fades over 8 frames (bit 11) */
     VP_BAL_NAPALM,          /* a player's napalm steers at 15 (bit 12) */
     VP_BAL_AI_PC,           /* computer cars fire less and put out fires sooner (bits 13, 14) */
+    VP_CAR_COLORS,          /* players' own car colors (Triangle on car select); off: none picked or shown on this PC, online too */
     VP_COUNT
 } VpChangeId;
 
