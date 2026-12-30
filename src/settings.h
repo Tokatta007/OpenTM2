@@ -33,6 +33,7 @@ typedef struct {
     int hud_no_radar;     /* the radar (the map) hidden */
     int hud_full_weapons; /* TM2 style: 0 the chosen weapon's icon (the game's start), 1 the full list */
     int hud_no_target;    /* the targeted car's name and health hidden */
+    int hud_target_mid;   /* it is under the messages in the middle, not under the radar (the adaptive layout; cockpits too) */
     int hud_no_messages;  /* the top messages ("Enemies: N") hidden */
     int hud_msg_classic;  /* the message text where the game has it in its bar (else the bar a unit up: centered on it) */
     int hud_msg_feed;     /* the messages as a feed: no bar, each its own line, newest on top, fading (Boxes's TM2012 idea) */
@@ -79,7 +80,7 @@ extern VideoSettings settings_video;
  * use: a player's are put there (hud_select) before their HUD is drawn, and the menu edits them there
  * (hud_store keeps them). Slot -1: the defaults. */
 typedef struct {
-    int no_radar, full_weapons, no_target, no_messages, no_turbo, no_speed, no_lives;
+    int no_radar, full_weapons, no_target, target_mid, no_messages, no_turbo, no_speed, no_lives;
     int style, buttons, mirror, low_top, layout, size, no_energy, turbo_bar;
     int markers, no_marker_health, marker_names, reticle, mirror_height, no_team_score, team_smile, camera, cockpit, bullet_holes;
     int no_damage_numbers, no_damage_text;

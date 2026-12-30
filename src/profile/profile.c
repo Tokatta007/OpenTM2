@@ -1066,6 +1066,23 @@ void profile_p2_save(void)
         fprintf(stderr, "profile %s: player 2's controls saved\n", p2_name);
 }
 
+/* Writes player p's car color (car select) into their profile: player 1's whole profile, player 2's [profile] section
+ * (the rest of the file kept as it is) */
+static void emit_p2_who(FILE *f, void *ctx)
+{
+    char pn[48];
+    (void)ctx;
+    picture_name(pn, sizeof pn, p2_picture);
+    fprintf(f, "[profile]\nname = %s\npicture = %s\n", p2_name, pn);
+    if (p2_paint >= 0) fprintf(f, "; the car's color in games without teams (Triangle on car select)\ncar_color = %s\n", paint_names[p2_paint]);
+}
+void profile_paint_save(int p)
+{
+    static const char *const drop[] = {"[profile]", NULL};
+    if (p == 0) profile_save();
+    else if (p == 1 && p2_name[0] && SDL_strcasecmp(p2_name, name)) rewrite_sections(p2_name, drop, 1, emit_p2_who, NULL);
+}
+
 /* Writes player 2's feats into their profile: its [feats] section replaced
  * (or added), the rest kept as it is. */
 static void save_feats_of(const char *name, int p);

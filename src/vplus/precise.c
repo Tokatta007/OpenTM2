@@ -242,6 +242,19 @@ static void emit_cars(CPU *c)
             car[i].f = f, car[i].l = l, car[i].id = walked[k].id;
         }
     walked_n = 0;
+    if (vp_emit_fine && mem_direct(c, db, 16)) {
+        /* car select: all this draw emits is one turning car, drawn in its own order as in a battle (Mr. Slam's number is a
+         * plate right over the same number mirrored, Grasshopper's sides too: the depth test alone picked either as they
+         * turned, the user's 2026-12-30). An id for each draw: 2-4 players' cars are in one frame */
+        void gpu_car_ranges_forget(uint32_t a, uint32_t b), gpu_car_range(uint32_t a, uint32_t b, int id);
+        static unsigned turn;
+        uint32_t start = mem_r32(c, db + 8);
+        if (mem_r32(c, db + 12) > start) gpu_car_ranges_forget(start, mem_r32(c, db + 12) + 0x1000);
+        F_800CDC54_orig(c);
+        gpu_car_range(start, mem_r32(c, db + 8), 56 + (int)(turn++ & 7)); /* (a battle's: 1..48) */
+        mem_w32(c, NEAR_OTZ, near);
+        return;
+    }
     for (int i = 1; i < nc; i++) /* (overlapping: not a car's own, left as one call) */
         if (car[i].f < car[i - 1].l) nc = 0;
     /* the ranges of an earlier frame from here to the buffer's end forgotten first, with no car in the view too: the

@@ -225,6 +225,10 @@ static void seen_reset(HudSeen *m)
     m->lives_bot = m->bar_bot = m->fix_bot = m->bl_bot = -1e9f;
     m->br_top = m->br_left = 1e9f, m->br_bot = m->br_right = -1e9f;
 }
+static int target_mid(void) { return settings_video.hud_target_mid && !settings_video.hud_no_target; } /* (Target: Middle, the user's
+                                        * 2026-12-30: his to choose, in a cockpit too; else it is under the radar everywhere) */
+#define MID_ROW (target_mid() ? 15 : 0) /* (the kill feed under the bar: under the target too) */
+int vp_feed_rows(int p), vp_feed_drop(int p); /* fixes.c: the message feed's lines showing, how far under the bar's place they reach */
 static void fix_update(int p) /* the last frame's measures into the corrections */
 {
     HudSeen *m = &seen[p];
@@ -237,14 +241,14 @@ static void fix_update(int p) /* the last frame's measures into the corrections 
     if (cock.mode) { /* (the cockpit's places are exact; only the bar's line is kept in Always On) */
         fix[p].blx = fix[p].bly = fix[p].feed = 0;
         if (cock.mode != 3) fix[p].tm = 0;
-        fix[p].bar_seen = m->bar_bot > -1e8f;
+        fix[p].bar_seen = m->bar_bot > -1e8f || (cock.mode == 1 && vp_feed_rows(p)); /* (the feed's line in the bar's place) */
         seen_reset(m);
         return;
     }
     /* (under the bar: below the timer's row too while it is in use, as hudlay_feed_top; lined up with the bar's bottom
      * alone, a bar with words (King of the Hill's) put the feed back over the timer and team scores: KinggzZ's) */
     int vp_hud_row_under_bar(void);
-    float row = fm == 2 && vp_hud_row_under_bar() ? 12 * (lay.scale[G_TR] > 0 ? lay.scale[G_TR] : 1) : 0;
+    float row = fm == 2 ? ((vp_hud_row_under_bar() ? 12 : 0) + MID_ROW) * (lay.scale[G_TR] > 0 ? lay.scale[G_TR] : 1) : 0;
     float want = fm == 1 ? m->radar_top : fm == 2 && m->bar_bot > -1e8f ? m->bar_bot + 2 + row
                : fm == 3 ? (lay.src == 0 ? (m->fix_bot > -1e8f ? m->fix_bot + 2 : 1e9f) : lay.my + lay.mh + 2) : 1e9f;
     if (want < 1e8f && m->feed_top < 1e8f) NUDGE(fix[p].feed, want - m->feed_top);
@@ -334,12 +338,23 @@ static void group_at(int g, float ax, float ay, float vx, float vy, float scale)
     lay.ax[g] = ax, lay.ay[g] = ay, lay.vx[g] = vx, lay.vy[g] = vy, lay.scale[g] = scale, lay.show[g] = 1;
 }
 static float cock_row; /* (the lines under the message bar, the timer and team scores: this far from it, the layout's units) */
+/* the target under the bar in the middle (Target: Middle): the bar where it is, the target as wide as it lets it be */
+static void target_group(int q)
+{
+    int vp_hud_row_under_bar(void);
+    if (!target_mid()) return;
+    float bar_x = lay.src == 0 ? 149.0f : lay.src == 1 ? 79.0f : 159.0f, bar_y = lay.src == 0 ? 26.5f : 12.5f, bottom;
+    int line2 = vp_hud_row_under_bar() && fix[q].bar_seen;
+    float k = lay.scale[G_TM], cx = lay.vx[G_TM] + (bar_x - lay.ax[G_TM]) * k;
+    bottom = lay.vy[G_TM] + (bar_y - lay.ay[G_TM] + 8) * k;
+    if (!lay.show[G_TM]) cx = lay.vw / 2.0f, bottom = settings_video.hud_no_messages ? 4 : bottom;
+    group_at(G_TARGET, 48, 74, cx, bottom + (1 + line2 * 12 + vp_feed_drop(q) + 7) * k, k); /* (the feed: under its lines) */
+}
 static void cockpit_groups(int q)
 {
     int vp_hud_row_under_bar(void);
     const float *t = cock.top, *s = cock.speed, bar_w = lay.src == 0 ? 150.0f : 130.0f, bar_x = lay.src == 0 ? 149.0f : lay.src == 1 ? 79.0f : 159.0f,
                 bar_y = lay.src == 0 ? 26.5f : 12.5f;
-    float bottom;
     int line2 = vp_hud_row_under_bar() && fix[q].bar_seen;
     if (cock.mode == 1) {
         float w = bar_w;
@@ -348,7 +363,8 @@ static void cockpit_groups(int q)
             int x0 = (int16_t)mem_r16(&M.cpu, bar), x1 = (int16_t)mem_r16(&M.cpu, bar + 4);
             if (x1 - x0 > w && x1 - x0 < 400) w = (float)(x1 - x0);
         }
-        int rows = settings_video.hud_no_messages ? 1 : 2 + line2;
+        int rows = (settings_video.hud_no_messages ? 0 : 1 + line2) + target_mid();
+        if (rows < 1) rows = 1;
         float rh = t[3] / rows, k = t[2] / (w - 8), km = rh / 12;
         if (k > km) k = km;
         if (k > 1.1f) k = 1.1f;
@@ -356,13 +372,10 @@ static void cockpit_groups(int q)
         if (settings_video.hud_no_messages) lay.show[G_TM] = 0;
         cock_row = rh / k;
         float kt = t[2] / 88, kh = rh / 14;
-        group_at(G_TARGET, 48, 74, t[0] + t[2] / 2, t[1] + t[3] - rh / 2, kt < kh ? kt : kh);
-    } else { /* the bar where it is, the target under it, as wide as the bar lets it be */
-        float k = lay.scale[G_TM], cx = lay.vx[G_TM] + (bar_x - lay.ax[G_TM]) * k;
-        bottom = lay.vy[G_TM] + (bar_y - lay.ay[G_TM] + 8) * k;
-        if (!lay.show[G_TM]) cx = lay.vw / 2.0f, bottom = settings_video.hud_no_messages ? 4 : bottom;
+        if (target_mid()) group_at(G_TARGET, 48, 74, t[0] + t[2] / 2, t[1] + t[3] - rh / 2, kt < kh ? kt : kh);
+    } else {
         cock_row = 0;
-        group_at(G_TARGET, 48, 74, cx, bottom + (1 + line2 * 12 + 7) * k, k);
+        target_group(q);
     }
     float ks = s[2] / 30, kh = s[3] / 17;
     if (kh < ks) ks = kh;
@@ -390,6 +403,7 @@ void hudlay_player(int p) /* the player whose HUD is laid out (split screen: the
         lay.vx[G_BL] += fix[q].blx * (lay.wk > 1 ? lay.wk : 1);
         void hudstyle_cockpit_box(void); /* hud_styles.c */
         if (cock.mode) cockpit_groups(q), hudstyle_cockpit_box();
+        else target_group(q);
     }
 }
 
@@ -472,7 +486,7 @@ static int place(int cx, int cy, int *dx, int *dy, int *g)
     if (forced < 0 && lay.src == 0 && cur_sprite && cy >= 20 && cy <= 36) *g = G_TM; /* the message's letters, however long (past the mirror's left edge too) */
     if (forced < 0 && cur_sprite && *g != G_TL && *g != G_TM && cx < 140 && cy >= 40 && cy < (lay.src == 2 ? 85 : 100))
         *g = G_TL; /* the target's name, however long ("DARK TOOTH": its last letters past the radar's group) */
-    if (cock.mode && (cur_speed || cur_lives || (*g == G_TL && cy >= 67))) { /* (the target's panel: 6..90 x 67..81 in every layout) */
+    if ((cock.mode && (cur_speed || cur_lives)) || (target_mid() && !cur_speed && !cur_lives && *g == G_TL && cy >= 67)) { /* (the target's panel: 6..90 x 67..81 in every layout) */
         *g = cur_speed ? G_SPEED : cur_lives ? G_LIVES : G_TARGET;
         return 1;
     }
@@ -590,7 +604,7 @@ int hudlay_feed_top(float width)
     feed_corner = 2;
     if (lay.show[G_TM] && !settings_video.hud_no_messages && lay.scale[G_TR] > 0 && lay.bar_r + 3 > lay.vw - 4 - width * lay.scale[G_TR]) {
         int vp_hud_row_under_bar(void); /* fixes.c: the timer or the team scores under the bar: the feed below them */
-        return (int)((lay.bar_b + 2 - lay.vy[G_TR]) / lay.scale[G_TR] + lay.ay[G_TR]) + (vp_hud_row_under_bar() && !hudlay_bar_empty() ? 12 : 0);
+        return (int)((lay.bar_b + 2 - lay.vy[G_TR]) / lay.scale[G_TR] + lay.ay[G_TR]) + (vp_hud_row_under_bar() && !hudlay_bar_empty() ? 12 : 0) + MID_ROW;
     }
     feed_corner = 1; /* (lined up with the radar's top: hudlay_player) */
     return (lay.src == 0 ? 6 : 4) + raised;

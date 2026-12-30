@@ -1,0 +1,32 @@
+diff --git a/psyz/include/psyz/gpu.h b/psyz/include/psyz/gpu.h
+--- a/psyz/include/psyz/gpu.h
++++ b/psyz/include/psyz/gpu.h
+@@ -120,7 +120,9 @@
+  * the PS1 drew a model's polygons in its order table's order, the later on
+  * top. Push such a model's opaque polygons twice: first each with depth 3
+  * (tested and written, nothing drawn: marks where the model is in front),
+- * then each with depth 4 (drawn in order, untested, only where marked).
++ * then each with depth 4 (drawn in order, only where marked, and tested, not
++ * written: give it a bias nearer than its first pass's by the distance within
++ * which the later layer is to win over the nearer one).
+  * Before the first pass, Psyz_GpuDepthModel(mark): a mark 1..255 not used
+  * since the last Psyz_GpuClearDepth (which clears the marks too). Returns 0
+  * when the renderer has no stencil buffer (draw the model with depth 1 then).
+diff --git a/psyz/src/platform/sdl3_gpu.c b/psyz/src/platform/sdl3_gpu.c
+--- a/psyz/src/platform/sdl3_gpu.c
++++ b/psyz/src/platform/sdl3_gpu.c
+@@ -378,11 +378,12 @@
+         .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+         // depth (-1: no depth target): 1/w, nearer is greater; a tie passes (the later polygon, as the PS1's order).
+         // (OpenTM2) 3: a model's first pass, tested and written, its mark put where it passes, nothing drawn; 4: its
+-        // second, untested, drawn only where marked (Psyz_GpuDepthModel)
++        // second, tested too (the caller's bias pulls it nearer: how close two layers must be for the later to win), not
++        // written, drawn only where marked (Psyz_GpuDepthModel)
+         .depth_stencil_state =
+             {
+                 .compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL,
+-                .enable_depth_test = depth > 0 && depth != 4,
++                .enable_depth_test = depth > 0,
+                 .enable_depth_write = depth == 1 || depth == 3,
+                 .enable_stencil_test = depth == 3 || depth == 4,
+                 .front_stencil_state = {

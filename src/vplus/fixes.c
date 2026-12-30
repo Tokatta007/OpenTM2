@@ -1364,7 +1364,7 @@ int vp_carousel_start(int number)
  * Minion's 13. The one sound bank (UACORE.VAB) is loaded from boot, so they
  * play in car select too. The last one is stopped first. */
 static const uint8_t special_sounds[16] = {0, 0x3D, 0x25, 0x27, 0x29, 0x2B, 0x2D, 0x2F,
-                                           0x31, 0x33, 0x35, 0x37, 0x39, 0x3B, 13, 0};
+                                           0x31, 0x33, 0x35, 0x37, 0x39, 0x3B, 13, 66}; /* (66: Dark Tooth's swoop) */
 int vp_special_sound_code(int car) /* a disc car's special sound (soundPlay's code), 0 none (vplus/mod_specials.c too) */
 {
     if (car < 0 || car >= 0x20) return 0;
@@ -5117,7 +5117,11 @@ static void message_line_draw(CPU *c, int p, int x, int y, uint32_t str)
 static void mfeed_view(CPU *c, int view, int x, int y, int game_id); /* (the feed: below, with port_message) */
 static int mfeed_dy[4], mfeed_rows[4]; /* the feed's lines past the first: the timer and team scores under the bar that much
                                         * lower (and with a line showing, not up in the bar's place) */
-#define FEED_ON (settings_video.hud_msg_feed && !settings_video.hud_no_messages)
+int hudlay_cockpit(void); /* hud_layout.c */
+#define FEED_ON (settings_video.hud_msg_feed && !settings_video.hud_no_messages && hudlay_cockpit() != 1) /* (in a cockpit's
+                                        * screen the feed is its newest line, in the bar's place) */
+int vp_feed_rows(int p) { return settings_video.hud_msg_feed && !settings_video.hud_no_messages ? mfeed_rows[p & 3] : 0; }
+int vp_feed_drop(int p) { return vp_feed_rows(p) ? mfeed_dy[p & 3] : 0; } /* (hud_layout.c: the Cockpit HUD's target, under the lines) */
 #define FEED_ROW_UP 3 /* (the feed: the timer's and team scores' row its top level with the radar's) */
 #define FEED_DY(p) (settings_video.hud_msg_feed && !settings_video.hud_no_messages ? mfeed_dy[(p) & 3] : 0)
 static void mfeed_line(CPU *c, int p, int x, int y, const char *text) /* a feed line: the bar's letters, no bar */
@@ -10056,6 +10060,9 @@ static void mfeed_view(CPU *c, int view, int x, int y, int game_id)
         if (t[0]) mfeed_push(view, t);
     }
     mfeed_id[view] = game_id;
+    static int test = -1; /* tests: TM2PC_TEST_FEED_LINES=<n>, that many lines always showing */
+    if (test < 0) test = getenv("TM2PC_TEST_FEED_LINES") ? atoi(getenv("TM2PC_TEST_FEED_LINES")) : 0;
+    for (int i = 0; i < test && i < MFEED_N; i++) snprintf(mfeed[view][i].t, sizeof mfeed[0][0].t, "FEED LINE %d", i + 1), mfeed[view][i].at = M.vblanks;
     int left = mfeed_enemies(c, view);
     if (left >= 1 && mfeed_left[view] > left) { /* a car destroyed: how many are left */
         char t[32];
@@ -10063,10 +10070,11 @@ static void mfeed_view(CPU *c, int view, int x, int y, int game_id)
         mfeed_push(view, t);
     }
     mfeed_left[view] = left;
-    int shown[MFEED_N], rows = 0, most = one_view() ? MFEED_N : 3; /* (split screen: three at most) */
+    int shown[MFEED_N], rows = 0, most = hudlay_cockpit() == 1 ? 1 : one_view() ? MFEED_N : 3; /* (split screen: three at most; a
+     * cockpit's screen has one line for them) */
     for (int i = 0; i < MFEED_N && rows < most; i++) /* (the newest ones) */
         if (mfeed[view][i].t[0] && M.vblanks - mfeed[view][i].at < MFEED_LIFE && M.vblanks >= mfeed[view][i].at) shown[rows++] = i;
-    int top = y + (vp_hud_row_under_bar() ? BAR_ROW_UP - FEED_ROW_UP : 0); /* (under the timer's or team scores' row) */
+    int top = y + (vp_hud_row_under_bar() && hudlay_cockpit() != 1 ? BAR_ROW_UP - FEED_ROW_UP : 0); /* (under the timer's or team scores' row) */
     for (int r = 0; r < rows; r++) mfeed_line(c, view, x, top + 10 * r, mfeed[view][shown[rows - 1 - r]].t); /* (the oldest first) */
     mfeed_dy[view] = top - y + (rows > 1 ? 10 * (rows - 1) : 0);
     mfeed_rows[view] = rows;

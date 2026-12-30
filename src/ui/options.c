@@ -1160,7 +1160,7 @@ static int get_hud(int a)
     switch (a) {
     case 0: return !settings_video.hud_no_radar;
     case 1: return settings_video.hud_full_weapons;
-    case 2: return !settings_video.hud_no_target;
+    case 2: return settings_video.hud_no_target ? 2 : settings_video.hud_target_mid != 0;
     case 4: return !settings_video.hud_no_turbo;
     case 5: return !settings_video.hud_low_top;
     case 6: return !settings_video.hud_buttons; /* "HUD buttons disabled" */
@@ -1189,7 +1189,7 @@ static void set_hud(int a, int v)
     switch (a) {
     case 0: settings_video.hud_no_radar = !v; break;
     case 1: settings_video.hud_full_weapons = v; break;
-    case 2: settings_video.hud_no_target = !v; break;
+    case 2: settings_video.hud_no_target = v == 2; settings_video.hud_target_mid = v == 1; break;
     case 4: settings_video.hud_no_turbo = !v; break;
     case 5: settings_video.hud_low_top = !v; break;
     case 6: settings_video.hud_buttons = !v; break;
@@ -5763,6 +5763,7 @@ static void net_host_rows(void)
 /* ---- a player's own car color (vplus/car_paint.h; the user's 2026-12-30: Triangle on car select, never with teams) ---- */
 static int8_t paint34[2] = {-1, -1}; /* players 3-4: until the game closes */
 static uint64_t paint_until[4];      /* car select: the color grid is up until then (a few seconds past the last press) */
+static int paint_unsaved;            /* bit p: player p's pick is not in their profile yet */
 static int8_t paint_test[4] = {-2, -2, -2, -2}; /* tests: TM2PC_TEST_PAINT ("ORANGE,BLACK"), -2 none */
 static int car_paint(int p)
 {
@@ -5784,8 +5785,15 @@ static int car_paint(int p)
 static void car_paint_set(int p, int v)
 {
     if (paint_test[p] != -2) paint_test[p] = (int8_t)v;
-    else if (p < 2) profile_set_paint(p, v);
+    else if (p < 2) { if (profile_paint(p) != v) profile_set_paint(p, v), paint_unsaved |= 1 << p; }
     else paint34[p - 2] = (int8_t)v;
+}
+/* the colors picked, into their profiles: as a grid closes and as car select ends. (Only marked for the menus' next save, a
+ * pick was lost: the next New Tournament signs in again and reads the file, the color before it, the user's 2026-12-30) */
+static void car_paint_save(void)
+{
+    for (int p = 0; p < 2; p++) if (paint_unsaved >> p & 1) profile_paint_save(p);
+    paint_unsaved = 0;
 }
 int ui_human_paint(int h, int shown)
 {
@@ -8132,7 +8140,9 @@ static void build(PageId page)
                                 hud_turbo_values[settings_video.hud_turbo_bar != 0]);
             if (r) r->small = 1;
         }
-        add_choice("Target", "The name and health of the car you are aimed at.", get_hud, set_hud, 2, onoff_values, 2)->small = 1;
+        static const char *const target_values[3] = {"UNDER RADAR", "MIDDLE", "OFF"};
+        add_choice("Target", "The name and health of the car you are aimed at. Middle: under the messages (adaptive layout).",
+                   get_hud, set_hud, 2, target_values, 3)->small = 1;
         add_choice("Messages", "The messages at the top: enemies left, pickups and more.", get_hud, set_hud, 3, onoff_values, 2)
             ->small = 1;
         add_choice("Info bar", "Centered in its bar, Classic: a little high, as the PlayStation. Info Feed: no bar, a "
@@ -10108,9 +10118,11 @@ static void pv_marks(const PaintTo *t, int vw, int vh)
         pt_fill(t, cx - bw / 2, top - bh, bw * PV_HP / 100, bh, (const uint8_t[3]){(uint8_t)hc[3], (uint8_t)hc[4], (uint8_t)hc[5]}, 255);
         top -= bh + 3;
     }
-    if (names) pt_text(t, 2, "MR SLAM", cx, top, s / 10.0f < 0.35f ? 0.35f : s / 10.0f, 1);
+    if (names) pt_text(t, 2, "VOSSIK", cx, top, s / 10.0f < 0.35f ? 0.35f : s / 10.0f, 1);
 }
 
+static int pv_views; /* (the test screen's views) */
+static int pv_cockpit(void) { return settings_video.hud_cockpit == 1; } /* (Always On; Cockpit Only: the plain HUD, no cockpit here) */
 /* the classic HUD's parts (the game's TM2 one), each in its place of the one-view HUD */
 enum { PV_LIVES, PV_HEALTH, PV_TURBO_PART, PV_RADAR, PV_TARGET, PV_MESSAGE, PV_WEAPONS, PV_PARTS };
 static void pv_paint_part(const PaintTo *t, int part, int style)
@@ -10127,6 +10139,12 @@ static void pv_paint_part(const PaintTo *t, int part, int style)
         pt_fill(t, 69, 51, 2, 2, (const uint8_t[3]){240, 240, 240}, 255);
         break;
     case PV_MESSAGE:
+        if (settings_video.hud_msg_feed) { /* (Info Feed: no bar, a line each, the newest at the bottom; three in split screen) */
+            static const char *const lines[4] = {"YOU KILLED VOSSIK", "3 ENEMIES LEFT", "HOMING 24 DAMAGE", "FIRE 16 DAMAGE"};
+            int n = settings_video.hud_no_damage_text ? 2 : 4, most = pv_views > 1 ? 3 : 4; /* (Damage messages off: no hits) */
+            for (int i = n > most ? n - most : 0, y = 29; i < n; i++, y += 10) pt_text(t, 2, lines[i], 149, (float)y, 1, 1);
+            break;
+        }
         pt_fill(t, 84, 19, 130, 15, HUD_DARK, 128);
         pt_text(t, 2, "Enemies: 9", 149, settings_video.hud_msg_classic ? 29 : 31, 1, 1); /* (Message text: Classic higher) */
         break;
@@ -10135,10 +10153,10 @@ static void pv_paint_part(const PaintTo *t, int part, int style)
         pt_text(t, 2, "MR SLAM", 48, 79, 1, 1);
         break;
     case PV_LIVES:
-        if (!settings_video.hud_no_lives && !style) pt_text(t, 2, "Lives: 0", 10, 212, 1, 0); /* (the styles: pv_paint_style; its left the health bar's) */
+        if (!settings_video.hud_no_lives && !style && !pv_cockpit()) pt_text(t, 2, "Lives: 0", 10, 212, 1, 0); /* (the styles: pv_paint_style; its left the health bar's) */
         break;
     case PV_HEALTH:
-        if (style) break; /* (the style's own) */
+        if (style || pv_cockpit()) break; /* (the style's own) */
         {
             int hc[6];
             pv_health_rgb(PV_HP, hc);
@@ -10152,11 +10170,12 @@ static void pv_paint_part(const PaintTo *t, int part, int style)
         }
         break;
     case PV_TURBO_PART:
+        if (pv_cockpit()) break;
         if (!style && !settings_video.hud_no_turbo && !settings_video.hud_turbo_bar) pt_text(t, 2, "TURBO: 20", 221, 205, 0.6f, 0); /* (the game's smallest font: font 2 smaller) */
         if (!settings_video.hud_no_speed && !style) pv_speed(t, 247, 223, 1); /* (the styles: beside their box) */
         break;
     case PV_WEAPONS:
-        if (style) break;
+        if (style || pv_cockpit()) break;
         if (settings_video.hud_full_weapons) { /* the full list: the game's tall panel, the energy bar on it */
             if (!settings_video.hud_no_energy) pt_fill(t, 270, 149, 47, 6, (const uint8_t[3]){29, 77, 19}, 255);
             pt_fill(t, 270, 157, 47, 71, (const uint8_t[3]){20, 70, 20}, 170);
@@ -10238,6 +10257,74 @@ static void pv_paint_style(const PaintTo *t, int style, int vw, int vh)
     }
 }
 
+/* The Cockpit HUD in the other cameras (Always On): the panel's box at the bottom right, the speed left of it
+ * (cockpit.c cockpit_hud, hud_styles.c draw_cockpit: the same places, size the layout's) */
+static void pv_paint_cockpit(const PaintTo *t, int style, int vw, int vh, float size)
+{
+    static const int blue[6] = {20, 60, 160, 60, 140, 255}, orange[6] = {160, 60, 0, 255, 150, 20};
+    int hc[6], pct[3] = {PV_HP, PV_ENERGY, PV_TURBO}, on[3] = {1, !settings_video.hud_no_energy, !settings_video.hud_no_turbo};
+    const int *rgb[3] = {hc, blue, orange};
+    char num[8];
+    pv_health_rgb(PV_HP, hc);
+    float m = 8 * size, pw = 119 * size, ph = 42 * size, qx = vw - m - pw, qy = vh - m - ph, kx = pw / 104, ky = ph / 46, u = kx < ky ? kx : ky;
+#define PX(a) (qx + (a) * kx)
+#define PY(a) (qy + (a) * ky)
+#define TRACK(a, b, w, h) pt_fill(t, PX(a) - 1, PY(b) - 1, (w) * kx + 2, (h) * ky + 2, (const uint8_t[3]){30, 34, 30}, 255), \
+                          pt_fill(t, PX(a), PY(b), (w) * kx, (h) * ky, (const uint8_t[3]){0, 0, 0}, 255)
+    pt_frame(t, qx - 3, qy - 2, pw + 6, ph + 4, 1);
+    if (!settings_video.hud_no_speed) pv_speed(t, qx - 6 * size, qy + ph - 3 * size, size);
+    if (!settings_video.hud_no_lives) pt_text(t, 2, "Lives: 0", PX(2), style == 2 ? PY(34) : PY(11), 0.86f * u, 0);
+    if (style == 2) { /* TM:2012: the row of weapons over the bars */
+        if (on[1]) { TRACK(2, 38, 46, 5); pt_grad(t, PX(2), PY(38), 46 * kx * PV_ENERGY / 100.0f, 5 * ky, blue, 0); }
+        TRACK(55, 30, 47, 6);
+        pt_grad(t, PX(55), PY(30), 47 * kx * PV_HP / 100.0f, 6 * ky, hc, 0);
+        if (on[2]) { TRACK(55, 40, 47, 3); pt_grad(t, PX(55), PY(40), 47 * kx * PV_TURBO / 100.0f, 3 * ky, orange, 0); }
+        pt_icon(t, pv_weapons[0].icon, PX(27), PY(12), 26 * u * 0.5f);
+        pt_icon(t, pv_weapons[2].icon, PX(73), PY(12), 26 * u * 0.5f);
+        pt_icon(t, pv_weapons[1].icon, PX(50), PY(12), 26 * u * 0.8f);
+        snprintf(num, sizeof num, "%d", pv_weapons[1].count);
+        pt_text(t, 2, num, PX(50) + 14 * u, PY(24), u * 0.75f, 1);
+    } else {
+        for (int i = 0, y = 18; i < 3; i++) { /* the bars on the left, the weapons on the right */
+            int h = i ? 5 : 7;
+            if (!on[i]) continue;
+            TRACK(2, y, 45, h);
+            pt_grad(t, PX(2), PY(y), 45 * kx * pct[i] / 100.0f, h * ky, rgb[i], 0);
+            y += h + 4;
+        }
+        if (!style && settings_video.hud_full_weapons) { /* TM2 List: the weapon and the ones before and after it, by name */
+            pt_fill(t, PX(51), PY(23) - 6 * u, 53 * kx, 12 * u, (const uint8_t[3]){20, 70, 20}, 255);
+            for (int i = 0; i < 3; i++) {
+                snprintf(num, sizeof num, "%d", pv_weapons[i].count);
+                pt_text(t, 2, pv_weapons[i].name, PX(53), PY(8 + 15 * i) + 3 * u, 0.6f * u, 0);
+                pt_text(t, 2, num, PX(98), PY(8 + 15 * i) + 4 * u, u * (i == 1 ? 0.85f : 0.7f), 1);
+            }
+        } else {
+            if (style) { /* (TM:Black: the weapons before and after it, small) */
+                pt_icon(t, pv_weapons[0].icon, PX(59), PY(9), 26 * u * 0.45f);
+                pt_icon(t, pv_weapons[2].icon, PX(95), PY(9), 26 * u * 0.45f);
+            }
+            pt_icon(t, pv_weapons[1].icon, PX(77), PY(style ? 26 : 18), 26 * u * (style ? 0.8f : 1));
+            pt_text(t, 2, pv_weapons[1].name, PX(77), PY(44), u * 0.65f, 1);
+            snprintf(num, sizeof num, "%d", pv_weapons[1].count);
+            pt_text(t, 2, num, style ? PX(77) : PX(97), PY(style ? 11 : 13), u * 0.9f, 1);
+        }
+    }
+#undef PX
+#undef PY
+#undef TRACK
+}
+/* the target in the middle, under the messages (Target: Middle) */
+static void pv_target_mid(const PaintTo *t, float target_x, float target_y, float target_k)
+{
+    {
+        float w = 84 * target_k, h = 14 * target_k;
+        pt_fill(t, target_x - w / 2, target_y, w, h, HUD_DARK, 128);
+        pt_fill(t, target_x - w / 2 + 1, target_y + 1, (w - 2) * 0.6f, h - 2, (const uint8_t[3]){24, 90, 24}, 170);
+        pt_text(t, 2, "MR SLAM", target_x, target_y + 11.5f * target_k, target_k, 1);
+    }
+}
+
 static void draw_hud_preview(const View *v)
 {
     static const uint8_t frame[3] = {188, 188, 196}, black[3] = {0, 0, 0};
@@ -10258,6 +10345,10 @@ static void draw_hud_preview(const View *v)
         [PV_MESSAGE] = {1, 84, 12, 136, 26, 89, 4},
         [PV_WEAPONS] = {1, 262, 144, 58, 90, 262, 30},
     };
+    pv_views = nv;
+    int mid = settings_video.hud_target_mid && !settings_video.hud_no_target && !settings_video.hud_layout;
+    if (mid) parts[PV_TARGET].on = 0; /* (under the messages: pv_target_mid) */
+    if (settings_video.hud_msg_feed) parts[PV_MESSAGE].h = 60;
     for (int i = 0; i < nv; i++) {
         int vx = views[i][0], vy = views[i][1], vw = views[i][2], vh = views[i][3];
         int X0 = x + (int)(vx * px), Y0 = y + (int)(vy * py), X1 = x + (int)((vx + vw) * px), Y1 = y + (int)((vy + vh) * py);
@@ -10297,7 +10388,14 @@ static void draw_hud_preview(const View *v)
                 pt_fill(&view_to, mx + 2, my + 2 + (mh - 4) / 2, mw - 4, (mh - 4) / 2, road, 255);
             }
         }
-        if (style) pv_paint_style(&view_to, style, vw, vh);
+        if (mid) {
+            float k = L.scale[G_TM], bar_x = src ? 159.0f : 149.0f, bar_y = src ? 12.5f : 26.5f;
+            int msgs = !settings_video.hud_no_messages, lines = !settings_video.hud_msg_feed ? 0 : settings_video.hud_no_damage_text ? 1 : nv > 1 ? 2 : 3;
+            float cx = msgs ? L.vx[G_TM] + (bar_x - L.ax[G_TM]) * k : vw / 2.0f, y = msgs ? L.vy[G_TM] + (bar_y - L.ay[G_TM] + 8) * k : 4;
+            pv_target_mid(&view_to, cx, y + (1 + (msgs ? 10 * lines : 0)) * k, k);
+        }
+        if (pv_cockpit()) pv_paint_cockpit(&view_to, style, vw, vh, L.scale[G_C]);
+        else if (style) pv_paint_style(&view_to, style, vw, vh);
         pv_marks(&view_to, vw, vh);
         if (i > 0) { /* the thin split lines */
             if (vx > 0) draw_fill(v->c, X0, Y0, 1, Y1 - Y0, black, 255);
@@ -17949,6 +18047,7 @@ void ui_CarSelect(CPU *c)
                 profile_character_name((int8_t)mem_r8(&M.cpu, GA(0x8016475Cu) + 8)),
                 profile_character_name((int8_t)mem_r8(&M.cpu, GA(0x8016475Cu) + 9)), c->r[2]);
     carsel_live_end();
+    car_paint_save();
     vp_carsel_sound(-1); /* a special's sound (the flame loops) stops with car select */
     if (survival_pick) { /* 3-4 player Survival: each player's car (1-2 the game's, 3-4 the port's), then on as 2 players' */
         survival_pick = 0;
@@ -19413,6 +19512,7 @@ static void paint_grid_press(int p, uint16_t pressed)
     int row = 0, col = 0, now = car_paint(p);
     if (pressed & (B_TRIANGLE | B_CROSS | B_CIRCLE | B_START)) {
         paint_until[p] = 0;
+        car_paint_save();
         menu_sound(1);
         return;
     }
@@ -19425,7 +19525,6 @@ static void paint_grid_press(int p, uint16_t pressed)
     } else row = (row + (pressed & B_DOWN ? 1 : PAINT_ROWS - 1)) % PAINT_ROWS;
     car_paint_set(p, paint_grid[row][col]);
     paint_until[p] = M.vblanks + PAINT_TIME;
-    changed |= SAVE_BATTLE; /* (the profile) */
     menu_sound(0);
     fprintf(stderr, "car select: player %d's color %s\n", p + 1, car_paint(p) < 0 ? "their car's own" : paint_names[car_paint(p)]);
 }

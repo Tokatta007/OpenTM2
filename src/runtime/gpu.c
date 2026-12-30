@@ -125,8 +125,10 @@ int gpu_order_ties; /* vplus/podium.c: its scene's near-ties inside a slot to th
  * (nearer slot) on top. With the depth buffer the nearest surface won wherever the layers crossed. Now each car's
  * polygons are held as the order table gives them and drawn together where its last one comes: first their depths
  * (the depth test against all that is drawn so far: the world still hides a car, and the car what is behind it), then
- * their pictures in order, only where the car came out in front (PSY-Z patch 35, Psyz_GpuDepthModel). Every other
- * polygon is drawn as before. Tests: TM2PC_NO_CAR_ORDER=1, as before.
+ * their pictures in order, only where the car came out in front (PSY-Z patch 35, Psyz_GpuDepthModel) and only what lies
+ * within CAR_LAYERS of the front (patch 46): the PS1 sorted a polygon by its deepest corner, so a body panel behind a
+ * wheel was painted over it (Grasshopper's wheels and side pods, the user's 2026-12-30). Every other polygon is drawn
+ * as before. Tests: TM2PC_NO_CAR_ORDER=1, as before; TM2PC_CAR_LAYERS=<w units>.
  * The packets of each car's model, as the emitter wrote them (vplus/precise.c): [a, b) guest addresses, the car's id,
  * the polygons among them */
 enum { CAR_RANGES = 128, CAR_IDS = 64 };
@@ -199,9 +201,12 @@ static void car_state(uint32_t e1, uint32_t e2, uint32_t *at1, uint32_t *at2) /*
     if (e1 != *at1) gpu_backend->command(&e1, 1), *at1 = e1;
     if (e2 != *at2) gpu_backend->command(&e2, 1), *at2 = e2;
 }
+enum { CAR_LAYERS = 10 }; /* (w units, 8 a world unit: a car is about 100 long; its paint dips up to 8 under its body) */
 static void car_draw(int id) /* a car's held polygons: its depths, then its pictures in order (or as before) */
 {
     if (!car_held[id]) return;
+    static float layers = -1;
+    if (layers < 0) layers = getenv("TM2PC_CAR_LAYERS") ? (float)atof(getenv("TM2PC_CAR_LAYERS")) : (float)CAR_LAYERS;
     uint32_t e1 = last_e1, e2 = last_e2, at1 = e1, at2 = e2;
     int model = car_mark < 255 && gpu_backend->depth_model(++car_mark);
     static int dbg = -1, said; /* tests: TM2PC_CAR_ORDER_LOG=1, the first cars drawn this way */
@@ -212,7 +217,7 @@ static void car_draw(int id) /* a car's held polygons: its depths, then its pict
             if (held[i].car != id || (pass == 0 && held[i].depth != 1)) continue;
             car_state(held[i].e1, held[i].e2, &at1, &at2);
             int d = !model ? held[i].depth : pass == 0 ? 3 : held[i].depth == 1 ? 4 : 2;
-            gpu_backend->polygon_depth(held[i].w, held[i].n, held[i].xyw, d, held[i].bias);
+            gpu_backend->polygon_depth(held[i].w, held[i].n, held[i].xyw, d, d == 4 ? held[i].bias - layers : held[i].bias);
         }
     car_state(e1, e2, &at1, &at2);
     int k = 0; /* (the car's taken out of the held list) */
