@@ -8482,18 +8482,33 @@ void vp_ThrottleSteer(CPU *c) /* carThrottleSteer(car, human) */
  * copy; assetInstallImage then points that car's primitives at it. */
 #include "team_paint.h"
 #include "car_paint.h"
-/* the teams' red, blue, green, and yellow; then a player's own colors (car_paint.h): orange, purple, pink, cyan; white and
- * black have no hue */
-enum { HUE_WHITE = -1, HUE_BLACK = -2 };
-static const int team_hue[PAINTS] = {0, 225, 120, 55, 25, 272, 322, 185, HUE_WHITE, HUE_BLACK};
-const char *const paint_names[PAINTS] = {"RED", "BLUE", "GREEN", "YELLOW", "ORANGE", "PURPLE", "PINK", "CYAN", "WHITE", "BLACK"};
+/* the teams' red, blue, green, and yellow; then a player's own colors (car_paint.h). White and black have no hue; the ones
+ * from maroon on are a look of their own (paint_look) */
+enum { HUE_WHITE = -1, HUE_BLACK = -2, HUE_LOOK = 1000 };
+static const int team_hue[PAINTS] = {0, 225, 120, 55, 25, 272, 322, 185, HUE_WHITE, HUE_BLACK,
+                                     HUE_LOOK + PAINT_MAROON, HUE_LOOK + PAINT_BROWN, HUE_LOOK + PAINT_GOLD, HUE_LOOK + PAINT_LIME, HUE_LOOK + PAINT_TEAL,
+                                     HUE_LOOK + PAINT_BABY_BLUE, HUE_LOOK + PAINT_LAVENDER, HUE_LOOK + PAINT_MAGENTA, HUE_LOOK + PAINT_TAN,
+                                     HUE_LOOK + PAINT_DARK_GREEN, HUE_LOOK + PAINT_NAVY, HUE_LOOK + PAINT_SILVER, HUE_LOOK + PAINT_GRAY};
+/* hue; the least and the most strength; the shading's brightness (lift + gain times it), percent */
+static const struct { short hue, smin, smax, lift, gain; } paint_look[PAINTS] = {
+    [PAINT_MAROON] = {350, 80, 100, 3, 52}, [PAINT_BROWN] = {24, 62, 78, 4, 55}, [PAINT_GOLD] = {43, 78, 100, 6, 100},
+    [PAINT_LIME] = {82, 72, 100, 8, 115}, [PAINT_TEAL] = {176, 82, 100, 4, 68}, [PAINT_BABY_BLUE] = {205, 42, 52, 14, 115},
+    [PAINT_LAVENDER] = {262, 36, 46, 14, 108}, [PAINT_MAGENTA] = {302, 78, 100, 6, 105}, [PAINT_TAN] = {36, 34, 46, 8, 100},
+    [PAINT_DARK_GREEN] = {128, 72, 100, 3, 48}, [PAINT_NAVY] = {230, 72, 100, 4, 50}, [PAINT_SILVER] = {0, 0, 0, 18, 62},
+    [PAINT_GRAY] = {0, 0, 0, 9, 44},
+};
+const char *const paint_names[PAINTS] = {"RED", "BLUE", "GREEN", "YELLOW", "ORANGE", "PURPLE", "PINK", "CYAN", "WHITE", "BLACK",
+                                         "MAROON", "BROWN", "GOLD", "LIME", "TEAL", "BABY BLUE", "LAVENDER", "MAGENTA", "TAN",
+                                         "DARK GREEN", "NAVY", "SILVER", "GRAY"};
 const uint8_t paint_rgb[PAINTS][3] = {{228, 24, 36}, {50, 110, 235}, {50, 190, 70}, {245, 220, 40}, {245, 125, 25},
-                                      {145, 60, 225}, {250, 110, 190}, {40, 205, 220}, {240, 240, 240}, {28, 28, 32}};
-int paint_next(int paint)
-{
-    static const int8_t next[PAINTS] = {PAINT_ORANGE, PAINT_PURPLE, PAINT_CYAN, PAINT_GREEN, PAINT_YELLOW, PAINT_PINK, PAINT_WHITE, PAINT_BLUE, PAINT_BLACK, -1};
-    return paint < 0 || paint >= PAINTS ? PAINT_RED : next[paint];
-}
+                                      {145, 60, 225}, {250, 110, 190}, {40, 205, 220}, {240, 240, 240}, {28, 28, 32},
+                                      {125, 14, 34}, {120, 70, 34}, {225, 165, 25}, {150, 230, 35}, {16, 135, 128}, {140, 200, 250},
+                                      {185, 160, 240}, {225, 30, 215}, {210, 180, 130}, {18, 95, 35}, {24, 36, 115}, {175, 178, 184}, {100, 102, 108}};
+/* the rainbow, its lighter and darker kin under it, the plain ones */
+const int8_t paint_grid[PAINT_ROWS][PAINT_COLS] = {
+    {-1, PAINT_RED, PAINT_ORANGE, PAINT_YELLOW, PAINT_GREEN, PAINT_CYAN, PAINT_BLUE, PAINT_PURPLE},
+    {PAINT_PINK, PAINT_MAROON, PAINT_BROWN, PAINT_GOLD, PAINT_LIME, PAINT_TEAL, PAINT_BABY_BLUE, PAINT_LAVENDER},
+    {PAINT_MAGENTA, PAINT_TAN, PAINT_DARK_GREEN, PAINT_NAVY, PAINT_WHITE, PAINT_SILVER, PAINT_GRAY, PAINT_BLACK}};
 int paint_from_name(const char *name)
 {
     for (int i = 0; i < PAINTS; i++) if (!SDL_strcasecmp(name, paint_names[i])) return i;
@@ -8523,10 +8538,17 @@ static uint16_t team_recolor(uint16_t e, int hue, int car) /* car: its strength 
         int k = (int)((v > 1 ? 1 : v) * 31 + 0.5);
         return (uint16_t)((k ? k * 0x421 : 0x421) | (e & 0x8000));
     }
+    double own = -1;
+    if (hue >= HUE_LOOK) { /* (a look of its own) */
+        int k = hue - HUE_LOOK;
+        own = paint_look[k].smin / 100.0 + (paint_look[k].smax - paint_look[k].smin) / 100.0 * s;
+        v = paint_look[k].lift / 100.0 + paint_look[k].gain / 100.0 * v;
+        hue = paint_look[k].hue;
+    }
     double floor_team = hue == 0 ? 0.68 : hue == 55 ? 0.72 : hue == 25 ? 0.80 : hue == 322 ? 0.50 : hue == 272 || hue == 185 ? 0.60 : 0; /* red not
                                                                                                 * pink, yellow not pale */
     if (smin < floor_team) smin = floor_team;
-    s = smin + (1 - smin) * s;
+    s = own >= 0 ? own : smin + (1 - smin) * s;
     v *= gain;
     if (car == TEAM_MOD) v += team_look[2] / 100.0;
     if (hue == 55) v *= 1.3; /* yellow: bright, not olive */

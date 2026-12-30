@@ -94,6 +94,11 @@ static struct {
     uint64_t next;             /* the next frame */
     uint8_t blk[LIVE_BLOCK * (12 + 256)]; size_t blk_n; int blk_frames; uint32_t first, hash;
 } L;
+static int name_order(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+enum { HEADER_MAX = MODS_MAX * 128 + VP_COUNT * 64 + 1024 };
+static char header_now[HEADER_MAX]; /* (header_text, below) */
+static size_t header_same; /* where the part starts that is the same for as long as its mods and rules are (past the date) */
+static void header_text(void);
 static void live_add(const void *p, size_t n)
 {
     if (L.cap < L.n + n) {
@@ -133,21 +138,179 @@ static void chunk(char tag, const void *p, size_t n)
 }
 static void chunk_text(char tag, const char *s) { chunk(tag, s, strlen(s)); }
 
-/* the oldest of the recorder's own past `keep`, removed */
+/* ---- the matches without a replay (the user's 2026-12-30: Options > Replays lists every match, "Not recorded" beside these) ----
+ * replays/history.dat, all of them in one file (300 files took a second to read), about 1 KB each: its name, as a replay's,
+ * its size, and the same chunks as a replay's, only those its card in the list needs
+ * ('H' the version and date, 'B', 'A', 'E'; 'N' the game type's name). Written as each battle ends while nothing records,
+ * and from a replay before it is removed. The newest HISTORY_KEEP stay. */
+enum { HISTORY_KEEP = 300, HISTORY_SHORT = 30 * 30 }; /* (a match left within 30 seconds, without a result: not listed) */
+static struct { uint8_t *b; size_t n, cap, mark; char *same; char name[40]; } HS; /* mark: where this battle starts */
+static void hist_chunk(char tag, const char *s)
+{
+    uint32_t len = (uint32_t)strlen(s);
+    if (HS.cap < HS.n + 5 + len) {
+        uint8_t *q = realloc(HS.b, HS.n + 5 + len + 8192);
+        if (!q) return;
+        HS.b = q, HS.cap = HS.n + 5 + len + 8192;
+    }
+    HS.b[HS.n] = (uint8_t)tag;
+    memcpy(HS.b + HS.n + 1, &len, 4);
+    memcpy(HS.b + HS.n + 5, s, len);
+    HS.n += 5 + len;
+}
+enum { HIST_NAME = 40 };
+static struct { char name[HIST_NAME]; uint8_t *b; uint32_t n; } HL[HISTORY_KEEP + 1]; /* the file's, the oldest first */
+static int hl_n, hl_read;
+static void hist_path(char *q, size_t n, const char *more) { snprintf(q, n, "%sreplays/history.dat%s", ui_folder(), more); }
+static void hist_load(void)
+{
+    if (hl_read) return;
+    hl_read = 1;
+    char q[800], magic[8];
+    hist_path(q, sizeof q, "");
+    FILE *f = fopen(q, "rb");
+    if (!f) return;
+    if (fread(magic, 1, 8, f) == 8 && !memcmp(magic, "OTM2HIS1", 8))
+        while (hl_n < HISTORY_KEEP && fread(HL[hl_n].name, 1, HIST_NAME, f) == HIST_NAME && fread(&HL[hl_n].n, 4, 1, f) == 1) {
+            HL[hl_n].name[HIST_NAME - 1] = 0;
+            if (HL[hl_n].n > 1u << 20 || !(HL[hl_n].b = malloc(HL[hl_n].n + 1))) break;
+            if (fread(HL[hl_n].b, 1, HL[hl_n].n, f) != HL[hl_n].n) { free(HL[hl_n].b); break; }
+            hl_n++;
+        }
+    fclose(f);
+}
+static void hist_save(void) /* (written beside, then put in its place) */
+{
+    char dir[700], q[800], w[800];
+    snprintf(dir, sizeof dir, "%sreplays", ui_folder());
+    SDL_CreateDirectory(dir);
+    hist_path(q, sizeof q, "");
+    hist_path(w, sizeof w, ".new");
+    FILE *f = fopen(w, "wb");
+    if (!f) { fprintf(stderr, "replay: cannot write %s\n", w); return; }
+    int ok = fwrite("OTM2HIS1", 1, 8, f) == 8;
+    for (int i = 0; i < hl_n; i++)
+        ok &= fwrite(HL[i].name, 1, HIST_NAME, f) == HIST_NAME && fwrite(&HL[i].n, 4, 1, f) == 1 && fwrite(HL[i].b, 1, HL[i].n, f) == HL[i].n;
+    ok &= fclose(f) == 0;
+    if (!ok || !SDL_RenamePath(w, q)) { fprintf(stderr, "replay: %s not written\n", q); remove(w); }
+}
+static void hist_drop(int i)
+{
+    free(HL[i].b);
+    memmove(&HL[i], &HL[i + 1], (size_t)(hl_n - i - 1) * sizeof HL[0]);
+    hl_n--;
+}
+static int hist_find(const char *name) { for (int i = 0; i < hl_n; i++) if (!strcmp(HL[i].name, name)) return i; return -1; }
+static void hist_put(const char *name, const uint8_t *b, size_t n) /* a match in the list (again: as it is now); hist_save after */
+{
+    hist_load();
+    uint8_t *c = malloc(n);
+    if (!c) return;
+    memcpy(c, b, n);
+    if (hist_find(name) >= 0) hist_drop(hist_find(name));
+    int at = hl_n;
+    while (at > 0 && strcmp(HL[at - 1].name, name) > 0) at--; /* (their names are their dates) */
+    memmove(&HL[at + 1], &HL[at], (size_t)(hl_n - at) * sizeof HL[0]);
+    memset(HL[at].name, 0, HIST_NAME);
+    snprintf(HL[at].name, HIST_NAME, "%s", name);
+    HL[at].b = c, HL[at].n = (uint32_t)n;
+    hl_n++;
+    if (hl_n > HISTORY_KEEP) hist_drop(0);
+}
+static void hist_battle(const char *b, const char *type) /* a battle starts, its 'B' chunk */
+{
+    if (R.f) { HS.n = 0; return; } /* (recorded: its replay is in the list) */
+    header_text();
+    if (HS.n && (!HS.same || strcmp(HS.same, header_now + header_same))) HS.n = 0; /* (other mods or rules: a match of its own, as a replay's file) */
+    if (!HS.n) {
+        char h[200];
+        time_t now = time(NULL);
+        struct tm tm = *localtime(&now);
+        snprintf(HS.name, sizeof HS.name, "auto_%04d%02d%02d_%02d%02d%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+        snprintf(h, sizeof h, "format = 1\nversion = %s\ndate = %04d-%02d-%02d %02d:%02d\nonline = %d\n", update_current(), tm.tm_year + 1900,
+                 tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, netplay_in_match());
+        hist_chunk('H', h);
+        free(HS.same);
+        HS.same = SDL_strdup(header_now + header_same);
+    }
+    HS.mark = HS.n;
+    hist_chunk('B', b);
+    hist_chunk('N', type);
+}
+static void hist_end(const char *e, uint64_t frames, int result) /* it is over, its 'E' chunk */
+{
+    if (R.f || !HS.n || HS.n == HS.mark) return;
+    if (!result && frames < HISTORY_SHORT) { /* (not listed; the ones before it as they were) */
+        HS.n = HS.mark;
+        uint32_t h = 0;
+        memcpy(&h, HS.b + 1, 4);
+        if (HS.n <= 5 + h) HS.n = 0;
+        return;
+    }
+    hist_chunk('E', e);
+    HS.mark = HS.n;
+    hist_put(HS.name, HS.b, HS.n);
+    hist_save();
+}
+/* a replay about to be removed: its match stays in the list */
+static void hist_from_replay(const char *path, const char *file)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    char magic[8], date[24] = "", name[HIST_NAME];
+    size_t was = HS.n, mark = HS.mark, start;
+    int battles = 0;
+    if (fread(magic, 1, 8, f) != 8 || memcmp(magic, "OTM2RPL1", 8)) { fclose(f); return; }
+    start = HS.n; /* (gathered past the match being kept, if one is) */
+    for (;;) {
+        int tag = fgetc(f);
+        uint32_t n;
+        if (tag == EOF || fread(&n, 4, 1, f) != 1) break;
+        if (tag != 'H' && tag != 'B' && tag != 'A' && tag != 'E' && tag != 'T') { if (fseek(f, (long)n, SEEK_CUR)) break; continue; }
+        char *b = malloc((size_t)n + 1);
+        if (!b || fread(b, 1, n, f) != n) { free(b); break; }
+        b[n] = 0;
+        if (tag == 'H') {
+            char h[200], version[16] = "";
+            const char *v;
+            if ((v = strstr(b, "version = "))) sscanf(v + 10, "%15s", version);
+            if ((v = strstr(b, "date = "))) sscanf(v + 7, "%23[^\n]", date);
+            snprintf(h, sizeof h, "format = 1\nversion = %s\ndate = %s\nonline = %d\nremoved = 1\n", version, date,
+                     (v = strstr(b, "online = ")) ? atoi(v + 9) : 0);
+            hist_chunk('H', h);
+        } else if (tag == 'T') { if (n == sizeof(GameType)) hist_chunk('N', ((const GameType *)b)->name); }
+        else hist_chunk((char)tag, b), battles += tag == 'B';
+        free(b);
+    }
+    fclose(f);
+    int y, mo, d, h, mi;
+    if (!strncmp(file, "auto_", 5)) snprintf(name, sizeof name, "%.*s", (int)strcspn(file, "."), file);
+    else if (sscanf(date, "%d-%d-%d %d:%d", &y, &mo, &d, &h, &mi) == 5) snprintf(name, sizeof name, "auto_%04d%02d%02d_%02d%02d00r", y, mo, d, h, mi);
+    else battles = 0;
+    if (battles) hist_put(name, HS.b + start, HS.n - start);
+    HS.n = was, HS.mark = mark;
+}
+
+/* the oldest of the recorder's own past `keep`, removed (their matches stay in the list) */
 static void prune(void)
 {
     char dir[700];
     snprintf(dir, sizeof dir, "%sreplays", ui_folder());
     int n = 0;
+    int gone = 0;
     char **names = SDL_GlobDirectory(dir, "auto_*.tm2r", 0, &n);
     if (!names) return;
     /* (their names are their dates, oldest first) */
-    qsort(names, (size_t)n, sizeof *names, (int (*)(const void *, const void *))strcmp);
+    qsort(names, (size_t)n, sizeof *names, name_order);
     for (int i = 0; i + keep_n < n; i++) {
         char p[900];
         snprintf(p, sizeof p, "%s/%s", dir, names[i]);
-        if (strcmp(p, R.path)) remove(p);
+        if (!strcmp(p, R.path)) continue;
+        hist_from_replay(p, names[i]);
+        remove(p);
+        gone = 1;
     }
+    if (gone) hist_save();
     SDL_free(names);
 }
 
@@ -171,6 +334,7 @@ static void flush_block(void)
 }
 static void put_frame(uint64_t frame)
 {
+    if (!R.f && !L.have) return; /* (only the match's place in the list) */
     uint32_t v[16][4], hash;
     uint8_t set[16][4];
     if (!killcam_rec_get(frame, v, set, &hash)) return;
@@ -223,8 +387,6 @@ static const char *layout_of_version(const char *version)
 }
 
 /* its text (room for every mod: it was 8 KB, and a server's list past 94 mods lost its last ones, the arenas: 2026-12-29) */
-static char header_now[MODS_MAX * 128 + VP_COUNT * 64 + 1024];
-static size_t header_same; /* where the part starts that is the same for as long as its mods and rules are (past the date) */
 static void header_text(void)
 {
     char *t = header_now, *w = t, *end = t + sizeof header_now;
@@ -338,6 +500,12 @@ static void live_settings(uint8_t *out)
 static void keyframe(uint64_t frame)
 {
     key_finish(1); /* (one before it still packing: written first) */
+    if (!R.f) { /* (its arena, as below) */
+        char a[32];
+        snprintf(a, sizeof a, "arena = %d\n", mem_r8(&M.cpu, GA(0x8016475Cu) + 24));
+        if (HS.n && HS.n != HS.mark) hist_chunk('A', a);
+        if (L.have || !L.setup_on) { R.have_key = 1; R.next = frame; return; } /* (no file, no spectators to come: no copy of the machine) */
+    }
     uint64_t t0 = SDL_GetTicksNS();
     KT.n = net_state_raw(&KT.raw);
     if (KT.n && !L.have && L.setup_on) { /* (the battle's first: the spectators' start, with the settings replay_launch reads) */
@@ -424,10 +592,9 @@ void replay_battle_frame(uint64_t frame)
     R.idle = 0;
     play_check();
     if (replay_playing()) { play_frame(frame); return; } /* (a replay playing is not recorded) */
-    static int test_rec = -1; /* tests: TM2PC_REPLAY_RECORD=1, recorded whatever the setting */
-    if (test_rec < 0) test_rec = getenv("TM2PC_REPLAY_RECORD") != NULL;
-    int live = spec_keep_on(), file = rec_on || test_rec; /* (live: the match's spectators') */
-    if (!file && !live && !R.f && !R.have_key) return;
+    static int test_rec = -2; /* tests: TM2PC_REPLAY_RECORD=1, recorded whatever the setting (0: not) */
+    if (test_rec == -2) test_rec = getenv("TM2PC_REPLAY_RECORD") ? atoi(getenv("TM2PC_REPLAY_RECORD")) != 0 : -1;
+    int live = spec_keep_on(), file = test_rec >= 0 ? test_rec : rec_on; /* (live: the match's spectators') */
     if (rbs_resimulating) return;
     if (frame == 0) R.over = 0;
     if (R.over) return;
@@ -439,9 +606,8 @@ void replay_battle_frame(uint64_t frame)
         /* (a file is of one set of mods and rules, its header's: joining a server within two minutes of a match offline, or
          * of another server's, went on in the same file, and its cars were looked up in the wrong list: rainbow textures and a
          * replay gone its own way: 2026-12-29) */
-        if (frame == 0 && R.f && file && header_changed()) { key_finish(1); close_file(); }
+        if (frame == 0 && R.f && (!file || header_changed())) { key_finish(1); close_file(); } /* (or recording was turned off) */
         if (!R.f && file) open_file();
-        if (!R.f && !live) return;
         if (frame == 0) { /* a battle's start */
             flush_block();
             if (L.have) { live_flush(); spec_battle_end((uint32_t)L.next); } /* (a Survival's round: the one before over, no results) */
@@ -503,6 +669,7 @@ void replay_battle_frame(uint64_t frame)
                 snprintf(b + strlen(b), sizeof b - strlen(b), "\n");
             }
             chunk_text('B', b);
+            hist_battle(b, battle_match_type()->name);
             chunk('M', battle_match(), sizeof(MatchSetup)); /* (the match's rules and game type, as the port ran it: online, the host's) */
             chunk('T', battle_match_type(), sizeof(GameType));
             R.battles++;
@@ -559,6 +726,7 @@ void replay_battle_over(const char *result)
         }
     }
     chunk_text('E', e);
+    hist_end(e, last, result != NULL);
     if (R.f) fflush(R.f);
     R.have_key = 0;
     R.over = 1;
@@ -567,7 +735,7 @@ void replay_battle_over(const char *result)
 void replay_out_of_battle(void)
 {
     replay_battle_over(NULL);
-    if (R.f && ++R.idle > IDLE_CLOSE) close_file();
+    if ((R.f || HS.n) && ++R.idle > IDLE_CLOSE) { close_file(); HS.n = 0; }
 }
 static int key_busy(void) { return KT.t != NULL; }
 void replay_shutdown(void) { if (R.have_key) replay_out_of_battle(); close_file(); }
@@ -1565,7 +1733,23 @@ void replay_next_request(void)
 
 /* ---- Options > Replays (ui/options.c): the files, newest first; rename, delete, watch ---- */
 #include "vplus/replay.h"
-static int info_read(const char *dir, const char *file, ReplayInfo *o)
+typedef struct { FILE *f; const uint8_t *b; size_t n, at; } Src; /* a replay's file, or a match's chunks in memory */
+static int src_read(Src *s, void *p, size_t n)
+{
+    if (s->f) return fread(p, 1, n, s->f) == n;
+    if (s->n - s->at < n) return 0;
+    memcpy(p, s->b + s->at, n);
+    s->at += n;
+    return 1;
+}
+static int src_skip(Src *s, size_t n)
+{
+    if (s->f) return !fseek(s->f, (long)n, SEEK_CUR);
+    if (s->n - s->at < n) return 0;
+    s->at += n;
+    return 1;
+}
+static int info_read(const char *dir, const char *file, const uint8_t *mem, size_t mem_n, ReplayInfo *o) /* (mem: a match without a replay) */
 {
     memset(o, 0, sizeof *o);
     snprintf(o->file, sizeof o->file, "%s", file);
@@ -1573,22 +1757,25 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
     char *dot = strrchr(o->name, '.');
     if (dot) *dot = 0;
     o->named = strncmp(file, "auto_", 5) != 0;
-    char p[900];
-    snprintf(p, sizeof p, "%s/%s", dir, file);
-    FILE *f = fopen(p, "rb");
-    if (!f) return 0;
-    char magic[8];
-    if (fread(magic, 1, 8, f) != 8 || memcmp(magic, "OTM2RPL1", 8)) { fclose(f); return 0; }
+    o->history = mem != NULL;
+    Src src = {0};
+    if (mem) src.b = mem, src.n = mem_n;
+    else {
+        char p[900], magic[8];
+        snprintf(p, sizeof p, "%s/%s", dir, file);
+        if (!(src.f = fopen(p, "rb"))) return 0;
+        if (!src_read(&src, magic, 8) || memcmp(magic, "OTM2RPL1", 8)) { fclose(src.f); return 0; }
+    }
     short pics[REPLAY_INFO_CARS];
     for (int i = 0; i < REPLAY_INFO_CARS; i++) pics[i] = -1;
     int ended = 0, typed = 0, no_arena = 0, mod_cars = 0; /* battles in an arena that is not here; battles with mod cars */
     for (;;) {
-        int tag = fgetc(f);
+        uint8_t tag;
         uint32_t n;
-        if (tag == EOF || fread(&n, 4, 1, f) != 1) break;
-        if (tag == 'H' || tag == 'B' || tag == 'E' || tag == 'T' || tag == 'A') {
+        if (!src_read(&src, &tag, 1) || !src_read(&src, &n, 4)) break;
+        if (tag == 'H' || tag == 'B' || tag == 'E' || tag == 'T' || tag == 'A' || tag == 'N') {
             uint8_t *b = malloc(n + 1);
-            if (!b || fread(b, 1, n, f) != n) { free(b); break; }
+            if (!b || !src_read(&src, b, n)) { free(b); break; }
             b[n] = 0;
             const char *t = (const char *)b, *v;
             if (tag == 'H') {
@@ -1602,6 +1789,7 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
                 if ((v = strstr(t, "layout = "))) sscanf(v + 9, "%39s", o->layout);
                 if ((v = strstr(t, "date = "))) sscanf(v + 7, "%23[^\n]", o->date);
                 if ((v = strstr(t, "online = "))) o->online = atoi(v + 9);
+                if (o->history && strstr(t, "removed = 1")) o->history = 2;
             } else if (tag == 'A' && o->battles > 0 && (v = strstr(t, "arena = "))) { /* (its keyframe's: the arena it was) */
                 if (o->battles == 1) o->arena = atoi(v + 8);
                 if (o->battles <= REPLAY_INFO_BATTLES) o->arenas[o->battles - 1] = (unsigned char)atoi(v + 8);
@@ -1629,6 +1817,9 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
                 mod_cars += !(v = strstr(t, "mod cars = ")) || atoi(v + 11) > 0; /* (an older file does not say) */
                 if (o->battles < REPLAY_INFO_BATTLES && (v = strstr(t, "arena = "))) o->arenas[o->battles] = (unsigned char)atoi(v + 8);
                 o->battles++;
+            } else if (tag == 'N' && !typed && t[0]) {
+                typed = 1;
+                snprintf(o->type, sizeof o->type, "%s", t);
             } else if (tag == 'T' && n == sizeof(GameType) && !typed) {
                 typed = 1;
                 snprintf(o->type, sizeof o->type, "%s", ((const GameType *)b)->name);
@@ -1653,15 +1844,17 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
                 if (got) o->ncars = got, ended = 1;
             }
             free(b);
-        } else if (fseek(f, (long)n, SEEK_CUR)) break;
+        } else if (!src_skip(&src, n)) break;
     }
     /* (a skin that is not here is not needed: only a mod car, or the arena of every battle. One battle's arena missing: it is
      * passed over, replay_launch) */
     if (!mod_cars) o->missing[0] = 0;
     if (no_arena && no_arena == o->battles) snprintf(o->missing, sizeof o->missing, "%s", "of its arena");
-    fseek(f, 0, SEEK_END);
-    o->bytes = ftell(f);
-    fclose(f);
+    if (src.f) {
+        fseek(src.f, 0, SEEK_END);
+        o->bytes = ftell(src.f);
+        fclose(src.f);
+    } else o->bytes = (long)mem_n;
     static const char *as_version; /* tests: TM2PC_TEST_REPLAY_VERSION=v9.9.9, the page as another version would show it */
     if (!as_version) as_version = getenv("TM2PC_TEST_REPLAY_VERSION") ? getenv("TM2PC_TEST_REPLAY_VERSION") : update_current();
     o->same_version = !strcmp(o->version, as_version);
@@ -1677,13 +1870,23 @@ static int info_newest_first(const void *a, const void *b)
 int replays_list(ReplayInfo *out, int max)
 {
     char dir[700];
+    int got = 0;
+    uint64_t t0 = SDL_GetTicksNS();
+    int n = 0;
     snprintf(dir, sizeof dir, "%sreplays", ui_folder());
-    int n = 0, got = 0;
     char **names = SDL_GlobDirectory(dir, "*.tm2r", 0, &n);
-    for (int i = 0; names && i < n && got < max; i++)
-        if (info_read(dir, names[i], &out[got])) got++;
+    if (names) qsort(names, (size_t)n, sizeof *names, name_order);
+    for (int i = n - 1; names && i >= 0 && got < max; i--) /* (the newest first: the oldest are left out of a full list) */
+        if (info_read(dir, names[i], NULL, 0, &out[got])) got++;
     SDL_free(names);
+    hist_load();
+    for (int i = hl_n - 1; i >= 0 && got < max; i--) { /* the matches without one */
+        char file[HIST_NAME + 8];
+        snprintf(file, sizeof file, "%s.tm2h", HL[i].name);
+        if (info_read(NULL, file, HL[i].b, HL[i].n, &out[got])) got++;
+    }
     qsort(out, (size_t)got, sizeof *out, info_newest_first);
+    fprintf(stderr, "replays: %d matches listed in %.0f ms\n", got, (SDL_GetTicksNS() - t0) / 1e6);
     return got;
 }
 static int env_used; /* (tests: TM2PC_REPLAY_PLAY started once) */
@@ -1738,8 +1941,21 @@ int replay_rename(const char *file, const char *name)
 int replay_delete(const char *file)
 {
     char p[900];
+    size_t n = strlen(file);
+    if (n > 5 && !strcmp(file + n - 5, ".tm2h")) { /* (a match without a replay: off the list) */
+        snprintf(p, sizeof p, "%.*s", (int)n - 5, file);
+        hist_load();
+        int i = hist_find(p);
+        if (i < 0) return 0;
+        if (HS.n && !strcmp(HS.name, p)) HS.n = 0; /* (the last one played: not written again) */
+        hist_drop(i);
+        hist_save();
+        return 1;
+    }
     snprintf(p, sizeof p, "%sreplays/%s", ui_folder(), file);
     if (!strcmp(p, R.path)) return 0;
+    hist_from_replay(p, file); /* (its match stays in the list) */
+    hist_save();
     return remove(p) == 0;
 }
 /* the results' RESTART (ui/options.c): the same file again from its start, once this one has stopped */

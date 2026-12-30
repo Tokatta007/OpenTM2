@@ -761,7 +761,7 @@ static void name_delete(void)
 
 #include "vplus/replay.h"
 /* Options > Replays (vplus/replay.c, docs/REPLAYS.md): the files, the one chosen */
-enum { RP_MAX = 256 };
+enum { RP_MAX = 510 }; /* (a page's rows, ROWS_MAX, less the settings above them) */
 static ReplayInfo rp_list[RP_MAX];
 static int replay_back; /* a replay just ended: the title opens Options > Replays */
 static int rp_n, rp_sel = -1;
@@ -1830,7 +1830,6 @@ static int lobby_last[4] = {-1, -1, -1, -1}; /* each player's car in the last ma
 static int lobby_skin[4] = {-1, -1, -1, -1}; /* a skin chosen in car select (its car number, 0x20 + m) */
 static int cs_look(int p); /* (below: the live car select's look of player p) */
 static int car_paint(int p); /* (below) their car's own color */
-static void paint_cycle(int p);
 void mod_cars_human_number(int h, int number); /* vplus/mod_cars.c: players 3..'s skins */
 int mod_car_base(int number); /* vplus/mod_cars.c */
 static uint32_t lobby_number(int p) /* the car to start with: the skin while its car is still the lobby's */
@@ -5748,7 +5747,7 @@ static void net_host_rows(void)
 }
 /* ---- a player's own car color (vplus/car_paint.h; the user's 2026-12-30: Triangle on car select, never with teams) ---- */
 static int8_t paint34[2] = {-1, -1}; /* players 3-4: until the game closes */
-static uint64_t paint_until[4];      /* car select: the color square shows until then (a few seconds past the last press) */
+static uint64_t paint_until[4];      /* car select: the color grid is up until then (a few seconds past the last press) */
 static int8_t paint_test[4] = {-2, -2, -2, -2}; /* tests: TM2PC_TEST_PAINT ("ORANGE,BLACK"), -2 none */
 static int car_paint(int p)
 {
@@ -7135,7 +7134,7 @@ static void build(PageId page)
         add_page("Balancing", PAGE_BALANCING, "Changes to the cars and the rules. Always on online.");
         if (from_title)
             add_page("Movies", PAGE_MOVIE_LIST, "The intro, every ending you have earned, and the credits.");
-        add_page("Replays", PAGE_REPLAYS, "Beta: your recorded matches. Watch one, rename it to keep it, or delete it.");
+        add_page("Replays", PAGE_REPLAYS, "Beta: every match you play. Watch the recorded ones, and rename one to keep it.");
         add_page("Stats", PAGE_STATS, "Every profile's counts: kills, deaths, wins and more.");
         add_page("Online Settings", PAGE_ONLINE, "Your player ID (your friend code), and the master servers online play uses.");
         if (*settings_pc_version()) add_page("Game discs", PAGE_DISCS, "The discs the menu pictures are made from: choose them again (the game restarts into its setup).");
@@ -7228,25 +7227,27 @@ static void build(PageId page)
         break;
     }
     case PAGE_REPLAYS: { /* the settings, then each replay (newest first) */
-        add_choice("Always record", "On: every match you play, online and offline, is recorded (beta). A match takes a few MB.",
+        add_choice("Always record", "On: every match is recorded (beta), a few MB each. Off: your matches are only listed here.",
                    get_rp_record, set_rp_record, 0, onoff_values, 2)->small = 1;
-        add_choice("Replays kept", "How many recordings are kept: past it the oldest goes. A replay you rename is always kept.",
+        add_choice("Replays kept", "Past this many, the oldest replay goes and its match stays listed. A replay you rename is always kept.",
                    get_rp_keep, set_rp_keep, 0, rp_keep_values, 20)->small = 1;
         add_choice("Show skins", "On: replays show the skins from the match, if you have them. Off: every car looks normal.",
                    get_replay_skins, set_replay_skins, 0, onoff_values, 2)->small = 1;
         rp_n = replays_list(rp_list, RP_MAX);
-        add(ROW_HEADER, rp_n ? "Recordings" : "No recordings yet", NULL);
+        add(ROW_HEADER, rp_n ? "Matches" : "No matches yet", NULL);
         static char rp_label[RP_MAX][64], rp_desc[RP_MAX][300];
         for (int i = 0; i < rp_n; i++) {
             const ReplayInfo *ri = &rp_list[i];
             snprintf(rp_label[i], sizeof rp_label[i], "%s", ri->named ? ri->name : ri->date); /* (2026-11-30 15:32: the user's) */
-            snprintf(rp_desc[i], sizeof rp_desc[i], "Recorded %s%s, version %s%s", ri->date, ri->online ? ", online" : "", ri->version,
+            if (ri->history) snprintf(rp_desc[i], sizeof rp_desc[i], "Played %s%s, version %s. %s", ri->date, ri->online ? ", online" : "", ri->version,
+                                      ri->history == 2 ? "Its replay was deleted." : "It wasn't recorded.");
+            else snprintf(rp_desc[i], sizeof rp_desc[i], "Recorded %s%s, version %s%s", ri->date, ri->online ? ", online" : "", ri->version,
                      ri->same_version ? "." : ri->same_layout ? ": this version may play it differently."
                      : ": watch it with that version (GitHub's releases).");
             add_page(rp_label[i], PAGE_REPLAY, rp_desc[i]);
             rows[row_count - 1].arg = i;
             rows[row_count - 1].card = 1;
-            if (!ri->same_layout) rows[row_count - 1].custom = 1; /* (its name dimmed blue: another version's, not playable here) */
+            if (!ri->same_layout && !ri->history) rows[row_count - 1].custom = 1; /* (its name dimmed blue: another version's, not playable here) */
         }
         break;
     }
@@ -7254,6 +7255,13 @@ static void build(PageId page)
         static char rp_watch_desc[300];
         const ReplayInfo *ri = rp_sel >= 0 && rp_sel < rp_n ? &rp_list[rp_sel] : NULL;
         if (!ri) break;
+        if (ri->history) { /* a match without a replay: only its place in the list */
+            add_locked("Watch", ri->history == 2 ? "Its replay was deleted, so it can't be watched."
+                       : "This match wasn't recorded. Turn on Always Record to watch the next ones.", ri->history == 2 ? "REPLAY DELETED" : "NOT RECORDED");
+            add_page("Remove", PAGE_ACTION, "Take this match off the list (hold X).");
+            rows[row_count - 1].act = ACT_RP_DELETE;
+            break;
+        }
         if (ri->missing[0])
             snprintf(rp_watch_desc, sizeof rp_watch_desc, "To watch it, add the mod %s to your mods folder (the version it "
                      "was recorded with).", ri->missing);
@@ -7281,7 +7289,7 @@ static void build(PageId page)
         }
         add_page("Rename", PAGE_ACTION, "Give it a name. A renamed replay is kept: it is never overwritten.");
         rows[row_count - 1].act = ACT_RP_RENAME;
-        add_page("Delete", PAGE_ACTION, "Delete this replay (hold X).");
+        add_page("Delete", PAGE_ACTION, "Delete this replay (hold X). Its match stays in the list.");
         rows[row_count - 1].act = ACT_RP_DELETE;
         break;
     }
@@ -9246,24 +9254,20 @@ static void draw_replay_card(const View *v, const Row *r, float y, int chosen, i
         first = 1;
     }
     tx = left + w + S(v, 12);
-    int sw = S(v, 15), step = sw + S(v, 5), shown = 0, more = 0, sx = right;
-    for (int k = first; k < ri->ncars; k++) if (FACE(k)) { if (shown < 7) shown++; else more++; }
-    sx = right - shown * step + (step - sw);
-    if (!shown) sx = right;
-    if (more) {
-        char s[8];
-        int ms = S(v, 13);
-        snprintf(s, sizeof s, "+%d", more);
-        sx -= text_width(s, ms) + S(v, 6);
-        text_draw(v->c, s, right - text_width(s, ms), text_top_for_center(top + h / 2, ms), ms, GRAY);
-    }
-    for (int k = first, n = 0; k < ri->ncars && n < shown; k++)
-        if (FACE(k)) draw_replay_face(v, ri, k, sx + n++ * step, top + (h - 2 * sw) / 2, sw, gray);
+    int others = 0;
+    for (int k = first; k < ri->ncars; k++) others += FACE(k);
+    /* up to 7 in a row; more in two rows, smaller (all of a 16-car match: the user's 2026-12-30) */
+    int two = others > 7, cols = two ? (others + 1) / 2 : others, sw = S(v, two ? 11 : 15), step = sw + S(v, two ? 4 : 5), gap = S(v, 3);
+    int sx = others ? right - cols * step + (step - sw) : right, sy = top + (h - (two ? 4 * sw + gap : 2 * sw)) / 2;
+    for (int k = first, n = 0; k < ri->ncars; k++)
+        if (FACE(k)) { draw_replay_face(v, ri, k, sx + n % cols * step, sy + n / cols * (2 * sw + gap), sw, gray); n++; }
     #undef FACE
     char line[200], what[200], len[24] = "";
     int room = sx - tx - S(v, 10), s1 = S(v, 17), s2 = S(v, 12.5f), cy = top + h / 2;
     fit_text(line, sizeof line, r->label, room, s1);
-    text_draw(v->c, line, tx, text_top_for_center(cy - S(v, 15), s1), s1, r->custom || ri->missing[0] ? GRAY : WHITE);
+    text_draw(v->c, line, tx, text_top_for_center(cy - S(v, 15), s1), s1, !ri->history && (r->custom || ri->missing[0]) ? GRAY : WHITE);
+    if (ri->history) /* (beside the day) */
+        text_draw(v->c, ri->history == 2 ? "REPLAY DELETED" : "NOT RECORDED", tx + text_width(line, s1) + S(v, 10), text_top_for_center(cy - S(v, 14), s2), s2, GRAY);
     snprintf(what, sizeof what, "%s", ri->result[0] ? ri->result : "NO RESULT");
     fit_text(line, sizeof line, what, room, s2);
     text_draw(v->c, line, tx, text_top_for_center(cy + S(v, 2), s2), s2, ri->result[0] ? ORANGE : GRAY);
@@ -17850,6 +17854,7 @@ void ui_ScreenWait(CPU *c)
 }
 
 static int carsel_in; /* the game's car select runs (ui_PadWait) */
+static uint16_t paint_pads(int player, uint16_t low);
 int ui_play_players(void) { return play_players; } /* (vplus/replay.c: the players on this PC) */
 void ui_CarSelect(CPU *c)
 {
@@ -17866,7 +17871,8 @@ void ui_CarSelect(CPU *c)
     carsel_start_turn = -1;
     carsel_heard_reset = 1;
     carsel_opened_at = M.vblanks;
-    if (getenv("TM2PC_TEST_PAINT")) { /* tests: the players' colors ("ORANGE,BLACK"), their squares up for 20 seconds */
+    rt_pad_last = paint_pads;
+    if (getenv("TM2PC_TEST_PAINT")) { /* tests: the players' colors ("ORANGE,BLACK"), their grids up for 20 seconds */
         for (int p = 0; p < 4; p++) paint_until[p] = M.vblanks + 1200;
     } else memset(paint_until, 0, sizeof paint_until);
     carsel_active = on;
@@ -18397,6 +18403,9 @@ static void carsel_live_end(void)
 
 static int carsel_teams(void);
 static void team_cycle(int p);
+static int paint_open(int p);
+static void paint_grid_show(int p);
+static void paint_grid_press(int p, uint16_t pressed);
 /* one scene frame of a player's car: input, then its animation */
 static void cl_player_frame(int p)
 {
@@ -18409,6 +18418,10 @@ static void cl_player_frame(int p)
                 now >> 2, cl.p[p].anim, pressed);
     was[p] = now;
     if (cl.finishing) pressed = 0;
+    if (paint_open(p)) { /* the color grid: the buttons its own */
+        if (cs2[p].locked || cl.finishing || carsel_teams()) paint_until[p] = 0;
+        else paint_grid_press(p, pressed), pressed = 0;
+    }
     if (!cl.split && cl.shared_info) { /* player 1's CAR INFO up: only player 1, to put it away */
         if (p == 0 && (pressed & (B_CROSS | B_CIRCLE | B_START | B_SELECT | B_SQUARE))) { cl.shared_info = 0; menu_sound(1); bio_end(); }
         return;
@@ -18434,7 +18447,7 @@ static void cl_player_frame(int p)
         pressed = 0;
     }
     if (!cs2[p].locked && (pressed & B_TRIANGLE) && carsel_teams()) { team_cycle(p); pressed = 0; } /* the next team */
-    else if (!cs2[p].locked && (pressed & B_TRIANGLE)) { paint_cycle(p); pressed = 0; } /* their next color */
+    else if (!cs2[p].locked && (pressed & B_TRIANGLE)) { paint_grid_show(p); pressed = 0; } /* their color */
     if (cl.p[p].anim == CL_IDLE && !cs2[p].locked) {
         if (pressed & (B_LEFT | B_RIGHT)) {
             cl.p[p].anim = CL_SLIDE_OUT;
@@ -19220,13 +19233,15 @@ static void ot_area(CPU *c, uint32_t frame, uint32_t ot, int k, int x0, int y0, 
  * id 48 | (23 + car) << 6) point at it, and back after (the emitter copies
  * the id at each draw). Triangle switches the player's team. */
 int net_carsel_neutral(void);
+/* the player whose turn it is on the game's own car select (two in turn: the settings' count of picks) */
+static int carsel_turn(void) { return mem_r8(&M.cpu, GA(0x8016475Cu) + 4) == 2 && mem_r8(&M.cpu, GA(0x8016475Cu) + 6) ? 1 : 0; }
 static int carsel_teams(void) { return battle_live && !survival_on && battle_match_teams() >= 2 && !net_carsel_neutral(); }
 int vp_carsel_teams(void) { return carsel_teams(); } /* (vplus/fixes.c: Minion's car select texture) */
 int vp_carsel_team(int p) /* (vplus/mod_cars.c: Dark Tooth's truck) player p's color in car select: their team's, without
                            * teams their own; -1 the car's */
 {
     if (p < 0 || p > 3) return -1;
-    return carsel_teams() ? battle_match()->player_team[p] % BATTLE_TEAM_COLORS : car_paint(p);
+    return carsel_teams() ? battle_match()->player_team[p] % BATTLE_TEAM_COLORS : car_paint(cl.on ? p : carsel_turn());
 }
 static struct { int car, team; } team_row[4] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}};
 void ui_carsel_loaded(void) { for (int p = 0; p < 4; p++) team_row[p].car = team_row[p].team = -1; } /* (vplus/fixes.c: CARSEL.TMS is in) */
@@ -19325,16 +19340,53 @@ static void team_cycle(int p) /* Triangle: the player's next team */
     fprintf(stderr, "car select: player %d on the %s team\n", p + 1, team_values[battle_match()->player_team[p & 3]]);
 }
 
-static void paint_cycle(int p) /* Triangle without teams: the player's next color */
+/* The color grid (Triangle without teams; the user's 2026-12-30): the directions go through it, the car in the color at once;
+ * Triangle, X, or Circle puts it away, as 6 seconds without a press do. While it is up the buttons are its own. */
+enum { PAINT_TIME = 360 };
+static int paint_open(int p) { return M.vblanks < paint_until[p & 3]; }
+static void paint_grid_show(int p) { paint_until[p & 3] = M.vblanks + PAINT_TIME; menu_sound(0); }
+static void paint_grid_press(int p, uint16_t pressed)
 {
-    car_paint_set(p, paint_next(car_paint(p)));
-    paint_until[p] = M.vblanks + 240;
+    int row = 0, col = 0, now = car_paint(p);
+    if (pressed & (B_TRIANGLE | B_CROSS | B_CIRCLE | B_START)) {
+        paint_until[p] = 0;
+        menu_sound(1);
+        return;
+    }
+    if (!(pressed & (B_LEFT | B_RIGHT | B_UP | B_DOWN))) return;
+    for (int i = 0; i < PAINT_ROWS * PAINT_COLS; i++)
+        if (paint_grid[i / PAINT_COLS][i % PAINT_COLS] == now) row = i / PAINT_COLS, col = i % PAINT_COLS;
+    if (pressed & (B_LEFT | B_RIGHT)) col = (col + (pressed & B_RIGHT ? 1 : PAINT_COLS - 1)) % PAINT_COLS;
+    else row = (row + (pressed & B_DOWN ? 1 : PAINT_ROWS - 1)) % PAINT_ROWS;
+    car_paint_set(p, paint_grid[row][col]);
+    paint_until[p] = M.vblanks + PAINT_TIME;
     changed |= SAVE_BATTLE; /* (the profile) */
     menu_sound(0);
     fprintf(stderr, "car select: player %d's color %s\n", p + 1, car_paint(p) < 0 ? "their car's own" : paint_names[car_paint(p)]);
 }
-/* The color square (a few seconds past Triangle): boxes at the front of the frame's OT, white round the color, so the
- * picture under it is not made again. The car's own look: the square empty, a bar across it. */
+/* one player's car select (the game's own, or two in turn): its pads pass here (runtime/hle.c), so the game sees none of the
+ * grid's presses, nor the one that closed it until it is let go */
+static uint16_t paint_pads(int player, uint16_t low)
+{
+    static uint16_t was[2], kept[2];
+    uint16_t b = (uint16_t)~low, pressed = (uint16_t)(b & ~was[player & 1]);
+    was[player & 1] = b;
+    kept[player & 1] &= b;
+    if (!carsel_active || cl.on || player != carsel_turn()) return (uint16_t)~(b & ~kept[player & 1]);
+    if (carsel_teams() || carsel_info || carsel_second || turntable_on() || M.vblanks < carsel_opened_at + 30) paint_until[player] = 0;
+    else if (paint_open(player)) {
+        paint_grid_press(player, pressed);
+        kept[player] = b;
+        return 0xFFFF;
+    } else if (pressed & B_TRIANGLE) {
+        paint_grid_show(player);
+        kept[player] = b;
+        return 0xFFFF;
+    }
+    return (uint16_t)~(b & ~kept[player & 1]);
+}
+/* The grid is drawn as boxes at the front of the frame's OT, so the picture under it is not made again. The car's own look:
+ * an empty square with an X. */
 static void ot_box(CPU *c, uint32_t frame, const uint8_t rgb[3], int x, int y, int w, int h)
 {
     uint32_t slot = mem_r32(c, frame), cur = mem_r32(c, frame + 8), end = mem_r32(c, frame + 0xC), link = mem_r32(c, slot);
@@ -19346,25 +19398,48 @@ static void ot_box(CPU *c, uint32_t frame, const uint8_t rgb[3], int x, int y, i
     mem_w32(c, cur + 12, (uint32_t)h << 16 | (uint16_t)w);
     mem_w32(c, slot, (link & 0xFF000000u) | (cur & 0xFFFFFF));
 }
+static void ot_line(CPU *c, uint32_t frame, const uint8_t rgb[3], int x0, int y0, int x1, int y1)
+{
+    uint32_t slot = mem_r32(c, frame), cur = mem_r32(c, frame + 8), end = mem_r32(c, frame + 0xC), link = mem_r32(c, slot);
+    if (cur + 16 > end) return;
+    mem_w32(c, frame + 8, cur + 16);
+    mem_w32(c, cur, (3u << 24) | (link & 0xFFFFFF));
+    mem_w32(c, cur + 4, 0x40000000u | rgb[0] | (uint32_t)rgb[1] << 8 | (uint32_t)rgb[2] << 16);
+    mem_w32(c, cur + 8, (uint32_t)y0 << 16 | (uint16_t)x0);
+    mem_w32(c, cur + 12, (uint32_t)y1 << 16 | (uint16_t)x1);
+    mem_w32(c, slot, (link & 0xFF000000u) | (cur & 0xFFFFFF));
+}
 static void ot_paint(CPU *c, uint32_t frame)
 {
-    static const uint8_t line[3] = {235, 235, 235}, none[3] = {60, 60, 64};
+    static const uint8_t line[3] = {245, 245, 245}, back[3] = {14, 14, 16}, edge[3] = {92, 92, 98};
     int drawn = 0;
     if (carsel_teams() || turntable_on()) return;
-    for (int p = 0; p < (cl.on ? cl.n : 1); p++) {
-        if (M.vblanks >= paint_until[p] || (cl.on && (cl.split ? cl.p[p].info : cl.shared_info))) continue;
-        float x = 320, y = 176, w = 640, s = 11; /* (640 x 480; the box's half) */
+    for (int k = 0; k < (cl.on ? cl.n : 1); k++) {
+        int p = cl.on ? k : carsel_turn();
+        if (!paint_open(p) || (cl.on && (cs2[p].locked || (cl.split ? cl.p[p].info : cl.shared_info)))) continue;
+        float x = 320, y = 134, w = 640, s = 24; /* (640 x 480: its middle, its top, a square's pitch; over the CHANGE COLOR line) */
         if (cl.on && cl.split) {
             float ax, ay, af = split_art(p, &ax, &ay);
             int vx, vy, vw, vh;
             split_view(p, &vx, &vy, &vw, &vh);
-            x = vx + vw / 2.0f, y = ay + 146 * af + (af < 0.7f ? 21 : 30 * af), w = split_wu, s = 11 * (af < 0.7f ? 0.7f : af);
-        } else if (cl.on) x = 320 + 2 * shared_dx(p), y = 284;
-        int hx = (int)(s * 320 / w + 0.5f), hy = (int)(s / 2 + 0.5f), cx = (int)(x * 320 / w + 0.5f), cy = (int)(y / 2 + 0.5f), paint = car_paint(p);
+            s = 24 * (af < 0.7f ? 0.7f : af);
+            x = vx + vw / 2.0f, y = ay + 146 * af - s / 2, w = split_wu;
+            if (x - s * PAINT_COLS / 2 < ax + 192 * af) x = ax + 192 * af + s * PAINT_COLS / 2; /* (clear of the portrait) */
+        } else if (cl.on) x = 320 + 2 * shared_dx(p), y = 250, s = cl.n > 2 ? 18 : 24;
+        int px = (int)(s * 320 / w + 0.5f), py = (int)(s / 2 + 0.5f), x0 = (int)(x * 320 / w + 0.5f) - px * PAINT_COLS / 2, y0 = (int)(y / 2 + 0.5f);
+        int now = car_paint(p);
         /* (the last one linked is drawn first) */
-        if (paint < 0) ot_box(c, frame, line, cx - hx, cy, 2 * hx, 1);
-        ot_box(c, frame, paint < 0 ? none : paint_rgb[paint], cx - hx, cy - hy, 2 * hx, 2 * hy);
-        ot_box(c, frame, line, cx - hx - 1, cy - hy - 1, 2 * hx + 2, 2 * hy + 2);
+        for (int i = 0; i < PAINT_ROWS * PAINT_COLS; i++) {
+            int col = i % PAINT_COLS, row = i / PAINT_COLS, id = paint_grid[row][col], bx = x0 + col * px, by = y0 + row * py;
+            if (id < 0) {
+                ot_line(c, frame, line, bx + 2, by + 2, bx + px - 3, by + py - 3);
+                ot_line(c, frame, line, bx + px - 3, by + 2, bx + 2, by + py - 3);
+            }
+            ot_box(c, frame, id < 0 ? back : paint_rgb[id], bx + 1, by + 1, px - 2, py - 2);
+            if (id == now) ot_box(c, frame, line, bx - 1, by - 1, px + 2, py + 2);
+            else if (id < 0 || id == PAINT_BLACK) ot_box(c, frame, edge, bx, by, px, py);
+        }
+        ot_box(c, frame, back, x0 - 2, y0 - 2, px * PAINT_COLS + 4, py * PAINT_ROWS + 4);
         drawn = 1;
     }
     int16_t ax = (int16_t)mem_r16(c, frame + 0x10), ay = (int16_t)mem_r16(c, frame + 0x12); /* (the split screen fences each view in: the whole picture) */
@@ -19467,8 +19542,7 @@ void ui_SceneDraw(CPU *c)
             if (sel_node) { /* with teams: the car in player 1's team colors; Triangle the next team */
                 static uint16_t tprev = 0xFFFF;
                 uint16_t b = script ? 0 : input_player_menu_buttons(0);
-                if (((b & ~tprev) & B_TRIANGLE) && !carsel_teams() && carsel_active && !carsel_second && !carsel_info) paint_cycle(0);
-                else if ((b & ~tprev) & B_TRIANGLE) team_cycle(0);
+                if ((b & ~tprev) & B_TRIANGLE) team_cycle(0); /* (without teams: paint_pads) */
                 tprev = b;
                 team_paint_begin(c, sel_node, mem_r8(c, sel_node + 7), 0);
             }
@@ -19627,7 +19701,7 @@ void ui_SceneDraw(CPU *c)
         ot_area(c, frame, ot, 0, cx, cy, cx + cw - 1, cy + ch - 1);       /* then the whole picture */
         if (carsel_hd && names_as_sprites && !turntable_on()) ot_names(c, frame); /* the names over the cars, last */
     }
-    if (carsel_active) ot_paint(c, frame); /* the players' color squares */
+    if (carsel_active) ot_paint(c, frame); /* the players' color grids */
     /* the hand-over: the carousel on the player's car while the game takes X */
     mem_w8(c, node + 7, cl.finishing && !cl.back ? (uint8_t)cs_node_car(c, node, cl.inject_p < 2 ? cl.inject_p : 1) : saved_car);
     (void)0;

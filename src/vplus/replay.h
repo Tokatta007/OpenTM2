@@ -15,11 +15,12 @@ typedef struct {
     int battles, online, named, same_version;
     int same_layout;     /* this version can play it: the same version, or another at the same layout (may differ) */
     long bytes;
+    int history;         /* a match without a replay: 1 not recorded, 2 its replay removed; 0 a replay */
     int seconds;         /* its battles' lengths together (0: not known) */
     int ncars;           /* its last finished battle's cars, by place (a file without a result: its players) */
     struct { signed char human, place; short car, pic; } cars[REPLAY_INFO_CARS]; /* (human -1 a computer car; pic -1 none) */
 } ReplayInfo;
-int replays_list(ReplayInfo *out, int max);         /* the files, newest first */
+int replays_list(ReplayInfo *out, int max);         /* the replays and the matches without one, newest first */
 int replay_rename(const char *file, const char *name); /* 1 done (renamed: kept for good) */
 int replay_delete(const char *file);
 void replay_select(const char *file);              /* to watch: the title screen starts it (replay_launch) */

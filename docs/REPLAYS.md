@@ -60,3 +60,11 @@ Spectators.
 2. Playback of an offline battle, then of an online one (its keyframes, the "online" flag).
 3. Options > Replays (watch, rename, delete).
 4. The viewer: photo mode on it (pause, rewind from the snapshots it keeps while playing, speed, cameras), the ending.
+
+## Matches without a replay
+
+Options > Replays lists every match. One that was not recorded (Always Record off) says NOT RECORDED, one whose replay was
+deleted, by hand or as the oldest past Replays Kept, says REPLAY DELETED. They are in `replays/history.dat`, the newest 300,
+about 1 KB each: "OTM2HIS1", then for each its name (40 bytes), its size (4), and the chunks its card needs, as a replay has
+them (H, B, A, E, and N: the game type's name). A match left within 30 seconds without a result is not listed. Tests:
+`TM2PC_REPLAY_RECORD=0` plays without recording.

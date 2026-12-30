@@ -116,9 +116,10 @@ stick direction's tilt or a trigger's press; a button or a key is full. The D-pa
 while it is the D-pad's) steer by the left stick's tilt as before; Forward / Reverse on the D-pad are always full. Each
 PC sends the amounts (0..4096), not the buttons, so any binding is the same number on every machine online.
 
-**Car colors** (`car_color` in the profile): Triangle on car select picks the player's own color (ten, then the car's own
-again) in every game without teams; a square with the color shows for 4 seconds after each press. Teams keep theirs
-(Triangle is Change Team there). Looks only: each PC paints the cars as it loads them, from the lobby's list of the
+**Car colors** (`car_color` in the profile): Triangle on car select opens a grid of 24 squares (the car's own look, an X,
+at the top left; then 23 colors, `paint_grid`) in every game without teams. The directions go through it, the car in the
+color at once; Triangle, X, or Circle closes it, as 6 seconds without a press do. Teams keep theirs (Triangle is Change
+Team there). A skin without paint of its own (`team_paint`) keeps its look. Looks only: each PC paints the cars as it loads them, from the lobby's list of the
 players' colors, and nothing of it stays in the match's memory (`paint_of_group`, `file_back` in `src/vplus/fixes.c`,
 `src/vplus/car_paint.h`). Options > Mods > Show Others' Colors (`other_colors = hidden`) leaves the other players' cars as
 they are, on this PC. A replay has the players' colors (`paint N`), and the viewer's own setting counts.
