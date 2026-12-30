@@ -2434,8 +2434,8 @@ static void build_battle(PageId page)
                  gt->hazards && gt->destructibles ? "ALL ON" : !gt->hazards && !gt->destructibles ? "ALL OFF" : "CUSTOM");
         add_page("Arena hazards", PAGE_BATTLE_HAZARDS, "The arenas' hazards and destructibles, and falling off the map.");
         rows[row_count - 1].text = battle_text[4];
-        add_choice("Physics", "PC: a car straightens out about twice as fast after a hit, a spin, a roll, or a landing, and "
-                   "ground fires catch sooner. Speed and turning are the same.", get_battle, set_battle, BF_PHYSICS, physics_values, 2)->unranked =
+        add_choice("Physics", "PC: cars straighten out twice as fast after hits, spins, rolls, and landings, and "
+                   "ground fires catch sooner. Same speed.", get_battle, set_battle, BF_PHYSICS, physics_values, 2)->unranked =
             unranked_physics;
         if (gt->mode == MODE_LAST_CAR || gt->mode == MODE_DEATHMATCH || gt->mode == MODE_ODDBALL || gt->mode == MODE_KING_OF_THE_HILL) { /* a page: how many, and each car's team */
             snprintf(battle_text[2], sizeof battle_text[2], "%s", team_count_values[m->teams >= 2 && m->teams <= 4 ? m->teams - 1 : 0]);
