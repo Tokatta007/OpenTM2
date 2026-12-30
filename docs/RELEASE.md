@@ -52,9 +52,11 @@ discs at its first start (docs/FIRST_RUN_SETUP.md).
 
 ## RecompLauncher
 
-[RecompLauncher](https://recomplauncher.com) installs OpenTM2 from these releases. `recomplauncher.json` (the repository's
-root, packed beside `tm2pc.exe`) tells it: the PS1 disc's `.cue` (checked by `SCUS_943.06`), the optional PC version, the
-setup step (`tm2pc.exe --prepare --game=... --pc=...`, done when `ui/setup.txt` is there; `prepare.version` follows
-`UI_BUILD_VERSION`, so raise both together), the start (`--game=...`) and the saves (`profiles/`, `tm2pc.ini`). Started by
-it (`RECOMPLAUNCHER` set), the game never offers its own update. The file's schema:
+[RecompLauncher](https://recomplauncher.com) and [Quiver Launcher](https://quiverlauncher.com) install OpenTM2 from these
+releases. `recomplauncher.json` (the repository's root, packed beside `OpenTM2.exe`) tells them: the PS1 disc's `.cue` (the
+input `game`, checked by `SCUS_943.06`), the optional PC version, the setup step (`--prepare --game=... --pc=...`), the start
+(`--game=...`), each system's program, and the saves (`profiles/`, `OpenTM2.ini`). Quiver takes the file types from `formats`: the
+older `"game": {"kind": "iso"}` made it refuse a `.cue` (MoleUK's report, 2026-12-30). No `prepare.done`: on Linux and macOS the
+pictures aren't in the install folder. Pictures made by an older version are made again as the game starts. Started by a
+launcher (`RECOMPLAUNCHER` set), the game never offers its own update. The file's schema:
 https://recomplauncher.com/schema/recomplauncher.json.

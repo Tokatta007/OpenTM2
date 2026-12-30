@@ -3,12 +3,13 @@
   "format": 1,
   "name": "OpenTM2",
   "repo": "Tokatta007/OpenTM2",
-  "game": {
-    "kind": "iso",
-    "label": "Your Twisted Metal 2 PlayStation disc (USA, SCUS-94306): its .cue file, with all its .bin files beside it.",
-    "check": { "iso9660": "SCUS_943.06" }
-  },
   "inputs": [
+    {
+      "id": "game",
+      "label": "Your Twisted Metal 2 PlayStation disc (USA, SCUS-94306): its .cue file, with all its .bin files beside it.",
+      "formats": [{ "type": "file", "extensions": ["cue"] }],
+      "check": { "iso9660": "SCUS_943.06" }
+    },
     {
       "id": "pc",
       "label": "Optional, but highly recommended: the 1997 PC version of Twisted Metal 2, its disc image (.iso, .cue, .mdf, .img) or its installed folder, for sharper menus and arena textures.",
@@ -20,16 +21,13 @@
     }
   ],
   "start": {
-    "program": ["OpenTM2.exe"],
-    "args": ["--game={game}"]
+    "program": ["OpenTM2.exe", "OpenTM2-Linux-x86_64.AppImage", "OpenTM2.app"],
+    "args": ["--game={input:game}"]
   },
   "prepare": {
-    "program": ["OpenTM2.exe"],
-    "args": ["--prepare", "--game={game}", "--pc={input:pc}"],
-    "label": "Making the menu pictures from your discs",
-    "timeout": 600,
-    "done": ["{install}/ui/setup.txt"],
-    "version": "3"
+    "program": ["OpenTM2.exe", "OpenTM2-Linux-x86_64.AppImage", "OpenTM2.app"],
+    "args": ["--prepare", "--game={input:game}", "--pc={input:pc}"],
+    "label": "Making the menu pictures from your discs"
   },
   "saves": ["{install}/profiles", "{install}/OpenTM2.ini", "{install}/tm2pc.ini"],
   "folders": {
