@@ -74,8 +74,15 @@ typedef enum {
     STAT_BOSS_WINS,        /* Versus boss rounds won as the boss */
     STAT_JOINS,            /* online: matches joined while they were on (watched, then in) */
     STAT_DAMAGE,           /* damage dealt to other cars, every match (health points) */
-    STAT_COUNT
+    STAT_V2,               /* (from here on: the profile's [car_stats] section, with its own check) */
+    STAT_WEAPON_DAMAGE = STAT_V2, /* + weapon (StatWeapon): damage dealt with it */
+    STAT_CAR_KILLS = STAT_WEAPON_DAMAGE + 13, /* + car-select index (14): kills in that car */
+    STAT_CAR_MATCHES = STAT_CAR_KILLS + 14,   /* matches played to their end in it */
+    STAT_CAR_WINS = STAT_CAR_MATCHES + 14,
+    STAT_COUNT = STAT_CAR_WINS + 14
 } StatCounter;
+typedef enum { SW_MG, SW_FIRE, SW_HOMING, SW_POWER, SW_NAPALM, SW_FREEZE, SW_REMOTE, SW_MINE, SW_RICOCHET, SW_LIGHTNING, SW_RAM,
+               SW_SPECIAL, SW_OTHER } StatWeapon; /* (feat_hooks.c's attacks, in their order) */
 enum { STATS_LOCAL, STATS_ONLINE, STATS_MODES };
 
 typedef struct {
@@ -90,6 +97,10 @@ void feat_set(int player, FeatFlag f);
 uint32_t feat_count(int player, FeatCounter c);
 int feat_has(int player, FeatFlag f);
 int feat_all_weapons(int player); /* a kill with each weapon: machine guns and the 7 pickups */
+uint32_t stat_car_seconds(int player, int mode, int car); /* the time in matches in each car */
+void stat_add_car_seconds(int player, int car, int n);
+int feat_human_car(int human); /* feat_hooks.c: the car (0..13) a player of the match drives, -1 none */
+void car_stats_key(int player, const char *key, const char *val); /* the profile's [car_stats] section */
 void feats_flush(void);           /* writes what changed to the profiles */
 void feats_battle(int on);        /* feat_hooks.c: a match is running (events count only then) */
 int feats_in_battle(void);        /* feat_hooks.c: a match is running */

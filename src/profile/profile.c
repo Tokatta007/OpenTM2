@@ -733,6 +733,8 @@ static void load_key(const char *section, const char *key, const char *val, void
         feats_key(0, key, val);
     } else if (!strcmp(section, "stats")) {
         stats_key(0, key, val);
+    } else if (!strcmp(section, "car_stats")) {
+        car_stats_key(0, key, val);
     } else if (!strncmp(section, "battle", 6) || !strncmp(section, "game_type", 9) || !strcmp(section, "custom_tournament") ||
                !strcmp(section, "versus_tournament") || !strncmp(section, "playlist", 8)) {
         battle_key(section, key, val);
@@ -939,6 +941,7 @@ static void extra_key(const char *section, const char *key, const char *val, voi
     if (!strcmp(section, "controls")) bind_profile_key_p(p, key, val);
     else if (!strcmp(section, "feats")) feats_key(p, key, val);
     else if (!strcmp(section, "stats")) stats_key(p, key, val);
+    else if (!strcmp(section, "car_stats")) car_stats_key(p, key, val);
     else if (!strcmp(section, "hud")) hud_parse(&hud_players[p], key, val);
 }
 void profile_extra_use(int p, const char *who) /* p 2-3; "" or no profile: the defaults (a guest: no feats) */
@@ -974,6 +977,8 @@ static void p2_key(const char *section, const char *key, const char *val, void *
         feats_key(1, key, val);
     else if (!strcmp(section, "stats"))
         stats_key(1, key, val);
+    else if (!strcmp(section, "car_stats"))
+        car_stats_key(1, key, val);
     else if (!strcmp(section, "hud"))
         hud_parse(&hud_players[1], key, val);
 }
@@ -1070,7 +1075,7 @@ void profile_extra_save_feats(int p) { if (p >= 2 && p <= 3) save_feats_of(extra
 static void emit_feats(FILE *f, void *ctx) { feats_write(f, *(int *)ctx); }
 static void save_feats_of(const char *name, int p)
 {
-    static const char *const drop[] = {"[feats]", "[stats]", NULL};
+    static const char *const drop[] = {"[feats]", "[stats]", "[car_stats]", NULL};
     rewrite_sections(name, drop, 0, emit_feats, &p);
 }
 
@@ -1081,6 +1086,7 @@ static void view_key(const char *section, const char *key, const char *val, void
     (void)ctx;
     if (!strcmp(section, "feats")) feats_key(FEATS_VIEW, key, val);
     else if (!strcmp(section, "stats")) stats_key(FEATS_VIEW, key, val);
+    else if (!strcmp(section, "car_stats")) car_stats_key(FEATS_VIEW, key, val);
 }
 int profile_read_stats(const char *who, Feats *out)
 {

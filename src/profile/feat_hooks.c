@@ -48,6 +48,16 @@ static int car_index(int type)
     return by_type[(type >> 4) & 15];
 }
 
+static const uint8_t weapon_of_attack[A_OTHER + 1] = {
+    [A_MG] = SW_MG, [A_FIRE] = SW_FIRE, [A_HOMING] = SW_HOMING, [A_POWER] = SW_POWER, [A_NAPALM] = SW_NAPALM, [A_FREEZE] = SW_FREEZE,
+    [A_REMOTE] = SW_REMOTE, [A_MINE] = SW_MINE, [A_RICOCHET] = SW_RICOCHET, [A_LIGHTNING] = SW_LIGHTNING, [A_RAM] = SW_RAM,
+    [A_SPECIAL] = SW_SPECIAL, [A_OTHER] = SW_OTHER};
+int feat_human_car(int human)
+{
+    int car = human >= 0 && human < humans() ? car_index(r32s(human_rec(human) + 0x90)) : -1;
+    return car >= 0 && car < 14 ? car : -1;
+}
+
 /* the human player whose car has this slot, or -1 */
 static int human_of_slot(int slot)
 {
@@ -87,7 +97,7 @@ void feats_battle(int on)
 }
 int feats_in_battle(void) { return in_battle; }
 
-static void match_damage(int attacker, int amount);
+static void match_damage(int attacker, int amount, int attack);
 int vp_ai_ignore_ai(void); /* vplus/fixes.c: Only Target Humans */
 int vp_team_blocks_damage(int victim_key, int attacker_slot); /* vplus/fixes.c: teams without friendly fire */
 int vp_team_of_slot(int slot);                                /* vplus/fixes.c: a car's team, -1 none */
@@ -416,7 +426,7 @@ void feat_Damage(CPU *c) /* sub_800E5628(victim id, amount, dir, type, attacker 
     if (attack == A_NONE) return;
     int victim_slot = r16s(rec + (human ? 4u : 6u));
     if (attacker >= 0 && attacker != victim_slot && after < before) /* the tally: damage dealt (to a wreck: what it had) */
-        match_damage(attacker, (before > 0 ? before : 0) - (after > 0 ? after : 0));
+        match_damage(attacker, (before > 0 ? before : 0) - (after > 0 ? after : 0), attack);
     /* who set it on fire (napalm, Thumper's flame): the burn's damage is theirs */
     if (attacker >= 0 && attacker != victim_slot && key < HK + AI_MAX &&
         (attack == A_NAPALM || (attack == A_SPECIAL && car_of_slot(attacker) == 5)))
@@ -500,12 +510,14 @@ void match_sample(void) /* tests (ui-shot): a played-out match */
     }
     malive = 1;
 }
-static void match_damage(int attacker, int amount)
+static void match_damage(int attacker, int amount, int attack)
 {
     if (killcam_replaying || vp_dm_over()) return; /* the kill cam: counted once; the match over: no more */
     for (int i = 0; i < mcount; i++)
         if (mslot[i] == attacker && amount > 0) {
             mcars[i].damage += amount;
+            if (mcars[i].human >= 0 && attack >= A_MG && attack <= A_OTHER)
+                stat_add(mcars[i].human, (StatCounter)(STAT_WEAPON_DAMAGE + weapon_of_attack[attack]), amount);
             if (mcars[i].human >= 0) stat_add(mcars[i].human, STAT_DAMAGE, amount); /* (the Stats screen: every match) */
         }
 }
@@ -609,6 +621,7 @@ void feat_Destroyed(CPU *c) /* sub_8011BE10(record, human) */
         if (k >= 0 && killer != own && key >= 0 && key < HK + AI_MAX) {
             int attack = blow[key].attacker == killer ? blow[key].attack : A_OTHER;
             feat_add(k, FEAT_KILLS, 1);
+            if (feat_human_car(k) >= 0) stat_add(k, (StatCounter)(STAT_CAR_KILLS + feat_human_car(k)), 1);
             switch (attack) {
             case A_MG: feat_set(k, FEAT_MG_KILL); stat_add(k, STAT_MG_KILLS, 1); break;
             case A_FIRE: feat_add(k, FEAT_FIRE_KILLS, 1); feat_set(k, FEAT_FIRE_KILL); break;
@@ -999,7 +1012,10 @@ void feats_frame(void)
         if (last && now - last < 500) ms += now - last;
         last = now;
         if (ms >= 1000) {
-            for (int i = 0; i < humans(); i++) stat_add(i, STAT_SECONDS, (int)(ms / 1000));
+            for (int i = 0; i < humans(); i++) {
+                stat_add(i, STAT_SECONDS, (int)(ms / 1000));
+                stat_add_car_seconds(i, feat_human_car(i), (int)(ms / 1000));
+            }
             ms %= 1000;
         }
     }
@@ -1077,7 +1093,7 @@ void feat_GroundFires(CPU *c)
             }
         }
         if (now < before[i] && igniter[i] > 0) {
-            match_damage(igniter[i] - 1, before[i] - now);
+            match_damage(igniter[i] - 1, before[i] - now, car_of_slot(igniter[i] - 1) == 5 ? A_SPECIAL : A_NAPALM); /* (Thumper's flame, else napalm) */
             void wm_note_damage(int attacker_slot, int victim_slot, int attack, int amount);
             void vp_damage_message(int attacker_slot, int attack, int amount, int car);
             uint32_t rec = i < HK ? human_rec(i) : ai_rec(i - HK);

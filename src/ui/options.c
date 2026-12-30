@@ -470,6 +470,7 @@ typedef struct {
     int padrow;                       /* a binding row for Start / Select (bindings.h BIND_START ...): + 1 (arg: player * 16 + it) */
     int meter;                        /* the mic test: a level read live, the open mic's threshold marked on it */
     int music;                        /* a Custom Music row: playback and song columns */
+    int tabs;                         /* its values side by side, the chosen one in the bar (Stats) */
     int card;                         /* a replay's card (Options > Replays): rp_list[arg], CARD_PITCH high */
     int tiny;                         /* drawn smaller still (the button rows) */
     const char *col1, *col2;          /* a header's column titles (over the two value columns) */
@@ -1533,6 +1534,23 @@ static int get_stats_profile(int a) { (void)a; return stats_profile; }
 static void set_stats_profile(int a, int v) { (void)a; stats_profile = v; rebuild_page = 1; }
 static int get_stats_play(int a) { (void)a; return stats_play; }
 static void set_stats_play(int a, int v) { (void)a; stats_play = v; rebuild_page = 1; }
+enum { ST_OVERVIEW, ST_CARS, ST_WEAPONS, ST_ALL, ST_TABS };
+static const char *const stats_tabs[ST_TABS] = {"OVERVIEW", "CARS", "WEAPONS", "ALL STATS"};
+static int stats_tab;
+static int get_stats_tab(int a) { (void)a; return stats_tab; }
+static void set_stats_tab(int a, int v) { (void)a; stats_tab = v; rebuild_page = 1; }
+static Feats stats_now;                      /* the profile shown */
+static uint32_t stats_car_time[STATS_MODES][14];
+static uint32_t stats_get(int s) /* as Play is set */
+{
+    uint32_t l = stats_now.stat[STATS_LOCAL][s], o = stats_now.stat[STATS_ONLINE][s];
+    return stats_play == 0 ? l : stats_play == 1 ? o : l + o;
+}
+static uint32_t stats_get_time(int car)
+{
+    uint32_t l = stats_car_time[STATS_LOCAL][car], o = stats_car_time[STATS_ONLINE][car];
+    return stats_play == 0 ? l : stats_play == 1 ? o : l + o;
+}
 static char stats_text[STAT_COUNT][24];
 static const char *stats_value[STAT_COUNT];
 static void add_stats_rows(void)
@@ -1551,12 +1569,31 @@ static void add_stats_rows(void)
         for (int i = 0; i < n; i++)
             if (profile_signed_in() && !SDL_strcasecmp(stats_names[i], profile_name())) stats_profile = i;
     }
-    add_choice("Profile", "Left/Right: another profile's stats.", get_stats_profile, set_stats_profile, 0, stats_names,
-               n);
-    add_choice("Play", "Local play, online play, or both together.", get_stats_play, set_stats_play, 0,
-               stats_play_values, 3);
+    Row *tabs = add_choice("", NULL, get_stats_tab, set_stats_tab, 0, stats_tabs, ST_TABS);
+    tabs->tabs = 1;
+    tabs->small = 1;
+    add_choice("Profile", stats_tab == ST_ALL ? "Left/Right: another profile's stats." : NULL, get_stats_profile, set_stats_profile, 0,
+               stats_names, n)->small = 1;
+    add_choice("Play", stats_tab == ST_ALL ? "Local play, online play, or both together." : NULL, get_stats_play, set_stats_play, 0,
+               stats_play_values, 3)->small = 1;
     Feats f;
     profile_read_stats(stats_names[stats_profile], &f);
+    stats_now = f;
+    for (int m = 0; m < STATS_MODES; m++)
+        for (int c = 0; c < 14; c++) stats_car_time[m][c] = stat_car_seconds(FEATS_VIEW, m, c);
+    if (getenv("TM2PC_TEST_STATS")) { /* tests: a played profile's numbers, each page's picture (=the tab) */
+        static const uint16_t w[13] = {212, 148, 391, 96, 133, 41, 58, 22, 87, 64, 73, 302, 12}, hrs[14] = {41, 310, 22, 0, 128, 9, 246, 77, 15, 180, 33, 60, 95, 12};
+        static int first;
+        if (!first++) stats_tab = atoi(getenv("TM2PC_TEST_STATS"));
+        memset(&stats_now, 0, sizeof stats_now);
+        uint32_t *l = stats_now.stat[STATS_LOCAL], *n2 = stats_now.stat[STATS_ONLINE];
+        for (int i = STAT_KILLS; i < STAT_V2; i++) l[i] = 7 + i * 3 % 40, n2[i] = 3 + i * 7 % 25;
+        for (int i = 0; i < 11; i++) l[STAT_MG_KILLS + i] = w[i < 5 ? i : i < 8 ? i + 1 : i == 8 ? 9 : i == 9 ? 11 : 10];
+        for (int i = 0; i < 13; i++) n2[STAT_WEAPON_DAMAGE + i] = w[(i + 2) % 13] * 113u;
+        for (int c = 0; c < 14; c++) stats_car_time[0][c] = hrs[c] * 131u, l[STAT_CAR_MATCHES + c] = hrs[c] / 3, l[STAT_CAR_WINS + c] = hrs[c] / 7;
+        l[STAT_KILLS] = 1520, l[STAT_DEATHS] = 811, l[STAT_DAMAGE] = 183402, l[STAT_SECONDS] = 160868, l[STAT_MATCHES] = 409, l[STAT_MATCH_WINS] = 176;
+    }
+    if (stats_tab != ST_ALL) return; /* (draw_stats) */
     for (int s = 0; s < STAT_COUNT; s++) {
         uint32_t l = f.stat[STATS_LOCAL][s], o = f.stat[STATS_ONLINE][s];
         uint32_t v = stats_play == 0 ? l : stats_play == 1 ? o : s == STAT_SURVIVAL_BEST ? (l > o ? l : o)
@@ -9028,6 +9065,150 @@ static float row_pitch(int i)
     return ITEM_PITCH;
 }
 
+/* a row of tabs: its values side by side across the page, the chosen one lit (the menus' bar behind it when the row is
+ * marked) */
+static void draw_tabs(const View *v, const Row *r, int cy, int chosen)
+{
+    int size = S(v, 17), x = X(v, LIST_X), room = X(v, VALUE_RIGHT) - x, all = 0, at = r->get(r->arg);
+    for (int k = 0; k < r->count; k++) all += text_width(r->values[k], size);
+    int gap = r->count > 1 ? (room - all) / (r->count - 1) : 0;
+    for (int k = 0; k < r->count; k++) {
+        int w = text_width(r->values[k], size);
+        if (k == at && chosen) draw_bar(v, x - S(v, 9), x + w + S(v, 9), cy, size);
+        text_draw(v->c, r->values[k], x, text_top_for_center(cy, size), size, k == at ? ORANGE : GRAY);
+        x += w + gap;
+    }
+}
+
+/* The Stats screen's first three tabs, under its rows (add_stats_rows). */
+static void stats_time(char *out, size_t n, uint32_t s)
+{
+    if (s >= 3600) snprintf(out, n, "%uh %02um", s / 3600, s / 60 % 60);
+    else snprintf(out, n, "%um %02us", s / 60, s % 60);
+}
+static void stats_number(char *out, size_t n, uint32_t v) /* (12,345) */
+{
+    if (v >= 1000000) snprintf(out, n, "%u,%03u,%03u", v / 1000000, v / 1000 % 1000, v % 1000);
+    else if (v >= 1000) snprintf(out, n, "%u,%03u", v / 1000, v % 1000);
+    else snprintf(out, n, "%u", v);
+}
+static void draw_stats_bar(const View *v, int x, int cy, int w, uint32_t value, uint32_t most, const uint8_t color[3])
+{
+    static const uint8_t track[3] = {44, 40, 42};
+    int h = S(v, 7), fill = most ? (int)((uint64_t)w * value / most) : 0;
+    draw_fill(v->c, x, cy - h / 2, w, h, track, 255);
+    if (value && fill < 2) fill = 2;
+    if (fill) draw_fill(v->c, x, cy - h / 2, fill, h, color, 255);
+}
+static void draw_car_portrait(const View *v, int car, int n, int x, int y, int w, int h);
+static void draw_portrait_image(const View *v, int pic, int x, int y, int w, int h);
+static int portrait_any;
+static void draw_stats(const View *v)
+{
+    static const uint8_t panel[3] = {0, 0, 0}, frame[3] = {188, 188, 196}, dim[3] = {110, 110, 118};
+    static const uint8_t amber[3] = {236, 142, 34}, steel[3] = {120, 160, 206};
+    const int left = X(v, LIST_X), right = X(v, VALUE_RIGHT), top = LIST_TOP + 3 * SMALL_PITCH + 8;
+    char s[64];
+    draw_fill(v->c, left - S(v, 8), Y(v, top - 2), right - left + S(v, 16), Y(v, LEGEND_Y - 8) - Y(v, top - 2), panel, 120);
+    if (stats_tab == ST_OVERVIEW) {
+        int w = S(v, 92), t = S(v, 1.5f) > 1 ? S(v, 1.5f) : 1, y0 = Y(v, top + 8), was = portrait_any;
+        draw_fill(v->c, left - t, y0 - t, w + 2 * t, 2 * w + 2 * t, frame, 255);
+        portrait_any = 1;
+        draw_portrait_image(v, profile_list_picture(stats_profile), left, y0, w, 2 * w);
+        portrait_any = was;
+        uint32_t m = stats_get(STAT_MATCHES), wins = stats_get(STAT_MATCH_WINS), k = stats_get(STAT_KILLS), d = stats_get(STAT_DEATHS), best = 0;
+        int fav = -1;
+        for (int c = 0; c < 14; c++) if (stats_get_time(c) > best) best = stats_get_time(c), fav = c;
+        char text[9][32];
+        static const char *const label[9] = {"MATCHES", "WINS", "WIN RATE", "KILLS", "DEATHS", "KILLS PER DEATH", "DAMAGE", "TIME PLAYED", "FAVORITE CAR"};
+        stats_number(text[0], 32, m);
+        stats_number(text[1], 32, wins);
+        snprintf(text[2], 32, m ? "%u%%" : "-", m ? (wins * 100 + m / 2) / m : 0);
+        stats_number(text[3], 32, k);
+        stats_number(text[4], 32, d);
+        snprintf(text[5], 32, d ? "%.2f" : "-", d ? (double)k / d : 0.0);
+        stats_number(text[6], 32, stats_get(STAT_DAMAGE));
+        stats_time(text[7], 32, stats_get(STAT_SECONDS));
+        snprintf(text[8], 32, "%s", fav >= 0 ? profile_character_name(fav) : "-");
+        for (char *q = text[8]; *q; q++) *q = (char)toupper((unsigned char)*q);
+        int x0 = left + w + S(v, 22), cw = (right - x0) / 3;
+        for (int i = 0; i < 9; i++) {
+            int cx = x0 + (i % 3) * cw, cy = Y(v, top + 26 + (i / 3) * 66), room = cw - S(v, 8), size = S(v, i >= 6 ? 21 : 29);
+            fit_text(s, sizeof s, label[i], room, S(v, 11.5f));
+            text_draw(v->c, s, cx, text_top_for_center(cy - S(v, 6), S(v, 11.5f)), S(v, 11.5f), COPPER);
+            while (size > 8 && text_width(text[i], size) > room) size--;
+            text_draw(v->c, text[i], cx, text_top_for_center(cy + S(v, 15), size), size, WHITE);
+        }
+        return;
+    }
+    if (stats_tab == ST_CARS) { /* the cars by the time in them: two columns */
+        int order[14];
+        uint32_t most = 0, all = 0;
+        for (int i = 0; i < 14; i++) {
+            int at = i;
+            while (at > 0 && stats_get_time(order[at - 1]) < stats_get_time(i)) order[at] = order[at - 1], at--;
+            order[at] = i;
+            all += stats_get_time(i);
+            if (stats_get_time(i) > most) most = stats_get_time(i);
+        }
+        int col = (right - left - S(v, 24)) / 2, fw = S(v, 13), size = S(v, 12.5f), ts = S(v, 11);
+        for (int i = 0; i < 14; i++) {
+            int c = order[i], x = left + (i / 7) * (col + S(v, 24)), y = Y(v, top + 4 + (i % 7) * 32.5f), rx = x + col;
+            uint32_t sec = stats_get_time(c), cm = stats_get(STAT_CAR_MATCHES + c), cw = stats_get(STAT_CAR_WINS + c);
+            draw_fill(v->c, x - 1, y - 1, fw + 2, 2 * fw + 2, dim, 255);
+            int was = portrait_any;
+            portrait_any = sec > 0; /* (a secret driver this profile has played: known) */
+            draw_car_portrait(v, c, 0, x, y, fw, 2 * fw);
+            portrait_any = was;
+            int tx = x + fw + S(v, 7), cy = y + S(v, 6);
+            char name[32];
+            snprintf(name, sizeof name, "%s", profile_character_name(c));
+            for (char *q = name; *q; q++) *q = (char)toupper((unsigned char)*q);
+            if (sec) stats_time(s, sizeof s, sec); else snprintf(s, sizeof s, "-");
+            text_draw(v->c, s, rx - text_width(s, ts), text_top_for_center(cy, ts), ts, sec ? ORANGE : GRAY);
+            text_draw(v->c, name, tx, text_top_for_center(cy, size), size, sec ? WHITE : GRAY);
+            draw_stats_bar(v, tx, y + S(v, 18), rx - tx - S(v, 88), sec, most, amber);
+            if (cm) snprintf(s, sizeof s, "%u of %u won", cw, cm);
+            else snprintf(s, sizeof s, sec && all ? "%u%% of the time" : "%.0u", sec && all ? (unsigned)((uint64_t)sec * 100 / all) : 0);
+            text_draw(v->c, s, rx - text_width(s, S(v, 10)), text_top_for_center(y + S(v, 18), S(v, 10)), S(v, 10), PALE);
+        }
+        return;
+    }
+    /* the weapons: kills and damage, each with its own scale, by kills */
+    static const struct { const char *name; int kills, damage; } weapon[] = {
+        {"MACHINE GUNS", STAT_MG_KILLS, SW_MG}, {"FIRE MISSILES", STAT_FIRE_KILLS, SW_FIRE}, {"HOMING MISSILES", STAT_HOMING_KILLS, SW_HOMING},
+        {"POWER MISSILES", STAT_POWER_KILLS, SW_POWER}, {"NAPALM", STAT_NAPALM_KILLS, SW_NAPALM}, {"FREEZE", -1, SW_FREEZE},
+        {"REMOTE BOMBS", STAT_REMOTE_KILLS, SW_REMOTE}, {"MINES", STAT_MINE_KILLS, SW_MINE}, {"RICOCHET BOMBS", STAT_RICOCHET_KILLS, SW_RICOCHET},
+        {"LIGHTNING", STAT_LIGHTNING_KILLS, SW_LIGHTNING}, {"RAMS", STAT_RAM_KILLS, SW_RAM}, {"SPECIALS", STAT_SPECIAL_KILLS, SW_SPECIAL}};
+    enum { WN = sizeof weapon / sizeof weapon[0] };
+    int order[WN];
+    uint32_t kmost = 0, dmost = 0, kv[WN], dv[WN];
+    for (int i = 0; i < WN; i++) {
+        kv[i] = weapon[i].kills >= 0 ? stats_get(weapon[i].kills) : 0;
+        dv[i] = stats_get(STAT_WEAPON_DAMAGE + weapon[i].damage);
+        if (kv[i] > kmost) kmost = kv[i];
+        if (dv[i] > dmost) dmost = dv[i];
+        int at = i;
+        while (at > 0 && (kv[order[at - 1]] < kv[i] || (kv[order[at - 1]] == kv[i] && dv[order[at - 1]] < dv[i]))) order[at] = order[at - 1], at--;
+        order[at] = i;
+    }
+    int kx = left + S(v, 150), num = S(v, 46), gap = S(v, 14), bw = (right - kx - 2 * num - gap) / 2, dx = kx + bw + num + gap;
+    int size = S(v, 13), hs = S(v, 11.5f), hy = text_top_for_center(Y(v, top + 8), hs);
+    text_draw(v->c, "WEAPON", left, hy, hs, COPPER);
+    text_draw(v->c, "KILLS", kx, hy, hs, COPPER);
+    text_draw(v->c, "DAMAGE", dx, hy, hs, COPPER);
+    for (int i = 0; i < WN; i++) {
+        int w = order[i], cy = Y(v, top + 26 + i * 17.6f), none = !kv[w] && !dv[w];
+        text_draw(v->c, weapon[w].name, left, text_top_for_center(cy, size), size, none ? GRAY : WHITE);
+        draw_stats_bar(v, kx, cy, bw, kv[w], kmost, amber);
+        draw_stats_bar(v, dx, cy, bw, dv[w], dmost, steel);
+        if (weapon[w].kills < 0) snprintf(s, sizeof s, "-"); else stats_number(s, sizeof s, kv[w]);
+        text_draw(v->c, s, kx + bw + S(v, 6), text_top_for_center(cy, size), size, none ? GRAY : ORANGE);
+        stats_number(s, sizeof s, dv[w]);
+        text_draw(v->c, s, dx + bw + S(v, 6), text_top_for_center(cy, size), size, none ? GRAY : ORANGE);
+    }
+}
+
 /* Options > Replays, one recording: the winner's portrait, its name (or day), the result, what was played, and the others'
  * portraits by place. */
 static void draw_car_portrait(const View *v, int car, int n, int x, int y, int w, int h);
@@ -11896,6 +12077,8 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                 if (r->col2)
                     text_draw(c, r->col2, r->music ? X(&v, MUSIC_SONG_X) : X(&v, list_right(page)) - text_width(r->col2, cs),
                               cy0, cs, COPPER);
+            } else if (r->tabs) {
+                draw_tabs(&v, r, Y(&v, y + pitch / 2), i == sel);
             } else if (r->card) {
                 if (selectable(i)) mhit(X(&v, BAR_LEFT), Y(&v, y), X(&v, list_right(page)) + S(&v, BAR_PAD), Y(&v, y + pitch), i);
                 draw_replay_card(&v, r, y, i == sel, slide_dx(&v, i));
@@ -12066,6 +12249,7 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
         draw_portrait(&v, profile_picture(), 1);
     if (has_summary(page))
         draw_battle_summary(&v, page, sel);
+    if (page == PAGE_STATS && stats_tab != ST_ALL && row_count > 1) draw_stats(&v);
     if (sel >= 0 && sel < row_count) { /* (a tagged row: why, after its own words) */
         static char why[600];
         const Row *sr = &rows[sel];
@@ -24524,11 +24708,14 @@ static int battle_results(int result, int mode)
         for (int p = 0; p < humans && p < 16; p++) { /* (every player of the match: online, stat_add counts this
                                                      * machine's own, whatever their number) */
             stat_add(p, STAT_MATCHES, 1);
+            int in_car = feat_human_car(p);
+            if (in_car >= 0) stat_add(p, (StatCounter)(STAT_CAR_MATCHES + in_car), 1);
             if (survival_on) {
                 int round = vp_survival_round();
                 stat_best(p, STAT_SURVIVAL_BEST, result == 3 ? round : round - 1);
             } else if (team >= 0 ? vp_team_of_human(p) == team : results_winner && results_winner->human == p) {
                 stat_add(p, STAT_MATCH_WINS, 1);
+                if (in_car >= 0) stat_add(p, (StatCounter)(STAT_CAR_WINS + in_car), 1);
             }
         }
         feats_flush();
