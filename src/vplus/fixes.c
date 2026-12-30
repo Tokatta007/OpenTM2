@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
+#include <SDL3/SDL_stdinc.h>
+#include "runtime/gpu_backend.h"
 #include "runtime/runtime.h"
 #include "runtime/rebase_table.h"
 #include "hud_layout.h"
@@ -8479,7 +8481,24 @@ void vp_ThrottleSteer(CPU *c) /* carThrottleSteer(car, human) */
  * vramUploadClut(256, 1, pal, 0, n), which moves slot n*20+0's CLUT to the
  * copy; assetInstallImage then points that car's primitives at it. */
 #include "team_paint.h"
-static const int team_hue[BATTLE_TEAM_COLORS] = {0, 225, 120, 55}; /* red, blue, green, yellow */
+#include "car_paint.h"
+/* the teams' red, blue, green, and yellow; then a player's own colors (car_paint.h): orange, purple, pink, cyan; white and
+ * black have no hue */
+enum { HUE_WHITE = -1, HUE_BLACK = -2 };
+static const int team_hue[PAINTS] = {0, 225, 120, 55, 25, 272, 322, 185, HUE_WHITE, HUE_BLACK};
+const char *const paint_names[PAINTS] = {"RED", "BLUE", "GREEN", "YELLOW", "ORANGE", "PURPLE", "PINK", "CYAN", "WHITE", "BLACK"};
+const uint8_t paint_rgb[PAINTS][3] = {{228, 24, 36}, {50, 110, 235}, {50, 190, 70}, {245, 220, 40}, {245, 125, 25},
+                                      {145, 60, 225}, {250, 110, 190}, {40, 205, 220}, {240, 240, 240}, {28, 28, 32}};
+int paint_next(int paint)
+{
+    static const int8_t next[PAINTS] = {PAINT_ORANGE, PAINT_PURPLE, PAINT_CYAN, PAINT_GREEN, PAINT_YELLOW, PAINT_PINK, PAINT_WHITE, PAINT_BLUE, PAINT_BLACK, -1};
+    return paint < 0 || paint >= PAINTS ? PAINT_RED : next[paint];
+}
+int paint_from_name(const char *name)
+{
+    for (int i = 0; i < PAINTS; i++) if (!SDL_strcasecmp(name, paint_names[i])) return i;
+    return -1;
+}
 static int team_look[3] = {35, 100, 0}; /* a mod car's own strength, brightness, and lift (percent; mods.c), for car TEAM_MOD */
 enum { TEAM_MOD = 15 };
 static uint16_t team_recolor(uint16_t e, int hue, int car) /* car: its strength (team_smin, team_vgain) */
@@ -8498,12 +8517,20 @@ static uint16_t team_recolor(uint16_t e, int hue, int car) /* car: its strength 
         smin = tune_smin / 100.0, gain = tune_gain / 100.0;
         if (tune_flat > 0 && v > 0.15) v = 0.75 + (v - 0.75) * (1 - tune_flat / 100.0); /* (not the dark seams and shadows) */
     }
-    double floor_team = hue == 0 ? 0.68 : hue == 55 ? 0.72 : 0; /* red not pink, yellow not pale */
+    if (hue < 0) { /* (white, black: the shading alone) */
+        v *= gain;
+        v = hue == HUE_WHITE ? 0.30 + 0.75 * v : 0.04 + 0.30 * v;
+        int k = (int)((v > 1 ? 1 : v) * 31 + 0.5);
+        return (uint16_t)((k ? k * 0x421 : 0x421) | (e & 0x8000));
+    }
+    double floor_team = hue == 0 ? 0.68 : hue == 55 ? 0.72 : hue == 25 ? 0.80 : hue == 322 ? 0.50 : hue == 272 || hue == 185 ? 0.60 : 0; /* red not
+                                                                                                * pink, yellow not pale */
     if (smin < floor_team) smin = floor_team;
     s = smin + (1 - smin) * s;
     v *= gain;
     if (car == TEAM_MOD) v += team_look[2] / 100.0;
     if (hue == 55) v *= 1.3; /* yellow: bright, not olive */
+    if (hue == 25 || hue == 322) v *= 1.25; /* orange not brown, pink not plum */
     if (v > 1) v = 1;
     double h = hue / 60.0, f = h - floor(h), p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
     double rr, gg, bb;
@@ -8537,6 +8564,17 @@ static int team_of_group(int n)
     if (!t || ui_survival() || battle_match_teams() < 2 || humans < 1 || humans > 16 || n < 1) return -1;
     if (n <= players) return battle_match()->player_team[(n - 1) & 15] % BATTLE_TEAM_COLORS;
     return team_of_ai(n - 1 - players);
+}
+/* a load group's color: its team's, or in a game without teams its player's own (car_paint.h: looks only, this PC's), -1 its
+ * own look. One a load: the car's record asks later (vp_slot_paint) */
+static int8_t human_paint[16];
+static int paint_of_group(int n)
+{
+    int team = team_of_group(n), humans = mem_r8(&M.cpu, SETTINGS_BLOCK + 4), players = four_humans() > humans ? four_humans() : humans;
+    if (n >= 1 && n <= 16) human_paint[n - 1] = -1;
+    if (team >= 0 || n < 1 || n > players || n > 16) return team;
+    if (battle_rules() && !ui_survival() && battle_match_teams() >= 2) return -1; /* (never with teams) */
+    return human_paint[n - 1] = (int8_t)ui_human_paint(n - 1, 1);
 }
 static int car_of_group(int n) /* (during the load: the opponent list as vp_SessionLoad set it, through its accessor) */
 {
@@ -8627,7 +8665,7 @@ int vp_car_body_clut_put(const uint16_t *pal, int group)
 static void team_split_pixels(int car, uint32_t body, uint32_t pix, int w, int h);
 static void team_split_apply(uint32_t buf, int n)
 {
-    int team = team_of_group(n), car = car_of_group(n);
+    int team = paint_of_group(n), car = car_of_group(n);
     if (team < 0 || car < 0 || car > 13) return;
     uint32_t body = buf + 4u * (4u + mem_r32(&M.cpu, buf + 12) + 1u + 5u);
     uint32_t pblk = body - 12 + mem_r32(&M.cpu, body - 12), pix = pblk + 12;
@@ -8640,25 +8678,24 @@ static void team_split_pixels(int car, uint32_t body, uint32_t pix, int w, int h
 {
     team_split_with(&team_split[car], car, body, pix, w, h);
 }
-static void team_split_with(const TeamSplit *sp, int car, uint32_t body, uint32_t pix, int w, int h)
+static int team_split_core(const TeamSplit *sp, int car, uint16_t *pal, uint8_t *px, int w, int h) /* (0: not its texture) */
 {
-    if (!sp->n_merge && !sp->n_copy) return;
+    if (!sp->n_merge && !sp->n_copy) return 1;
     if ((w != 128 && !(car == 13 && w == 256)) || h != 128) { /* (Minion's body: 256 x 128) */
         fprintf(stderr, "team colors: car %d's texture is %dx%d, not split\n", car, w, h);
-        return;
+        return 0;
     }
     uint8_t map[256], cp[256];
     for (int i = 0; i < 256; i++) map[i] = cp[i] = (uint8_t)i;
     for (int i = 0; i < sp->n_merge; i++) map[sp->merge[i][0]] = sp->merge[i][1];
     for (int i = 0; i < sp->n_copy; i++) {
         cp[sp->copy[i][0]] = sp->copy[i][1];
-        mem_w16(&M.cpu, body + 2u * sp->copy[i][1], mem_r16(&M.cpu, body + 2u * sp->copy[i][0]));
+        pal[sp->copy[i][1]] = pal[sp->copy[i][0]];
     }
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
-            uint32_t a = pix + (uint32_t)(y * w + x);
-            uint8_t p = map[mem_r8(&M.cpu, a)];
             int in = 0, ex = 0, k = y * w + x;
+            uint8_t p = map[px[k]];
             if (sp->keep >= 0) in = (team_keep[sp->keep][k >> 3] >> (k & 7)) & 1; /* a painted mask: pixel by pixel */
             else
                 for (int r = 0; r < sp->n_rect; r++)
@@ -8666,9 +8703,42 @@ static void team_split_with(const TeamSplit *sp, int car, uint32_t body, uint32_
                         if (sp->rect[r][4]) ex = 1; else in = 1;
                     }
             if (in && !ex) p = cp[p];
-            mem_w8(&M.cpu, a, p);
+            px[k] = p;
         }
     if (getenv("TM2PC_TEAM_DEBUG")) fprintf(stderr, "team colors: car %d split (%d merged, %d copies)\n", car, sp->n_merge, sp->n_copy);
+    return 1;
+}
+static void team_split_with(const TeamSplit *sp, int car, uint32_t body, uint32_t pix, int w, int h)
+{
+    static uint8_t px[256 * 128];
+    uint16_t pal[256];
+    if (w < 1 || h < 1 || w * h > (int)sizeof px) { fprintf(stderr, "team colors: car %d's texture is %dx%d, not split\n", car, w, h); return; }
+    for (int i = 0; i < 256; i++) pal[i] = mem_r16(&M.cpu, body + 2u * (uint32_t)i);
+    for (int i = 0; i < w * h; i++) px[i] = mem_r8(&M.cpu, pix + (uint32_t)i);
+    if (!team_split_core(sp, car, pal, px, w, h)) return;
+    for (int i = 0; i < 256; i++) if (mem_r16(&M.cpu, body + 2u * (uint32_t)i) != pal[i]) mem_w16(&M.cpu, body + 2u * (uint32_t)i, pal[i]);
+    for (int i = 0; i < w * h; i++) if (mem_r8(&M.cpu, pix + (uint32_t)i) != px[i]) mem_w8(&M.cpu, pix + (uint32_t)i, px[i]);
+}
+/* Car select without teams: a car's texture is split only once a player paints it, in video memory (the others keep the
+ * game's own). Where each car's is: CARSEL.TMS as it loads (team_split_minion_carsel); its palette at (768, 23 + car) */
+static struct { int16_t x, y, w, h; uint8_t split; } carsel_tex[14];
+int vp_carsel_split(int car) /* (ui/options.c) 1: its texture is split */
+{
+    void hdtex_vram_written(int x, int y, int w, int h);
+    static uint8_t px[256 * 128];
+    uint16_t pal[256];
+    if (car < 0 || car > 13 || !carsel_tex[car].w) return 0;
+    if (carsel_tex[car].split) return 1;
+    int x = carsel_tex[car].x, y = carsel_tex[car].y, w = carsel_tex[car].w, h = carsel_tex[car].h;
+    if (2 * w * h > (int)sizeof px) return 0;
+    gpu_backend->download(x, y, w, h, (uint16_t *)(void *)px);
+    gpu_backend->download(768, 23 + car, 256, 1, pal);
+    if (!team_split_core(car == 13 ? &team_split_minion_select : &team_split[car], car, pal, px, 2 * w, h)) return 0;
+    gpu_backend->upload(x, y, w, h, (const uint16_t *)(const void *)px);
+    gpu_backend->upload(768, 23 + car, 256, 1, pal);
+    hdtex_vram_written(x, y, w, h);
+    hdtex_vram_written(768, 23 + car, 256, 1);
+    return carsel_tex[car].split = 1;
 }
 /* tests: TM2PC_TEST_CS_TEAM=T (0 red .. 3 yellow), the car select's spinning cars in team T's colors (CARSEL.TMS: each
  * car's body palette at (768, 23 + car) and its 128 x 128 pixels the same as the battle's, decomp TEAM_COLORS.md 5.1):
@@ -8702,13 +8772,18 @@ static void team_carsel_test(uint32_t buf)
 static void team_split_minion_carsel(uint32_t buf)
 {
     int vp_carsel_teams(void); /* ui/options.c */
-    if (!vp_carsel_teams()) return;
+    const int teams = vp_carsel_teams();
     uint32_t count = mem_r32(&M.cpu, buf + 12);
     uint32_t body = buf + 4u * (4u + count + 1u + 5u);
     uint32_t pblk = body - 12 + mem_r32(&M.cpu, body - 12), pix = pblk + 12;
     if (mem_r32(&M.cpu, body - 8) != (768u | 36u << 16) || mem_r32(&M.cpu, pblk + 4) != 640u) return; /* (not CARSEL) */
     int w = (int)mem_r16(&M.cpu, pblk + 8) * 2, h = (int)mem_r16(&M.cpu, pblk + 10);
-    team_split_with(&team_split_minion_select, 13, body, pix, w, h);
+    void ui_carsel_loaded(void); /* ui/options.c: its painted palettes made again */
+    ui_carsel_loaded();
+    memset(carsel_tex, 0, sizeof carsel_tex);
+    carsel_tex[13].x = 640, carsel_tex[13].y = (int16_t)(mem_r32(&M.cpu, pblk + 4) >> 16), carsel_tex[13].w = (int16_t)(w / 2), carsel_tex[13].h = (int16_t)h;
+    carsel_tex[13].split = (uint8_t)teams;
+    if (teams) team_split_with(&team_split_minion_select, 13, body, pix, w, h);
     /* the 13 others: each car's body image, its CLUT at (768, 23 + car) and its 128 x 128 pixels the battle's (decomp
      * TEAM_COLORS.md 5.1), split as in a match (its merges and copies: without them the merged pixels kept their own
      * color in the paint, speckled panels: Warthog, Outlaw 2, Thumper, Sweet Tooth) */
@@ -8718,8 +8793,12 @@ static void team_split_minion_carsel(uint32_t buf)
         if (mem_r32(&M.cpu, t) != 0x10u || clut > 0x20Cu) break;
         uint32_t xy = clut ? mem_r32(&M.cpu, t + 12) : 0, pb = t + 8 + clut;
         int car = (int)(xy >> 16) - 23;
-        if (clut == 0x20Cu && (xy & 0xFFFF) == 768 && car >= 0 && car <= 12)
-            team_split_pixels(car, t + 8 + 12, pb + 12, (int)mem_r16(&M.cpu, pb + 8) * 2, (int)mem_r16(&M.cpu, pb + 10));
+        if (clut == 0x20Cu && (xy & 0xFFFF) == 768 && car >= 0 && car <= 12) {
+            int cw = (int)mem_r16(&M.cpu, pb + 8), ch = (int)mem_r16(&M.cpu, pb + 10);
+            carsel_tex[car].x = (int16_t)mem_r16(&M.cpu, pb + 4), carsel_tex[car].y = (int16_t)mem_r16(&M.cpu, pb + 6);
+            carsel_tex[car].w = (int16_t)cw, carsel_tex[car].h = (int16_t)ch, carsel_tex[car].split = (uint8_t)teams;
+            if (teams) team_split_pixels(car, t + 8 + 12, pb + 12, cw * 2, ch);
+        }
         t += 8 + clut + mem_r32(&M.cpu, pb) + 4;
     }
 }
@@ -8766,7 +8845,7 @@ static int team_mod_more(uint32_t buf, int number, int team)
         for (uint32_t i = 0; paint && i < (clut - 12) / 2; i++)
             if (paint[i >> 3] & (1 << (i & 7))) {
                 uint32_t at = t + 20 + 2 * i;
-                mem_w16(&M.cpu, at, team_recolor(mem_r16(&M.cpu, at), team_hue[team % BATTLE_TEAM_COLORS], TEAM_MOD));
+                mem_w16(&M.cpu, at, team_recolor(mem_r16(&M.cpu, at), team_hue[team % PAINTS], TEAM_MOD));
                 changed++;
             }
         t += 8 + clut + mem_r32(&M.cpu, t + 8 + clut) + 4;
@@ -8785,20 +8864,86 @@ int vp_team_mod_file(uint32_t buf, int number, int team)
     mod_car_team_look(number, &team_look[0], &team_look[1], &team_look[2]);
     for (uint32_t i = 0; i < n && i < 256; i++)
         if (paint[i >> 3] & (1 << (i & 7)))
-            mem_w16(&M.cpu, t + 20 + 2 * i, team_recolor(mem_r16(&M.cpu, t + 20 + 2 * i), team_hue[team % BATTLE_TEAM_COLORS], TEAM_MOD));
+            mem_w16(&M.cpu, t + 20 + 2 * i, team_recolor(mem_r16(&M.cpu, t + 20 + 2 * i), team_hue[team % PAINTS], TEAM_MOD));
     team_mod_more(buf, number, team);
     return 1;
 }
 static void team_dark_tooth(uint32_t buf, int n)
 {
     if (mem_r32(&M.cpu, buf + 16) != 0xEA65u) return; /* (not his file: no team lookup) */
-    int team = team_of_group(n), changed = vp_team_dark_tooth_file(buf, team);
+    int team = paint_of_group(n), changed = vp_team_dark_tooth_file(buf, team);
     if (getenv("TM2PC_TEAM_DEBUG") && changed) fprintf(stderr, "team colors: group %d Dark Tooth team %d, %d entries\n", n, team, changed);
 }
+/* A player's own color is this PC's alone (others may not show it), so nothing of it stays in the game's RAM, which every
+ * machine has the same: the words of the car's file that were painted are put back once it is in video memory. */
+enum { FILE_WORDS = 0x60000 / 4, SCRATCH_WORDS = 0x240 / 4 };
+static uint32_t *file_was, scratch_was[SCRATCH_WORDS];
+static int file_changed; /* (their addresses after the copy) */
+static void file_keep(uint32_t buf)
+{
+    if (!file_was && !(file_was = malloc(2 * FILE_WORDS * sizeof *file_was))) return;
+    for (uint32_t i = 0; i < FILE_WORDS; i++) file_was[i] = mem_r32(&M.cpu, buf + 4 * i);
+    for (uint32_t i = 0; i < SCRATCH_WORDS; i++) scratch_was[i] = mem_r32(&M.cpu, DM_TEXT + 0x3C0 + 4 * i);
+    file_changed = 0;
+}
+static void file_painted(uint32_t buf) /* before the game reads it: which words are ours */
+{
+    for (uint32_t i = 0; file_was && i < FILE_WORDS; i++)
+        if (mem_r32(&M.cpu, buf + 4 * i) != file_was[i]) file_was[FILE_WORDS + file_changed++] = i;
+}
+static void file_back(uint32_t buf)
+{
+    if (!file_was) return;
+    for (int k = 0; k < file_changed; k++) mem_w32(&M.cpu, buf + 4 * file_was[FILE_WORDS + k], file_was[file_was[FILE_WORDS + k]]);
+    for (uint32_t i = 0; i < SCRATCH_WORDS; i++) mem_w32(&M.cpu, DM_TEXT + 0x3C0 + 4 * i, scratch_was[i]);
+}
+/* A whole state from another machine (joining, a resync, a replay's keyframe) brings its video memory: its cars' colors,
+ * or none. The textures of the cars whose player has a color, as this PC loaded them, are kept and put back over it. */
+enum { MINE_MAX = 16 * 48 };
+static struct { uint16_t *pix; int group, bank, x, y, w, h; } mine[MINE_MAX];
+static int nmine;
+static void mine_drop(int group)
+{
+    int k = 0;
+    for (int i = 0; i < nmine; i++)
+        if (mine[i].group == group || group < 0) free(mine[i].pix);
+        else mine[k++] = mine[i];
+    nmine = k;
+}
+static void mine_keep(int group)
+{
+    int hdtex_car_upload(int i, int *bank, int *x, int *y, int *w, int *h); /* vplus/hd_textures.c: the car just loaded's */
+    int bank, x, y, w, h;
+    for (int i = 0; nmine < MINE_MAX && hdtex_car_upload(i, &bank, &x, &y, &w, &h); i++) {
+        uint16_t *pix = malloc((size_t)w * (size_t)h * 2);
+        if (!pix) return;
+        if (bank) gpu_backend->download_bank(bank, x, y, w, h, pix);
+        else gpu_backend->download(x, y, w, h, pix);
+        mine[nmine].pix = pix, mine[nmine].group = group, mine[nmine].bank = bank;
+        mine[nmine].x = x, mine[nmine].y = y, mine[nmine].w = w, mine[nmine++].h = h;
+    }
+}
+void vp_paint_state_in(void) /* (net/game_tm2.c) such a state is in */
+{
+    void hdtex_vram_written(int x, int y, int w, int h);
+    for (int i = 0; i < nmine; i++)
+        if (mine[i].bank) gpu_backend->upload_bank(mine[i].bank, mine[i].x, mine[i].y, mine[i].w, mine[i].h, mine[i].pix);
+        else gpu_backend->upload(mine[i].x, mine[i].y, mine[i].w, mine[i].h, mine[i].pix), hdtex_vram_written(mine[i].x, mine[i].y, mine[i].w, mine[i].h);
+}
+static void bitmap_parse(CPU *c, uint32_t buf, int n, int own);
 void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
 {
     uint32_t buf = c->r[4];
-    int n = (int)c->r[5];
+    int n = (int)c->r[5], car = buf == 0x80019C40u && n >= 1, own = car && paint_of_group(n) >= 0 && team_of_group(n) < 0;
+    if (own) file_keep(buf);
+    bitmap_parse(c, buf, n, own);
+    if (own) file_back(buf);
+    if (car) mine_drop(n == 1 ? -1 : n);
+    int replay_playing(void), netplay_in_match(void);
+    if (car && n <= 16 && team_of_group(n) < 0 && (netplay_in_match() || replay_playing()) && ui_human_paint(n - 1, 0) >= 0) mine_keep(n);
+}
+static void bitmap_parse(CPU *c, uint32_t buf, int n, int own)
+{
     if (buf == 0x80019C40u) last_group = n; /* (the Santa's group: the next) */
     int mod_cars_group_file(int g); /* vplus/mod_cars.c: the group's mod car number, its files loaded; -1 the disc's (a skin's too) */
     const unsigned char *mod_car_team_paint(int number);
@@ -8808,10 +8953,11 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
     if (buf == 0x80019C40u && n >= 1 && mod_number < 0) team_dark_tooth(buf, n);
     if (buf == 0x80019C40u && n == 0) team_carsel_test(buf);
     if (buf == 0x80019C40u && n == 0) team_split_minion_carsel(buf);
-    if (mod_number >= 0 && team_of_group(n) >= 0 && mod_car_team_paint(mod_number)) {
+    if (mod_number >= 0 && paint_of_group(n) >= 0 && mod_car_team_paint(mod_number)) {
         mod_car_team_look(mod_number, &team_look[0], &team_look[1], &team_look[2]);
-        team_mod_more(buf, mod_number, team_of_group(n));
+        team_mod_more(buf, mod_number, paint_of_group(n));
     }
+    if (own) file_painted(buf);
     void hdtex_car_begin(void);
     void hdtex_car_parsed(uint32_t buf, int n, const char *name, const char *dir);
     if (buf == 0x80019C40u && n >= 1) hdtex_car_begin();
@@ -8825,7 +8971,7 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
     void hdtex_arena_parsed(uint32_t buf);
     if (buf == 0x80019C40u && n == 0) hdtex_arena_parsed(buf); /* (the arena's textures: the PC's sharper ones) */
     if (buf != 0x80019C40u || n < 1) return;
-    int team = team_of_group(n), car = car_of_group(n);
+    int team = paint_of_group(n), car = car_of_group(n);
     /* a mod car (a skin or a character): the entries its mod.ini names (team_paint), else its own colors */
     const uint8_t *paint = mod_number >= 0 ? mod_car_team_paint(mod_number) : car >= 0 && car <= 13 ? team_paint[car] : NULL;
     if (team < 0 || !paint) return;
@@ -8850,9 +8996,14 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
 
 /* (skin_original.c) a car's own TMS in RAM, in its team's color, as the load colors the game's cars */
 int vp_slot_team(int slot) { return slot_team(slot); }
+int vp_slot_paint(int slot) /* its team's color, or its player's own as this PC shows it (car_paint.h), -1 its own look */
+{
+    int h = teams_on() || slot < 0 ? -1 : slot_human(slot);
+    return h >= 0 && h < 16 ? human_paint[h] : slot_team(slot);
+}
 void vp_team_car_file(uint32_t buf, int car, int team)
 {
-    if (car < 0 || car > 13 || team < 0 || team >= BATTLE_TEAM_COLORS) return;
+    if (car < 0 || car > 13 || team < 0 || team >= PAINTS) return;
     uint32_t body = buf + 4u * (4u + mem_r32(&M.cpu, buf + 12) + 1u + 5u);
     uint32_t pblk = body - 12 + mem_r32(&M.cpu, body - 12), pix = pblk + 12;
     team_split_pixels(car, body, pix, (int)mem_r16(&M.cpu, pblk + 8) * 2, (int)mem_r16(&M.cpu, pblk + 10));
@@ -9678,8 +9829,8 @@ void vp_team_palette(int car, int team, const uint16_t *in, uint16_t *out)
     const uint8_t *mask = car == 13 ? team_paint_minion_select : car >= 0 && car < 13 ? team_paint[car] : NULL;
     for (int i = 0; i < 256; i++)
         out[i] = axel_eye_entry(car, i) ? in[i]
-                 : mask && (mask[i >> 3] & (1 << (i & 7))) ? team_recolor(in[i], team_hue[team % BATTLE_TEAM_COLORS], car)
-                 : car < 13 ? team_accent_color(in[i], i, car, team % BATTLE_TEAM_COLORS) : in[i];
+                 : mask && (mask[i >> 3] & (1 << (i & 7))) ? team_recolor(in[i], team_hue[team % PAINTS], car)
+                 : car < 13 ? team_accent_color(in[i], i, car, team % PAINTS) : in[i];
 }
 
 /* ---- Final showdown music (Custom Music: music_showdown) ----

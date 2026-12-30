@@ -140,6 +140,8 @@ int mods_cpu_skins(void);
 void mods_set_cpu_skins(int on);
 int mods_skin_portraits(void); /* car select shows a skin's own driver portrait */
 void mods_set_skin_portraits(int on);
+int mods_colors_hidden(void); /* other players' car colors not shown on this PC (vplus/car_paint.h) */
+void mods_set_colors_hidden(int on);
 int mods_skins_original(void); /* other players' skins drawn as their original cars, on this PC only (vplus/skin_original.c) */
 void mods_set_skins_original(int on);
 int mods_download_skins(void); /* joining a server, the skins this PC lacks are downloaded (net/lobby_mods.c); off: not, their cars look normal */

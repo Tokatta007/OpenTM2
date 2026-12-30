@@ -34,6 +34,7 @@ typedef struct {
     uint8_t table[128]; /* their button table (action -> button: their layout and own buttons; every machine uses it) */
     uint8_t online_id[8]; /* their profile online (net/friends.h: a friend code; all 0: a guest) */
     int16_t skin;   /* their car's skin: an index in the server's mod list (net/lobby_mods.c), -1 the car's own */
+    int8_t paint;   /* their car's color in a game without teams (vplus/car_paint.h), -1 its own look */
     int16_t picture; /* their profile's picture (the lobby's portrait), -1 none (their car's) */
 } LobbyPlayer;
 typedef struct {
@@ -147,6 +148,7 @@ const LobbyView *lobby_view(const Lobby *l);
 enum { LOBBY_TEAM_KEEP = -2 }; /* lobby_set_player's team: as the host's lobby has it (the host's is the only one; a
                                 * machine sends a team only as its player chooses one) */
 void lobby_set_player(Lobby *l, int local, int car, int team, int ready);
+void lobby_set_paint(Lobby *l, int local, int paint); /* their car's color (vplus/car_paint.h), -1 its own look */
 void lobby_set_skin(Lobby *l, int local, int skin); /* their car's skin (the server's mod list's index, -1 none) */
 /* A dedicated server (docs/DEDICATED.md): one of the players is in charge of it, its owner, and runs it from their own
  * lobby as if it were their server. The host (the server) chooses the owner: the player machine there longest; when the

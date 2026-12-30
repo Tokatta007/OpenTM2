@@ -166,6 +166,8 @@ const char *profile_p2_name(void);
 int profile_hud_save(int p);                /* a player's HUD into their profile ([hud]); 0: none */
 const char *profile_hud_owner(int p);       /* the profile keeping player p's HUD, "" none, the defaults */
 int profile_p2_picture(void);
+int profile_paint(int p); /* player 1 (0) or 2 (1): their car's color in games without teams (vplus/car_paint.h), -1 none */
+void profile_set_paint(int p, int paint);
 /* A new profile file (default controls, the picture) without signing in. */
 int profile_make(const char *name, int picture);
 

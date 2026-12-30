@@ -428,6 +428,12 @@ void hdtex_car_begin(void) /* (vplus/fixes.c) a car's textures load now */
 {
     capturing = 1, nups = 0;
 }
+int hdtex_car_upload(int i, int *bank, int *x, int *y, int *w, int *h) /* the car last loaded's textures, where each went (0: no more) */
+{
+    if (i < 0 || i >= nups) return 0;
+    *bank = ups[i].bank < 0 ? 0 : ups[i].bank, *x = ups[i].x, *y = ups[i].y, *w = ups[i].w, *h = ups[i].h;
+    return 1;
+}
 static int find_up(int bank, int w, int h, uint32_t crc) /* the upload of these pixels, -1 */
 {
     for (int i = nups - 1; i >= 0; i--)

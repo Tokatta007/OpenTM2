@@ -1204,6 +1204,19 @@ void mods_set_skin_portraits(int on)
     skin_portraits = on;
     settings_save_section("mods");
 }
+static int colors_hidden;  /* other players' car colors not shown (vplus/car_paint.h) */
+int mods_colors_hidden(void)
+{
+    static int test = -1; /* tests: TM2PC_TEST_HIDE_COLORS=1 */
+    if (test < 0) test = getenv("TM2PC_TEST_HIDE_COLORS") != NULL;
+    return test || colors_hidden;
+}
+void mods_set_colors_hidden(int on)
+{
+    if (colors_hidden == on) return;
+    colors_hidden = on;
+    settings_save_section("mods");
+}
 static int skins_original; /* other players' skins drawn as their original cars (Noopy's, 2026-12-21; off at first) */
 int mods_skins_original(void) { return skins_original; }
 void mods_set_skins_original(int on)
@@ -1237,6 +1250,7 @@ void mods_ini_key(const char *key, const char *val)
 {
     if (!SDL_strcasecmp(key, "replay_skins")) { replay_skins = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "download_skins")) { download_skins = SDL_strcasecmp(val, "off") != 0; return; }
+    if (!SDL_strcasecmp(key, "other_colors")) { colors_hidden = SDL_strcasecmp(val, "hidden") == 0; return; }
     if (!SDL_strcasecmp(key, "other_skins")) { skins_original = SDL_strcasecmp(val, "original") == 0; return; }
     if (!SDL_strcasecmp(key, "use_mods")) { use_mods = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "random_skins")) { cpu_skins = SDL_strcasecmp(val, "off") != 0; return; }
@@ -1257,6 +1271,7 @@ void mods_ini_write(FILE *f)
     fprintf(f, "; skin_portraits: car select shows a skin's own driver portrait (if it has one): on or off\n");
     fprintf(f, "skin_portraits = %s\n", skin_portraits ? "on" : "off");
     fprintf(f, "; other_skins: other players' and computer cars' skins on this PC: shown, or original (their car's own look)\n");
+    fprintf(f, "other_colors = %s\n", colors_hidden ? "hidden" : "shown");
     fprintf(f, "other_skins = %s\n", skins_original ? "original" : "shown");
     fprintf(f, "; download_skins: joining a server, get the skins it uses that are not here: on, or off (their cars look normal)\n");
     fprintf(f, "download_skins = %s\n", download_skins ? "on" : "off");

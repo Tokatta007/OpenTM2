@@ -21,6 +21,7 @@
 #include <string.h>
 #include <time.h>
 #include <SDL3/SDL.h>
+#include "car_paint.h"
 #include "runtime/runtime.h"
 #include "runtime/update.h"
 #include "mods/mods.h"
@@ -478,6 +479,8 @@ void replay_battle_frame(uint64_t frame)
                 for (int h = 0; h < humans && h < 16; h++)
                     if (ui_match_human_picture(h) >= 0)
                         snprintf(b + strlen(b), sizeof b - strlen(b), "pic %d = %d\n", h, ui_match_human_picture(h));
+                for (int h = 0; h < humans && h < 16; h++) /* (their cars' colors, whoever this PC shows them of) */
+                    if (ui_human_paint(h, 0) >= 0) snprintf(b + strlen(b), sizeof b - strlen(b), "paint %d = %d\n", h, ui_human_paint(h, 0));
             }
             { /* what the match is, for whoever picks replays without playing them (tools/tv) */
                 const char *ui_match_kind(void); /* ui/options.c */
@@ -577,6 +580,7 @@ typedef struct {
     int arena_music;      /* its music (another arena's track, 1..8; 0 its own or at random) */
     struct { uint8_t *key; size_t n; uint64_t frame; } rk[16]; /* later keyframes (resyncs): each put in place at its frame */
     int nrk, rk_next;
+    int paints[16];       /* each player's car color (car_paint.h), -1 none */
     int pics[16];         /* each player's portrait as recorded, -1 none in the file */
     char names[16][32];   /* each player's name as recorded ("": none in the file, v1.1.4's) */
     uint8_t set[LIVE_SET_BYTES]; int have_set; /* (a spectator's battle: its settings, its keyframe not here before it loads) */
@@ -622,6 +626,11 @@ const char *replay_human_name(int h) /* player h's name as recorded while a repl
     if (!P.on || h < 0 || h >= 16 || !P.nb) return NULL;
     const PBattle *b = &P.b[P.cur >= 0 ? P.cur : P.first_battle < P.nb ? P.first_battle : 0];
     return b->names[h][0] ? b->names[h] : NULL;
+}
+int replay_human_paint(int h) /* player h's car color as recorded, -1 none */
+{
+    if (!P.on || h < 0 || h >= 16 || !P.nb) return -1;
+    return P.b[P.cur >= 0 ? P.cur : P.first_battle < P.nb ? P.first_battle : 0].paints[h];
 }
 int replay_human_picture(int h) /* player h's portrait as recorded while a replay plays (-1: none recorded) */
 {
@@ -713,6 +722,9 @@ static int play_chunk(char tag, const uint8_t *b, uint32_t n)
             snprintf(key, sizeof key, "\npic %d = ", h);
             const char *q = strstr(t, key);
             bt->pics[h] = q ? atoi(q + strlen(key)) : -1;
+            snprintf(key, sizeof key, "\npaint %d = ", h);
+            q = strstr(t, key);
+            bt->paints[h] = q ? atoi(q + strlen(key)) : -1;
         }
         const char *ph = strstr(t, "players here = "), *sv = strstr(t, "survival = "), *lv = strstr(t, "live = ");
         bt->live = lv ? atoi(lv + 7) : 1;

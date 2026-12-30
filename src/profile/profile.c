@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <SDL3/SDL.h>
+#include "vplus/car_paint.h"
 #include "feats.h"
 #include "battle.h"
 #include "profile.h"
@@ -159,6 +160,9 @@ int profile_movie_owner(int i) { return i >= 0 && i < movie_count ? movies[i].ow
 int profile_movie_extra(int i) { return i >= 0 && i < movie_count && movies[i].extra; }
 
 int profile_picture(void) { return picture; }
+static int paint = -1, p2_paint = -1; /* the cars' own colors (vplus/car_paint.h), -1 none */
+int profile_paint(int p) { return p ? p2_paint : paint; }
+void profile_set_paint(int p, int v) { *(p ? &p2_paint : &paint) = v; }
 void profile_set_picture(int p) { if (p >= 0 && p < profile_picture_total()) picture = p; }
 
 int profile_character_known(int car)
@@ -712,6 +716,8 @@ static void load_key(const char *section, const char *key, const char *val, void
     int *had_controls = ctx;
     if (!strcmp(section, "profile") && !strcmp(key, "picture")) {
         picture = picture_from_name(val);
+    } else if (!strcmp(section, "profile") && !strcmp(key, "car_color")) {
+        paint = paint_from_name(val);
     } else if (!strcmp(section, "controls")) {
         *had_controls = 1;
         bind_profile_key(key, val);
@@ -796,6 +802,7 @@ void profile_save(void)
     fprintf(f, "; Twisted Metal 2 PC profile\n\n[profile]\nname = %s\n"
                "; a driver's portrait: the driver's name and 1, 2 (car select) or 3 (info screen art),\n"
                "; or movie <id> (a still from the movies)\npicture = %s\n\n", name, pn);
+    if (paint >= 0) fprintf(f, "; the car's color in games without teams (Triangle on car select)\ncar_color = %s\n\n", paint_names[paint]);
     bind_profile_write(f);
     fprintf(f, "\n[endings]\n; earned by winning the tournament on Medium or Hard\n");
     for (int i = 0; i < PROFILE_CHARACTERS; i++)
@@ -873,6 +880,7 @@ void profile_load(void)
     battle_clear();
     hud_reset_player(0);
     picture = 0;
+    paint = -1;
     active = 1;
     generation++;
     if (!name[0])
@@ -958,6 +966,8 @@ static void p2_key(const char *section, const char *key, const char *val, void *
     (void)ctx;
     if (!strcmp(section, "profile") && !strcmp(key, "picture"))
         p2_picture = picture_from_name(val);
+    else if (!strcmp(section, "profile") && !strcmp(key, "car_color"))
+        p2_paint = paint_from_name(val);
     else if (!strcmp(section, "controls"))
         bind_profile_key_p2(key, val);
     else if (!strcmp(section, "feats"))
@@ -974,6 +984,7 @@ int profile_p2_use(const char *who)
         return 0;
     bind_player2_defaults();
     p2_picture = 0;
+    p2_paint = -1;
     feats_clear(1);
     hud_reset_player(1);
     if (!read_file(who, p2_key, NULL))

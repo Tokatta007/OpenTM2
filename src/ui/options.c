@@ -24,6 +24,7 @@
 #include <SDL3/SDL.h>
 #include <psyz/video.h>
 #include <psyz/spu.h>
+#include "vplus/car_paint.h"
 #include "tv/tv.h"
 #include "runtime.h"
 #include "rebase_table.h"
@@ -1478,6 +1479,8 @@ static void set_server_skins(int a, int v) { (void)a; lobby_mods_set_skins(v); n
 static const char *const noyes_values[] = {"NO", "YES"};
 static int get_download_skins(int a) { (void)a; return mods_download_skins(); }
 static void set_download_skins(int a, int v) { (void)a; mods_set_download_skins(v); }
+static int get_others_colors(int a) { (void)a; return !mods_colors_hidden(); }
+static void set_others_colors(int a, int v) { (void)a; mods_set_colors_hidden(!v); }
 static int get_others_skins(int a) { (void)a; return !mods_skins_original(); }
 static void set_others_skins(int a, int v) { (void)a; mods_set_skins_original(!v); }
 static int get_skin_portraits(int a) { (void)a; return mods_skin_portraits(); }
@@ -1788,6 +1791,8 @@ static int lobby_car[4] = {-1, -1, -1, -1}; /* the lobby: each player's car, cho
 static int lobby_last[4] = {-1, -1, -1, -1}; /* each player's car in the last match started (a random one: not that again) */
 static int lobby_skin[4] = {-1, -1, -1, -1}; /* a skin chosen in car select (its car number, 0x20 + m) */
 static int cs_look(int p); /* (below: the live car select's look of player p) */
+static int car_paint(int p); /* (below) their car's own color */
+static void paint_cycle(int p);
 void mod_cars_human_number(int h, int number); /* vplus/mod_cars.c: players 3..'s skins */
 int mod_car_base(int number); /* vplus/mod_cars.c */
 static uint32_t lobby_number(int p) /* the car to start with: the skin while its car is still the lobby's */
@@ -5051,6 +5056,7 @@ static int net_sync(void)
         if (test_dt2 < 0) test_dt2 = getenv("TM2PC_TEST_NET_DT2") != NULL;
         if (test_dt2 && car == 14 && net_skin[p] < 0) net_skin[p] = LOOK_DT2;
         int skin = mod_is_look(net_skin[p]) && mod_car_base(net_skin[p]) == car ? lobby_mods_skin_index(net_skin[p]) : -1;
+        lobby_set_paint(l, p, car_paint(p)); /* (sent when it changes) */
         if (skin != net_skin_sent[p]) { lobby_set_skin(l, p, skin); net_skin_sent[p] = skin; } /* (the server's list's index) */
         if (car != net_sent[p][0] || team != LOBBY_TEAM_KEEP || ready != net_sent[p][1]) {
             lobby_set_player(l, p, car, team, ready);
@@ -5701,6 +5707,52 @@ static void net_host_rows(void)
     rows[row_count - 1].act = ACT_NET_CREATE;
     rows[row_count - 1].arg = net_server.game;
     for (int i = 0; i < row_count; i++) rows[i].small = 1; /* (many rows: all in view) */
+}
+/* ---- a player's own car color (vplus/car_paint.h; the user's 2026-12-30: Triangle on car select, never with teams) ---- */
+static int8_t paint34[2] = {-1, -1}; /* players 3-4: until the game closes */
+static uint64_t paint_until[4];      /* car select: the color square shows until then (a few seconds past the last press) */
+static int8_t paint_test[4] = {-2, -2, -2, -2}; /* tests: TM2PC_TEST_PAINT ("ORANGE,BLACK"), -2 none */
+static int car_paint(int p)
+{
+    static int read;
+    if (!read) {
+        read = 1;
+        const char *q = getenv("TM2PC_TEST_PAINT");
+        for (int k = 0; k < 4 && q; k++) {
+            char name[16];
+            snprintf(name, sizeof name, "%.*s", (int)strcspn(q, ","), q);
+            paint_test[k] = (int8_t)paint_from_name(name);
+            q = strchr(q, ',');
+            if (q) q++;
+        }
+    }
+    if (p < 0 || p > 3) return -1;
+    return paint_test[p] != -2 ? paint_test[p] : p < 2 ? profile_paint(p) : paint34[p - 2];
+}
+static void car_paint_set(int p, int v)
+{
+    if (paint_test[p] != -2) paint_test[p] = (int8_t)v;
+    else if (p < 2) profile_set_paint(p, v);
+    else paint34[p - 2] = (int8_t)v;
+}
+int ui_human_paint(int h, int shown)
+{
+    int replay_human_paint(int h); /* vplus/replay.c */
+    int humans_slot(int h);        /* vplus/humans.c: this PC's player, -1 another's */
+    const int hide = shown && mods_colors_hidden();
+    if (replay_playing()) return hide ? -1 : replay_human_paint(h);
+    Lobby *l = netplay_lobby();
+    if (l && netplay_in_match()) {
+        if (hide && humans_slot(h) < 0) return -1;
+        const LobbyView *v = lobby_view(l);
+        for (int n = 0; n < SES_MAX_NODES; n++)
+            if (v->start.first[n] != 0xFF && h >= v->start.first[n] && h < v->start.first[n] + v->m[n].count) {
+                int c = v->m[n].p[h - v->start.first[n]].paint;
+                return c >= 0 && c < PAINTS ? c : -1;
+            }
+        return -1;
+    }
+    return car_paint(h);
 }
 /* a player's portrait (their profile's; players 3-4: their sign-in's) */
 static int player_picture(int p);
@@ -7221,6 +7273,8 @@ static void build(PageId page)
         rc->locked = !mods_used();
         add_choice("Show Others' Skins", "Off: other drivers' skins look like the normal car, on your screen only. Your own skin "
                    "stays.", get_others_skins, set_others_skins, 0, onoff_values, 2);
+        add_choice("Show Others' Colors", "Off: other players' cars keep their usual colors, on your screen only. Pick yours with "
+                   "Triangle on car select.", get_others_colors, set_others_colors, 0, onoff_values, 2);
         add_choice("Download Skins", "Off: joining a server never downloads its skins. Those cars look normal to you.",
                    get_download_skins, set_download_skins, 0, onoff_values, 2);
         { /* the mods a server of yours would use, of the most it takes (the user's 2026-12-25) */
@@ -17434,9 +17488,10 @@ static void carsel_art(const View *vp, Image *ovp, int car, int item)
         text_draw(ovp, cs_items[i], x, text_top_for_center(cy, size), size, WHITE);
     }
     text_set_style(0, 1, 0);
-    if (carsel_teams()) { /* teams: Triangle changes yours */
-        int size = S(&v, 18), w = legend_text(&v, TRIANGLE " CHANGE TEAM", 0, 0, size, 0);
-        legend_text(&v, TRIANGLE " CHANGE TEAM", X(&v, 320) - w / 2, text_top_for_center(Y(&v, 146), size), size, 1);
+    if (carsel_teams() || vp_on(VP_CARSEL_PORTRAITS)) { /* teams: Triangle changes yours; without, your color (not on the original's screen) */
+        const char *what = carsel_teams() ? TRIANGLE " CHANGE TEAM" : TRIANGLE " CHANGE COLOR";
+        int size = S(&v, 18), w = legend_text(&v, what, 0, 0, size, 0);
+        legend_text(&v, what, X(&v, 320) - w / 2, text_top_for_center(Y(&v, 146), size), size, 1);
     }
     cs_part(&v, &emblem1, 0, 0, emblem1.w, emblem1.h, 506, CARSEL_EMBLEM_Y, 115, 115, 1);
     if (carsel_text[0] && gfont_ready(2) && !names_as_sprites && !turntable_on()) /* the game's text under the car, its font sharp (orange once chosen) */
@@ -17558,6 +17613,9 @@ void ui_CarSelect(CPU *c)
     carsel_start_turn = -1;
     carsel_heard_reset = 1;
     carsel_opened_at = M.vblanks;
+    if (getenv("TM2PC_TEST_PAINT")) { /* tests: the players' colors ("ORANGE,BLACK"), their squares up for 20 seconds */
+        for (int p = 0; p < 4; p++) paint_until[p] = M.vblanks + 1200;
+    } else memset(paint_until, 0, sizeof paint_until);
     carsel_active = on;
     if (on && humans == 2 && (vp_on(VP_CARSEL_MULTI) || tourney_pick || survival_pick)) { /* both at once, each with a car (3-4 players: always) */
         carsel_live_begin(vp_value(VP_CARSEL_MULTI) == 1, play_players);
@@ -18123,6 +18181,7 @@ static void cl_player_frame(int p)
         pressed = 0;
     }
     if (!cs2[p].locked && (pressed & B_TRIANGLE) && carsel_teams()) { team_cycle(p); pressed = 0; } /* the next team */
+    else if (!cs2[p].locked && (pressed & B_TRIANGLE)) { paint_cycle(p); pressed = 0; } /* their next color */
     if (cl.p[p].anim == CL_IDLE && !cs2[p].locked) {
         if (pressed & (B_LEFT | B_RIGHT)) {
             cl.p[p].anim = CL_SLIDE_OUT;
@@ -18506,9 +18565,10 @@ static void compose_split(void)
                                  S(&v, 115 * af), key);
             }
         }
-        if (carsel_teams() && !cs2[p].locked) { /* teams: Triangle changes theirs */
-            int size = S(&v, 15 * k < 10 ? 10 : 15 * k), w = legend_text(&v, TRIANGLE " CHANGE TEAM", 0, 0, size, 0);
-            legend_text(&v, TRIANGLE " CHANGE TEAM", X(&v, tx) - w / 2, text_top_for_center(Y(&v, vy + (int)(94 * k)), size), size, 1);
+        if (!cs2[p].locked) { /* teams: Triangle changes theirs; without, their color */
+            const char *what = carsel_teams() ? TRIANGLE " CHANGE TEAM" : TRIANGLE " CHANGE COLOR";
+            int size = S(&v, 18 * af < 10 ? 10 : 18 * af), w = legend_text(&v, what, 0, 0, size, 0);
+            legend_text(&v, what, X(&v, tx) - w / 2, text_top_for_center(Y(&v, ay + 146 * af), size), size, 1); /* (under CAR INFO, as one player's) */
         }
         /* the driver's name under the car; orange once locked in */
         char name[48];
@@ -18909,11 +18969,14 @@ static void ot_area(CPU *c, uint32_t frame, uint32_t ot, int k, int x0, int y0, 
 int net_carsel_neutral(void);
 static int carsel_teams(void) { return battle_live && !survival_on && battle_match_teams() >= 2 && !net_carsel_neutral(); }
 int vp_carsel_teams(void) { return carsel_teams(); } /* (vplus/fixes.c: Minion's car select texture) */
-int vp_carsel_team(int p) /* (vplus/mod_cars.c: Dark Tooth's truck) player p's team color in car select, -1 no teams */
+int vp_carsel_team(int p) /* (vplus/mod_cars.c: Dark Tooth's truck) player p's color in car select: their team's, without
+                           * teams their own; -1 the car's */
 {
-    return carsel_teams() && p >= 0 && p < 4 ? battle_match()->player_team[p] % BATTLE_TEAM_COLORS : -1;
+    if (p < 0 || p > 3) return -1;
+    return carsel_teams() ? battle_match()->player_team[p] % BATTLE_TEAM_COLORS : car_paint(p);
 }
-static struct { int car, team; } team_row[2] = {{-1, -1}, {-1, -1}};
+static struct { int car, team; } team_row[4] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}};
+void ui_carsel_loaded(void) { for (int p = 0; p < 4; p++) team_row[p].car = team_row[p].team = -1; } /* (vplus/fixes.c: CARSEL.TMS is in) */
 static uint32_t team_patched[1024];
 static int team_npatched;
 static uint16_t team_patched_from; /* the car's own body CLUT id */
@@ -18975,21 +19038,23 @@ static void team_paint_begin(CPU *c, uint32_t select, int car, int p)
 {
     team_npatched = 0;
     dt_child_begin(c, select, car, p);
-    if (!carsel_teams() || car < 0 || car > 13 || !select || mem_r8(c, select) != 9) return;
-    int team = battle_match()->player_team[p & 1] % 4;
-    if (team_row[p & 1].car != car || team_row[p & 1].team != team) { /* the row: this car in this team's colors */
+    int vp_carsel_split(int car); /* vplus/fixes.c */
+    int team = vp_carsel_team(p);
+    p &= 3;
+    if (team < 0 || car < 0 || car > 13 || !select || mem_r8(c, select) != 9 || !vp_carsel_split(car)) return;
+    if (team_row[p].car != car || team_row[p].team != team) { /* the row: this car in this team's colors */
         static uint16_t in[256], out[256];
         gpu_backend->download(768, 23 + car, 256, 1, in);
         vp_team_palette(car, team, in, out);
-        gpu_backend->upload(768, 40 + (p & 1), 256, 1, out);
+        gpu_backend->upload(768, 40 + p, 256, 1, out);
         void hdtex_vram_written(int x, int y, int w, int h);
-        hdtex_vram_written(768, 40 + (p & 1), 256, 1);
-        team_row[p & 1].car = car;
-        team_row[p & 1].team = team;
+        hdtex_vram_written(768, 40 + p, 256, 1);
+        team_row[p].car = car;
+        team_row[p].team = team;
     }
     team_patched_from = (uint16_t)(48 | (23 + car) << 6);
     team_walk(c, mem_r32(c, select + 0x10 + 4u * (uint32_t)car), team_patched_from,
-              (uint16_t)(48 | (40 + (p & 1)) << 6), 0);
+              (uint16_t)(48 | (40 + p) << 6), 0);
 }
 static void team_paint_end(CPU *c)
 {
@@ -19007,6 +19072,52 @@ static void team_cycle(int p) /* Triangle: the player's next team */
     fprintf(stderr, "car select: player %d on the %s team\n", p + 1, team_values[battle_match()->player_team[p & 3]]);
 }
 
+static void paint_cycle(int p) /* Triangle without teams: the player's next color */
+{
+    car_paint_set(p, paint_next(car_paint(p)));
+    paint_until[p] = M.vblanks + 240;
+    changed |= SAVE_BATTLE; /* (the profile) */
+    menu_sound(0);
+    fprintf(stderr, "car select: player %d's color %s\n", p + 1, car_paint(p) < 0 ? "their car's own" : paint_names[car_paint(p)]);
+}
+/* The color square (a few seconds past Triangle): boxes at the front of the frame's OT, white round the color, so the
+ * picture under it is not made again. The car's own look: the square empty, a bar across it. */
+static void ot_box(CPU *c, uint32_t frame, const uint8_t rgb[3], int x, int y, int w, int h)
+{
+    uint32_t slot = mem_r32(c, frame), cur = mem_r32(c, frame + 8), end = mem_r32(c, frame + 0xC), link = mem_r32(c, slot);
+    if (cur + 16 > end) return;
+    mem_w32(c, frame + 8, cur + 16);
+    mem_w32(c, cur, (3u << 24) | (link & 0xFFFFFF));
+    mem_w32(c, cur + 4, 0x60000000u | rgb[0] | (uint32_t)rgb[1] << 8 | (uint32_t)rgb[2] << 16);
+    mem_w32(c, cur + 8, (uint32_t)y << 16 | (uint16_t)x);
+    mem_w32(c, cur + 12, (uint32_t)h << 16 | (uint16_t)w);
+    mem_w32(c, slot, (link & 0xFF000000u) | (cur & 0xFFFFFF));
+}
+static void ot_paint(CPU *c, uint32_t frame)
+{
+    static const uint8_t line[3] = {235, 235, 235}, none[3] = {60, 60, 64};
+    int drawn = 0;
+    if (carsel_teams() || turntable_on()) return;
+    for (int p = 0; p < (cl.on ? cl.n : 1); p++) {
+        if (M.vblanks >= paint_until[p] || (cl.on && (cl.split ? cl.p[p].info : cl.shared_info))) continue;
+        float x = 320, y = 176, w = 640, s = 11; /* (640 x 480; the box's half) */
+        if (cl.on && cl.split) {
+            float ax, ay, af = split_art(p, &ax, &ay);
+            int vx, vy, vw, vh;
+            split_view(p, &vx, &vy, &vw, &vh);
+            x = vx + vw / 2.0f, y = ay + 146 * af + (af < 0.7f ? 21 : 30 * af), w = split_wu, s = 11 * (af < 0.7f ? 0.7f : af);
+        } else if (cl.on) x = 320 + 2 * shared_dx(p), y = 284;
+        int hx = (int)(s * 320 / w + 0.5f), hy = (int)(s / 2 + 0.5f), cx = (int)(x * 320 / w + 0.5f), cy = (int)(y / 2 + 0.5f), paint = car_paint(p);
+        /* (the last one linked is drawn first) */
+        if (paint < 0) ot_box(c, frame, line, cx - hx, cy, 2 * hx, 1);
+        ot_box(c, frame, paint < 0 ? none : paint_rgb[paint], cx - hx, cy - hy, 2 * hx, 2 * hy);
+        ot_box(c, frame, line, cx - hx - 1, cy - hy - 1, 2 * hx + 2, 2 * hy + 2);
+        drawn = 1;
+    }
+    int16_t ax = (int16_t)mem_r16(c, frame + 0x10), ay = (int16_t)mem_r16(c, frame + 0x12); /* (the split screen fences each view in: the whole picture) */
+    int16_t aw = (int16_t)mem_r16(c, frame + 0x14), ah = (int16_t)mem_r16(c, frame + 0x16);
+    if (drawn && aw > 0 && ah > 0) ot_area(c, frame, mem_r32(c, frame), 0, ax, ay, ax + aw - 1, ay + ah - 1);
+}
 void F_80122124_orig(CPU *c);
 /* the carousel's distance for a car drawn with its in-game model (decomp request 71, CAR_PROFILES.md): Dark Tooth's truck is
  * about twice a car's size and taller: 3.4 times as far, nearer Minion's size (4 times looked small, the user's
@@ -19103,7 +19214,8 @@ void ui_SceneDraw(CPU *c)
             if (sel_node) { /* with teams: the car in player 1's team colors; Triangle the next team */
                 static uint16_t tprev = 0xFFFF;
                 uint16_t b = script ? 0 : input_player_menu_buttons(0);
-                if ((b & ~tprev) & B_TRIANGLE) team_cycle(0);
+                if (((b & ~tprev) & B_TRIANGLE) && !carsel_teams() && carsel_active && !carsel_second && !carsel_info) paint_cycle(0);
+                else if ((b & ~tprev) & B_TRIANGLE) team_cycle(0);
                 tprev = b;
                 team_paint_begin(c, sel_node, mem_r8(c, sel_node + 7), 0);
             }
@@ -19142,6 +19254,7 @@ void ui_SceneDraw(CPU *c)
             if (sel_node) team_paint_end(c);
         }
         if (id == CAROUSEL_OBJ && carsel_active && carsel_hd && names_as_sprites && !turntable_on()) ot_names(c, frame);
+        if (id == CAROUSEL_OBJ && carsel_active) ot_paint(c, frame);
         if (id == CAROUSEL_OBJ && carsel_active) { /* the highlighted driver's special sound (Vanilla Plus) */
             static int heard = -1;
             if (carsel_heard_reset) heard = -1, carsel_heard_reset = 0; /* opened: its first driver's too */
@@ -19261,6 +19374,7 @@ void ui_SceneDraw(CPU *c)
         ot_area(c, frame, ot, 0, cx, cy, cx + cw - 1, cy + ch - 1);       /* then the whole picture */
         if (carsel_hd && names_as_sprites && !turntable_on()) ot_names(c, frame); /* the names over the cars, last */
     }
+    if (carsel_active) ot_paint(c, frame); /* the players' color squares */
     /* the hand-over: the carousel on the player's car while the game takes X */
     mem_w8(c, node + 7, cl.finishing && !cl.back ? (uint8_t)cs_node_car(c, node, cl.inject_p < 2 ? cl.inject_p : 1) : saved_car);
     (void)0;
@@ -19315,13 +19429,13 @@ static void carsel_compose2_art(const View *vp, Image *ovp, int item, int rects[
     /* the shared screen has no SELECT CAR / CAR INFO: what the buttons do, between the portraits */
     (void)item;
     lettering();
-    static const char *const legend[4] = {CROSS " SELECT", SQUARE " CAR INFO", CIRCLE " BACK", TRIANGLE " CHANGE TEAM"};
-    int lines = carsel_teams() ? 4 : 3;
+    const char *const legend[4] = {CROSS " SELECT", SQUARE " CAR INFO", CIRCLE " BACK", carsel_teams() ? TRIANGLE " CHANGE TEAM" : TRIANGLE " CHANGE COLOR"};
+    int lines = 4;
     for (int i = 0; i < lines && n == 2; i++) {
         int size = S(&v, 19), w = legend_text(&v, legend[i], 0, 0, size, 0);
         legend_text(&v, legend[i], X(&v, 320) - w / 2, text_top_for_center(Y(&v, 50 + i * 30), size), size, 1);
     }
-    if (n > 2 && carsel_teams()) {
+    if (n > 2) {
         int size = S(&v, 16), w = legend_text(&v, legend[3], 0, 0, size, 0);
         legend_text(&v, legend[3], X(&v, 320) - w / 2, text_top_for_center(Y(&v, CS_PORTRAIT_Y + 212), size), size, 1);
     }

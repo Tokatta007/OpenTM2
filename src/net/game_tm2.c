@@ -818,6 +818,8 @@ int net_state_raw_load(const uint8_t *raw, size_t n)
     skin_original_keep(0);
     int ok = n > ks && killcam_state_load(raw, ks) && devices_load(raw + ks, n - ks);
     skin_original_keep(1);
+    void vp_paint_state_in(void); /* vplus/fixes.c: the players' colors as this PC shows them */
+    vp_paint_state_in();
     if (ok)
         for (size_t k = 0, o = 0; k < sizeof draw_keep / sizeof draw_keep[0]; o += draw_keep[k].n, k++)
             for (uint32_t i = 0; i < draw_keep[k].n; i++) mem_w8(&M.cpu, GA(draw_keep[k].at) + i, draw_mine[o + i]);
@@ -947,6 +949,8 @@ static void state_apply(void) /* the host's state kept: in place now (this machi
     skin_original_keep(0);
     ng.loaded = n > ks && killcam_state_load(ng.raw, ks) && devices_load(ng.raw + ks, n - ks);
     skin_original_keep(1);
+    void vp_paint_state_in(void); /* vplus/fixes.c: the players' colors as this PC shows them */
+    vp_paint_state_in();
     if (ng.loaded) { uint64_t vp_gv(void); last_state_gv = vp_gv(); }
     if (ng.loaded) { void replay_state_loaded(void); replay_state_loaded(); } /* (vplus/replay.c: a keyframe here) */
     if (resync && ng.loaded) rbs_diff_end(at_step);

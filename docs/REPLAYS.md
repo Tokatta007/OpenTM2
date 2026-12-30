@@ -41,6 +41,13 @@ The port's rules that read "online" read the replay's flag instead while one pla
 Checked against the recorded cars' hash every second (the kill cam's check): a replay that parts shows a note and stops
 there rather than playing a different match.
 
+Every replay is one full screen, however many played on the PC that recorded it (`four_replay_views` in
+`src/vplus/four.c`: the views that are left out still run the parts of the battle the game runs while it draws a view).
+
+Buttons, as photo mode's: L2 and R2 move a mark on the time bar, back and forward (held, faster the harder the trigger is
+pressed), X goes there, O leaves it; L1 and R1 are the speed. Going back starts from the nearest state kept while playing.
+Photo mode in a replay or a battle: Square puts the camera on the next car, R3 takes the picture.
+
 ## Live (spectators)
 
 The same recording, sent as it is made (`src/net/spectate.c`), and the same playback, fed as it comes: an 'S' chunk (the
