@@ -123,7 +123,7 @@ Team there). A skin without paint of its own (`team_paint`) keeps its look. Look
 players' colors, and nothing of it stays in the match's memory (`paint_of_group`, `file_back` in `src/vplus/fixes.c`,
 `src/vplus/car_paint.h`). Options > Mods > Show Others' Colors (`other_colors = hidden`) leaves the other players' cars as
 they are, on this PC. Vanilla Plus > Car colors
-(`car_colors`, on by default) off: no grid and every car in its usual look on this PC, local games and online, and the others see
+(`car_colors`, off by default) off: no grid and every car in its usual look on this PC, local games and online, and the others see
 this player's car in its usual look too. Host Server > Car colors is off by
 default: every car on that server has its usual look, car select has
 no grid. On, the lobby says CAR COLORS: ON. A replay has the players' colors (`paint N`), shown unless Options > Replays > Show

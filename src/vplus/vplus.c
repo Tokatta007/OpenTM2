@@ -79,7 +79,8 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_CARSEL_SOUNDS] = { "carsel_sounds", "Car select special sounds", VP_CAT_CAR_SELECT,
         "Highlighting a driver in the car select menu plays their special weapon sound, like in Twisted Metal 1." },
     [VP_CAR_COLORS] = { "car_colors", "Car colors", VP_CAT_CAR_SELECT,
-        "Players can change their car's color in car select. Off: every car keeps its usual colors for you, online too." },
+        "On: pick your car's color with Triangle in car select, and see other players' colors. Off: every car looks normal to you.",
+        NULL, 0, 0, 1 }, /* (off in Vanilla Plus: the user's 2026-12-30) */
     [VP_KILL_MESSAGE] = { "kill_message", "Kill message", VP_CAT_BATTLE,
         "Destroying a car shows YOU KILLED and its driver, in every battle." },
     [VP_KILL_STREAKS] = { "kill_streaks", "Kill streaks", VP_CAT_BATTLE,
