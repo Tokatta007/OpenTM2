@@ -9053,12 +9053,15 @@ static void draw_replay_card(const View *v, const Row *r, float y, int chosen, i
         draw_fill(v->c, left - pad, top, right - left + 2 * pad, t, copper, 255);
         draw_fill(v->c, left - pad, top + h - t, right - left + 2 * pad, t, copper, 255);
     }
-    int w = S(v, 21), fy = top + (h - 2 * w) / 2, tx = left, first = 0;
+    int w = S(v, 21), fy = top + (h - 2 * w) / 2, tx, first = 0;
     /* a car of its own (a mod's) without its picture here is left out: its number is the recording PC's */
     #define FACE(k) (ri->cars[k].pic >= 0 || (ri->cars[k].car >= 0 && ri->cars[k].car <= 14))
     if (ri->ncars && ri->cars[0].place == 0 && FACE(0)) {
-        draw_replay_face(v, ri, 0, tx, fy, w, gold);
-        tx += w;
+        draw_replay_face(v, ri, 0, left, fy, w, gold);
+        first = 1;
+    }
+    else if (ri->ncars && !ri->result[0] && FACE(0)) { /* (quit before its end: whose recording it is) */
+        draw_replay_face(v, ri, 0, left, fy, w, gray);
         first = 1;
     }
     tx = left + w + S(v, 12);
@@ -24733,6 +24736,9 @@ static void tournament_lineup(void)
     int four_computer_cars(void); /* vplus/four.c: the computer cars (a 3-4 player tournament's count has players 3-4 in it) */
     int level = mem_r8(&M.cpu, set + 24), humans = mem_r8(&M.cpu, set + 4), opps = four_computer_cars();
     if (four_humans() > humans) humans = four_humans(); /* players 3-4 (the port's) */
+    int replay_ai_car(int i);
+    if (replay_playing() && !tv && opps > 9 && replay_ai_car(0) < 0 && replay_ai_car(9) < 0) return; /* (an older file: the cars past
+                                                                          * the ninth come with its keyframe, after this) */
     LineupCard cards[16];
     int n = 0;
     int vp_versus_duelist(int h); /* vplus/fixes.c: a Versus boss round's two */
@@ -24757,6 +24763,7 @@ static void tournament_lineup(void)
     for (int i = 0; i < opps && n < 16; i++, n++) { /* (slots 9..15: request 32's port table, through the accessor) */
         if (i == vp_minion_opponent()) { n--; continue; } /* the Juggernaut's Minion: no card (it waits, hidden) */
         int car = (int16_t)guest_call(GA(0x8013783Cu), set, (uint32_t)i, 0, 0); /* (a mod character: its number) */
+        if (replay_playing() && replay_ai_car(i) >= 0) car = replay_ai_car(i);
         cards[n].car = (car >= 0 && car <= 14) || mod_car_base(car) >= 0 ? car : -1;
         cards[n].player = 0;
         cards[n].color = -1;

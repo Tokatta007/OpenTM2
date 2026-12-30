@@ -492,6 +492,16 @@ void replay_battle_frame(uint64_t frame)
                 snprintf(b + strlen(b), sizeof b - strlen(b), "kind = %s\nmode = %s\nteams = %d\ncomputer cars = %d\nmod cars = %d\n", ui_match_kind(),
                          t->mode >= 0 && t->mode < MODE_COUNT ? battle_mode_names[t->mode] : "", battle_match_teams(), cpus, mod_cars);
             }
+            if (!R.online) { /* the computer cars, for the line-up: past the ninth they come with the keyframe, after it */
+                int four_computer_cars(void);
+                int cpus = four_computer_cars();
+                snprintf(b + strlen(b), sizeof b - strlen(b), "ai cars =");
+                for (int i = 0; i < cpus && i < 16; i++) {
+                    int car = (int16_t)guest_call(GA(0x8013783Cu), GA(0x8016475Cu), (uint32_t)i, 0, 0);
+                    snprintf(b + strlen(b), sizeof b - strlen(b), " %d", car >= 0 && car <= 14 ? car : -1);
+                }
+                snprintf(b + strlen(b), sizeof b - strlen(b), "\n");
+            }
             chunk_text('B', b);
             chunk('M', battle_match(), sizeof(MatchSetup)); /* (the match's rules and game type, as the port ran it: online, the host's) */
             chunk('T', battle_match_type(), sizeof(GameType));
@@ -580,6 +590,7 @@ typedef struct {
     int arena_music;      /* its music (another arena's track, 1..8; 0 its own or at random) */
     struct { uint8_t *key; size_t n; uint64_t frame; } rk[16]; /* later keyframes (resyncs): each put in place at its frame */
     int nrk, rk_next;
+    signed char ai_cars[16]; /* the computer cars (-1 a mod's, or not known) */
     int paints[16];       /* each player's car color (car_paint.h), -1 none */
     int pics[16];         /* each player's portrait as recorded, -1 none in the file */
     char names[16][32];   /* each player's name as recorded ("": none in the file, v1.1.4's) */
@@ -631,6 +642,11 @@ int replay_human_paint(int h) /* player h's car color as recorded, -1 none */
 {
     if (!P.on || h < 0 || h >= 16 || !P.nb) return -1;
     return P.b[P.cur >= 0 ? P.cur : P.first_battle < P.nb ? P.first_battle : 0].paints[h];
+}
+int replay_ai_car(int i) /* the replay's computer car i for the line-up, -1 not known */
+{
+    if (!P.on || !P.nb || i < 0 || i > 15) return -1;
+    return P.b[P.cur >= 0 ? P.cur : P.first_battle < P.nb ? P.first_battle : 0].ai_cars[i];
 }
 int replay_human_picture(int h) /* player h's portrait as recorded while a replay plays (-1: none recorded) */
 {
@@ -725,6 +741,13 @@ static int play_chunk(char tag, const uint8_t *b, uint32_t n)
             snprintf(key, sizeof key, "\npaint %d = ", h);
             q = strstr(t, key);
             bt->paints[h] = q ? atoi(q + strlen(key)) : -1;
+        }
+        const char *ai = strstr(t, "ai cars =");
+        ai = ai ? ai + 9 : "";
+        for (int i = 0; i < 16; i++) {
+            int car, used = 0;
+            bt->ai_cars[i] = -1;
+            if (*ai == ' ' && sscanf(ai, " %d%n", &car, &used) == 1) bt->ai_cars[i] = (signed char)car, ai += used;
         }
         const char *ph = strstr(t, "players here = "), *sv = strstr(t, "survival = "), *lv = strstr(t, "live = ");
         bt->live = lv ? atoi(lv + 7) : 1;
