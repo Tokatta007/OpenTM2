@@ -4661,6 +4661,7 @@ static void watch_frame_one(int p)
     uint16_t pad = p < 2 ? (uint16_t)~M.pad_buttons[p] : input_player_bits(p), pressed = (uint16_t)(pad & ~wv[p].prev);
     wv[p].prev = pad;
     int lost = wv[p].human >= 0 ? !watch_eligible_human(p, wv[p].human) : !ai_alive(wv[p].ai);
+    if (wv[p].switch_at > vp_gv() + 480) wv[p].switch_at = vp_gv() + 480; /* (a replay gone back: its clock too) */
     /* cinematic: the kill cam's shots on the car and the one it is after, a new shot every 4 to 10 seconds and a new car after
      * 8 or more, at a shot's end; the D-pad turns the chase camera around the car; Triangle the HUD, then the banner too, then both back */
     if (pressed & 0x1000) wv[p].hide = (wv[p].hide + 1) % 3;

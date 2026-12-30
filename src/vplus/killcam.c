@@ -575,6 +575,16 @@ void killcam_state_replaced(void)
     for (int i = 0; i < RW_SNAPS; i++) rw_snaps[i].used = 0;
     snap_now = 1; /* (taken where every snapshot is, this frame's end: its frame number as theirs) */
 }
+/* (vplus/replay.c) a replay watched, gone to another moment: what the kill cam knows beside the machine's state, kept
+ * with it and put back (the snapshots from the moments left forgotten) */
+void killcam_kill_get(int64_t k[5]) { k[0] = state; k[1] = victim_slot; k[2] = killer_slot; k[3] = (int64_t)last_destroyed_frame; k[4] = (int64_t)kill_frame; }
+void killcam_kill_put(const int64_t k[5])
+{
+    state = (int)k[0]; victim_slot = (int)k[1]; killer_slot = (int)k[2]; last_destroyed_frame = (uint64_t)k[3]; kill_frame = (uint64_t)k[4];
+    for (int i = 0; i < SNAPS; i++) snaps[i].used = 0;
+    for (int i = 0; i < RW_SNAPS; i++) rw_snaps[i].used = 0;
+    snap_now = 1;
+}
 int rewind_range(uint64_t *oldest, uint64_t *now, uint64_t *at) /* photo mode: the frames it can show */
 {
     if (!rw_enabled() || !in_battle_now) return 0; /* (after the final kill too: its kill cam ends for it, the user's) */
@@ -1056,6 +1066,8 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
         sounds_stop(); /* (the battle's: kept stopped, as after a pause) */
         save(&now_snap);
         for (int i = 0; i < 5; i++) task_word[i] = mem_r32(&M.cpu, GA(0x80181158u) + 4u * (uint32_t)i); /* (below) */
+        void replay_seek_end(void); /* vplus/replay.c: a replay on its way to a later moment: seen and heard from here on */
+        replay_seek_end();
         audio_get_volumes(&music_saved, &effects_saved); /* (the effects as loud as in the battle) */
         killcam_replaying = 1;
         killcam_banner(1);

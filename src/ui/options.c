@@ -23312,6 +23312,66 @@ static int win_frame(Image *sb, int *shown)
     return 1;
 }
 
+/* A replay's bar (vplus/replay.c): where it is and how long it is, the mark going back or forward, and its buttons; shown
+ * as the replay starts and after each press, in the place of the watching's banner */
+int replay_bar(int *at, int *all, int *mark);
+int vp_freecam(void); /* vplus/fixes.c */
+static int replay_bar_frame(Image *sb, int *shown)
+{
+    static int last_key = -1;
+    int at, all, mark;
+    if (in_pause || !feats_in_battle() || !text_ready() || !replay_bar(&at, &all, &mark)) {
+        if (*shown == 5) { Psyz_VideoSetOverlay(NULL, 0, 0, NULL, 0); *shown = 0; hudlay_overlay_ui(0); }
+        return 0;
+    }
+    int free_cam = vp_freecam(), key = (at * 7919 + mark + 1) * 2 + free_cam;
+    PsyzSize size = Psyz_VideoGetDisplaySize();
+    if ((*shown == 5 && key == last_key) || size.w <= 0 || size.h <= 0 || !image_resize(sb, size.w, size.h)) return 1;
+    static const uint8_t panel[3] = {8, 8, 10}, line[3] = {188, 188, 196}, track[3] = {60, 60, 66}, fill[3] = {176, 94, 34}, tick[3] = {238, 164, 74};
+    memset(sb->px, 0, (size_t)sb->w * sb->h * 3);
+    View v = view_fit(sb);
+    const float bx = 40, bw = 560, by = 428, bh = 48;
+    draw_fill(sb, X(&v, bx), Y(&v, by), S(&v, bw), S(&v, bh), panel, 255);
+    draw_fill(sb, X(&v, bx), Y(&v, by), S(&v, bw), S(&v, 1.5f) > 1 ? S(&v, 1.5f) : 1, line, 255);
+    lettering();
+    int ls = S(&v, 13), ty = text_top_for_center(Y(&v, by + 14), ls), show = mark >= 0 ? mark : at;
+    char now[24], end[24];
+    snprintf(now, sizeof now, "%d:%02d", show / 60, show % 60);
+    snprintf(end, sizeof end, "%d:%02d", all / 60, all % 60);
+    text_draw(sb, now, X(&v, bx + 62) - text_width(now, ls), ty, ls, COPPER);
+    text_draw(sb, end, X(&v, bx + bw - 62), ty, ls, COPPER);
+    int tx = X(&v, bx + 74), tw = X(&v, bx + bw - 74) - tx, th = S(&v, 4) > 2 ? S(&v, 4) : 2, cy = Y(&v, by + 14);
+    float fa = all > 0 ? (float)at / (float)all : 0, fm = all > 0 ? (float)show / (float)all : 0;
+    fa = fa > 1 ? 1 : fa, fm = fm > 1 ? 1 : fm;
+    draw_fill(sb, tx, cy - th / 2, tw, th, track, 255);
+    draw_fill(sb, tx, cy - th / 2, (int)(tw * fa), th, fill, 255);
+    int mw = S(&v, 3) > 2 ? S(&v, 3) : 2, mh = S(&v, 14);
+    draw_fill(sb, tx + (int)(tw * fm) - mw / 2, cy - mh / 2, mw, mh, tick, 255);
+    /* (the free camera has L1 and R1: up and down) */
+    int xbox = menu_legend_kind() == 2; /* (its own names) */
+    const char *const items[4] = {free_cam ? SQUARE ": CHASE CAM TO SKIP" : xbox ? "LB: BACK 10 S" : "L1: BACK 10 S",
+                                  free_cam ? "" : xbox ? "RB: FORWARD 10 S" : "R1: FORWARD 10 S",
+                                  xbox ? "LT RT: SPEED" : "L2 R2: SPEED", xbox ? "MENU: PAUSE" : "START: PAUSE"};
+    int total = 0, n = 0, wk[4];
+    for (int k = 0; k < 4; k++) if (wk[k] = items[k][0] ? legend_text(&v, items[k], 0, 0, ls, 0) : 0, wk[k]) total += wk[k], n++;
+    int gap = S(&v, 24), x = X(&v, bx) + (S(&v, bw) - total - gap * (n - 1)) / 2;
+    ty = text_top_for_center(Y(&v, by + 35), ls);
+    for (int k = 0; k < 4; k++) if (wk[k]) { legend_text(&v, items[k], x, ty, ls, 1); x += wk[k] + gap; }
+    plain_text();
+    int rect[4] = {X(&v, bx), Y(&v, by), S(&v, bw), S(&v, bh)};
+    overlay_with_lines(sb, rect, 1);
+    static int shot = -1; /* tests: the bar, as BMPs */
+    if (shot < 0) shot = getenv("TM2PC_NET_MENU_SHOT") ? 0 : 99;
+    if (shot < 4 && (mark >= 0 || !shot)) {
+        char path[512];
+        snprintf(path, sizeof path, "%s/replay_bar_%d.bmp", getenv("TM2PC_NET_MENU_SHOT"), shot++);
+        image_save_bmp(sb, path);
+    }
+    last_key = key;
+    *shown = 5;
+    return 1;
+}
+
 static void scoreboard_frame(void)
 {
     static int shown;
@@ -23321,6 +23381,7 @@ static void scoreboard_frame(void)
     if (battle_overlay_dropped) { battle_overlay_dropped = 0; shown = 0; }
     if (win_frame(&sb, &shown)) return; /* (the match won: its winner, until the results) */
     if (pm_frame(&sb, &shown)) return; /* (online: the Players menu, a kick vote's note) */
+    if (replay_bar_frame(&sb, &shown)) return; /* (a replay: its bar) */
     if (shown == 2) { Psyz_VideoSetOverlay(NULL, 0, 0, NULL, 0); shown = 0; hudlay_overlay_ui(0); }
     int live = feats_in_battle() && !in_pause && (ui_live()) && text_ready();
     /* a Versus Tournament (a custom tournament, so no match scoreboard): held, its standings so far (the user's 2026-11-08) */

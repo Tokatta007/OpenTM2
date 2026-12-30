@@ -663,8 +663,11 @@ static void play_rules(int on) /* the file's Vanilla Plus values in place while 
     }
 }
 static PBattle *bt_in;     /* the battle the chunks read are of */
+static void moments_forget(void);
+void replay_seek_end(void);
 static void play_free(void)
 {
+    moments_forget();
     for (int i = 0; i < P.nb; i++) {
         free(P.b[i].key);
         free(P.b[i].fr);
@@ -969,6 +972,166 @@ static void play_quit(const char *why) /* the battle quits (as the pause menu's 
     if (P.live) { void killcam_forget(void); killcam_forget(); } /* (no kill cam of the last kill on the way out) */
     guest_call(GA(0x800D181Cu), 2, 0, 0, 0);
 }
+/* ---- back and forward (the user's 2026-12-30: rewind and fast forward, as photo mode has) ----
+ * While a replay plays, the machine is kept every 10 seconds of the battle (its RAM and the port's kept blocks, packed
+ * on a thread of its own: a few hundred KB each), from its first frame on. L1 goes back 10 seconds, R1 forward; pressed
+ * again, or held, further. The mark moves along the bar at once; a moment after the last press the battle goes there:
+ * back, the latest kept moment before it comes back; then the frames up to it run unseen and unheard with their recorded
+ * inputs, as fast as they run. The battle is the recording's own from there on, checked frame by frame as before. */
+enum { STEP_FRAMES = 200, MOMENTS = 128, SEEK_WAIT_MS = 350, HELD_MS = 180, BAR_MS = 2500 };
+size_t net_state_pack_raw(const uint8_t *raw, size_t n, uint8_t **out);  /* net/game_tm2.c */
+size_t net_state_unpack_raw(const uint8_t *in, size_t len, uint8_t *raw, size_t cap);
+size_t killcam_state_size(void), killcam_state_save(uint8_t *out, size_t cap); /* vplus/killcam.c */
+int killcam_state_load(const uint8_t *in, size_t len);
+void killcam_kill_get(int64_t k[5]), killcam_kill_put(const int64_t k[5]);
+typedef struct { uint64_t frame; uint8_t *z; size_t n; int64_t kill[5]; } Moment;
+static struct {
+    Moment m[MOMENTS]; int n; uint64_t every;
+    SDL_Thread *t; SDL_AtomicInt done; Moment in; /* the one being packed */
+    uint8_t *raw; size_t raw_n;
+    int on;               /* going somewhere: unseen */
+    uint64_t to;          /* where */
+    int asked; uint64_t mark, asked_at, next_repeat; /* the mark moved, not gone to yet */
+    uint64_t bar_until;   /* the bar shown (SDL_GetTicks) */
+    uint64_t at;          /* the frame playing */
+    uint64_t t0, from;    /* (the log) */
+} S;
+static int moment_pack(void *u) { (void)u; S.in.n = net_state_pack_raw(S.raw, S.raw_n, &S.in.z); SDL_SetAtomicInt(&S.done, 1); return 0; }
+static void moment_finish(int wait)
+{
+    if (!S.t || (!wait && !SDL_GetAtomicInt(&S.done))) return;
+    SDL_WaitThread(S.t, NULL);
+    S.t = NULL;
+    SDL_SetAtomicInt(&S.done, 0);
+    if (S.in.n && S.n == MOMENTS) { /* full: every second one, twice as far apart */
+        int k = 0;
+        for (int i = 0; i < S.n; i++) if (i % 2) free(S.m[i].z); else S.m[k++] = S.m[i];
+        S.n = k;
+        S.every *= 2;
+    }
+    if (S.in.n) S.m[S.n++] = S.in;
+    else free(S.in.z);
+    memset(&S.in, 0, sizeof S.in);
+}
+static void moments_forget(void)
+{
+    moment_finish(1);
+    size_t kept = 0;
+    for (int i = 0; i < S.n; i++) kept += S.m[i].n, free(S.m[i].z);
+    if (S.n) fprintf(stderr, "replay: %d moments kept, %.1f MB\n", S.n, (double)kept / 1048576);
+    uint8_t *raw = S.raw;
+    if (S.on) replay_seek_end();
+    memset(&S, 0, sizeof S);
+    S.raw = raw;
+    S.every = STEP_FRAMES;
+}
+static void moment_keep(uint64_t frame) /* a frame's start: the machine kept, when it is time */
+{
+    moment_finish(0);
+    if (S.t || (S.n && frame < S.m[S.n - 1].frame + S.every)) return;
+    size_t cap = killcam_state_size();
+    if (!S.raw && !(S.raw = malloc(cap))) return;
+    if (!(S.raw_n = killcam_state_save(S.raw, cap))) return;
+    S.in.frame = frame;
+    killcam_kill_get(S.in.kill);
+    S.t = SDL_CreateThread(moment_pack, "replay moment", NULL);
+}
+static void seek_unseen(int on)
+{
+    extern int rt_fast_forward, rt_unseen; /* main.c */
+    void photo_hold(int on);  /* ui/photo.c: the last picture kept on the screen */
+    if (on == S.on) return;
+    S.on = on;
+    void port_sounds_stop(void); /* vplus/killcam.c */
+    port_sounds_stop();
+    if (on) photo_hold(1);
+    rt_fast_forward = rt_unseen = on;
+    ui_replay_mute(on);
+    if (on) return;
+    photo_hold(0);
+    void interp_snap(void); /* vplus/interp.c: another moment: nothing to blend from */
+    interp_snap();
+    S.bar_until = SDL_GetTicks() + BAR_MS;
+    fprintf(stderr, "replay: from frame %llu to %llu in %llu ms\n", (unsigned long long)S.from, (unsigned long long)S.at,
+            (unsigned long long)(SDL_GetTicks() - S.t0));
+}
+void replay_seek_end(void) { if (S.on) seek_unseen(0); } /* (killcam.c too: the final kill cam begins on the way) */
+static uint64_t seek_last(void) { return CB->first + CB->n > CB->first + 20 ? CB->first + CB->n - 20 : CB->first; }
+static int seek_go(uint64_t frame, uint64_t to) /* 1: the machine replaced (this frame is another now) */
+{
+    moment_finish(1);
+    if (!S.n) return 0;
+    if (to < S.m[0].frame) to = S.m[0].frame;
+    if (to > seek_last()) to = seek_last();
+    S.to = to, S.from = S.at = frame, S.t0 = SDL_GetTicks();
+    if (to == frame || (to > frame && P.ended)) return 0;
+    const Moment *b = NULL;
+    for (int i = 0; i < S.n && S.m[i].frame <= to; i++) b = &S.m[i];
+    int back = b && (to < frame || b->frame > frame);
+    if (!back && to < frame) return 0;
+    seek_unseen(1);
+    if (!back) return 0;
+    size_t cap = killcam_state_size();
+    if (net_state_unpack_raw(b->z, b->n, S.raw, cap) != cap || !killcam_state_load(S.raw, cap)) {
+        fprintf(stderr, "replay: the moment at frame %llu did not load\n", (unsigned long long)b->frame);
+        seek_unseen(0);
+        return 0;
+    }
+    killcam_kill_put(b->kill);
+    S.at = b->frame;
+    P.ended = 0;
+    CB->rk_next = 0;
+    while (CB->rk_next < CB->nrk && CB->rk[CB->rk_next].frame <= b->frame) CB->rk_next++;
+    if (to <= b->frame) seek_unseen(0);
+    return 1;
+}
+static uint64_t test_jump(uint64_t frame) /* tests: TM2PC_TEST_REPLAY_JUMPS=N:T,...: at frame N on, to frame T (each once, in turn) */
+{
+    static const char *p = (const char *)1;
+    if (p == (const char *)1) p = getenv("TM2PC_TEST_REPLAY_JUMPS");
+    unsigned long long n, t;
+    if (!p || S.on || S.asked || sscanf(p, "%llu:%llu", &n, &t) != 2 || frame < n) return 0;
+    p = strchr(p, ',');
+    if (p) p++;
+    return t;
+}
+/* the viewer's L1 and R1 (not in the free camera: up and down there); 1: the machine replaced */
+static int seek_frame(uint64_t frame, uint16_t pad, uint16_t pressed)
+{
+    int vp_freecam(void); /* vplus/fixes.c */
+    uint64_t now = SDL_GetTicks(), t = test_jump(frame);
+    S.at = frame;
+    moment_keep(frame);
+    if (t) { S.asked = 0; return seek_go(frame, t); }
+    if (S.on) { /* (drawn again a few frames before: the picture is that moment's when it is shown) */
+        extern int rt_unseen;
+        if (frame + 4 >= S.to) rt_unseen = 0;
+        if (frame >= S.to) seek_unseen(0);
+        return 0;
+    }
+    int dir = vp_freecam() ? 0 : (pad & 0x0800 ? 1 : 0) - (pad & 0x0400 ? 1 : 0);
+    if (dir && ((pressed & 0x0C00) || (S.asked && now >= S.next_repeat))) {
+        S.next_repeat = now + (pressed & 0x0C00 ? 2 * HELD_MS : HELD_MS);
+        uint64_t from = S.asked ? S.mark : frame, low = S.n ? S.m[0].frame : CB->first, high = seek_last();
+        S.mark = dir < 0 ? (from > low + STEP_FRAMES ? from - STEP_FRAMES : low) : from + STEP_FRAMES < high ? from + STEP_FRAMES : high > frame ? high : frame;
+        S.asked = 1;
+        S.asked_at = now;
+    }
+    if (S.asked) S.bar_until = now + BAR_MS;
+    if (!S.asked || dir || now < S.asked_at + SEEK_WAIT_MS) return 0;
+    S.asked = 0;
+    return seek_go(frame, S.mark);
+}
+/* ui/options.c: the bar while it is shown: the seconds at, in all, and where the mark is (-1: none moved); 0 not shown */
+int replay_bar(int *at, int *all, int *mark)
+{
+    if (!P.on || P.live || !P.key_in || P.quit || P.cur < 0 || !CB->n || (!S.on && SDL_GetTicks() >= S.bar_until)) return 0;
+    uint64_t f = S.at > CB->first ? S.at - CB->first : 0, to = S.on ? S.to : S.mark;
+    *at = (int)(f / 20);
+    *all = (int)(CB->n / 20);
+    *mark = S.on || S.asked ? (int)((to > CB->first ? to - CB->first : 0) / 20) : -1;
+    return 1;
+}
 /* replay_battle_frame's: a live frame's start while a replay plays */
 static void play_frame(uint64_t frame)
 {
@@ -1003,6 +1166,7 @@ static void play_frame(uint64_t frame)
         P.quit = 0;
         P.key_in = 0;
         CB->rk_next = 0;
+        moments_forget();
         if (CB->have_match) battle_match_override(&CB->match);
         if (CB->have_type) battle_type_override(&CB->type);
         play_rules(1);
@@ -1033,6 +1197,7 @@ static void play_frame(uint64_t frame)
         fprintf(stderr, "replay: battle %d of %d, from frame %llu%s\n", P.cur + 1, P.nb, (unsigned long long)CB->key_frame,
                 P.online ? " (an online match's)" : "");
         tv_start();
+        S.bar_until = SDL_GetTicks() + 2 * BAR_MS; /* (its buttons told as it starts) */
         return;
     }
     int ui_net_quit_take(void); /* ui/options.c: the online menu's Quit */
@@ -1044,6 +1209,8 @@ static void play_frame(uint64_t frame)
         uint16_t pad = (uint16_t)~M.pad_buttons[0], pressed = (uint16_t)(pad & ~prev);
         prev = pad;
         if (P.live) pressed = 0; /* (a match as it is played: no pause, its own speed; Start: the online menu, ui/options.c) */
+        if (!P.live && !tv_on() && seek_frame(frame, pad, pressed)) return;
+        if (S.on) pressed = 0; /* (on its way: nothing else) */
         if (pressed & 0x0008) P.pause_req = 1; /* (Start: the pause, at the game's pause check: ui/options.c) */
         int was = rt_speed;
         if (pressed & 0x0200) rt_speed = rt_speed >= 400 ? 400 : rt_speed * 2;
@@ -1122,6 +1289,7 @@ static void play_check(void)
 }
 static void play_report(void)
 {
+    replay_seek_end();
     if (!P.on || P.ended == 2 || P.checked < 2) return; /* (a menu frame before it played: not its end) */
     P.ended = 2;
     { extern int rt_speed; rt_speed = 100; } /* (the results at their own pace) */

@@ -768,6 +768,16 @@ size_t net_state_pack_raw(const uint8_t *raw, size_t n, uint8_t **out)
     free(runs); free(z);
     return len;
 }
+/* ... and the bytes again (net_state_pack_raw's), into raw: how many, 0 not whole */
+size_t net_state_unpack_raw(const uint8_t *in, size_t len, uint8_t *raw, size_t cap)
+{
+    if (len < 5 || in[0] != 'Z') return 0;
+    mz_ulong runs = get_u32(in + 1);
+    uint8_t *w = malloc(runs);
+    size_t n = w && mz_uncompress(w, &runs, in + 5, (mz_ulong)(len - 5)) == MZ_OK ? unpack_state(w, runs, raw, cap) : 0;
+    free(w);
+    return n;
+}
 /* a replay's keyframe: guest RAM bytes at addr as it holds them (its setup before the load: the session's settings); 1 read */
 int net_state_whole_peek(const uint8_t *in, size_t len, uint32_t addr, void *out, size_t n)
 {
