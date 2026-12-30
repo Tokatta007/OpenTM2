@@ -1228,6 +1228,14 @@ static void view_objects(void)
             mem_w32(&M.cpu, of[a] + 4u * k, to);
         }
 }
+static void two_views(uint32_t mode) /* the game's own two views made again: 1 side by side, 2 top and bottom */
+{
+    guest_call(GA(0x800D1C24u), mode, 0, 0, 0); /* viewSetSplitMode (its hook: the setting) */
+    static const uint32_t modes[3][2] = {{1, 4}, {5, 6}, {2, 3}};
+    guest_call(GA(0x80119CA0u), VIEW0_FRAMES, modes[mode][0], 0, 0); /* viewCreateWithCamera */
+    guest_call(GA(0x80119CA0u), VIEW1_FRAMES, modes[mode][1], 1, 0);
+    guest_call(GA(0x800FB0B0u), 0, 0, 0, 0); /* hudInitPanels */
+}
 /* Options > Video > Split screen changed in a 2-player battle (the pause menu): the new split now, not from the next
  * match (KinggZZ's v1.1.19 report: set to side by side, still top and bottom). Offline, two views only: the game's own
  * views made again in the new shape, as four_views_again does online */
@@ -1247,13 +1255,21 @@ void four_split_now(void)
     if (four_vn()) return;
     uint32_t mode = settings_video.split == 1 ? 2u : 1u;
     if (mem_r32(&M.cpu, VIEW_SPLIT) == mode) return;
-    fprintf(stderr, "views: split mode %u, the setting's now\n", mode);
-    guest_call(GA(0x800D1C24u), mode, 0, 0, 0); /* viewSetSplitMode (its hook: the setting) */
-    static const uint32_t modes[3][2] = {{1, 4}, {5, 6}, {2, 3}};
-    guest_call(GA(0x80119CA0u), VIEW0_FRAMES, modes[mode][0], 0, 0); /* viewCreateWithCamera */
-    guest_call(GA(0x80119CA0u), VIEW1_FRAMES, modes[mode][1], 1, 0);
-    guest_call(GA(0x800FB0B0u), 0, 0, 0, 0); /* hudInitPanels */
+    two_views(mode);
     fprintf(stderr, "views: split now %s (the setting changed in the battle)\n", mode == 1 ? "side by side" : "top and bottom");
+}
+/* A replay's first state in place (vplus/replay.c; offline battles): the split and the HUD's panels came with it, the
+ * recorder's, and the views' own records stay this PC's (net_state_raw_load): with another Split screen setting than the
+ * recorder's, the line and the HUD top and bottom over views side by side (the user's 2026-12-30). This PC's setting, all of it */
+void four_replay_views(void)
+{
+    if (humans_local_count() >= 0 || !mem_r32(&M.cpu, VIEW_SPLIT)) return;
+    if (four_vn()) {
+        four_split_mode(0);
+        four_views_create();
+        guest_call(GA(0x800FB0B0u), 0, 0, 0, 0); /* hudInitPanels */
+    } else two_views(settings_video.split == 1 ? 2u : 1u);
+    fprintf(stderr, "views: the replay's, this PC's split\n");
 }
 
 void four_views_again(void)

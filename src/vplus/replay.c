@@ -974,11 +974,11 @@ static void play_quit(const char *why) /* the battle quits (as the pause menu's 
 }
 /* ---- back and forward (the user's 2026-12-30: rewind and fast forward, as photo mode has) ----
  * While a replay plays, the machine is kept every 10 seconds of the battle (its RAM and the port's kept blocks, packed
- * on a thread of its own: a few hundred KB each), from its first frame on. L1 goes back 10 seconds, R1 forward; pressed
- * again, or held, further. The mark moves along the bar at once; a moment after the last press the battle goes there:
+ * on a thread of its own: a few hundred KB each), from its first frame on. L2 moves a mark back along the bar, R2
+ * forward, as on photo mode's timeline, and X goes there:
  * back, the latest kept moment before it comes back; then the frames up to it run unseen and unheard with their recorded
  * inputs, as fast as they run. The battle is the recording's own from there on, checked frame by frame as before. */
-enum { STEP_FRAMES = 200, MOMENTS = 128, SEEK_WAIT_MS = 350, HELD_MS = 180, BAR_MS = 2500 };
+enum { STEP_FRAMES = 200, MOMENTS = 128, QUARTER = 5, MARK_MS = 6000, BAR_MS = 2500 };
 size_t net_state_pack_raw(const uint8_t *raw, size_t n, uint8_t **out);  /* net/game_tm2.c */
 size_t net_state_unpack_raw(const uint8_t *in, size_t len, uint8_t *raw, size_t cap);
 size_t killcam_state_size(void), killcam_state_save(uint8_t *out, size_t cap); /* vplus/killcam.c */
@@ -991,7 +991,7 @@ static struct {
     uint8_t *raw; size_t raw_n;
     int on;               /* going somewhere: unseen */
     uint64_t to;          /* where */
-    int asked; uint64_t mark, asked_at, next_repeat; /* the mark moved, not gone to yet */
+    int asked; uint64_t mark, asked_at, tick_at; int held_for, eat; /* the mark moved, not gone to yet */
     uint64_t bar_until;   /* the bar shown (SDL_GetTicks) */
     uint64_t at;          /* the frame playing */
     uint64_t t0, from;    /* (the log) */
@@ -1095,10 +1095,10 @@ static uint64_t test_jump(uint64_t frame) /* tests: TM2PC_TEST_REPLAY_JUMPS=N:T,
     if (p) p++;
     return t;
 }
-/* the viewer's L1 and R1 (not in the free camera: up and down there); 1: the machine replaced */
+int replay_mark_up(void) { return P.on && (S.asked || S.eat); } /* vplus/fixes.c: X and O are the mark's */
+/* the viewer's L2, R2, X, and O; 1: the machine replaced */
 static int seek_frame(uint64_t frame, uint16_t pad, uint16_t pressed)
 {
-    int vp_freecam(void); /* vplus/fixes.c */
     uint64_t now = SDL_GetTicks(), t = test_jump(frame);
     S.at = frame;
     moment_keep(frame);
@@ -1109,17 +1109,34 @@ static int seek_frame(uint64_t frame, uint16_t pad, uint16_t pressed)
         if (frame >= S.to) seek_unseen(0);
         return 0;
     }
-    int dir = vp_freecam() ? 0 : (pad & 0x0800 ? 1 : 0) - (pad & 0x0400 ? 1 : 0);
-    if (dir && ((pressed & 0x0C00) || (S.asked && now >= S.next_repeat))) {
-        S.next_repeat = now + (pressed & 0x0C00 ? 2 * HELD_MS : HELD_MS);
-        uint64_t from = S.asked ? S.mark : frame, low = S.n ? S.m[0].frame : CB->first, high = seek_last();
-        S.mark = dir < 0 ? (from > low + STEP_FRAMES ? from - STEP_FRAMES : low) : from + STEP_FRAMES < high ? from + STEP_FRAMES : high > frame ? high : frame;
+    /* photo mode's timeline (ui/photo.c), the same buttons and the same pace: L2 back, R2 forward, a press a quarter second;
+     * held: on, faster the harder the trigger is pressed and the longer it is held. X goes to the mark, O leaves it. The
+     * match plays on meanwhile, so a mark left alone goes away */
+    int dir = (pad & 0x0100 ? 1 : 0) ? -1 : (pad & 0x0200) ? 1 : 0;
+    if (!(pad & 0x6000)) S.eat = 0;
+    if (dir) {
+        void input_player_axes(int player, int ax[6]); /* runtime/input.c */
+        int tax[6], ticks = 1;
+        input_player_axes(0, tax);
+        double press = (dir < 0 ? tax[4] : tax[5]) / 32767.0; /* (0: a digital trigger or a key) */
+        if (!S.held_for) S.tick_at = now;
+        else for (ticks = 0; ticks < 30 && now >= S.tick_at + 17; ticks++) S.tick_at += 17; /* (photo mode counts pictures, 60 a second) */
+        uint64_t low = S.n ? S.m[0].frame : CB->first, high = seek_last() > frame ? seek_last() : frame;
+        int64_t v = (int64_t)(S.asked ? S.mark : frame);
+        for (; ticks > 0; ticks--) {
+            S.held_for++;
+            if (S.held_for == 1 || (S.held_for > 15 && S.held_for % 2 == 0))
+                v += dir * QUARTER * (S.held_for > 75 ? 4 : 1) * (S.held_for > 1 && press > 0.9 ? 3 : S.held_for > 1 && press > 0.6 ? 2 : 1);
+        }
+        S.mark = v < (int64_t)low ? low : v > (int64_t)high ? high : (uint64_t)v;
         S.asked = 1;
         S.asked_at = now;
-    }
+    } else S.held_for = 0;
     if (S.asked) S.bar_until = now + BAR_MS;
-    if (!S.asked || dir || now < S.asked_at + SEEK_WAIT_MS) return 0;
-    S.asked = 0;
+    if (!S.asked) return 0;
+    if (pressed & 0x6000) S.asked = 0, S.eat = 1; /* (not the next driver as well) */
+    if (now >= S.asked_at + MARK_MS) S.asked = 0;
+    if (!(pressed & 0x4000)) return 0;
     return seek_go(frame, S.mark);
 }
 /* ui/options.c: the bar while it is shown: the seconds at, in all, and where the mark is (-1: none moved); 0 not shown */
@@ -1193,6 +1210,9 @@ static void play_frame(uint64_t frame)
         if (P.online) { /* (its PC's views came with it: one view here, the viewer's, as a spectator's) */
             void four_one_view_again(void); /* vplus/four.c */
             four_one_view_again();
+        } else {
+            void four_replay_views(void); /* vplus/four.c */
+            four_replay_views();
         }
         fprintf(stderr, "replay: battle %d of %d, from frame %llu%s\n", P.cur + 1, P.nb, (unsigned long long)CB->key_frame,
                 P.online ? " (an online match's)" : "");
@@ -1203,7 +1223,7 @@ static void play_frame(uint64_t frame)
     int ui_net_quit_take(void); /* ui/options.c: the online menu's Quit */
     if (P.live && !P.quit && ui_net_quit_take()) { live_fast(0, 0); play_quit("the viewer's Quit"); return; }
     if (P.live && !P.quit && !live_pace(frame)) { live_fast(0, 0); play_quit("the match is gone"); return; }
-    { /* the speed: R2 faster (1x, 2x, 4x), L2 slower (to half): the viewer's own pad */
+    { /* the speed: R1 faster (1x, 2x, 4x), L1 slower (to half): the viewer's own pad (the free camera: up and down there) */
         extern int rt_speed; /* main.c */
         static uint16_t prev = 0xFFFF;
         uint16_t pad = (uint16_t)~M.pad_buttons[0], pressed = (uint16_t)(pad & ~prev);
@@ -1213,8 +1233,10 @@ static void play_frame(uint64_t frame)
         if (S.on) pressed = 0; /* (on its way: nothing else) */
         if (pressed & 0x0008) P.pause_req = 1; /* (Start: the pause, at the game's pause check: ui/options.c) */
         int was = rt_speed;
-        if (pressed & 0x0200) rt_speed = rt_speed >= 400 ? 400 : rt_speed * 2;
-        if (pressed & 0x0100) rt_speed = rt_speed <= 50 ? 50 : rt_speed / 2;
+        int vp_freecam(void); /* vplus/fixes.c */
+        if (vp_freecam()) pressed = 0;
+        if (pressed & 0x0800) rt_speed = rt_speed >= 400 ? 400 : rt_speed * 2;
+        if (pressed & 0x0400) rt_speed = rt_speed <= 50 ? 50 : rt_speed / 2;
         if (rt_speed != was) {
             fprintf(stderr, "replay: speed %d%%\n", rt_speed);
             char t[24];

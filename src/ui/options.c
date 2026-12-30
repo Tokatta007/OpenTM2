@@ -23347,11 +23347,10 @@ static int replay_bar_frame(Image *sb, int *shown)
     draw_fill(sb, tx, cy - th / 2, (int)(tw * fa), th, fill, 255);
     int mw = S(&v, 3) > 2 ? S(&v, 3) : 2, mh = S(&v, 14);
     draw_fill(sb, tx + (int)(tw * fm) - mw / 2, cy - mh / 2, mw, mh, tick, 255);
-    /* (the free camera has L1 and R1: up and down) */
+    /* (photo mode's words; the free camera has L1 and R1: up and down) */
     int xbox = menu_legend_kind() == 2; /* (its own names) */
-    const char *const items[4] = {free_cam ? SQUARE ": CHASE CAM TO SKIP" : xbox ? "LB: BACK 10 S" : "L1: BACK 10 S",
-                                  free_cam ? "" : xbox ? "RB: FORWARD 10 S" : "R1: FORWARD 10 S",
-                                  xbox ? "LT RT: SPEED" : "L2 R2: SPEED", xbox ? "MENU: PAUSE" : "START: PAUSE"};
+    const char *const items[4] = {xbox ? "LT RT: TIME" : "L2 R2: TIME", mark >= 0 ? CROSS " GO THERE" : free_cam ? "" : xbox ? "LB RB: SPEED" : "L1 R1: SPEED",
+                                  mark >= 0 ? CIRCLE " BACK" : "", mark >= 0 ? "" : xbox ? "MENU: PAUSE" : "START: PAUSE"};
     int total = 0, n = 0, wk[4];
     for (int k = 0; k < 4; k++) if (wk[k] = items[k][0] ? legend_text(&v, items[k], 0, 0, ls, 0) : 0, wk[k]) total += wk[k], n++;
     int gap = S(&v, 24), x = X(&v, bx) + (S(&v, bw) - total - gap * (n - 1)) / 2;
