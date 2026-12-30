@@ -195,3 +195,4 @@ uint16_t input_controller_buttons(int i);       /* one controller's PS1 buttons 
 uint16_t input_player_menu_buttons(int player); /* a player's controller (and keyboard for player 1) */
 uint16_t input_player_pad_buttons(int player);  /* a player's controller only */
 uint16_t input_player_dpad_buttons(int player); /* photo mode: the real D-pad (no left stick) and player 1's keys */
+enum { CAR_PIECES = 32 }; /* a car's pieces in gpu_car_range's ids: car * CAR_PIECES + piece (the last: any more) */

@@ -413,7 +413,8 @@ int photo_freecam_put(uint32_t cam) /* each frame drawn: moved by the VBlanks si
     uint64_t n = M.vblanks - free_last;
     free_last = M.vblanks;
     if (n > 4) n = 4;
-    uint16_t b = input_player_pad_buttons(0);
+    uint16_t input_key_pad_bits(int p), pad_script_bits(int p); /* runtime/input.c, runtime/hle.c */
+    uint16_t b = input_player_pad_buttons(0) | input_key_pad_bits(0) | pad_script_bits(0); /* (the keyboard too; tests' script) */
     int ax[6];
     input_player_axes(0, ax);
     /* kept near where it started (the car watched), not player 1's car: a Versus boss round parks the players watching far

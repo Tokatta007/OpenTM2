@@ -23929,7 +23929,6 @@ static int win_frame(Image *sb, int *shown)
 /* A replay's bar (vplus/replay.c): where it is and how long it is, the mark going back or forward, and its buttons; shown
  * as the replay starts and after each press, in the place of the watching's banner */
 int replay_bar(int *at, int *all, int *mark);
-int vp_freecam(void); /* vplus/fixes.c */
 static int replay_bar_frame(Image *sb, int *shown)
 {
     static int last_key = -1;
@@ -23938,7 +23937,7 @@ static int replay_bar_frame(Image *sb, int *shown)
         if (*shown == 5) { Psyz_VideoSetOverlay(NULL, 0, 0, NULL, 0); *shown = 0; hudlay_overlay_ui(0); }
         return 0;
     }
-    int free_cam = vp_freecam(), key = (at * 7919 + mark + 1) * 2 + free_cam;
+    int key = at * 7919 + mark + 1;
     PsyzSize size = Psyz_VideoGetDisplaySize();
     if ((*shown == 5 && key == last_key) || size.w <= 0 || size.h <= 0 || !image_resize(sb, size.w, size.h)) return 1;
     static const uint8_t panel[3] = {8, 8, 10}, line[3] = {188, 188, 196}, track[3] = {60, 60, 66}, fill[3] = {176, 94, 34}, tick[3] = {238, 164, 74};
@@ -23961,9 +23960,9 @@ static int replay_bar_frame(Image *sb, int *shown)
     draw_fill(sb, tx, cy - th / 2, (int)(tw * fa), th, fill, 255);
     int mw = S(&v, 3) > 2 ? S(&v, 3) : 2, mh = S(&v, 14);
     draw_fill(sb, tx + (int)(tw * fm) - mw / 2, cy - mh / 2, mw, mh, tick, 255);
-    /* (photo mode's words; the free camera has L1 and R1: up and down) */
+    /* (photo mode's words and buttons) */
     int xbox = menu_legend_kind() == 2; /* (its own names) */
-    const char *const items[4] = {xbox ? "LT RT: TIME" : "L2 R2: TIME", mark >= 0 ? CROSS " GO THERE" : free_cam ? "" : xbox ? "LB RB: SPEED" : "L1 R1: SPEED",
+    const char *const items[4] = {xbox ? "LT RT: TIME" : "L2 R2: TIME", mark >= 0 ? CROSS " GO THERE" : xbox ? "LB RB: DOWN, UP" : "L1 R1: DOWN, UP",
                                   mark >= 0 ? CIRCLE " BACK" : "", mark >= 0 ? "" : xbox ? "MENU: PAUSE" : "START: PAUSE"};
     int total = 0, n = 0, wk[4];
     for (int k = 0; k < 4; k++) if (wk[k] = items[k][0] ? legend_text(&v, items[k], 0, 0, ls, 0) : 0, wk[k]) total += wk[k], n++;

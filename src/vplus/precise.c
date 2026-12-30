@@ -224,8 +224,25 @@ void vp_ModelEmit(CPU *c)
                     (unsigned long long)M.vblanks, (end - sky) / 32, r6);
     }
 }
+/* the draw entries [a, b) of one car, each emitted on its own: their packets are a piece's (gpu_car_range) */
+static struct { uint32_t a, b; int id; } piece[1024];
+static int piece_n;
+static void emit_pieces(CPU *c, uint32_t a, uint32_t b, int car)
+{
+    uint32_t r4 = c->r[4], r7 = c->r[7], db = r4;
+    for (int k = 0; a < b; a += 32, k++) {
+        uint32_t at = mem_r32(c, db + 8);
+        c->r[4] = r4, c->r[5] = a, c->r[6] = 1, c->r[7] = r7;
+        F_800CDC54_orig(c);
+        uint32_t to = mem_r32(c, db + 8);
+        if (to <= at || piece_n >= (int)(sizeof piece / sizeof piece[0])) continue;
+        piece[piece_n].a = at, piece[piece_n].b = to;
+        piece[piece_n++].id = car * CAR_PIECES + (k < CAR_PIECES ? k : CAR_PIECES - 1);
+    }
+}
 static void emit_cars(CPU *c)
 {
+    piece_n = 0;
     uint32_t near = mem_r32(c, NEAR_OTZ);
     mem_w32(c, NEAR_OTZ, 0);
     /* each car's draw entries (vp_WalkModel) emitted on their own, so the packets each car's model got are known
@@ -250,8 +267,8 @@ static void emit_cars(CPU *c)
         static unsigned turn;
         uint32_t start = mem_r32(c, db + 8);
         if (mem_r32(c, db + 12) > start) gpu_car_ranges_forget(start, mem_r32(c, db + 12) + 0x1000);
-        F_800CDC54_orig(c);
-        gpu_car_range(start, mem_r32(c, db + 8), 56 + (int)(turn++ & 7)); /* (a battle's: 1..48) */
+        emit_pieces(c, entries, end, 56 + (int)(turn++ & 7)); /* (a battle's: 1..48) */
+        for (int i = 0; i < piece_n; i++) gpu_car_range(piece[i].a, piece[i].b, piece[i].id);
         mem_w32(c, NEAR_OTZ, near);
         return;
     }
@@ -265,21 +282,21 @@ static void emit_cars(CPU *c)
     if (!nc) {
         F_800CDC54_orig(c);
     } else {
-        uint32_t r4 = c->r[4], r7 = c->r[7], from = entries, start = mem_r32(c, db + 8), got[48][2];
+        uint32_t r4 = c->r[4], r7 = c->r[7], from = entries, start = mem_r32(c, db + 8);
         for (int i = 0; i <= nc; i++) {
             for (int part = 0; part < 2; part++) { /* (the entries before the car, then the car's) */
                 uint32_t a = part ? (i < nc ? car[i].f : end) : from, b = part ? (i < nc ? car[i].l : end) : (i < nc ? car[i].f : end);
                 if (part && i == nc) break;
-                uint32_t at = mem_r32(c, db + 8);
-                if (b > a) {
+                c->r[4] = r4, c->r[7] = r7;
+                if (part) emit_pieces(c, a, b, car[i].id), from = b;
+                else if (b > a) {
                     c->r[4] = r4, c->r[5] = a, c->r[6] = (b - a) / 32, c->r[7] = r7;
                     F_800CDC54_orig(c);
                 }
-                if (part) got[i][0] = at, got[i][1] = mem_r32(c, db + 8), from = b;
             }
         }
         gpu_car_ranges_forget(start, mem_r32(c, db + 8));
-        for (int i = 0; i < nc; i++) gpu_car_range(got[i][0], got[i][1], car[i].id);
+        for (int i = 0; i < piece_n; i++) gpu_car_range(piece[i].a, piece[i].b, piece[i].id);
     }
     mem_w32(c, NEAR_OTZ, near);
 }

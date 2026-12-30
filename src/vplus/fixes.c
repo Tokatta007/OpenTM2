@@ -4694,6 +4694,15 @@ static void watch_frame_one(int p)
         if (pad & 0x0020) wv[p].orbit -= 48;
         if (pressed & (0x4000 | 0x2000)) wv[p].orbit = 0;
     }
+    /* a replay: L1 and R1 (down and up) and the right stick are the camera's, as in photo mode, from any view: the free camera
+     * starts there (the user's 2026-12-30: the replay's controls photo mode's; they were its speed) */
+    int fly = 0;
+    if (p == 0 && replay_playing() && one_view() && !wv[p].free && !tv_wanted()) {
+        void input_player_axes(int player, int ax[6]); /* runtime/input.c */
+        int ax[6];
+        input_player_axes(0, ax);
+        fly = (pressed & (0x0400 | 0x0800)) || abs(ax[2]) > 16000 || abs(ax[3]) > 16000;
+    }
     /* Square cycles the cameras: chase, cinematic, free, chase (split screen: no free camera, chase and cinematic); X the
      * next driver, O the one before, in every camera (the free camera: back to the chase camera on that driver). The
      * user's 2026-11-24: cinematic to chase took Square, then X */
@@ -4702,8 +4711,8 @@ static void watch_frame_one(int p)
         wv[p].cinema = 0;
         wv[p].switch_at = vp_gv() + 480;
         pressed &= (uint16_t)~0x8000; /* (X / O: the driver below as well) */
-    } else if (pressed & 0x8000) {
-        if (!wv[p].cinema) wv[p].cinema = 1; /* (the view stays the chase view 7: killcam_camera puts the shots over it) */
+    } else if (fly || (pressed & 0x8000)) {
+        if (!fly && !wv[p].cinema) wv[p].cinema = 1; /* (the view stays the chase view 7: killcam_camera puts the shots over it) */
         else if (!one_view()) wv[p].cinema = 0;
         else { /* the free camera: from behind the car watched */
             void photo_freecam_begin(double cx, double cy, double cz, int heading); /* ui/photo.c */
