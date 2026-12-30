@@ -116,13 +116,15 @@ stick direction's tilt or a trigger's press; a button or a key is full. The D-pa
 while it is the D-pad's) steer by the left stick's tilt as before; Forward / Reverse on the D-pad are always full. Each
 PC sends the amounts (0..4096), not the buttons, so any binding is the same number on every machine online.
 
-**Car colors** (`car_color` in the profile): Triangle on car select opens a grid of 24 squares (the car's own look, an X,
-at the top left; then 23 colors, `paint_grid`) in every game without teams. The directions go through it, the car in the
+**Car colors** (`car_color` in the profile): Triangle on car select opens a grid of 24 squares, 4 across, under the bullet (the car's own look, an X,
+at the top left; then 23 colors in rainbow order, the plain ones last, `paint_grid`; Left and Right go on from row to row) in every game without teams. The directions go through it, the car in the
 color at once; Triangle, X, or Circle closes it, as 6 seconds without a press do. Teams keep theirs (Triangle is Change
 Team there). A skin without paint of its own (`team_paint`) keeps its look. Looks only: each PC paints the cars as it loads them, from the lobby's list of the
 players' colors, and nothing of it stays in the match's memory (`paint_of_group`, `file_back` in `src/vplus/fixes.c`,
 `src/vplus/car_paint.h`). Options > Mods > Show Others' Colors (`other_colors = hidden`) leaves the other players' cars as
-they are, on this PC. A replay has the players' colors (`paint N`), and the viewer's own setting counts.
+they are, on this PC. Host Server > Car colors (on by default) off: every car on that server has its usual look, car select has
+no grid, and the lobby says CAR COLORS: OFF. A replay has the players' colors (`paint N`), shown unless Options > Replays > Show
+colors (`replay_colors`) is off; a match watched live follows Show Others' Colors.
 
 **Instant stick steering** (`instant_steering`, per player, off by default, gray while Analog steering is off): the car
 turns as far as the stick is tilted in the same step, as in the PC version. Off, the turn builds up as on the

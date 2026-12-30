@@ -8504,11 +8504,11 @@ const uint8_t paint_rgb[PAINTS][3] = {{228, 24, 36}, {50, 110, 235}, {50, 190, 7
                                       {145, 60, 225}, {250, 110, 190}, {40, 205, 220}, {240, 240, 240}, {28, 28, 32},
                                       {125, 14, 34}, {120, 70, 34}, {225, 165, 25}, {150, 230, 35}, {16, 135, 128}, {140, 200, 250},
                                       {185, 160, 240}, {225, 30, 215}, {210, 180, 130}, {18, 95, 35}, {24, 36, 115}, {175, 178, 184}, {100, 102, 108}};
-/* the rainbow, its lighter and darker kin under it, the plain ones */
+/* one rainbow, read as a line of text is, each color's lighter and darker ones beside it; the plain ones end it */
 const int8_t paint_grid[PAINT_ROWS][PAINT_COLS] = {
-    {-1, PAINT_RED, PAINT_ORANGE, PAINT_YELLOW, PAINT_GREEN, PAINT_CYAN, PAINT_BLUE, PAINT_PURPLE},
-    {PAINT_PINK, PAINT_MAROON, PAINT_BROWN, PAINT_GOLD, PAINT_LIME, PAINT_TEAL, PAINT_BABY_BLUE, PAINT_LAVENDER},
-    {PAINT_MAGENTA, PAINT_TAN, PAINT_DARK_GREEN, PAINT_NAVY, PAINT_WHITE, PAINT_SILVER, PAINT_GRAY, PAINT_BLACK}};
+    {-1, PAINT_MAROON, PAINT_RED, PAINT_ORANGE},            {PAINT_BROWN, PAINT_TAN, PAINT_GOLD, PAINT_YELLOW},
+    {PAINT_LIME, PAINT_GREEN, PAINT_DARK_GREEN, PAINT_TEAL}, {PAINT_CYAN, PAINT_BABY_BLUE, PAINT_BLUE, PAINT_NAVY},
+    {PAINT_PURPLE, PAINT_LAVENDER, PAINT_MAGENTA, PAINT_PINK}, {PAINT_WHITE, PAINT_SILVER, PAINT_GRAY, PAINT_BLACK}};
 int paint_from_name(const char *name)
 {
     for (int i = 0; i < PAINTS; i++) if (!SDL_strcasecmp(name, paint_names[i])) return i;

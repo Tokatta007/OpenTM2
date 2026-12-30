@@ -1238,6 +1238,19 @@ void mods_set_download_skins(int on)
     download_skins = on;
     settings_save_section("mods");
 }
+static int replay_colors = 1; /* (the user's 2026-12-30: a switch of the replays' own, beside Show skins) */
+int mods_replay_colors(void)
+{
+    static int test = -1; /* tests: TM2PC_TEST_HIDE_COLORS=1, as mods_colors_hidden */
+    if (test < 0) test = getenv("TM2PC_TEST_HIDE_COLORS") != NULL;
+    return replay_colors && !test;
+}
+void mods_set_replay_colors(int on)
+{
+    if (replay_colors == on) return;
+    replay_colors = on;
+    settings_save_section("mods");
+}
 static int replay_skins = 1;
 int mods_replay_skins(void) { return replay_skins; }
 void mods_set_replay_skins(int on)
@@ -1248,6 +1261,7 @@ void mods_set_replay_skins(int on)
 }
 void mods_ini_key(const char *key, const char *val)
 {
+    if (!SDL_strcasecmp(key, "replay_colors")) { replay_colors = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "replay_skins")) { replay_skins = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "download_skins")) { download_skins = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "other_colors")) { colors_hidden = SDL_strcasecmp(val, "hidden") == 0; return; }
@@ -1277,6 +1291,8 @@ void mods_ini_write(FILE *f)
     fprintf(f, "download_skins = %s\n", download_skins ? "on" : "off");
     fprintf(f, "; replay_skins: replays show the match's skins that are here: on, or off (every car looks normal)\n");
     fprintf(f, "replay_skins = %s\n", replay_skins ? "on" : "off");
+    fprintf(f, "; replay_colors: replays show the car colors the players picked: on, or off\n");
+    fprintf(f, "replay_colors = %s\n", replay_colors ? "on" : "off");
     fprintf(f, "; each mod on or off (Options > Mods), by its uid; a mod not listed is on\n");
     for (int i = 0; i < switch_count; i++) {
         const char *name = "";

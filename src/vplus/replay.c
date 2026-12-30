@@ -143,7 +143,7 @@ static void chunk_text(char tag, const char *s) { chunk(tag, s, strlen(s)); }
  * its size, and the same chunks as a replay's, only those its card in the list needs
  * ('H' the version and date, 'B', 'A', 'E'; 'N' the game type's name). Written as each battle ends while nothing records,
  * and from a replay before it is removed. The newest HISTORY_KEEP stay. */
-enum { HISTORY_KEEP = 300, HISTORY_SHORT = 30 * 30 }; /* (a match left within 30 seconds, without a result: not listed) */
+enum { HISTORY_KEEP = 1000, HISTORY_SHORT = 30 * 30 }; /* (a match left within 30 seconds, without a result: not listed) */
 static struct { uint8_t *b; size_t n, cap, mark; char *same; char name[40]; } HS; /* mark: where this battle starts */
 static void hist_chunk(char tag, const char *s)
 {

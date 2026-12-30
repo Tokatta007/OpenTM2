@@ -9,7 +9,7 @@ enum { PAINT_RED, PAINT_BLUE, PAINT_GREEN, PAINT_YELLOW, PAINT_ORANGE, PAINT_PUR
        PAINT_DARK_GREEN, PAINT_NAVY, PAINT_SILVER, PAINT_GRAY, PAINTS };
 extern const char *const paint_names[PAINTS];     /* (vplus/fixes.c) as shown, and in a profile */
 extern const uint8_t paint_rgb[PAINTS][3];        /* its square on car select */
-enum { PAINT_COLS = 8, PAINT_ROWS = 3 };
+enum { PAINT_COLS = 4, PAINT_ROWS = 6 };
 extern const int8_t paint_grid[PAINT_ROWS][PAINT_COLS]; /* car select's grid (Triangle), the car's own look (-1) at the top left */
 int paint_from_name(const char *name);            /* -1: none of them */
 int ui_human_paint(int h, int shown);             /* (ui/options.c) human h's color in this match, -1 its own look; shown: as this PC draws it */

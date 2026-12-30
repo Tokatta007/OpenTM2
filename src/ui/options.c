@@ -532,7 +532,7 @@ static const char *const tournament_arenas[13] = {"", "Los Angeles", "Moscow", "
                                                   "Antarctica", "Holland", "Hong Kong", "", "Suicide Swamp", "Cyburbia",
                                                   "Roof Tops"}; /* (by the game's level: 10..12 the secret ones) */
 
-enum { ROWS_MAX = 520 }; /* a page's rows (mods: long lists, MODS_MAX of a kind; 128 until v1.1.34): the last one then says more did not fit */
+enum { ROWS_MAX = 1210 }; /* a page's rows (mods: long lists, MODS_MAX of a kind; Replays: 1000 matches and 200 replays): the last one then says more did not fit */
 static int rows_overflow; /* rows dropped from this page (the last row says so) */
 static Row rows[ROWS_MAX];
 /* the lobbies' cells (lobby_rows): who is in each player slot, for the drawing (draw_lobby_screen) */
@@ -761,7 +761,7 @@ static void name_delete(void)
 
 #include "vplus/replay.h"
 /* Options > Replays (vplus/replay.c, docs/REPLAYS.md): the files, the one chosen */
-enum { RP_MAX = 510 }; /* (a page's rows, ROWS_MAX, less the settings above them) */
+enum { RP_MAX = 1200 }; /* (a page's rows, ROWS_MAX, less the settings above them) */
 static ReplayInfo rp_list[RP_MAX];
 static int replay_back; /* a replay just ended: the title opens Options > Replays */
 static int rp_n, rp_sel = -1;
@@ -1481,6 +1481,8 @@ static void set_server_skins(int a, int v) { (void)a; lobby_mods_set_skins(v); n
 static const char *const noyes_values[] = {"NO", "YES"};
 static int get_download_skins(int a) { (void)a; return mods_download_skins(); }
 static void set_download_skins(int a, int v) { (void)a; mods_set_download_skins(v); }
+static int get_replay_colors(int a) { (void)a; return mods_replay_colors(); }
+static void set_replay_colors(int a, int v) { (void)a; mods_set_replay_colors(v); }
 static int get_others_colors(int a) { (void)a; return !mods_colors_hidden(); }
 static void set_others_colors(int a, int v) { (void)a; mods_set_colors_hidden(!v); }
 static int get_others_skins(int a) { (void)a; return !mods_skins_original(); }
@@ -3385,9 +3387,10 @@ static struct {
     int tour_rules;                 /* Co-op Tournament's Tournament Rules: 8 | bits (tour_rule_ids); 0 this machine's own; a
                                      * joiner: the host's */
     int spec_slots;                 /* (host) Spectator slots: the machines that may come in to watch only, 0 (none) to 4 */
+    int colors;                     /* (host) Car colors: the players' own (vplus/car_paint.h) shown, 0 every car its usual look */
     int rules;                      /* (host) Rules: VP_RULES_x (the user's 2026-12-27: presets only online); to the players
                                      * as NetSettings.match.rules, each match's */
-} net_server = {"", 0, NET_GAME_CHALLENGE, 8, 15, 1, 0, 1, 1, 0, 0, 0, 0, 0, NULL, "", .spec_slots = 4};
+} net_server = {"", 0, NET_GAME_CHALLENGE, 8, 15, 1, 0, 1, 1, 0, 0, 0, 0, 0, NULL, "", .spec_slots = 4, .colors = 1};
 static int net_join_select;           /* Select pressed on the browser's server, not X */
 static int net_join_spec;             /* this PC joins (or joined) to watch only: the browser's Select */
 static char net_join_where[64], net_join_password[LOBBY_PASSWORD]; /* a private server's join: where, the password typed */
@@ -3578,7 +3581,7 @@ static char net_text[4][48];        /* rows' values */
 static const char *const net_text_ptr[2] = {net_text[0], net_text[2]};
 static const char *const net_blank[1] = {""};
 enum { NS_MAX_PLAYERS, NS_BOTS, NS_REPLACE, NS_VISIBILITY, NS_VOICE, NS_TOUR_DIFFICULTY, NS_FIXED_CPUS, NS_TEAM_MODE, NS_KILL_CAM,
-       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS, NS_LAG, NS_SPEC, NS_COOP_RANKED, NS_PACK, NS_PACK_FROM, NS_TOUR_RULE0, NS_TOUR_RULE1, NS_TOUR_RULE2, NS_RULES };
+       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS, NS_LAG, NS_SPEC, NS_COOP_RANKED, NS_PACK, NS_PACK_FROM, NS_TOUR_RULE0, NS_TOUR_RULE1, NS_TOUR_RULE2, NS_RULES, NS_COLORS };
 int ui_net_lag_wait(void); /* (net/game_tm2.c: the host's Laggy players) */
 /* A Challenge Match's slots (the user's, 2026-11-11): Slots (2-16) = Human only + CPU only + CPU / Open, always. As the
  * server has them: CPU only = fixed_cpus, CPU / Open = bots (a player joining takes one, Human only first), the players'
@@ -3711,6 +3714,7 @@ static int get_net_server(int a)
         return vp_value(VP_FINAL_KILL_CAM) & 3;
     case NS_LAG: return net_server.lag_wait;
     case NS_SPEC: return net_server.spec_slots;
+    case NS_COLORS: return net_server.colors;
     case NS_COOP_RANKED: return net_server.coop_ranked;
     case NS_RULES: return net_server.rules;
     case NS_TOUR_RULE0: case NS_TOUR_RULE1: case NS_TOUR_RULE2: return tour_rule_of(net_rules_now(), a - NS_TOUR_RULE0);
@@ -3754,6 +3758,7 @@ static void set_net_server(int a, int v)
         break;
     case NS_LAG: net_server.lag_wait = v; break;
     case NS_SPEC: net_server.spec_slots = v; break;
+    case NS_COLORS: net_server.colors = v; break;
     case NS_COOP_RANKED: net_server.coop_ranked = v; break;
     case NS_RULES: net_server.rules = v; break;
     case NS_TOUR_RULE0: case NS_TOUR_RULE1: case NS_TOUR_RULE2:
@@ -4025,6 +4030,7 @@ typedef struct {
     int coop_ranked;                            /* the host's Ranked for Co-op Tournament and Survival */
     int tour_rules;                             /* Co-op Tournament: its Tournament Rules, 8 | bits (tour_rule_ids) */
     int spec_slots;                             /* the host's Spectator slots */
+    int colors;                                 /* the host's Car colors */
 } NetSettings;
 _Static_assert(sizeof(NetSettings) <= LOBBY_SETTINGS_MAX, "the settings sent fit the lobby's");
 int netplay_server_playing(void) /* (vplus/replay.c, a spectator between two battles) the server's match still on */
@@ -4339,6 +4345,10 @@ static void net_send_settings(void) /* (host) the game as it is now; (a dedicate
                  : 1 + (vp_value(VP_FINAL_KILL_CAM) & 3);
     s.lag_wait = net_server.lag_wait;
     s.spec_slots = net_server.spec_slots;
+    static int test_colors = -1; /* tests: TM2PC_NET_TEST_NO_COLORS, a server with Car colors off */
+    if (test_colors < 0) test_colors = getenv("TM2PC_NET_TEST_NO_COLORS") != NULL;
+    if (test_colors) net_server.colors = 0;
+    s.colors = net_server.colors;
     if (lobby_is_host(l)) lobby_set_spec_slots(l, net_server.spec_slots);
     s.visibility = net_server.visibility;
     s.coop_ranked = net_server.coop_ranked;
@@ -4461,7 +4471,7 @@ static uint32_t net_owner_hash(void)
     OH(net_server.password, sizeof net_server.password);
     OH(net_pack_uid, sizeof net_pack_uid);
     int w[] = {net_server.game, net_server.max_players, net_server.bots, net_server.visibility, net_server.voice,
-               net_server.tour_difficulty, net_server.fixed_cpus, net_server.team_mode, net_server.lag_wait, net_server.spec_slots,
+               net_server.tour_difficulty, net_server.fixed_cpus, net_server.team_mode, net_server.lag_wait, net_server.spec_slots, net_server.colors,
                net_server.coop_ranked, net_server.rules, net_server.tour_rules, net_owner_kept.kill_cam, survival_arena, survival_boss_pick, net_tour_custom,
                net_pack_slot, pack_cars_all[0], pack_cars_all[1], net_pl.on, net_pl.vote, net_pl.n, net_pl.first};
     OH(w, sizeof w);
@@ -4485,6 +4495,7 @@ static void net_take_settings(const NetSettings *s) /* the game of these setting
     net_server.voice = s->voice;
     net_server.lag_wait = s->lag_wait;
     net_server.spec_slots = SDL_clamp(s->spec_slots, 0, SES_SPECTATORS_MAX);
+    net_server.colors = s->colors != 0;
     net_server.tour_difficulty = s->tour_difficulty;
     net_server.tour_rules = s->tour_rules & 8 ? s->tour_rules & 31 : 0;
     net_server.coop_ranked = s->coop_ranked;
@@ -4503,7 +4514,7 @@ static void net_take_settings(const NetSettings *s) /* the game of these setting
 static NetSettings ded_owned;     /* (a dedicated server) its host's game */
 static int ded_owned_set;
 static struct { /* (a dedicated server) its own settings, as it started: again when nobody is in */
-    int game, max_players, bots, replace, visibility, voice, tour_difficulty, fixed_cpus, team_mode, lag_wait, coop_ranked, spec_slots, rules;
+    int game, max_players, bots, replace, visibility, voice, tour_difficulty, fixed_cpus, team_mode, lag_wait, coop_ranked, spec_slots, colors, rules;
     int survival_arena, survival_boss, tour_custom;
     NetPl pl;
 } ded_def;
@@ -4513,7 +4524,7 @@ static void ded_defaults_keep(void)
     ded_def.replace = net_server.replace, ded_def.visibility = net_server.visibility, ded_def.voice = net_server.voice;
     ded_def.tour_difficulty = net_server.tour_difficulty, ded_def.fixed_cpus = net_server.fixed_cpus;
     ded_def.team_mode = net_server.team_mode, ded_def.lag_wait = net_server.lag_wait, ded_def.coop_ranked = net_server.coop_ranked;
-    ded_def.spec_slots = net_server.spec_slots, ded_def.rules = net_server.rules;
+    ded_def.spec_slots = net_server.spec_slots, ded_def.colors = net_server.colors, ded_def.rules = net_server.rules;
     ded_def.survival_arena = survival_arena, ded_def.survival_boss = survival_boss_pick, ded_def.tour_custom = net_tour_custom;
     ded_def.pl = net_pl;
 }
@@ -4528,7 +4539,7 @@ static void ded_defaults_back(Lobby *l) /* nobody in: the server's own settings 
     net_server.tour_difficulty = ded_def.tour_difficulty, net_server.fixed_cpus = ded_def.fixed_cpus;
     net_server.tour_rules = 0; /* (the server's own again) */
     net_server.team_mode = ded_def.team_mode, net_server.lag_wait = ded_def.lag_wait, net_server.coop_ranked = ded_def.coop_ranked;
-    net_server.spec_slots = ded_def.spec_slots, net_server.rules = ded_def.rules;
+    net_server.spec_slots = ded_def.spec_slots, net_server.colors = ded_def.colors, net_server.rules = ded_def.rules;
     survival_arena = ded_def.survival_arena, survival_boss_pick = ded_def.survival_boss, net_tour_custom = ded_def.tour_custom;
     net_pl = ded_def.pl;
     net_server.password[0] = 0;
@@ -4973,6 +4984,7 @@ static int net_sync(void)
                 net_server.fixed_cpus = kept.fixed_cpus;
                 net_server.bots = kept.bots;
                 net_server.spec_slots = SDL_clamp(kept.spec_slots, 0, SES_SPECTATORS_MAX);
+                net_server.colors = kept.colors != 0;
             }
             net_server.host = 1;
             net_pl.on = 0;
@@ -5155,6 +5167,7 @@ static int net_sync(void)
             net_server.bots = s->bots;
             net_server.voice = s->voice;
             net_server.spec_slots = SDL_clamp(s->spec_slots, 0, SES_SPECTATORS_MAX); /* (this machine the host next: as it was) */
+            net_server.colors = s->colors != 0;
             net_server.tour_rules = s->tour_rules & 8 ? s->tour_rules & 31 : 0; /* (the host's Tournament Rules) */
             if (net_host_kill_cam != (s->kill_cam >= 1 && s->kill_cam <= 4 ? s->kill_cam - 1 : -1))
                 fprintf(stderr, "network: the host's kill cam: %d shots\n", s->kill_cam - 1);
@@ -5700,6 +5713,8 @@ static void net_host_rows(void)
     static const char *const spec_values[SES_SPECTATORS_MAX + 1] = {"NONE", "1", "2", "3", "4"};
     add_choice("Spectator slots", "People who come in only to watch and chat. They never take a player's slot.", get_net_server,
                set_net_server, NS_SPEC, spec_values, SES_SPECTATORS_MAX + 1);
+    add_choice("Car colors", "On: players' own car colors show in games without teams. Off: every car on this server looks normal.",
+               get_net_server, set_net_server, NS_COLORS, onoff_values, 2);
     for (int k = SES_SPEC_FIRST; netplay_lobby() && (net_server.host || net_in_charge()) && k < SES_MAX_NODES; k++) { /* who watches: out again */
         static char out[SES_SPECTATORS_MAX][48];
         if (!lobby_view(netplay_lobby())->m[k].present || !lobby_node_name(netplay_lobby(), k) || !lobby_is_host(netplay_lobby())) continue;
@@ -5776,11 +5791,11 @@ int ui_human_paint(int h, int shown)
 {
     int replay_human_paint(int h); /* vplus/replay.c */
     int humans_slot(int h);        /* vplus/humans.c: this PC's player, -1 another's */
-    const int hide = shown && mods_colors_hidden();
+    const int hide = shown && (replay_playing() && !replay_live() ? !mods_replay_colors() : mods_colors_hidden()); /* (a replay: its page's Show colors) */
     if (replay_playing()) return hide ? -1 : replay_human_paint(h);
     Lobby *l = netplay_lobby();
     if (l && netplay_in_match()) {
-        if (hide && humans_slot(h) < 0) return -1;
+        if (!net_server.colors || (hide && humans_slot(h) < 0)) return -1; /* (the server's Car colors) */
         const LobbyView *v = lobby_view(l);
         for (int n = 0; n < SES_MAX_NODES; n++)
             if (v->start.first[n] != 0xFF && h >= v->start.first[n] && h < v->start.first[n] + v->m[n].count) {
@@ -7233,6 +7248,8 @@ static void build(PageId page)
                    get_rp_keep, set_rp_keep, 0, rp_keep_values, 20)->small = 1;
         add_choice("Show skins", "On: replays show the skins from the match, if you have them. Off: every car looks normal.",
                    get_replay_skins, set_replay_skins, 0, onoff_values, 2)->small = 1;
+        add_choice("Show colors", "On: replays show the car colors players picked. Off: every car keeps its usual colors.",
+                   get_replay_colors, set_replay_colors, 0, onoff_values, 2)->small = 1;
         rp_n = replays_list(rp_list, RP_MAX);
         add(ROW_HEADER, rp_n ? "Matches" : "No matches yet", NULL);
         static char rp_label[RP_MAX][64], rp_desc[RP_MAX][300];
@@ -11423,6 +11440,12 @@ static void draw_lobby_screen(const View *v, int sel, int online)
     }
     if (online) { /* the host's Laggy players, the rules' first line (the user's: everyone in the lobby sees how it is set) */
         int wait = net_server.host ? net_server.lag_wait : 0;
+        if (!net_server.colors) { /* (and that it leaves the players' colors out) */
+            if (nl >= 40) nl = 39;
+            memmove(lines[1], lines[0], sizeof lines[0] * (size_t)nl);
+            snprintf(lines[0], sizeof lines[0], "CAR COLORS: OFF");
+            nl++;
+        }
         if (!net_server.host && netplay_lobby()) {
             const LobbyView *lv = lobby_view(netplay_lobby());
             if (lv->settings_len == (int)sizeof(NetSettings)) wait = ((const NetSettings *)lv->settings)->lag_wait;
@@ -17666,6 +17689,7 @@ static void name_sprites_off(void);
  * (Vanilla Plus "Hide locked drivers") without the secret ones still locked. */
 static int cs_available(int car);
 static int carsel_teams(void);
+static int carsel_paints(void);
 static int bar_shows(int car) /* in the bars: a driver the match allows (a locked secret one: as the setting has it) */
 {
     if (M.ram && !ui_carsel_driver_ok(car)) return 0;
@@ -17745,7 +17769,7 @@ static void carsel_art(const View *vp, Image *ovp, int car, int item)
         text_draw(ovp, cs_items[i], x, text_top_for_center(cy, size), size, WHITE);
     }
     text_set_style(0, 1, 0);
-    if (carsel_teams() || vp_on(VP_CARSEL_PORTRAITS)) { /* teams: Triangle changes yours; without, your color (not on the original's screen) */
+    if (carsel_teams() || (carsel_paints() && vp_on(VP_CARSEL_PORTRAITS))) { /* teams: Triangle changes yours; without, your color (not on the original's screen) */
         const char *what = carsel_teams() ? TRIANGLE " CHANGE TEAM" : TRIANGLE " CHANGE COLOR";
         int size = S(&v, 18), w = legend_text(&v, what, 0, 0, size, 0);
         legend_text(&v, what, X(&v, 320) - w / 2, text_top_for_center(Y(&v, 146), size), size, 1);
@@ -18419,7 +18443,7 @@ static void cl_player_frame(int p)
     was[p] = now;
     if (cl.finishing) pressed = 0;
     if (paint_open(p)) { /* the color grid: the buttons its own */
-        if (cs2[p].locked || cl.finishing || carsel_teams()) paint_until[p] = 0;
+        if (cs2[p].locked || cl.finishing || !carsel_paints()) paint_until[p] = 0;
         else paint_grid_press(p, pressed), pressed = 0;
     }
     if (!cl.split && cl.shared_info) { /* player 1's CAR INFO up: only player 1, to put it away */
@@ -18447,7 +18471,7 @@ static void cl_player_frame(int p)
         pressed = 0;
     }
     if (!cs2[p].locked && (pressed & B_TRIANGLE) && carsel_teams()) { team_cycle(p); pressed = 0; } /* the next team */
-    else if (!cs2[p].locked && (pressed & B_TRIANGLE)) { paint_grid_show(p); pressed = 0; } /* their color */
+    else if (!cs2[p].locked && (pressed & B_TRIANGLE) && carsel_paints()) { paint_grid_show(p); pressed = 0; } /* their color */
     if (cl.p[p].anim == CL_IDLE && !cs2[p].locked) {
         if (pressed & (B_LEFT | B_RIGHT)) {
             cl.p[p].anim = CL_SLIDE_OUT;
@@ -18831,7 +18855,7 @@ static void compose_split(void)
                                  S(&v, 115 * af), key);
             }
         }
-        if (!cs2[p].locked) { /* teams: Triangle changes theirs; without, their color */
+        if (!cs2[p].locked && (carsel_teams() || carsel_paints())) { /* teams: Triangle changes theirs; without, their color */
             const char *what = carsel_teams() ? TRIANGLE " CHANGE TEAM" : TRIANGLE " CHANGE COLOR";
             int size = S(&v, 18 * af < 10 ? 10 : 18 * af), w = legend_text(&v, what, 0, 0, size, 0);
             legend_text(&v, what, X(&v, tx) - w / 2, text_top_for_center(Y(&v, ay + 146 * af), size), size, 1); /* (under CAR INFO, as one player's) */
@@ -19236,12 +19260,13 @@ int net_carsel_neutral(void);
 /* the player whose turn it is on the game's own car select (two in turn: the settings' count of picks) */
 static int carsel_turn(void) { return mem_r8(&M.cpu, GA(0x8016475Cu) + 4) == 2 && mem_r8(&M.cpu, GA(0x8016475Cu) + 6) ? 1 : 0; }
 static int carsel_teams(void) { return battle_live && !survival_on && battle_match_teams() >= 2 && !net_carsel_neutral(); }
+static int carsel_paints(void) { return !carsel_teams() && (!netplay_lobby() || net_server.colors); } /* the players' own colors (a server's Car colors off: none) */
 int vp_carsel_teams(void) { return carsel_teams(); } /* (vplus/fixes.c: Minion's car select texture) */
 int vp_carsel_team(int p) /* (vplus/mod_cars.c: Dark Tooth's truck) player p's color in car select: their team's, without
                            * teams their own; -1 the car's */
 {
     if (p < 0 || p > 3) return -1;
-    return carsel_teams() ? battle_match()->player_team[p] % BATTLE_TEAM_COLORS : car_paint(cl.on ? p : carsel_turn());
+    return carsel_teams() ? battle_match()->player_team[p] % BATTLE_TEAM_COLORS : carsel_paints() ? car_paint(cl.on ? p : carsel_turn()) : -1;
 }
 static struct { int car, team; } team_row[4] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}};
 void ui_carsel_loaded(void) { for (int p = 0; p < 4; p++) team_row[p].car = team_row[p].team = -1; } /* (vplus/fixes.c: CARSEL.TMS is in) */
@@ -19356,8 +19381,10 @@ static void paint_grid_press(int p, uint16_t pressed)
     if (!(pressed & (B_LEFT | B_RIGHT | B_UP | B_DOWN))) return;
     for (int i = 0; i < PAINT_ROWS * PAINT_COLS; i++)
         if (paint_grid[i / PAINT_COLS][i % PAINT_COLS] == now) row = i / PAINT_COLS, col = i % PAINT_COLS;
-    if (pressed & (B_LEFT | B_RIGHT)) col = (col + (pressed & B_RIGHT ? 1 : PAINT_COLS - 1)) % PAINT_COLS;
-    else row = (row + (pressed & B_DOWN ? 1 : PAINT_ROWS - 1)) % PAINT_ROWS;
+    if (pressed & (B_LEFT | B_RIGHT)) { /* (a row's end goes on to the next row: one rainbow) */
+        int at = (row * PAINT_COLS + col + (pressed & B_RIGHT ? 1 : PAINT_ROWS * PAINT_COLS - 1)) % (PAINT_ROWS * PAINT_COLS);
+        row = at / PAINT_COLS, col = at % PAINT_COLS;
+    } else row = (row + (pressed & B_DOWN ? 1 : PAINT_ROWS - 1)) % PAINT_ROWS;
     car_paint_set(p, paint_grid[row][col]);
     paint_until[p] = M.vblanks + PAINT_TIME;
     changed |= SAVE_BATTLE; /* (the profile) */
@@ -19373,7 +19400,7 @@ static uint16_t paint_pads(int player, uint16_t low)
     was[player & 1] = b;
     kept[player & 1] &= b;
     if (!carsel_active || cl.on || player != carsel_turn()) return (uint16_t)~(b & ~kept[player & 1]);
-    if (carsel_teams() || carsel_info || carsel_second || turntable_on() || M.vblanks < carsel_opened_at + 30) paint_until[player] = 0;
+    if (!carsel_paints() || carsel_info || carsel_second || turntable_on() || M.vblanks < carsel_opened_at + 30) paint_until[player] = 0;
     else if (paint_open(player)) {
         paint_grid_press(player, pressed);
         kept[player] = b;
@@ -19398,43 +19425,43 @@ static void ot_box(CPU *c, uint32_t frame, const uint8_t rgb[3], int x, int y, i
     mem_w32(c, cur + 12, (uint32_t)h << 16 | (uint16_t)w);
     mem_w32(c, slot, (link & 0xFF000000u) | (cur & 0xFFFFFF));
 }
-static void ot_line(CPU *c, uint32_t frame, const uint8_t rgb[3], int x0, int y0, int x1, int y1)
+/* the X: two bars at 45 degrees, the same from all four sides of its square (x0, y0 to x1, y1) */
+static void ot_cross(CPU *c, uint32_t frame, const uint8_t rgb[3], int x0, int y0, int x1, int y1)
 {
-    uint32_t slot = mem_r32(c, frame), cur = mem_r32(c, frame + 8), end = mem_r32(c, frame + 0xC), link = mem_r32(c, slot);
-    if (cur + 16 > end) return;
-    mem_w32(c, frame + 8, cur + 16);
-    mem_w32(c, cur, (3u << 24) | (link & 0xFFFFFF));
-    mem_w32(c, cur + 4, 0x40000000u | rgb[0] | (uint32_t)rgb[1] << 8 | (uint32_t)rgb[2] << 16);
-    mem_w32(c, cur + 8, (uint32_t)y0 << 16 | (uint16_t)x0);
-    mem_w32(c, cur + 12, (uint32_t)y1 << 16 | (uint16_t)x1);
-    mem_w32(c, slot, (link & 0xFF000000u) | (cur & 0xFFFFFF));
+    for (int k = 0; k < 2; k++) {
+        uint32_t slot = mem_r32(c, frame), cur = mem_r32(c, frame + 8), end = mem_r32(c, frame + 0xC), link = mem_r32(c, slot);
+        const int x[4] = {k ? x1 : x0, k ? x1 - 1 : x0 + 1, k ? x0 + 1 : x1 - 1, k ? x0 : x1}, y[4] = {y0 + 1, y0, y1, y1 - 1};
+        if (cur + 24 > end) return;
+        mem_w32(c, frame + 8, cur + 24);
+        mem_w32(c, cur, (5u << 24) | (link & 0xFFFFFF));
+        mem_w32(c, cur + 4, 0x28000000u | rgb[0] | (uint32_t)rgb[1] << 8 | (uint32_t)rgb[2] << 16);
+        for (int i = 0; i < 4; i++) mem_w32(c, cur + 8 + 4 * (uint32_t)i, (uint32_t)y[i] << 16 | (uint16_t)x[i]);
+        mem_w32(c, slot, (link & 0xFF000000u) | (cur & 0xFFFFFF));
+    }
 }
 static void ot_paint(CPU *c, uint32_t frame)
 {
     static const uint8_t line[3] = {245, 245, 245}, back[3] = {14, 14, 16}, edge[3] = {92, 92, 98};
     int drawn = 0;
-    if (carsel_teams() || turntable_on()) return;
+    if (!carsel_paints() || turntable_on()) return;
     for (int k = 0; k < (cl.on ? cl.n : 1); k++) {
         int p = cl.on ? k : carsel_turn();
         if (!paint_open(p) || (cl.on && (cs2[p].locked || (cl.split ? cl.p[p].info : cl.shared_info)))) continue;
-        float x = 320, y = 134, w = 640, s = 24; /* (640 x 480: its middle, its top, a square's pitch; over the CHANGE COLOR line) */
+        float x = 506 + 115 / 2.0f, y = CARSEL_EMBLEM_Y + 115 + 12, w = 640, s = 24; /* (640 x 480: its middle, its top, a square's
+                                       * pitch; under the bullet, clear of the portrait and the car: the user's 2026-12-30) */
         if (cl.on && cl.split) {
             float ax, ay, af = split_art(p, &ax, &ay);
-            int vx, vy, vw, vh;
-            split_view(p, &vx, &vy, &vw, &vh);
-            s = 24 * (af < 0.7f ? 0.7f : af);
-            x = vx + vw / 2.0f, y = ay + 146 * af - s / 2, w = split_wu;
-            if (x - s * PAINT_COLS / 2 < ax + 192 * af) x = ax + 192 * af + s * PAINT_COLS / 2; /* (clear of the portrait) */
-        } else if (cl.on) x = 320 + 2 * shared_dx(p), y = 250, s = cl.n > 2 ? 18 : 24;
+            s = 30 * af; /* (a view is small: larger squares, still over the arrow) */
+            x = ax + x * af, y = ay + y * af, w = split_wu;
+        } else if (cl.on && cl.n > 2) x = 320 + 2 * shared_dx(p), y = 112, s = 16; /* (one screen: the cars and names clear; over their
+                                                                                  * portrait's lower half, above the CHANGE COLOR line) */
+        else if (cl.on) x = p ? 410 : 230, y = 158, s = 18; /* (two: beside their portrait, under the buttons' lines) */
         int px = (int)(s * 320 / w + 0.5f), py = (int)(s / 2 + 0.5f), x0 = (int)(x * 320 / w + 0.5f) - px * PAINT_COLS / 2, y0 = (int)(y / 2 + 0.5f);
         int now = car_paint(p);
         /* (the last one linked is drawn first) */
         for (int i = 0; i < PAINT_ROWS * PAINT_COLS; i++) {
             int col = i % PAINT_COLS, row = i / PAINT_COLS, id = paint_grid[row][col], bx = x0 + col * px, by = y0 + row * py;
-            if (id < 0) {
-                ot_line(c, frame, line, bx + 2, by + 2, bx + px - 3, by + py - 3);
-                ot_line(c, frame, line, bx + px - 3, by + 2, bx + 2, by + py - 3);
-            }
+            if (id < 0) ot_cross(c, frame, line, bx + px / 4, by + py / 4, bx + px - px / 4, by + py - py / 4);
             ot_box(c, frame, id < 0 ? back : paint_rgb[id], bx + 1, by + 1, px - 2, py - 2);
             if (id == now) ot_box(c, frame, line, bx - 1, by - 1, px + 2, py + 2);
             else if (id < 0 || id == PAINT_BLACK) ot_box(c, frame, edge, bx, by, px, py);
@@ -19757,12 +19784,12 @@ static void carsel_compose2_art(const View *vp, Image *ovp, int item, int rects[
     (void)item;
     lettering();
     const char *const legend[4] = {CROSS " SELECT", SQUARE " CAR INFO", CIRCLE " BACK", carsel_teams() ? TRIANGLE " CHANGE TEAM" : TRIANGLE " CHANGE COLOR"};
-    int lines = 4;
+    int lines = carsel_teams() || carsel_paints() ? 4 : 3;
     for (int i = 0; i < lines && n == 2; i++) {
         int size = S(&v, 19), w = legend_text(&v, legend[i], 0, 0, size, 0);
         legend_text(&v, legend[i], X(&v, 320) - w / 2, text_top_for_center(Y(&v, 50 + i * 30), size), size, 1);
     }
-    if (n > 2) {
+    if (n > 2 && lines == 4) {
         int size = S(&v, 16), w = legend_text(&v, legend[3], 0, 0, size, 0);
         legend_text(&v, legend[3], X(&v, 320) - w / 2, text_top_for_center(Y(&v, CS_PORTRAIT_Y + 212), size), size, 1);
     }

@@ -148,6 +148,8 @@ int mods_download_skins(void); /* joining a server, the skins this PC lacks are 
 void mods_set_download_skins(int on);
 int mods_replay_skins(void); /* replays show the skins of the match (the ones here); off: every car its normal look */
 void mods_set_replay_skins(int on);
+int mods_replay_colors(void); /* replays show the players' own car colors (vplus/car_paint.h) */
+void mods_set_replay_colors(int on);
 /* Online: a server's mods are on and every other mod is off while it is set (uids: 32 hex digits each, and each one's
  * fingerprint: exactly that version; count of them); NULL clears it (back to Options > Mods). */
 void mods_online_set(const char (*uids)[40], const unsigned long long *fingerprints, int count);
