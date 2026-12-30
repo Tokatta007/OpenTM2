@@ -1427,7 +1427,9 @@ static void play_frame(uint64_t frame)
     int ui_net_quit_take(void); /* ui/options.c: the online menu's Quit */
     if (P.live && !P.quit && ui_net_quit_take()) { live_fast(0, 0); play_quit("the viewer's Quit"); return; }
     if (P.live && !P.quit && !live_pace(frame)) { live_fast(0, 0); play_quit("the match is gone"); return; }
-    { /* the viewer's own pad: photo mode's buttons (L2 and R2 the time, L1 and R1 the camera down and up: vplus/fixes.c) */
+    { /* the viewer's own pad: photo mode's buttons (L2 and R2 the time, L1 and R1 the camera down and up: vplus/fixes.c), and
+       * the D-pad's left and right its speed, half to 4x, in every camera (the user's 2026-12-30: the right stick turns it) */
+        extern int rt_speed; /* main.c */
         static uint16_t prev = 0xFFFF;
         uint16_t pad = (uint16_t)~M.pad_buttons[0], pressed = (uint16_t)(pad & ~prev);
         prev = pad;
@@ -1435,6 +1437,17 @@ static void play_frame(uint64_t frame)
         if (!P.live && !tv_on() && seek_frame(frame, pad, pressed)) return;
         if (S.on) pressed = 0; /* (on its way: nothing else) */
         if (pressed & 0x0008) P.pause_req = 1; /* (Start: the pause, at the game's pause check: ui/options.c) */
+        int was = rt_speed;
+        if (pressed & 0x0020) rt_speed = rt_speed >= 400 ? 400 : rt_speed * 2;
+        if (pressed & 0x0080) rt_speed = rt_speed <= 50 ? 50 : rt_speed / 2;
+        if (rt_speed != was) {
+            fprintf(stderr, "replay: speed %d%%\n", rt_speed);
+            char t[24];
+            snprintf(t, sizeof t, rt_speed == 50 ? "HALF SPEED" : "SPEED %dX", rt_speed / 100);
+            void vp_net_notice(const char *t); /* vplus/fixes.c: the message line's notice */
+            vp_net_notice(t);
+            S.bar_until = SDL_GetTicks() + BAR_MS;
+        }
     }
     uint32_t v[16][4], hash;
     uint8_t set[16][4];
@@ -1505,6 +1518,7 @@ static void play_report(void)
     replay_seek_end();
     if (!P.on || P.ended == 2 || P.checked < 2) return; /* (a menu frame before it played: not its end) */
     P.ended = 2;
+    { extern int rt_speed; rt_speed = 100; } /* (the results at their own pace) */
     fprintf(stderr, "replay: battle %d over: %llu frames checked, %s (%llu differed)\n", P.cur + 1,
             (unsigned long long)(P.checked > 0 ? P.checked - 1 : 0), P.parted ? "it differed" : "every frame as recorded",
             (unsigned long long)P.ndiff);

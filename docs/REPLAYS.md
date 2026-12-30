@@ -45,7 +45,7 @@ Every replay is one full screen, however many played on the PC that recorded it 
 `src/vplus/four.c`: the views that are left out still run the parts of the battle the game runs while it draws a view).
 
 Buttons, as photo mode's: L2 and R2 move a mark on the time bar, back and forward (held, faster the harder the trigger is
-pressed), X goes there, O leaves it; L1 and R1 move the camera down and up, as in photo mode (from the follow or cinematic camera they, or the right stick, start the free camera). Going back starts from the nearest state kept while playing.
+pressed), X goes there, O leaves it; L1 and R1 move the camera down and up, as in photo mode (from the chase or cinematic camera they start the free camera). The right stick turns the camera, in the chase camera around the car. The D-pad's left and right are the speed, half to 4x. Going back starts from the nearest state kept while playing.
 Photo mode in a replay or a battle: Square puts the camera on the next car, R3 takes the picture.
 
 ## Live (spectators)

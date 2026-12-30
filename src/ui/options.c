@@ -23962,13 +23962,13 @@ static int replay_bar_frame(Image *sb, int *shown)
     draw_fill(sb, tx + (int)(tw * fm) - mw / 2, cy - mh / 2, mw, mh, tick, 255);
     /* (photo mode's words and buttons) */
     int xbox = menu_legend_kind() == 2; /* (its own names) */
-    const char *const items[4] = {xbox ? "LT RT: TIME" : "L2 R2: TIME", mark >= 0 ? CROSS " GO THERE" : xbox ? "LB RB: DOWN, UP" : "L1 R1: DOWN, UP",
-                                  mark >= 0 ? CIRCLE " BACK" : "", mark >= 0 ? "" : xbox ? "MENU: PAUSE" : "START: PAUSE"};
-    int total = 0, n = 0, wk[4];
-    for (int k = 0; k < 4; k++) if (wk[k] = items[k][0] ? legend_text(&v, items[k], 0, 0, ls, 0) : 0, wk[k]) total += wk[k], n++;
+    const char *const items[5] = {xbox ? "LT RT: TIME" : "L2 R2: TIME", mark >= 0 ? CROSS " GO THERE" : xbox ? "LB RB: DOWN, UP" : "L1 R1: DOWN, UP",
+                                  mark >= 0 ? CIRCLE " BACK" : "", mark >= 0 ? "" : xbox ? "MENU: PAUSE" : "START: PAUSE", mark >= 0 ? "" : ARROWS "  SPEED"};
+    int total = 0, n = 0, wk[5];
+    for (int k = 0; k < 5; k++) if (wk[k] = items[k][0] ? legend_text(&v, items[k], 0, 0, ls, 0) : 0, wk[k]) total += wk[k], n++;
     int gap = S(&v, 24), x = X(&v, bx) + (S(&v, bw) - total - gap * (n - 1)) / 2;
     ty = text_top_for_center(Y(&v, by + 35), ls);
-    for (int k = 0; k < 4; k++) if (wk[k]) { legend_text(&v, items[k], x, ty, ls, 1); x += wk[k] + gap; }
+    for (int k = 0; k < 5; k++) if (wk[k]) { legend_text(&v, items[k], x, ty, ls, 1); x += wk[k] + gap; }
     plain_text();
     int rect[4] = {X(&v, bx), Y(&v, by), S(&v, bw), S(&v, bh)};
     overlay_with_lines(sb, rect, 1);
@@ -24079,7 +24079,7 @@ static void scoreboard_frame(void)
             const char *legend[6] = {mode == 4 ? "FREECAM" : mode == 3 ? (held ? "HELD" : "CINEMATIC") : replay_playing() ? "REPLAY" : "SPECTATING",
                                      CROSS " = NEXT", CIRCLE " = BACK", /* (every camera: the free camera back to the chase) */
                                      mode == 4 ? SQUARE " = CHASE CAM" : mode == 3 ? (wp < 0 ? SQUARE " = FREECAM" : SQUARE " = CHASE CAM") : SQUARE " = CINEMATIC",
-                                     TRIANGLE " = HIDE", mode == 3 ? (held ? UPDOWN " = GO ON" : UPDOWN " = HOLD") : ""};
+                                     TRIANGLE " = HIDE", mode == 3 ? (held ? UPDOWN " = GO ON" : UPDOWN " = HOLD") : replay_playing() && !replay_live() ? ARROWS " = SPEED" : ""};
             int ls = S(&v, 13 * s), ty = text_top_for_center(Y(&v, by + bh / 2), ls);
             /* the title at the left, then the buttons spread evenly over the rest (each measured: equal gaps) */
             int x0 = X(&v, bx + 14 * s), x1 = X(&v, bx + bw - 14 * s);

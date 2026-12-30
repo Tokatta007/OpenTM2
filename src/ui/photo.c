@@ -319,7 +319,7 @@ static void cam_step(uint16_t b, const int ax[6], int dpad_turn, int fast, int z
     int stick = fabs(side) >= 0.2 || fabs(fwd) >= 0.2; /* the left stick also comes as the D-pad: it moves, not turns */
     if ((b & 0x0010) && !stick) fwd = 1;
     if ((b & 0x0040) && !stick) fwd = -1;
-    if ((b & 0x0080) && !stick && !timeline) turn = -1; /* (with the timeline: the D-pad moves its mark) */
+    if ((b & 0x0080) && !stick && !timeline) turn = -1; /* (a replay: they are its speed) */
     if ((b & 0x0020) && !stick && !timeline) turn = 1;
     if (fabs(fwd) < 0.2) fwd = 0;
     if (fabs(side) < 0.2) side = 0;
@@ -421,7 +421,9 @@ int photo_freecam_put(uint32_t cam) /* each frame drawn: moved by the VBlanks si
      * out of the arena, and the camera was held out there with them (SupaFlyKev's, Hong Kong, 2026-12-04) */
     double car[3] = {free_origin[0], free_origin[1], free_origin[2]};
     cam_far = 80000;
-    for (uint64_t i = 0; i < n; i++) cam_step(b, ax, 1, (b & 0x0002) != 0, 0, car); /* (X: back to the chase camera; L3: faster) */
+    int replay_playing(void), replay_live(void); /* vplus/replay.c: a replay: the D-pad's left and right are its speed */
+    int dpad_turn = !replay_playing() || replay_live();
+    for (uint64_t i = 0; i < n; i++) cam_step(b, ax, dpad_turn, (b & 0x0002) != 0, 0, car); /* (X: back to the chase camera; L3: faster) */
     cam_far = 0;
     return photo_camera_put(cam);
 }

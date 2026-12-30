@@ -4690,19 +4690,20 @@ static void watch_frame_one(int p)
     if (wv[p].cinema && !wv[p].free && (pressed & (0x0010 | 0x0040))) wv[p].held = !wv[p].held;
     if (!wv[p].cinema || wv[p].free) wv[p].held = 0;
     if (!wv[p].cinema && !wv[p].free) {
-        if (pad & 0x0080) wv[p].orbit += 48;
-        if (pad & 0x0020) wv[p].orbit -= 48;
+        /* the right stick turns it, the way it turns the free camera; the D-pad too, but in a replay (its speed: vplus/replay.c) */
+        void input_player_axes(int player, int ax[6]); /* runtime/input.c */
+        int replay_live(void), ax[6];
+        input_player_axes(p, ax);
+        if (abs(ax[2]) > 6554) wv[p].orbit += ax[2] * 48 / 32767;
+        if (!replay_playing() || replay_live()) {
+            if (pad & 0x0080) wv[p].orbit -= 48;
+            if (pad & 0x0020) wv[p].orbit += 48;
+        }
         if (pressed & (0x4000 | 0x2000)) wv[p].orbit = 0;
     }
-    /* a replay: L1 and R1 (down and up) and the right stick are the camera's, as in photo mode, from any view: the free camera
+    /* a replay: L1 and R1 (down and up) are the camera's, as in photo mode, from any view: the free camera
      * starts there (the user's 2026-12-30: the replay's controls photo mode's; they were its speed) */
-    int fly = 0;
-    if (p == 0 && replay_playing() && one_view() && !wv[p].free && !tv_wanted()) {
-        void input_player_axes(int player, int ax[6]); /* runtime/input.c */
-        int ax[6];
-        input_player_axes(0, ax);
-        fly = (pressed & (0x0400 | 0x0800)) || abs(ax[2]) > 16000 || abs(ax[3]) > 16000;
-    }
+    int fly = p == 0 && replay_playing() && one_view() && !wv[p].free && !tv_wanted() && (pressed & (0x0400 | 0x0800));
     /* Square cycles the cameras: chase, cinematic, free, chase (split screen: no free camera, chase and cinematic); X the
      * next driver, O the one before, in every camera (the free camera: back to the chase camera on that driver). The
      * user's 2026-11-24: cinematic to chase took Square, then X */
@@ -4719,7 +4720,7 @@ static void watch_frame_one(int p)
             int32_t x, y, z;
             int hd;
             if (watched_pos(p, &x, &y, &z, &hd)) {
-                photo_freecam_begin(x, y, z, hd);
+                photo_freecam_begin(x, y, z, hd + (wv[p].cinema ? 0 : wv[p].orbit)); /* (as the chase camera was turned) */
                 wv[p].cinema = 0;
                 wv[p].free = 1;
             } else wv[p].cinema = 0; /* (nothing to start it from: the chase camera) */

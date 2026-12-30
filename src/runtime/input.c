@@ -801,15 +801,16 @@ static void test_hold(void) /* tests: the virtual gamepads' buttons (input_poll,
     static const char *vhold = (const char *)1; /* tests: TM2PC_TEST_GAMEPAD_HOLD=k:b, virtual pad k's SDL button b held from 3 s on;
                                                  * each player's buttons logged as they change */
     if (vhold == (const char *)1) vhold = getenv("TM2PC_TEST_GAMEPAD_HOLD");
-    static const char *lx = (const char *)1; /* tests: TM2PC_TEST_LX=vb:value,..: Test Pad 1's left stick, left / right, from each VBlank on */
-    if (lx == (const char *)1) lx = getenv("TM2PC_TEST_LX");
-    for (int i = 0; lx && i < all_count; i++) {
-        if (strcmp(SDL_GetGamepadName(all[i]), "Test Pad 1")) continue;
-        int v = 0;
-        for (const char *q = lx; q; q = strchr(q, ',') ? strchr(q, ',') + 1 : NULL)
-            if (strchr(q, ':') && (uint64_t)atoi(q) <= M.vblanks) v = atoi(strchr(q, ':') + 1);
-        SDL_SetJoystickVirtualAxis(SDL_GetGamepadJoystick(all[i]), SDL_GAMEPAD_AXIS_LEFTX, (Sint16)v);
-    }
+    static const char *sx[2] = {(const char *)1}; /* tests: TM2PC_TEST_LX, _RX=vb:value,..: Test Pad 1's left, right stick, left / right, from each VBlank on */
+    if (sx[0] == (const char *)1) sx[0] = getenv("TM2PC_TEST_LX"), sx[1] = getenv("TM2PC_TEST_RX");
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; sx[k] && i < all_count; i++) {
+            if (strcmp(SDL_GetGamepadName(all[i]), "Test Pad 1")) continue;
+            int v = 0;
+            for (const char *q = sx[k]; q; q = strchr(q, ',') ? strchr(q, ',') + 1 : NULL)
+                if (strchr(q, ':') && (uint64_t)atoi(q) <= M.vblanks) v = atoi(strchr(q, ':') + 1);
+            SDL_SetJoystickVirtualAxis(SDL_GetGamepadJoystick(all[i]), k ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_LEFTX, (Sint16)v);
+        }
     if (vhold && SDL_GetTicks() > (strchr(vhold, '@') ? (Uint64)atoi(strchr(vhold, '@') + 1) : 3000u)) { /* (k:b@ms: from then) */
         int k = atoi(vhold), b = strchr(vhold, ':') ? atoi(strchr(vhold, ':') + 1) : 0;
         char want[16];
