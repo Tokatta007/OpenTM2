@@ -22160,7 +22160,7 @@ int tv_panel(const TvPlay *p, double *pan_x, double *pan_y)
             tvp_text("DOWNLOAD", AT(424), 424, 40, ROOM(424), WHITE);
             tvp_text("OPENTM2", AT(486), 486, 88, ROOM(486), ORANGE);
             tvp_text("AND JOIN THE CONTEST", AT(552), 552, 36, ROOM(552), WHITE);
-            tvp_text("OPENTM2.PAGES.DEV", AT(624), 624, 36, ROOM(624), TITLE);
+            tvp_text("OPENTM2.COM", AT(624), 624, 36, ROOM(624), TITLE);
             tvp_text("WINDOWS, MAC, AND LINUX", AT(668), 668, 24, ROOM(668), WHITE);
         } else if (kind == TVP_NEXT) { /* the next match: who plays, the arena, the game type, and their names */
             int n = next.n < 8 ? next.n : 8, cols = n <= 2 ? n : (n + 1) / 2, rows = n > 2 ? 2 : 1;
