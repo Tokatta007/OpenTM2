@@ -8260,7 +8260,7 @@ static void build(PageId page)
         add_choice("Analog steering", "The stick turns as far as it is tilted. Off: any tilt turns fully, as the D-pad.",
                    get_analog_steer, set_analog_steer, p, onoff_values, 2)->small = 1;
         { /* (right under it, grayed while it is off: it is the stick's) */
-            Row *is = add_choice("Instant stick steering", "The car turns right away, as on PC. Off: the turn builds up, as on PlayStation. "
+            Row *is = add_choice("Instant stick steering", "The car turns right away, like a joystick on PC. Off: the turn builds up, as on PlayStation. "
                                  "The D-pad and keys always build up.", get_instant_steer, set_instant_steer, p, onoff_values, 2);
             is->small = 1;
             is->locked = !bind_analog_steer(p);
