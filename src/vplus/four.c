@@ -209,6 +209,8 @@ void vp_SessionLoad(CPU *c)
      * raised pools (bit 3: every car may fire one missile special) and banks (the spares' textures, any arena) */
     unsigned vp_gun_specials(void); /* fixes.c: the game type's special levels (0: none, or not Gun Game) */
     unsigned vp_arena_options(void); /* fixes.c: hazards / destructibles off (decomp request 38, ARENA_SWITCHES.md, latched by roundStart) */
+    void seams_new_arena(void); /* ground_seams.c */
+    seams_new_arena();
     uint32_t arena_opt = port_sym("portArenaOptions");
     if (arena_opt) {
         mem_w32(c, arena_opt, vp_arena_options());
@@ -629,7 +631,10 @@ void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the mai
     void crane_hide(int k, int on);
     int crane_k = !mirror && view >= 0 && view < 4 && crane_car[view] && !killcam_showing() && !photo_open() ? crane_driver(crane_car[view]) : -1;
     if (crane_k >= 0) crane_hide(crane_k, 1); /* (its driver's eye inside the tower: the jib and magnet not in this view) */
+    void seams_view(int view); /* (vplus/ground_seams.c) */
+    seams_view(mirror ? -1 : view);
     F_80152284_orig(c);
+    seams_view(-1);
     if (crane_k >= 0) crane_hide(crane_k, 0);
     if (own) mem_w32(c, own + 0x08, own_drawn);
     if (stand_ins) roof_tops_stand_ins(c, 0);

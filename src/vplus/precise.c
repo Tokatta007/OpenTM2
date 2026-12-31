@@ -201,6 +201,7 @@ void vp_ModelEmit(CPU *c)
         memcpy(ot_kept, ot, OT_BYTES), memcpy(walked_kept, walked, sizeof walked);
         cur0 = mem_r32(c, db + 8);
     }
+    uint32_t from = mem_direct(c, db, 16) ? mem_r32(c, db + 8) : 0;
     for (int again = 0; again < 2; again++) {
         if (gte_precise_on < 2) {
             walked_n = 0;
@@ -223,6 +224,8 @@ void vp_ModelEmit(CPU *c)
             fprintf(stderr, "full view: VBlank %llu, emitted again with %u sky and objects' entries of %u first\n",
                     (unsigned long long)M.vblanks, (end - sky) / 32, r6);
     }
+    void seams_emitted(uint32_t a, uint32_t b); /* ground_seams.c */
+    if (from && gte_precise_on >= 2 && !vp_emit_fine) seams_emitted(from, mem_r32(c, db + 8));
 }
 /* the draw entries [a, b) of one car, each emitted on its own: their packets are a piece's (gpu_car_range) */
 static struct { uint32_t a, b; int id; } piece[1024];

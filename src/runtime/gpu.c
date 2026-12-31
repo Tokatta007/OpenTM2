@@ -569,6 +569,21 @@ static int send_polygon(const uint32_t *w, int n, const int *vtx, int nv, const 
         tie_slot = gpu_ot_slot;
         push -= 0.5f * (float)(tie_n < 16 ? tie_n : 16);
     }
+    float seams_factor(uint32_t addr, const uint32_t *w, const float *xyw, int nv); /* vplus/ground_seams.c */
+    float seam = depth == 1 && addr && gte_precise_on >= 2 && !effect && !put ? seams_factor(addr[0], w, xyw, nv) : 0;
+    if (seam > 0) { /* (a ground square over its neighbor's edge: its own depth. A factor, not a bias: 1/w stays level over
+                     * the whole square, so two of them never cross) */
+        for (int i = 0; i < nv; i++) xyw[i * 3 + 2] *= seam;
+        PTRACE("a ground square, its depth times %.4f", seam);
+        if (show == 4) { /* (tests: TM2PC_PRECISE_SHOW=4, those squares tinted red) */
+            static uint32_t tint[16];
+            for (int i = 0; i < n && i < 16; i++) tint[i] = w[i];
+            tint[0] = (tint[0] & 0xFE000000u) | 0x4040FF;
+            w = tint;
+        }
+        gpu_backend->polygon_depth(w, n, xyw, depth, 0);
+        return 1;
+    }
     if (depth) {
         /* near-ties go to the nearer slot, as the PS1's order drew them (a decal linked nearer than its wall, or a
          * painting a hair behind its wall): each slot pushes a quarter of a depth unit farther; a slot is 1-32 world
