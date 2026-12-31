@@ -130,7 +130,8 @@ no grid. On, the lobby says CAR COLORS: ON. A replay has the players' colors (`p
 colors (`replay_colors`) is off; a match watched live follows Show Others' Colors.
 
 **Instant stick steering** (`instant_steering`, per player, off by default, gray while Analog steering is off): the car
-turns in the same step, and as far as in the PC version: most of the stick's way is half of the sharpest turn (a stick
+turns in the same step, and as far as with a joystick in the PC version (which reads a gamepad's stick as left, center,
+or right, and builds its turn up like the D-pad's): most of the stick's way is half of the sharpest turn (a stick
 halfway over: a quarter of it), and the last 8% of the way adds the rest by the car's speed, the whole of it at top speed
 (v1.1.40 turned by the tilt alone, twice as far). Off, the turn builds up as on the PlayStation (up to about a second at
 speed). Letting go eases back as the original does, and the D-pad and keys always build up. The amount is sent as 4097..8191 (4096 + the tilt), so every
