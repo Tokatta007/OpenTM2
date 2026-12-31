@@ -135,7 +135,7 @@ int gpu_order_ties; /* vplus/podium.c: its scene's near-ties inside a slot to th
  * The packets of each car's model, as the emitter wrote them (vplus/precise.c): [a, b) guest addresses, the piece's id
  * (car * CAR_PIECES + piece), the polygons among them; by address, one after another */
 enum { CAR_RANGES = 1024, CAR_IDS = 64 * CAR_PIECES };
-static struct { uint32_t a, b; int id, polys; } car_rng[CAR_RANGES];
+static struct { uint32_t a, b, mesh; int id, polys; } car_rng[CAR_RANGES];
 static int car_rng_n;
 void gpu_car_ranges_forget(uint32_t a, uint32_t b) /* (an emitter's whole output: what was there before is gone) */
 {
@@ -150,7 +150,7 @@ static int is_poly_packet(uint32_t a) /* (a packet whose first command is a poly
     uint32_t head = mem_r32(&M.cpu, 0x80000000u | (a & (GUEST_RAM_BYTES - 4)));
     return (head >> 24) && (mem_r32(&M.cpu, 0x80000000u | ((a + 4) & (GUEST_RAM_BYTES - 4))) >> 29) == 1;
 }
-void gpu_car_range(uint32_t a, uint32_t b, int id)
+void gpu_car_range(uint32_t a, uint32_t b, int id, uint32_t mesh)
 {
     if (car_rng_n >= CAR_RANGES || b <= a || id < CAR_PIECES || id >= CAR_IDS) return;
     a &= (GUEST_RAM_BYTES - 1u), b &= (GUEST_RAM_BYTES - 1u);
@@ -169,7 +169,7 @@ void gpu_car_range(uint32_t a, uint32_t b, int id)
     }
     int at = car_rng_n++;
     for (; at > 0 && car_rng[at - 1].a > a; at--) car_rng[at] = car_rng[at - 1];
-    car_rng[at].a = a, car_rng[at].b = b, car_rng[at].id = id, car_rng[at].polys = polys;
+    car_rng[at].a = a, car_rng[at].b = b, car_rng[at].id = id, car_rng[at].polys = polys, car_rng[at].mesh = mesh;
 }
 static int car_rng_of(uint32_t addr) /* the range holding a packet, or -1 */
 {
@@ -194,9 +194,55 @@ static int car_order_on(void)
     if (off < 0) off = getenv("TM2PC_NO_CAR_ORDER") != NULL;
     return !off && gpu_backend->depth_model;
 }
+static int car_hold(const uint32_t *w, int n, const float *xyw, int nv, int depth, float bias);
+/* a wheel's side, held as the triangles of its shape cut to the tread (vplus/tire_trim.c) */
+static int car_hold_side(const uint32_t *w, const float *xyw, int depth, float bias, int points, const float (*shape)[2])
+{
+    enum { MOST = 40 };
+    int step = w[0] >> 28 & 1 ? 3 : 2;
+    float at[MOST][3];
+    uint32_t color[MOST], place[MOST], uv[MOST];
+    if (points > MOST || held_n + points > HELD_MAX) return 0;
+#define ALONG(f0, f1, f2) ((f0) + s * ((f1) - (f0)) + t * ((f2) - (f0)))
+    for (int i = 0; i < points; i++) {
+        float s = shape[i][0], t = shape[i][1], deep = ALONG(xyw[2], xyw[5], xyw[8]), c[5];
+        if (deep <= 0) return 0;
+        at[i][0] = ALONG(xyw[0] * xyw[2], xyw[3] * xyw[5], xyw[6] * xyw[8]) / deep;
+        at[i][1] = ALONG(xyw[1] * xyw[2], xyw[4] * xyw[5], xyw[7] * xyw[8]) / deep;
+        at[i][2] = deep;
+        for (int k = 0; k < 5; k++) { /* (its color and its texel) */
+            int from = k < 3 ? 0 : 2, bits = k < 3 ? 8 * k : 8 * (k - 3), by = k < 3 && step == 2 ? 0 : step;
+            c[k] = ALONG((float)(w[from] >> bits & 255), (float)(w[from + by] >> bits & 255), (float)(w[from + 2 * by] >> bits & 255));
+            c[k] = c[k] < 0 ? 0 : c[k] > 255 ? 255 : c[k] + 0.5f;
+        }
+        color[i] = (uint32_t)c[0] | (uint32_t)c[1] << 8 | (uint32_t)c[2] << 16;
+        uv[i] = (uint32_t)c[3] | (uint32_t)c[4] << 8;
+        place[i] = ((uint32_t)(int)floorf(at[i][0] + 0.5f) & 0xFFFF) | (uint32_t)(int)floorf(at[i][1] + 0.5f) << 16;
+    }
+#undef ALONG
+    for (int i = 1; i + 1 < points; i++) {
+        int of[3] = {0, i, i + 1}, n = 0;
+        uint32_t q[9];
+        float to[9];
+        for (int k = 0; k < 3; k++) {
+            if (!k || step == 3) q[n++] = color[of[k]] | (k ? 0 : (w[0] & 0xF7000000u));
+            q[n++] = place[of[k]];
+            q[n++] = uv[of[k]] | (k == 0 ? w[2] & 0xFFFF0000u : k == 1 ? w[2 + step] & 0xFFFF0000u : 0);
+            memcpy(&to[3 * k], at[of[k]], sizeof at[0]);
+        }
+        if (!car_hold(q, n, to, 3, depth, bias)) return i > 1;
+    }
+    return 1;
+}
 static int car_hold(const uint32_t *w, int n, const float *xyw, int nv, int depth, float bias)
 {
     int id;
+    if (nv == 4 && (w[0] >> 26 & 1) && car_order_on()) {
+        int tire_side(uint32_t mesh, uint32_t from, uint32_t addr, const uint32_t *w, const float (**shape)[2]);
+        const float (*shape)[2];
+        int r = car_rng_of(cmd_addr[0]), points = r < 0 ? 0 : tire_side(car_rng[r].mesh, car_rng[r].a, cmd_addr[0] & (GUEST_RAM_BYTES - 1u), w, &shape);
+        if (points && car_hold_side(w, xyw, depth, bias, points, shape)) return 1;
+    }
     if (!car_order_on() || held_n >= HELD_MAX || n > 16 || !(id = gpu_car_of(cmd_addr[0]))) return 0;
     held[held_n].n = (uint8_t)n, held[held_n].depth = (uint8_t)depth, held[held_n].next = -1;
     memcpy(held[held_n].w, w, 4u * (unsigned)n);

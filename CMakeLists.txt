@@ -179,7 +179,7 @@ set(TM2_TARGET_SOURCES
     src/vplus/interp.c
     src/vplus/wide.c
     src/vplus/precise.c
-    src/vplus/ground_seams.c
+    src/vplus/ground_seams.c src/vplus/tire_trim.c
     src/vplus/hud_layout.c
     src/vplus/hud_styles.c
     src/vplus/cockpit.c
