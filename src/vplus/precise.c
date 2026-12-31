@@ -230,6 +230,12 @@ static int piece_n;
 static void emit_pieces(CPU *c, uint32_t a, uint32_t b, int car)
 {
     uint32_t r4 = c->r[4], r7 = c->r[7], db = r4;
+    if (a >= b) { /* (no entries: still called, it empties the near polygons' list, which the game's next step goes through:
+                   * the last one's was, over other memory, and car select stood still on Dark Tooth: 2026-12-30) */
+        c->r[4] = r4, c->r[5] = a, c->r[6] = 0, c->r[7] = r7;
+        F_800CDC54_orig(c);
+        return;
+    }
     for (int k = 0; a < b; a += 32, k++) {
         uint32_t at = mem_r32(c, db + 8);
         c->r[4] = r4, c->r[5] = a, c->r[6] = 1, c->r[7] = r7;

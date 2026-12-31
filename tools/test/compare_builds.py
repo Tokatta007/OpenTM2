@@ -64,6 +64,11 @@ GUN_SPECIALS = ['name = Gun Specials', 'mode = 3', 'respawn = 3', 'gun_levels = 
 
 # name: seconds, the shot's VBlank, env, profile additions {profile: {section: lines}}
 SCENARIOS = {
+    # (one player's car select, once around every car, Dark Tooth and Minion too, then the battle: the car drawn there wrote
+    # over the game's memory on Dark Tooth and no scenario went by him: the user's 2026-12-30)
+    'carsel_all': (60, '2600v', dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_UNLOCK_ALL='1', TM2PC_CARSEL_SCRIPT=','.join([W] * 4),
+                                      TM2PC_PAD1_SCRIPT=','.join('%d:left,%d:-' % (1420 + 40 * i, 1426 + 40 * i) for i in range(14))
+                                      + ',' + pad_x(2020, 2600)), {'ini': ['wobble = none']}),  # (as the player had it: none on Wobble smooth)
     'one': (80, 3600, dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 2100), **TWO), {}),
     'farcam': (90, '1950v,2100v,2400v,3300v', dict(TM2PC_UI_SCRIPT=UI_ONE, TM2PC_PAD1_SCRIPT=pad_x(800, 1500) + ',' + ','.join('%d:l2,%d:-' % (v, v + 8) for v in range(1900, 3400, 150)), TM2PC_TEST_P1_CAR='8', **TWO), {}),  # (Twister: her tornado's far camera)
     'mousemenu': (45, '2400v', dict(TM2PC_TEST_MOUSE=os.environ.get('CB_MOUSE', ','.join('%d:500:%d:0' % (12000 + 400 * k, 250 + 50 * k) for k in range(12))),
@@ -442,7 +447,7 @@ def compare(name, a, b):
 BASELINES = REPO / 'tests' / 'baselines'
 BASELINE_SET = ('one,two,teams,kills,mirrors,pause,lives,dm_suicide,koth,feed,jugg_suicide,interp_killcam,'
                 'sixteen,sixteen_same,sixteen_teams,sixteen_twister,sixteen_slam,jugg_car,jugg_end,surv2,surv4,surv_boss,'
-                'sixteen_a3,sixteen_a8,spect_hud2,spect_hud4,feed2,align1,three')
+                'sixteen_a3,sixteen_a8,spect_hud2,spect_hud4,feed2,align1,three,carsel_all')
 
 
 def result_of(d):
@@ -452,7 +457,10 @@ def result_of(d):
     if state and not text.endswith('\n'):  # (the game killed at the run's time mid-write: its last line cut short, a
         state.pop()                         # false "differ" at the end; the user's pause runs, 2026-11-15)
     shots = {f.name: hashlib.sha256(f.read_bytes()).hexdigest()[:16] for f in sorted(d.glob('vblank-*[0-9].bmp'))}
-    return {'frames': [' '.join(l.split()[:3]) for l in state], 'shots': shots}
+    # the game reading or writing outside its memory, or a drawing list going round: never right, whatever the frames say
+    log = (d / 'log.txt').read_text(errors='replace').splitlines() if (d / 'log.txt').exists() else []
+    bad = [l for l in log if l.startswith(('runtime: io ', 'game called exit')) or l.endswith('its walk ended')]
+    return {'frames': [' '.join(l.split()[:3]) for l in state], 'shots': shots, 'bad': bad}
 
 
 def baseline_check(name, got):
@@ -466,10 +474,11 @@ def baseline_check(name, got):
     # as 0/0 for four days)
     empty = not fa  # (no shots is fine: jugg_end's match is over before its shot)
     short = empty or len(fb) < len(fa) // 2
-    ok = diff is None and not shots and not short
+    bad = got.get('bad', [])
+    ok = diff is None and not shots and not short and not bad
     print('%-14s %s  frames %d/%d, %s, %s' % (name, 'OK  ' if ok else 'FAIL', len(fa), len(fb),
           'EMPTY BASELINE' if empty else 'TOO FEW FRAMES' if short else 'equal' if diff is None else 'differ from frame %d' % diff,
-          'shots equal' if not shots else 'SHOTS DIFFER: ' + ', '.join(shots)))
+          ('shots equal' if not shots else 'SHOTS DIFFER: ' + ', '.join(shots)) + (', RUNTIME ERRORS: %d (%s)' % (len(bad), bad[0][:70]) if bad else '')))
     return ok
 
 
@@ -597,7 +606,7 @@ def main():
                 print('%-14s NOT recorded: the run died (%d frames, %d shots)' % (name, len(got['frames']), len(got['shots'])))
             elif args.record:
                 BASELINES.mkdir(parents=True, exist_ok=True)
-                (BASELINES / (name + '.json')).write_text(json.dumps(got, indent=0) + '\n', encoding='utf-8')
+                (BASELINES / (name + '.json')).write_text(json.dumps({k: v for k, v in got.items() if k != 'bad'}, indent=0) + '\n', encoding='utf-8')
                 print('%-14s recorded (%d frames, %d shots)' % (name, len(got['frames']), len(got['shots'])))
             else:
                 bad += not baseline_check(name, got)
