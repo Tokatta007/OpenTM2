@@ -327,7 +327,7 @@ static void pair_up(Copy *c, uint32_t key)
     }
 }
 
-int vp_slot_team(int slot);                             /* fixes.c: a car's team, -1 none */
+int vp_slot_paint(int slot);                            /* fixes.c: a car's color (its team's, its player's own), -1 none */
 void vp_team_car_file(uint32_t buf, int car, int team); /* fixes.c: a car's TMS in its team's color */
 static const char *const codes[14] = {"HH", "OT", "WH", "MG", "PV", "TH", "SP", "RK", "IR", "AX", "FL", "HS", "ST", "MN"};
 static uint32_t read_file(const char *dir, const char *name, uint32_t at, uint32_t end)
@@ -596,7 +596,7 @@ void vp_skins_view(int before) /* (four.c, round each renderScene) */
         uint32_t base = group > 0 && group < 64 ? mem_r32(&M.cpu, images + 4u * (uint32_t)group) : 0;
         if (!ram(base) || !key || (group < 32 && (tried >> group & 1))) continue;
         if (group < 32) tried |= 1u << group;
-        int team = vp_slot_team(slot);
+        int team = vp_slot_paint(slot);
         Copy *c = NULL, *room = NULL;
         for (int i = 0; i < COPIES; i++) {
             if (copies[i].base == base) c = &copies[i];

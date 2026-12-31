@@ -2,7 +2,7 @@
 
 The user's design: every match (online and offline) recorded automatically; Options > Replays lists them (date,
 version, arena, game type, players), watch, rename, delete; renamed ones are kept, the others overwritten oldest first
-past the "Replays kept" setting (and "Always record" on/off). Watching is photo mode on the replay: pause, rewind, speed,
+past the "Replays kept" setting, 50 unless changed (and "Always record" on/off). Watching is photo mode on the replay: pause, rewind, speed,
 every camera and the free camera; each battle plays to its end with the final kill cam (if it was on), the winner banner
 and the results; a Versus Tournament or a playlist is one file, battle after battle. A replay needs the mods it was
 made with. Another version plays it when the game's memory layout is the same (the header's `layout`, below): the menu
@@ -41,6 +41,13 @@ The port's rules that read "online" read the replay's flag instead while one pla
 Checked against the recorded cars' hash every second (the kill cam's check): a replay that parts shows a note and stops
 there rather than playing a different match.
 
+Every replay is one full screen, however many played on the PC that recorded it (`four_replay_views` in
+`src/vplus/four.c`: the views that are left out still run the parts of the battle the game runs while it draws a view).
+
+Buttons, as photo mode's: L2 and R2 move a mark on the time bar, back and forward (held, faster the harder the trigger is
+pressed), X goes there, O leaves it; L1 and R1 move the camera down and up, as in photo mode (from the chase or cinematic camera they start the free camera). The right stick turns the camera, in the chase camera around the car. The D-pad's left and right are the speed, half to 4x. Going back starts from the nearest state kept while playing.
+Photo mode in a replay or a battle: Square puts the camera on the next car, R3 takes the picture.
+
 ## Live (spectators)
 
 The same recording, sent as it is made (`src/net/spectate.c`), and the same playback, fed as it comes: an 'S' chunk (the
@@ -53,3 +60,11 @@ Spectators.
 2. Playback of an offline battle, then of an online one (its keyframes, the "online" flag).
 3. Options > Replays (watch, rename, delete).
 4. The viewer: photo mode on it (pause, rewind from the snapshots it keeps while playing, speed, cameras), the ending.
+
+## Matches without a replay
+
+Options > Replays lists every match. One that was not recorded (Always Record off) says NOT RECORDED, one whose replay was
+deleted, by hand or as the oldest past Replays Kept, says REPLAY DELETED. They are in `replays/history.dat`, the newest 1000,
+about 1 KB each: "OTM2HIS1", then for each its name (40 bytes), its size (4), and the chunks its card needs, as a replay has
+them (H, B, A, E, and N: the game type's name). A match left within 30 seconds without a result is not listed. Tests:
+`TM2PC_REPLAY_RECORD=0` plays without recording.

@@ -20,10 +20,10 @@ enum { CH_HELLO = 0x48, CH_LOBBY = 0x4C, CH_MATCH = 0x4D }; /* the first byte of
 enum { HELLO = 1, WELCOME = 2, REFUSED = 3 };                 /* the handshake */
 enum { RELAY_AFTER_MS = 3000 }; /* a joining machine unanswered this long: through the relay */
 enum { L_INFO = 1, L_SET = 2, L_STATE = 3, L_START = 4, L_VOTE = 5, L_TABLE = 6, L_REJOIN = 7, L_PINGS = 8, L_SKIN = 9,
-       L_BACK = 10, L_BACK_STATE = 11, L_OWNER = 12 }; /* (L_BACK: a machine's vote to go back to the lobby; L_BACK_STATE: the host's tally) */     /* the lobby's messages (ses_app_send) */
+       L_BACK = 10, L_BACK_STATE = 11, L_OWNER = 12, L_PAINT = 13 }; /* (L_BACK: a machine's vote to go back to the lobby; L_BACK_STATE: the host's tally) */     /* the lobby's messages (ses_app_send) */
 enum { HELLO_EVERY_MS = 500, HELLO_GIVE_UP_MS = 10000, PENDING_MS = 10000, STATE_EVERY_MS = 100, BANNED_MAX = 16, PINGS_EVERY_MS = 2000 };
 static const uint8_t MAGIC[4] = {'T', 'M', '2', 'L'};
-enum { PLAYER_BYTES = LOBBY_NAME + 5 + 128 + 8 + 1 + 2 + 1 }; /* (the skin's high byte last: 256 mods a server) */
+enum { PLAYER_BYTES = LOBBY_NAME + 5 + 128 + 8 + 1 + 2 + 1 + 1 }; /* (the skin's high byte: 256 mods a server; the car's color last) */
 
 struct Lobby {
     struct { /* the vote to go back to the lobby (a match on): the host's tally, every machine's copy (lobby_back_progress) */
@@ -183,6 +183,7 @@ static uint8_t *put_player(uint8_t *w, const LobbyPlayer *p)
     w[LOBBY_NAME + 5 + 128 + 9] = (uint8_t)p->picture;
     w[LOBBY_NAME + 5 + 128 + 10] = (uint8_t)((uint16_t)p->picture >> 8);
     w[LOBBY_NAME + 5 + 128 + 11] = (uint8_t)((uint16_t)p->skin >> 8);
+    w[LOBBY_NAME + 5 + 128 + 12] = (uint8_t)p->paint;
     return w + PLAYER_BYTES;
 }
 static int banned_id(const Lobby *l, const uint8_t id[8]); /* (below, with the hello) */
@@ -198,6 +199,7 @@ static const uint8_t *get_player(const uint8_t *r, LobbyPlayer *p)
     memcpy(p->table, r + LOBBY_NAME + 5, 128);
     memcpy(p->online_id, r + LOBBY_NAME + 5 + 128, 8);
     p->skin = (int16_t)(r[LOBBY_NAME + 5 + 128 + 8] | r[LOBBY_NAME + 5 + 128 + 11] << 8);
+    p->paint = (int8_t)r[LOBBY_NAME + 5 + 128 + 12];
     p->picture = (int16_t)(r[LOBBY_NAME + 5 + 128 + 9] | r[LOBBY_NAME + 5 + 128 + 10] << 8);
     return r + PLAYER_BYTES;
 }
@@ -647,6 +649,11 @@ static void on_app(void *ctx, int from, const uint8_t *d, int len)
         if (d[1] >= mc->count) return;
         mc->p[d[1]].skin = (int16_t)(d[2] | d[3] << 8);
         l->dirty = 1;
+    } else if (l->host && d[0] == L_PAINT && len >= 3 && from != l->node && from < SES_MAX_NODES) {
+        LobbyMachine *mc = &l->view.m[from];
+        if (d[1] >= mc->count) return;
+        mc->p[d[1]].paint = (int8_t)d[2];
+        l->dirty = 1;
     } else if (l->host && d[0] == L_BACK && len >= 3 && from != l->node && from < SES_MAX_NODES) {
         back_take(l, from, d[1], d[2]);
     } else if (!l->host && from == l->host_node && d[0] == L_BACK_STATE && len >= 7) {
@@ -787,6 +794,7 @@ static Lobby *make(int host, int count, const char (*names)[LOBBY_NAME])
         l->mine[i].team = -1;
         l->mine[i].vote = -1;
         l->mine[i].skin = -1;
+        l->mine[i].paint = -1;
         l->mine[i].picture = -1;
     }
     return l;
@@ -1603,6 +1611,17 @@ void lobby_set_player(Lobby *l, int i, int car, int team, int ready)
     }
 }
 
+void lobby_set_paint(Lobby *l, int i, int paint)
+{
+    if (i < 0 || i >= l->count || l->mine[i].paint == (int8_t)paint) return;
+    l->mine[i].paint = (int8_t)paint;
+    if (l->node >= 0 && l->node < SES_MAX_NODES) l->view.m[l->node].p[i].paint = (int8_t)paint;
+    if (l->host) l->dirty = 1;
+    else if (l->ses && l->node >= 0) {
+        uint8_t m[3] = {L_PAINT, (uint8_t)i, (uint8_t)paint};
+        ses_app_send(l->ses, l->host_node, m, 3);
+    }
+}
 void lobby_set_skin(Lobby *l, int i, int skin)
 {
     if (i < 0 || i >= l->count || l->mine[i].skin == (int16_t)skin) return;

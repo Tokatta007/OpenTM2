@@ -1204,6 +1204,28 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
 /* Online, the host's state in place (net/game_tm2.c): this machine's own split and views again. The state brought the
  * host's (one view for its one player): a split screen PC here with 2-4 players drew one view, half of it over the menu's
  * last picture (the user's 2026-11-26). Nothing for one player here. */
+/* A replay is one view, however many played on the recording PC (the user's 2026-12-30: one person watches it). But
+ * offline the game's own drawing of each view runs a part of the battle: the mines' and bombs' fuses, the flames, the
+ * arcs, the flash, the animations. A battle recorded with 2-4 views has them that often a step, so here the views left
+ * out are drawn where the game drew them (after the world's step: hle_VSync, the frame's wait) into a list never shown.
+ * (Online they are the step's own: once, whatever the views) */
+static int replay_views, replay_ticked;
+void four_replay_views(int n) { replay_views = n; } /* vplus/replay.c: the recording's views (0, 1: nothing left out) */
+void four_replay_step(void) { replay_ticked = 0; } /* hle_SetFrameStart: a new step */
+void four_replay_ticks(uint32_t ra)
+{
+    if (replay_views < 2 || replay_ticked || ra < GA(0x800D1318u) || ra >= GA(0x800D1A08u) || mem_r32(&M.cpu, VIEW_SPLIT)) return;
+    replay_ticked = 1;
+    static int off = -1; /* tests: TM2PC_TEST_REPLAY_NO_TICKS, without them (the battle must differ then) */
+    if (off < 0) off = getenv("TM2PC_TEST_REPLAY_NO_TICKS") != NULL;
+    if (off) return;
+    void mirrors_unseen_view(void); /* vplus/mirrors.c */
+    for (int k = 1; k < replay_views; k++) {
+        streaks_draw_only = k >= 2; /* (views 3-4's: as vp_RenderScene draws them) */
+        mirrors_unseen_view();
+        streaks_draw_only = 0;
+    }
+}
 void four_one_view_again(void) /* (net/game_tm2.c: watching, one player here: a split host's split undone) */
 {
     if (humans_local_count() >= 2 || !mem_r32(&M.cpu, VIEW_SPLIT)) return;
@@ -1228,6 +1250,14 @@ static void view_objects(void)
             mem_w32(&M.cpu, of[a] + 4u * k, to);
         }
 }
+static void two_views(uint32_t mode) /* the game's own two views made again: 1 side by side, 2 top and bottom */
+{
+    guest_call(GA(0x800D1C24u), mode, 0, 0, 0); /* viewSetSplitMode (its hook: the setting) */
+    static const uint32_t modes[3][2] = {{1, 4}, {5, 6}, {2, 3}};
+    guest_call(GA(0x80119CA0u), VIEW0_FRAMES, modes[mode][0], 0, 0); /* viewCreateWithCamera */
+    guest_call(GA(0x80119CA0u), VIEW1_FRAMES, modes[mode][1], 1, 0);
+    guest_call(GA(0x800FB0B0u), 0, 0, 0, 0); /* hudInitPanels */
+}
 /* Options > Video > Split screen changed in a 2-player battle (the pause menu): the new split now, not from the next
  * match (KinggZZ's v1.1.19 report: set to side by side, still top and bottom). Offline, two views only: the game's own
  * views made again in the new shape, as four_views_again does online */
@@ -1247,15 +1277,9 @@ void four_split_now(void)
     if (four_vn()) return;
     uint32_t mode = settings_video.split == 1 ? 2u : 1u;
     if (mem_r32(&M.cpu, VIEW_SPLIT) == mode) return;
-    fprintf(stderr, "views: split mode %u, the setting's now\n", mode);
-    guest_call(GA(0x800D1C24u), mode, 0, 0, 0); /* viewSetSplitMode (its hook: the setting) */
-    static const uint32_t modes[3][2] = {{1, 4}, {5, 6}, {2, 3}};
-    guest_call(GA(0x80119CA0u), VIEW0_FRAMES, modes[mode][0], 0, 0); /* viewCreateWithCamera */
-    guest_call(GA(0x80119CA0u), VIEW1_FRAMES, modes[mode][1], 1, 0);
-    guest_call(GA(0x800FB0B0u), 0, 0, 0, 0); /* hudInitPanels */
+    two_views(mode);
     fprintf(stderr, "views: split now %s (the setting changed in the battle)\n", mode == 1 ? "side by side" : "top and bottom");
 }
-
 void four_views_again(void)
 {
     int local = humans_local_count();

@@ -768,6 +768,16 @@ size_t net_state_pack_raw(const uint8_t *raw, size_t n, uint8_t **out)
     free(runs); free(z);
     return len;
 }
+/* ... and the bytes again (net_state_pack_raw's), into raw: how many, 0 not whole */
+size_t net_state_unpack_raw(const uint8_t *in, size_t len, uint8_t *raw, size_t cap)
+{
+    if (len < 5 || in[0] != 'Z') return 0;
+    mz_ulong runs = get_u32(in + 1);
+    uint8_t *w = malloc(runs);
+    size_t n = w && mz_uncompress(w, &runs, in + 5, (mz_ulong)(len - 5)) == MZ_OK ? unpack_state(w, runs, raw, cap) : 0;
+    free(w);
+    return n;
+}
 /* a replay's keyframe: guest RAM bytes at addr as it holds them (its setup before the load: the session's settings); 1 read */
 int net_state_whole_peek(const uint8_t *in, size_t len, uint32_t addr, void *out, size_t n)
 {
@@ -808,6 +818,8 @@ int net_state_raw_load(const uint8_t *raw, size_t n)
     skin_original_keep(0);
     int ok = n > ks && killcam_state_load(raw, ks) && devices_load(raw + ks, n - ks);
     skin_original_keep(1);
+    void vp_paint_state_in(void); /* vplus/fixes.c: the players' colors as this PC shows them */
+    vp_paint_state_in();
     if (ok)
         for (size_t k = 0, o = 0; k < sizeof draw_keep / sizeof draw_keep[0]; o += draw_keep[k].n, k++)
             for (uint32_t i = 0; i < draw_keep[k].n; i++) mem_w8(&M.cpu, GA(draw_keep[k].at) + i, draw_mine[o + i]);
@@ -937,6 +949,8 @@ static void state_apply(void) /* the host's state kept: in place now (this machi
     skin_original_keep(0);
     ng.loaded = n > ks && killcam_state_load(ng.raw, ks) && devices_load(ng.raw + ks, n - ks);
     skin_original_keep(1);
+    void vp_paint_state_in(void); /* vplus/fixes.c: the players' colors as this PC shows them */
+    vp_paint_state_in();
     if (ng.loaded) { uint64_t vp_gv(void); last_state_gv = vp_gv(); }
     if (ng.loaded) { void replay_state_loaded(void); replay_state_loaded(); } /* (vplus/replay.c: a keyframe here) */
     if (resync && ng.loaded) rbs_diff_end(at_step);
@@ -1140,12 +1154,12 @@ static int match_open(const NetTransport *net, const uint32_t slots[SES_MAX_NODE
             ng.first + ng.count, ng.humans, delay, ng.rollback ? "rollback" : "lockstep");
     { /* this machine's players' control choices that reach the game's steps (sent with their inputs, every machine
        * alike; in the log so a report shows them, 2026-11-23) */
-        int bind_layout(int player), bind_analog_steer(int player), bind_steer_keep(int player), bind_easy_energy(int player),
+        int bind_layout(int player), bind_analog_steer(int player), bind_instant_steer(int player), bind_steer_keep(int player), bind_easy_energy(int player),
             bind_jump_combo(int player), bind_is_custom(int player);
         for (int p = 0; p < ng.count && p < 4; p++)
-            fprintf(stderr, "network: player %d's controls: layout %d%s, analog steering %s, reverse like the screen %s, easy energy "
+            fprintf(stderr, "network: player %d's controls: layout %d%s, analog steering %s, instant %s, reverse like the screen %s, easy energy "
                     "%s, L1+R1 jump %s\n", ng.first + p + 1, bind_layout(p), bind_is_custom(p) ? " (own buttons)" : "",
-                    bind_analog_steer(p) ? "on" : "off", bind_steer_keep(p) ? "on" : "off", bind_easy_energy(p) ? "on" : "off",
+                    bind_analog_steer(p) ? "on" : "off", bind_instant_steer(p) ? "on" : "off", bind_steer_keep(p) ? "on" : "off", bind_easy_energy(p) ? "on" : "off",
                     bind_jump_combo(p) ? "on" : "off");
     }
     return 1;

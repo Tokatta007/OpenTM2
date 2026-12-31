@@ -158,6 +158,7 @@ static int blend_lag(void) /* the in-between frames go from step j-1-lag to j-la
 #define POSE_A SLOT_BACK(blend_lag() + 1)
 #define POSE_B SLOT_BACK(blend_lag())
 static unsigned step_no;
+void gte_precise_redraw(int on); /* runtime/gte.c: the exact places kept by address, put back with the memory */
 static int redrawing, captured, late_captured, vsyncs;
 static double redraw_t; /* the redraw's place between steps j-2 and j-1 */
 extern int rt_fast_forward; /* main.c: photo mode rewind seeking (unseen) */
@@ -570,6 +571,7 @@ static void redraw(const Poses *ea, const Poses *eb, const Poses *la, const Pose
     if (ea && eb && ea->valid && eb->valid) rad_a = ea, rad_b = eb;
     else rad_a = la, rad_b = lb;
     redrawing = 1;
+    gte_precise_redraw(1);
     steady_hold(1);
     /* view 1 */
     apply(ea, eb, t);
@@ -677,6 +679,7 @@ static void redraw(const Poses *ea, const Poses *eb, const Poses *la, const Pose
         guest_call(GA(0x80141AA4u), rm + 0x10, 0, 0, 0);
         guest_call(GA(0x80141A30u), mem_r32(c, rm) + 4095u * 4, 0, 0, 0);
     }
+    gte_precise_redraw(0);
     redrawing = 0;
     steady_hold(0);
     radar_put_back();
@@ -711,6 +714,7 @@ static void killcam_present(const Poses *ea, const Poses *eb, double t)
     memcpy(gd, c->gte_data, sizeof gd);
     memcpy(gc, c->gte_ctrl, sizeof gc);
     redrawing = 1;
+    gte_precise_redraw(1);
     if (ea && eb) steady_hold(1);
     redraw_t = t;
     mem_w32(c, VIEW_SPLIT, 0);
@@ -724,6 +728,7 @@ static void killcam_present(const Poses *ea, const Poses *eb, double t)
     guest_call(GA(0x80141AA4u), slot + 0x10, 0, 0, 0);          /* PutDrawEnv */
     guest_call(GA(0x80141BA0u), other + 0x6C, 0, 0, 0);         /* PutDispEnv */
     guest_call(GA(0x80141A30u), mem_r32(c, slot) + 4095u * 4, 0, 0, 0); /* DrawOTag */
+    gte_precise_redraw(0);
     redrawing = 0;
     steady_hold(0);
     void render_budget_carry(int phase); /* vplus/render_stats.c: Farthest's detail budget, by the shot's own frames */
@@ -1013,6 +1018,7 @@ static void scene_redraw(double t)
     memcpy(gd, c->gte_data, sizeof gd);
     memcpy(gc, c->gte_ctrl, sizeof gc);
     redrawing = 1;
+    gte_precise_redraw(1);
     scene_t = t;
     for (int i = 0; i < scene_cur.n; i++) { /* each object between its last two frames (as it is where it jumped) */
         int j = -1;
@@ -1063,6 +1069,7 @@ static void scene_redraw(double t)
     guest_call(GA(0x80141BA0u), disp, 0, 0, 0); /* PutDispEnv */
     if (mem_r32(c, s + 56)) guest_call(GA(0x8012201Cu), mem_r32(c, s + 56), fr, 0, 0); /* sceneDrawBackground */
     guest_call(GA(0x80141A30u), mem_r32(c, fr) + 4095u * 4, 0, 0, 0); /* DrawOTag */
+    gte_precise_redraw(0);
     redrawing = 0;
     scene_t = -1;
     memcpy(M.ram, scene_ram, GUEST_RAM_BYTES);

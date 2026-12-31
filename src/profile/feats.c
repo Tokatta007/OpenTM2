@@ -22,7 +22,16 @@ static const char *const stat_keys[STAT_COUNT] = {
     "special_kills_twister", "special_kills_axel", "special_kills_slam", "special_kills_shadow",
     "special_kills_sweettooth", "special_kills_minion", "versus_gold", "versus_silver", "versus_bronze",
     "versus_played", "bosses_beaten", "boss_wins", "joins", "damage",
+    "machine_gun_damage", "fire_missile_damage", "homing_missile_damage", "power_missile_damage", "napalm_damage", "freeze_damage",
+    "remote_bomb_damage", "mine_damage", "ricochet_damage", "lightning_damage", "ram_damage", "special_damage", "other_damage",
+#define EACH_CAR(what) "hammerhead_" what, "outlaw2_" what, "warthog_" what, "grimm_" what, "grasshopper_" what, "thumper_" what, \
+    "spectre_" what, "roadkill_" what, "twister_" what, "axel_" what, "slam_" what, "shadow_" what, "sweettooth_" what, "minion_" what,
+    EACH_CAR("kills") EACH_CAR("matches") EACH_CAR("wins")
 };
+static const char *const car_time_keys[14] = {EACH_CAR("seconds")};
+/* the time in each car: real time, counted each frame and not the step's, so kept apart from the stats a rollback puts back */
+static uint32_t car_secs[5][STATS_MODES][14];
+static char car_checks[5][24];
 /* the feats' counters as stats (the same events: feat_add counts both) */
 static const StatCounter feat_stat[FEAT_COUNTERS] = {
     STAT_KILLS, STAT_RAM_KILLS, STAT_DEATHS, STAT_FALLS, STAT_FREEZES, STAT_FROZEN, STAT_PEDESTRIANS, STAT_TURBOS,
@@ -52,8 +61,10 @@ void feats_clear(int player)
 {
     int p = slot(player);
     memset(&feats[p], 0, sizeof feats[0]);
+    memset(car_secs[p], 0, sizeof car_secs[p]);
     checks[p][0] = 0;
     stat_checks[p][0] = 0;
+    car_checks[p][0] = 0;
 }
 
 extern int killcam_replaying;
@@ -94,7 +105,15 @@ void stat_add(int player, StatCounter s, int n)
     if (not_counting() || !valid(player) || s >= STAT_COUNT || n <= 0) return;
     feats[player].stat[online][s] += (uint32_t)n;
     dirty[player] = 1;
-    if (s != STAT_SECONDS && s != STAT_DAMAGE) fprintf(stderr, "stats: player %d: %s %u\n", player + 1, stat_keys[s], feats[player].stat[online][s]);
+    if (s != STAT_SECONDS && s != STAT_DAMAGE && s < STAT_V2) fprintf(stderr, "stats: player %d: %s %u\n", player + 1, stat_keys[s], feats[player].stat[online][s]);
+}
+uint32_t stat_car_seconds(int player, int mode, int car) { return car >= 0 && car < 14 ? car_secs[slot(player)][mode][car] : 0; }
+void stat_add_car_seconds(int player, int car, int n)
+{
+    player = local_of(player);
+    if (not_counting() || !valid(player) || car < 0 || car >= 14 || n <= 0) return;
+    car_secs[player][online][car] += (uint32_t)n;
+    dirty[player] = 1;
 }
 void stat_best_low(int player, StatCounter s, int v)
 {
@@ -154,7 +173,7 @@ static uint64_t stats_check(int p)
     char buf[1024];
     int n = snprintf(buf, sizeof buf, "tm2pc stats 1");
     for (int m = 0; m < STATS_MODES; m++)
-        for (int i = 0; i < STAT_COUNT && n < (int)sizeof buf - 24; i++)
+        for (int i = 0; i < STAT_V2 && n < (int)sizeof buf - 24; i++)
             if (i < STAT_V1_COUNT) n += snprintf(buf + n, sizeof buf - (size_t)n, ":%u", feats[p].stat[m][i]);
             else if (feats[p].stat[m][i]) n += snprintf(buf + n, sizeof buf - (size_t)n, ":%d=%u", i, feats[p].stat[m][i]);
     return sip((const uint8_t *)buf, (size_t)n);
@@ -167,8 +186,44 @@ void stats_key(int player, const char *key, const char *val)
     int m = !strncmp(key, "local_", 6) ? STATS_LOCAL : !strncmp(key, "online_", 7) ? STATS_ONLINE : -1;
     if (m < 0) return;
     key += m == STATS_LOCAL ? 6 : 7;
-    for (int i = 0; i < STAT_COUNT; i++)
+    for (int i = 0; i < STAT_V2; i++)
         if (!strcmp(key, stat_keys[i])) feats[p].stat[m][i] = (uint32_t)strtoul(val, NULL, 10);
+}
+
+/* [car_stats]: each car's and each weapon's counts (only those not 0), with their own check: a version from before them reads
+ * the rest of the profile as ever */
+static uint64_t car_stats_check(int p)
+{
+    static char buf[8192];
+    int n = snprintf(buf, sizeof buf, "tm2pc car stats 1");
+    for (int m = 0; m < STATS_MODES; m++) {
+        for (int i = STAT_V2; i < STAT_COUNT && n < (int)sizeof buf - 40; i++)
+            if (feats[p].stat[m][i]) n += snprintf(buf + n, sizeof buf - (size_t)n, ":%d %s=%u", m, stat_keys[i], feats[p].stat[m][i]);
+        for (int i = 0; i < 14 && n < (int)sizeof buf - 40; i++)
+            if (car_secs[p][m][i]) n += snprintf(buf + n, sizeof buf - (size_t)n, ":%d %s=%u", m, car_time_keys[i], car_secs[p][m][i]);
+    }
+    return sip((const uint8_t *)buf, (size_t)n);
+}
+void car_stats_key(int player, const char *key, const char *val)
+{
+    int p = slot(player);
+    if (!strcmp(key, "check")) { snprintf(car_checks[p], sizeof car_checks[0], "%s", val); return; }
+    int m = !strncmp(key, "local_", 6) ? STATS_LOCAL : !strncmp(key, "online_", 7) ? STATS_ONLINE : -1;
+    if (m < 0) return;
+    key += m == STATS_LOCAL ? 6 : 7;
+    for (int i = STAT_V2; i < STAT_COUNT; i++)
+        if (!strcmp(key, stat_keys[i])) feats[p].stat[m][i] = (uint32_t)strtoul(val, NULL, 10);
+    for (int i = 0; i < 14; i++)
+        if (!strcmp(key, car_time_keys[i])) car_secs[p][m][i] = (uint32_t)strtoul(val, NULL, 10);
+}
+static void car_stats_verify(int p)
+{
+    char want[24];
+    snprintf(want, sizeof want, "%016llx", (unsigned long long)car_stats_check(p));
+    if (car_checks[p][0] && !SDL_strcasecmp(want, car_checks[p])) return;
+    for (int m = 0; m < STATS_MODES; m++) memset(&feats[p].stat[m][STAT_V2], 0, (STAT_COUNT - STAT_V2) * sizeof feats[p].stat[m][0]);
+    memset(car_secs[p], 0, sizeof car_secs[p]);
+    if (car_checks[p][0]) fprintf(stderr, "profile: the car stats do not match their check: cleared\n");
 }
 
 /* after the feats' check: the stats' own; none read (a profile from before the stats) starts the local set from
@@ -222,6 +277,7 @@ int feats_check_ok(int player)
     }
     if (!ok) { memset(feats[p].count, 0, sizeof feats[p].count); feats[p].flags = 0; }
     stats_verify(p);
+    car_stats_verify(p);
     return ok;
 }
 
@@ -243,10 +299,19 @@ void feats_write(FILE *out, int player)
             (unsigned long long)feats_check(p));
     fprintf(out, "\n[stats]\n; the Stats screen's counts: local play and online play\n");
     for (int m = 0; m < STATS_MODES; m++)
-        for (int i = 0; i < STAT_COUNT; i++)
+        for (int i = 0; i < STAT_V2; i++)
             fprintf(out, "%s_%s = %u\n", m == STATS_LOCAL ? "local" : "online", stat_keys[i], f->stat[m][i]);
     fprintf(out, "; the stats' check: edited stats no longer match it, and are cleared\ncheck = %016llx\n",
             (unsigned long long)stats_check(p));
+    fprintf(out, "\n[car_stats]\n; the Stats screen's cars and weapons (those not 0)\n");
+    for (int m = 0; m < STATS_MODES; m++) {
+        const char *mode = m == STATS_LOCAL ? "local" : "online";
+        for (int i = STAT_V2; i < STAT_COUNT; i++)
+            if (f->stat[m][i]) fprintf(out, "%s_%s = %u\n", mode, stat_keys[i], f->stat[m][i]);
+        for (int i = 0; i < 14; i++)
+            if (car_secs[p][m][i]) fprintf(out, "%s_%s = %u\n", mode, car_time_keys[i], car_secs[p][m][i]);
+    }
+    fprintf(out, "check = %016llx\n", (unsigned long long)car_stats_check(p));
 }
 
 /* SipHash-2-4, with the feats' own key */

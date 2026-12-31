@@ -20,6 +20,7 @@ void rt_pace_vblank(void);      /* main.c */
 
 void input_poll(void);                  /* input.c */
 
+uint16_t (*rt_pad_last)(int player, uint16_t buttons); /* ui: car select's color grid, after the tests' presses (active-low) */
 uint16_t (*rt_pad_filter)(int player, uint16_t buttons); /* ui: the pads as the game sees them (active-low) */
 uint16_t rt_pad_tool[2]; /* tools (ui/options.c's turntable): buttons held on the game's pads (active-high bits) */
 
@@ -161,6 +162,7 @@ static void update_pads(void)
     if (rt_pad_filter)
         for (int p = 0; p < 2; p++) M.pad_buttons[p] = rt_pad_filter(p, M.pad_buttons[p]);
     for (int p = 0; p < 2; p++) M.pad_buttons[p] &= (uint16_t)~(pad_script_bits(p) | rt_pad_tool[p]); /* tests (active-low) */
+    if (rt_pad_last) for (int p = 0; p < 2; p++) M.pad_buttons[p] = rt_pad_last(p, M.pad_buttons[p]);
     int humans_on(void), feats_in_battle(void), netplay_in_match(void);
     if (!humans_on() || !feats_in_battle()) /* (in a battle every human's input goes through vplus/humans.c) */
         for (int p = 0; p < 2; p++) M.pad_buttons[p] = (uint16_t)killcam_input(0, p, M.pad_buttons[p]); /* the kill cam's replay */
@@ -282,6 +284,8 @@ void hle_VSync(CPU *c)
         c->r[2] = 0;
         return;
     }
+    void four_replay_ticks(uint32_t ra); /* vplus/four.c: a split screen battle's replay in one view */
+    if (mode == 0) four_replay_ticks(c->r[31]);
     void interp_vsync(void); /* vplus/interp.c: an in-between frame drawn for this VBlank */
     if (mode == 0) interp_vsync();
     uint64_t target = mode == 0 ? M.vblanks + 1 : M.last_vsync + (uint64_t)mode;
@@ -319,6 +323,8 @@ void interp_frame_start(void); /* vplus/interp.c */
 void netplay_frame(void);      /* net/game_tm2.c: online, the step waits for every machine's inputs */
 void hle_SetFrameStart(CPU *c)
 {
+    void four_replay_step(void); /* vplus/four.c */
+    four_replay_step();
     void rbs_pose_check(int resim); /* net/rb_state.c: tests (TM2PC_NET_POSECHK) */
     if (feats_in_battle()) rbs_pose_check(rbs_resimulating);
     if (rbs_resimulating) { /* a step run again (rollback): only its own work, its input already written */

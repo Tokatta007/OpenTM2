@@ -125,6 +125,7 @@ void audio_set_movie_volume(int percent); /* the movies' sound (Options, Audio, 
 void audio_volumes_vblank(void);
 void cd_audio_pause(int on);
 extern int spu_port_keyon;          /* hw.c: set while the port starts its own sounds (not thinned) */        /* cd_audio.c: the music stops where it is, and goes on */
+extern uint16_t (*rt_pad_last)(int player, uint16_t buttons); /* hle.c: car select's color grid */
 extern uint16_t (*rt_pad_filter)(int player, uint16_t buttons); /* hle.c: set while a screen feeds the game's pads */
 void vp_vram_upload(int x, int y, int w, int h, const uint16_t *pix); /* vplus/fixes.c: each image put in VRAM (gpu.c) */
 /* addrmap.c: a retail address where it is in this build (the decomp's port variant moves things;
@@ -194,3 +195,4 @@ uint16_t input_controller_buttons(int i);       /* one controller's PS1 buttons 
 uint16_t input_player_menu_buttons(int player); /* a player's controller (and keyboard for player 1) */
 uint16_t input_player_pad_buttons(int player);  /* a player's controller only */
 uint16_t input_player_dpad_buttons(int player); /* photo mode: the real D-pad (no left stick) and player 1's keys */
+enum { CAR_PIECES = 32 }; /* a car's pieces in gpu_car_range's ids: car * CAR_PIECES + piece (the last: any more) */

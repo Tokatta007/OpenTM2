@@ -179,6 +179,12 @@ static void mirror_draw(int p, int bx, int by, int x, int y, int w, int h)
     mem_w32(&M.cpu, MIRROR_REC, MIRROR_OT);
     mem_w32(&M.cpu, MIRROR_REC + 8, cursor);
     guest_call(GA(0x80141938u), MIRROR_OT, 4096, 0, 0);            /* ClearOTagR */
+    /* it only draws: offline each view's drawing also runs the fuses, the flames, the arcs, and the animations (decomp
+     * request 48, ONCE_PER_STEP and ANIM_IN_STEP: the drawing alone), so with a mirror up they ran once more a step */
+    static uint32_t rb = 1;
+    if (rb == 1) rb = port_sym("portRollbackOptions");
+    uint32_t opt = rb ? mem_r32(&M.cpu, rb) : 0;
+    if (rb) mem_w32(&M.cpu, rb, opt | 0xCu);
     mirror_view = p;
     guest_call(GA(0x80155E80u), (uint32_t)p, 0, 0, 0);              /* viewProc */
     guest_call(GA(0x800D8230u), MIRROR_REC, (uint32_t)p, 0, 0);     /* streaksDraw */
@@ -186,6 +192,7 @@ static void mirror_draw(int p, int bx, int by, int x, int y, int w, int h)
     guest_call(GA(0x8014B484u), MIRROR_REC, 0, 0, 0);               /* debrisDraw */
     guest_call(GA(0x80152284u), MIRROR_REC, (uint32_t)p, 0, 0);     /* renderScene */
     mirror_view = -1;
+    if (rb) mem_w32(&M.cpu, rb, opt);
     if (visual) mem_w32(&M.cpu, visual, vis);
     /* drawn: its rectangle (cleared first, isbg, in the view's own color: the level's fog, which shows through the gaps
      * between the far road's pieces as in the view, not black), then the black frame around it over the whole screen */
@@ -213,6 +220,19 @@ static void mirror_draw(int p, int bx, int by, int x, int y, int w, int h)
     for (uint32_t i = 0; i < 32; i++) mem_w8(&M.cpu, RB_viewMatrices + 32u * (uint32_t)p + i, mat[i]);
     mem_w32(&M.cpu, RB_viewModes + 4u * (uint32_t)p, mode);
     mem_w32(&M.cpu, VIEW_FOV, fov);
+}
+
+/* A view of the battle drawn into the mirror's list, never shown: a replay's views left out (vplus/four.c) */
+void mirrors_unseen_view(void)
+{
+    uint32_t v0 = mem_r32(&M.cpu, SLOT_VIEW0);
+    for (uint32_t k = 0; k < 0x80; k += 4) mem_w32(&M.cpu, MIRROR_REC + k, mem_r32(&M.cpu, v0 + k));
+    mem_w32(&M.cpu, MIRROR_REC, MIRROR_OT);
+    guest_call(GA(0x80141938u), MIRROR_OT, 4096, 0, 0);  /* ClearOTagR */
+    guest_call(GA(0x800D8230u), MIRROR_REC, 0, 0, 0);    /* streaksDraw */
+    guest_call(GA(0x8014B484u), MIRROR_REC, 0, 0, 0);    /* debrisDraw */
+    guest_call(GA(0x80110BE4u), MIRROR_REC, 0, 0, 0);    /* fxSpritesDraw */
+    guest_call(GA(0x80152284u), MIRROR_REC, 0, 0, 0);    /* renderScene */
 }
 
 void mirrors_present(void) /* after the last HUD of a split-screen frame: each player's mirror */

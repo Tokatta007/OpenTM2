@@ -21,6 +21,7 @@
 #include <string.h>
 #include <time.h>
 #include <SDL3/SDL.h>
+#include "car_paint.h"
 #include "runtime/runtime.h"
 #include "runtime/update.h"
 #include "mods/mods.h"
@@ -42,7 +43,7 @@ extern int rbs_resimulating;
 enum { BLOCK = 150, IDLE_CLOSE = 120 * 60 }; /* (frames: about 5 s a block; 2 minutes out of battle) */
 int netplay_unconfirmed_steps(void); /* net/game_tm2.c: online, the frames run but not final yet */
 static uint64_t final_to; /* the battle's frames before this one are final (online: their inputs all known) */
-static int rec_on = 1, keep_n = 20; /* (on from v1.1.5: every match recorded, the 20 newest kept) */
+static int rec_on = 1, keep_n = 50; /* (on from v1.1.5: every match recorded; the 50 newest kept, 20 before v1.1.40) */
 /* Replays kept: 10 to 200, in tens (the user's 2026-11-30); 20 by default */
 void replays_set_keep(int n) { n = (n + 5) / 10 * 10; keep_n = n < 10 ? 10 : n > 200 ? 200 : n; }
 static struct {
@@ -93,6 +94,11 @@ static struct {
     uint64_t next;             /* the next frame */
     uint8_t blk[LIVE_BLOCK * (12 + 256)]; size_t blk_n; int blk_frames; uint32_t first, hash;
 } L;
+static int name_order(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+enum { HEADER_MAX = MODS_MAX * 128 + VP_COUNT * 64 + 1024 };
+static char header_now[HEADER_MAX]; /* (header_text, below) */
+static size_t header_same; /* where the part starts that is the same for as long as its mods and rules are (past the date) */
+static void header_text(void);
 static void live_add(const void *p, size_t n)
 {
     if (L.cap < L.n + n) {
@@ -132,21 +138,179 @@ static void chunk(char tag, const void *p, size_t n)
 }
 static void chunk_text(char tag, const char *s) { chunk(tag, s, strlen(s)); }
 
-/* the oldest of the recorder's own past `keep`, removed */
+/* ---- the matches without a replay (the user's 2026-12-30: Options > Replays lists every match, "Not recorded" beside these) ----
+ * replays/history.dat, all of them in one file (300 files took a second to read), about 1 KB each: its name, as a replay's,
+ * its size, and the same chunks as a replay's, only those its card in the list needs
+ * ('H' the version and date, 'B', 'A', 'E'; 'N' the game type's name). Written as each battle ends while nothing records,
+ * and from a replay before it is removed. The newest HISTORY_KEEP stay. */
+enum { HISTORY_KEEP = 1000, HISTORY_SHORT = 30 * 30 }; /* (a match left within 30 seconds, without a result: not listed) */
+static struct { uint8_t *b; size_t n, cap, mark; char *same; char name[40]; } HS; /* mark: where this battle starts */
+static void hist_chunk(char tag, const char *s)
+{
+    uint32_t len = (uint32_t)strlen(s);
+    if (HS.cap < HS.n + 5 + len) {
+        uint8_t *q = realloc(HS.b, HS.n + 5 + len + 8192);
+        if (!q) return;
+        HS.b = q, HS.cap = HS.n + 5 + len + 8192;
+    }
+    HS.b[HS.n] = (uint8_t)tag;
+    memcpy(HS.b + HS.n + 1, &len, 4);
+    memcpy(HS.b + HS.n + 5, s, len);
+    HS.n += 5 + len;
+}
+enum { HIST_NAME = 40 };
+static struct { char name[HIST_NAME]; uint8_t *b; uint32_t n; } HL[HISTORY_KEEP + 1]; /* the file's, the oldest first */
+static int hl_n, hl_read;
+static void hist_path(char *q, size_t n, const char *more) { snprintf(q, n, "%sreplays/history.dat%s", ui_folder(), more); }
+static void hist_load(void)
+{
+    if (hl_read) return;
+    hl_read = 1;
+    char q[800], magic[8];
+    hist_path(q, sizeof q, "");
+    FILE *f = fopen(q, "rb");
+    if (!f) return;
+    if (fread(magic, 1, 8, f) == 8 && !memcmp(magic, "OTM2HIS1", 8))
+        while (hl_n < HISTORY_KEEP && fread(HL[hl_n].name, 1, HIST_NAME, f) == HIST_NAME && fread(&HL[hl_n].n, 4, 1, f) == 1) {
+            HL[hl_n].name[HIST_NAME - 1] = 0;
+            if (HL[hl_n].n > 1u << 20 || !(HL[hl_n].b = malloc(HL[hl_n].n + 1))) break;
+            if (fread(HL[hl_n].b, 1, HL[hl_n].n, f) != HL[hl_n].n) { free(HL[hl_n].b); break; }
+            hl_n++;
+        }
+    fclose(f);
+}
+static void hist_save(void) /* (written beside, then put in its place) */
+{
+    char dir[700], q[800], w[800];
+    snprintf(dir, sizeof dir, "%sreplays", ui_folder());
+    SDL_CreateDirectory(dir);
+    hist_path(q, sizeof q, "");
+    hist_path(w, sizeof w, ".new");
+    FILE *f = fopen(w, "wb");
+    if (!f) { fprintf(stderr, "replay: cannot write %s\n", w); return; }
+    int ok = fwrite("OTM2HIS1", 1, 8, f) == 8;
+    for (int i = 0; i < hl_n; i++)
+        ok &= fwrite(HL[i].name, 1, HIST_NAME, f) == HIST_NAME && fwrite(&HL[i].n, 4, 1, f) == 1 && fwrite(HL[i].b, 1, HL[i].n, f) == HL[i].n;
+    ok &= fclose(f) == 0;
+    if (!ok || !SDL_RenamePath(w, q)) { fprintf(stderr, "replay: %s not written\n", q); remove(w); }
+}
+static void hist_drop(int i)
+{
+    free(HL[i].b);
+    memmove(&HL[i], &HL[i + 1], (size_t)(hl_n - i - 1) * sizeof HL[0]);
+    hl_n--;
+}
+static int hist_find(const char *name) { for (int i = 0; i < hl_n; i++) if (!strcmp(HL[i].name, name)) return i; return -1; }
+static void hist_put(const char *name, const uint8_t *b, size_t n) /* a match in the list (again: as it is now); hist_save after */
+{
+    hist_load();
+    uint8_t *c = malloc(n);
+    if (!c) return;
+    memcpy(c, b, n);
+    if (hist_find(name) >= 0) hist_drop(hist_find(name));
+    int at = hl_n;
+    while (at > 0 && strcmp(HL[at - 1].name, name) > 0) at--; /* (their names are their dates) */
+    memmove(&HL[at + 1], &HL[at], (size_t)(hl_n - at) * sizeof HL[0]);
+    memset(HL[at].name, 0, HIST_NAME);
+    snprintf(HL[at].name, HIST_NAME, "%s", name);
+    HL[at].b = c, HL[at].n = (uint32_t)n;
+    hl_n++;
+    if (hl_n > HISTORY_KEEP) hist_drop(0);
+}
+static void hist_battle(const char *b, const char *type) /* a battle starts, its 'B' chunk */
+{
+    if (R.f) { HS.n = 0; return; } /* (recorded: its replay is in the list) */
+    header_text();
+    if (HS.n && (!HS.same || strcmp(HS.same, header_now + header_same))) HS.n = 0; /* (other mods or rules: a match of its own, as a replay's file) */
+    if (!HS.n) {
+        char h[200];
+        time_t now = time(NULL);
+        struct tm tm = *localtime(&now);
+        snprintf(HS.name, sizeof HS.name, "auto_%04d%02d%02d_%02d%02d%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+        snprintf(h, sizeof h, "format = 1\nversion = %s\ndate = %04d-%02d-%02d %02d:%02d\nonline = %d\n", update_current(), tm.tm_year + 1900,
+                 tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, netplay_in_match());
+        hist_chunk('H', h);
+        free(HS.same);
+        HS.same = SDL_strdup(header_now + header_same);
+    }
+    HS.mark = HS.n;
+    hist_chunk('B', b);
+    hist_chunk('N', type);
+}
+static void hist_end(const char *e, uint64_t frames, int result) /* it is over, its 'E' chunk */
+{
+    if (R.f || !HS.n || HS.n == HS.mark) return;
+    if (!result && frames < HISTORY_SHORT) { /* (not listed; the ones before it as they were) */
+        HS.n = HS.mark;
+        uint32_t h = 0;
+        memcpy(&h, HS.b + 1, 4);
+        if (HS.n <= 5 + h) HS.n = 0;
+        return;
+    }
+    hist_chunk('E', e);
+    HS.mark = HS.n;
+    hist_put(HS.name, HS.b, HS.n);
+    hist_save();
+}
+/* a replay about to be removed: its match stays in the list */
+static void hist_from_replay(const char *path, const char *file)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    char magic[8], date[24] = "", name[HIST_NAME];
+    size_t was = HS.n, mark = HS.mark, start;
+    int battles = 0;
+    if (fread(magic, 1, 8, f) != 8 || memcmp(magic, "OTM2RPL1", 8)) { fclose(f); return; }
+    start = HS.n; /* (gathered past the match being kept, if one is) */
+    for (;;) {
+        int tag = fgetc(f);
+        uint32_t n;
+        if (tag == EOF || fread(&n, 4, 1, f) != 1) break;
+        if (tag != 'H' && tag != 'B' && tag != 'A' && tag != 'E' && tag != 'T') { if (fseek(f, (long)n, SEEK_CUR)) break; continue; }
+        char *b = malloc((size_t)n + 1);
+        if (!b || fread(b, 1, n, f) != n) { free(b); break; }
+        b[n] = 0;
+        if (tag == 'H') {
+            char h[200], version[16] = "";
+            const char *v;
+            if ((v = strstr(b, "version = "))) sscanf(v + 10, "%15s", version);
+            if ((v = strstr(b, "date = "))) sscanf(v + 7, "%23[^\n]", date);
+            snprintf(h, sizeof h, "format = 1\nversion = %s\ndate = %s\nonline = %d\nremoved = 1\n", version, date,
+                     (v = strstr(b, "online = ")) ? atoi(v + 9) : 0);
+            hist_chunk('H', h);
+        } else if (tag == 'T') { if (n == sizeof(GameType)) hist_chunk('N', ((const GameType *)b)->name); }
+        else hist_chunk((char)tag, b), battles += tag == 'B';
+        free(b);
+    }
+    fclose(f);
+    int y, mo, d, h, mi;
+    if (!strncmp(file, "auto_", 5)) snprintf(name, sizeof name, "%.*s", (int)strcspn(file, "."), file);
+    else if (sscanf(date, "%d-%d-%d %d:%d", &y, &mo, &d, &h, &mi) == 5) snprintf(name, sizeof name, "auto_%04d%02d%02d_%02d%02d00r", y, mo, d, h, mi);
+    else battles = 0;
+    if (battles) hist_put(name, HS.b + start, HS.n - start);
+    HS.n = was, HS.mark = mark;
+}
+
+/* the oldest of the recorder's own past `keep`, removed (their matches stay in the list) */
 static void prune(void)
 {
     char dir[700];
     snprintf(dir, sizeof dir, "%sreplays", ui_folder());
     int n = 0;
+    int gone = 0;
     char **names = SDL_GlobDirectory(dir, "auto_*.tm2r", 0, &n);
     if (!names) return;
     /* (their names are their dates, oldest first) */
-    qsort(names, (size_t)n, sizeof *names, (int (*)(const void *, const void *))strcmp);
+    qsort(names, (size_t)n, sizeof *names, name_order);
     for (int i = 0; i + keep_n < n; i++) {
         char p[900];
         snprintf(p, sizeof p, "%s/%s", dir, names[i]);
-        if (strcmp(p, R.path)) remove(p);
+        if (!strcmp(p, R.path)) continue;
+        hist_from_replay(p, names[i]);
+        remove(p);
+        gone = 1;
     }
+    if (gone) hist_save();
     SDL_free(names);
 }
 
@@ -170,6 +334,7 @@ static void flush_block(void)
 }
 static void put_frame(uint64_t frame)
 {
+    if (!R.f && !L.have) return; /* (only the match's place in the list) */
     uint32_t v[16][4], hash;
     uint8_t set[16][4];
     if (!killcam_rec_get(frame, v, set, &hash)) return;
@@ -222,8 +387,6 @@ static const char *layout_of_version(const char *version)
 }
 
 /* its text (room for every mod: it was 8 KB, and a server's list past 94 mods lost its last ones, the arenas: 2026-12-29) */
-static char header_now[MODS_MAX * 128 + VP_COUNT * 64 + 1024];
-static size_t header_same; /* where the part starts that is the same for as long as its mods and rules are (past the date) */
 static void header_text(void)
 {
     char *t = header_now, *w = t, *end = t + sizeof header_now;
@@ -337,6 +500,12 @@ static void live_settings(uint8_t *out)
 static void keyframe(uint64_t frame)
 {
     key_finish(1); /* (one before it still packing: written first) */
+    if (!R.f) { /* (its arena, as below) */
+        char a[32];
+        snprintf(a, sizeof a, "arena = %d\n", mem_r8(&M.cpu, GA(0x8016475Cu) + 24));
+        if (HS.n && HS.n != HS.mark) hist_chunk('A', a);
+        if (L.have || !L.setup_on) { R.have_key = 1; R.next = frame; return; } /* (no file, no spectators to come: no copy of the machine) */
+    }
     uint64_t t0 = SDL_GetTicksNS();
     KT.n = net_state_raw(&KT.raw);
     if (KT.n && !L.have && L.setup_on) { /* (the battle's first: the spectators' start, with the settings replay_launch reads) */
@@ -423,10 +592,9 @@ void replay_battle_frame(uint64_t frame)
     R.idle = 0;
     play_check();
     if (replay_playing()) { play_frame(frame); return; } /* (a replay playing is not recorded) */
-    static int test_rec = -1; /* tests: TM2PC_REPLAY_RECORD=1, recorded whatever the setting */
-    if (test_rec < 0) test_rec = getenv("TM2PC_REPLAY_RECORD") != NULL;
-    int live = spec_keep_on(), file = rec_on || test_rec; /* (live: the match's spectators') */
-    if (!file && !live && !R.f && !R.have_key) return;
+    static int test_rec = -2; /* tests: TM2PC_REPLAY_RECORD=1, recorded whatever the setting (0: not) */
+    if (test_rec == -2) test_rec = getenv("TM2PC_REPLAY_RECORD") ? atoi(getenv("TM2PC_REPLAY_RECORD")) != 0 : -1;
+    int live = spec_keep_on(), file = test_rec >= 0 ? test_rec : rec_on; /* (live: the match's spectators') */
     if (rbs_resimulating) return;
     if (frame == 0) R.over = 0;
     if (R.over) return;
@@ -438,9 +606,8 @@ void replay_battle_frame(uint64_t frame)
         /* (a file is of one set of mods and rules, its header's: joining a server within two minutes of a match offline, or
          * of another server's, went on in the same file, and its cars were looked up in the wrong list: rainbow textures and a
          * replay gone its own way: 2026-12-29) */
-        if (frame == 0 && R.f && file && header_changed()) { key_finish(1); close_file(); }
+        if (frame == 0 && R.f && (!file || header_changed())) { key_finish(1); close_file(); } /* (or recording was turned off) */
         if (!R.f && file) open_file();
-        if (!R.f && !live) return;
         if (frame == 0) { /* a battle's start */
             flush_block();
             if (L.have) { live_flush(); spec_battle_end((uint32_t)L.next); } /* (a Survival's round: the one before over, no results) */
@@ -478,6 +645,8 @@ void replay_battle_frame(uint64_t frame)
                 for (int h = 0; h < humans && h < 16; h++)
                     if (ui_match_human_picture(h) >= 0)
                         snprintf(b + strlen(b), sizeof b - strlen(b), "pic %d = %d\n", h, ui_match_human_picture(h));
+                for (int h = 0; h < humans && h < 16; h++) /* (their cars' colors, whoever this PC shows them of) */
+                    if (ui_human_paint(h, 0) >= 0) snprintf(b + strlen(b), sizeof b - strlen(b), "paint %d = %d\n", h, ui_human_paint(h, 0));
             }
             { /* what the match is, for whoever picks replays without playing them (tools/tv) */
                 const char *ui_match_kind(void); /* ui/options.c */
@@ -489,7 +658,18 @@ void replay_battle_frame(uint64_t frame)
                 snprintf(b + strlen(b), sizeof b - strlen(b), "kind = %s\nmode = %s\nteams = %d\ncomputer cars = %d\nmod cars = %d\n", ui_match_kind(),
                          t->mode >= 0 && t->mode < MODE_COUNT ? battle_mode_names[t->mode] : "", battle_match_teams(), cpus, mod_cars);
             }
+            if (!R.online) { /* the computer cars, for the line-up: past the ninth they come with the keyframe, after it */
+                int four_computer_cars(void);
+                int cpus = four_computer_cars();
+                snprintf(b + strlen(b), sizeof b - strlen(b), "ai cars =");
+                for (int i = 0; i < cpus && i < 16; i++) {
+                    int car = (int16_t)guest_call(GA(0x8013783Cu), GA(0x8016475Cu), (uint32_t)i, 0, 0);
+                    snprintf(b + strlen(b), sizeof b - strlen(b), " %d", car >= 0 && car <= 14 ? car : -1);
+                }
+                snprintf(b + strlen(b), sizeof b - strlen(b), "\n");
+            }
             chunk_text('B', b);
+            hist_battle(b, battle_match_type()->name);
             chunk('M', battle_match(), sizeof(MatchSetup)); /* (the match's rules and game type, as the port ran it: online, the host's) */
             chunk('T', battle_match_type(), sizeof(GameType));
             R.battles++;
@@ -546,6 +726,7 @@ void replay_battle_over(const char *result)
         }
     }
     chunk_text('E', e);
+    hist_end(e, last, result != NULL);
     if (R.f) fflush(R.f);
     R.have_key = 0;
     R.over = 1;
@@ -554,7 +735,7 @@ void replay_battle_over(const char *result)
 void replay_out_of_battle(void)
 {
     replay_battle_over(NULL);
-    if (R.f && ++R.idle > IDLE_CLOSE) close_file();
+    if ((R.f || HS.n) && ++R.idle > IDLE_CLOSE) { close_file(); HS.n = 0; }
 }
 static int key_busy(void) { return KT.t != NULL; }
 void replay_shutdown(void) { if (R.have_key) replay_out_of_battle(); close_file(); }
@@ -577,6 +758,8 @@ typedef struct {
     int arena_music;      /* its music (another arena's track, 1..8; 0 its own or at random) */
     struct { uint8_t *key; size_t n; uint64_t frame; } rk[16]; /* later keyframes (resyncs): each put in place at its frame */
     int nrk, rk_next;
+    signed char ai_cars[16]; /* the computer cars (-1 a mod's, or not known) */
+    int paints[16];       /* each player's car color (car_paint.h), -1 none */
     int pics[16];         /* each player's portrait as recorded, -1 none in the file */
     char names[16][32];   /* each player's name as recorded ("": none in the file, v1.1.4's) */
     uint8_t set[LIVE_SET_BYTES]; int have_set; /* (a spectator's battle: its settings, its keyframe not here before it loads) */
@@ -596,6 +779,7 @@ static struct {
     int first_battle;     /* the battle replay_launch set up: the first to play */
     int key_in;           /* this battle's keyframe in place */
     int online;           /* recorded online: the online rules while it plays (vp_online_rules) */
+    int several;          /* 2 or more players on the recording PC: none is this PC's here (one view) */
     int live;             /* a match watched as it is played (net/spectate.h): its frames still coming */
     int live_end; uint64_t live_frames; /* its battle's last frame known */
     int fast, wait;       /* (live) running on unseen to where the match is; frames awaited */
@@ -613,6 +797,7 @@ static int launch_at; /* the battle replay_launch sets up (0, or the next after 
 static int start_at;  /* the battle the viewer chose to start from (Options > Replays' Start from): RESTART's */
 #define CB (&P.b[P.cur < 0 ? 0 : P.cur])
 int replay_online(void) { return P.on && P.online; }
+int replay_several(void) { return P.on && (P.online || P.several); } /* no player of it is this PC's: one view, the viewer's */
 int replay_old_skins(void) { return P.on && !P.looks; }
 int replay_old_codes(void) { return P.on && !P.codes; } /* (a replay from before the port read the energy codes) */
 const char *replay_human_name(int h) /* player h's name as recorded while a replay plays (NULL: none recorded) */
@@ -620,6 +805,16 @@ const char *replay_human_name(int h) /* player h's name as recorded while a repl
     if (!P.on || h < 0 || h >= 16 || !P.nb) return NULL;
     const PBattle *b = &P.b[P.cur >= 0 ? P.cur : P.first_battle < P.nb ? P.first_battle : 0];
     return b->names[h][0] ? b->names[h] : NULL;
+}
+int replay_human_paint(int h) /* player h's car color as recorded, -1 none */
+{
+    if (!P.on || h < 0 || h >= 16 || !P.nb) return -1;
+    return P.b[P.cur >= 0 ? P.cur : P.first_battle < P.nb ? P.first_battle : 0].paints[h];
+}
+int replay_ai_car(int i) /* the replay's computer car i for the line-up, -1 not known */
+{
+    if (!P.on || !P.nb || i < 0 || i > 15) return -1;
+    return P.b[P.cur >= 0 ? P.cur : P.first_battle < P.nb ? P.first_battle : 0].ai_cars[i];
 }
 int replay_human_picture(int h) /* player h's portrait as recorded while a replay plays (-1: none recorded) */
 {
@@ -657,14 +852,17 @@ static void play_rules(int on) /* the file's Vanilla Plus values in place while 
     if (on == P.vp_on_now) return;
     P.vp_on_now = on;
     for (int j = 0; j < VP_COUNT; j++) {
-        if (!P.vp_had[j]) continue;
+        if (!P.vp_had[j] || j == VP_CAR_COLORS) continue; /* (looks: the player's own; a replay's colors: its page's Show colors) */
         if (on) { P.vp_saved[j] = vp_value((VpChangeId)j); vp_set((VpChangeId)j, P.vp[j]); }
         else vp_set((VpChangeId)j, P.vp_saved[j]);
     }
 }
 static PBattle *bt_in;     /* the battle the chunks read are of */
+static void moments_forget(void);
+void replay_seek_end(void);
 static void play_free(void)
 {
+    moments_forget();
     for (int i = 0; i < P.nb; i++) {
         free(P.b[i].key);
         free(P.b[i].fr);
@@ -708,6 +906,16 @@ static int play_chunk(char tag, const uint8_t *b, uint32_t n)
             snprintf(key, sizeof key, "\npic %d = ", h);
             const char *q = strstr(t, key);
             bt->pics[h] = q ? atoi(q + strlen(key)) : -1;
+            snprintf(key, sizeof key, "\npaint %d = ", h);
+            q = strstr(t, key);
+            bt->paints[h] = q ? atoi(q + strlen(key)) : -1;
+        }
+        const char *ai = strstr(t, "ai cars =");
+        ai = ai ? ai + 9 : "";
+        for (int i = 0; i < 16; i++) {
+            int car, used = 0;
+            bt->ai_cars[i] = -1;
+            if (*ai == ' ' && sscanf(ai, " %d%n", &car, &used) == 1) bt->ai_cars[i] = (signed char)car, ai += used;
         }
         const char *ph = strstr(t, "players here = "), *sv = strstr(t, "survival = "), *lv = strstr(t, "live = ");
         bt->live = lv ? atoi(lv + 7) : 1;
@@ -969,6 +1177,183 @@ static void play_quit(const char *why) /* the battle quits (as the pause menu's 
     if (P.live) { void killcam_forget(void); killcam_forget(); } /* (no kill cam of the last kill on the way out) */
     guest_call(GA(0x800D181Cu), 2, 0, 0, 0);
 }
+/* ---- back and forward (the user's 2026-12-30: rewind and fast forward, as photo mode has) ----
+ * While a replay plays, the machine is kept every 10 seconds of the battle (its RAM and the port's kept blocks, packed
+ * on a thread of its own: a few hundred KB each), from its first frame on. L2 moves a mark back along the bar, R2
+ * forward, as on photo mode's timeline, and X goes there:
+ * back, the latest kept moment before it comes back; then the frames up to it run unseen and unheard with their recorded
+ * inputs, as fast as they run. The battle is the recording's own from there on, checked frame by frame as before. */
+enum { STEP_FRAMES = 200, MOMENTS = 128, QUARTER = 5, MARK_MS = 6000, BAR_MS = 2500 };
+size_t net_state_pack_raw(const uint8_t *raw, size_t n, uint8_t **out);  /* net/game_tm2.c */
+size_t net_state_unpack_raw(const uint8_t *in, size_t len, uint8_t *raw, size_t cap);
+size_t killcam_state_size(void), killcam_state_save(uint8_t *out, size_t cap); /* vplus/killcam.c */
+int killcam_state_load(const uint8_t *in, size_t len);
+void killcam_kill_get(int64_t k[5]), killcam_kill_put(const int64_t k[5]);
+typedef struct { uint64_t frame; uint8_t *z; size_t n; int64_t kill[5]; } Moment;
+static struct {
+    Moment m[MOMENTS]; int n; uint64_t every;
+    SDL_Thread *t; SDL_AtomicInt done; Moment in; /* the one being packed */
+    uint8_t *raw; size_t raw_n;
+    int on;               /* going somewhere: unseen */
+    uint64_t to;          /* where */
+    int asked; uint64_t mark, asked_at, tick_at; int held_for, eat; /* the mark moved, not gone to yet */
+    uint64_t bar_until;   /* the bar shown (SDL_GetTicks) */
+    uint64_t at;          /* the frame playing */
+    uint64_t t0, from;    /* (the log) */
+} S;
+static int moment_pack(void *u) { (void)u; S.in.n = net_state_pack_raw(S.raw, S.raw_n, &S.in.z); SDL_SetAtomicInt(&S.done, 1); return 0; }
+static void moment_finish(int wait)
+{
+    if (!S.t || (!wait && !SDL_GetAtomicInt(&S.done))) return;
+    SDL_WaitThread(S.t, NULL);
+    S.t = NULL;
+    SDL_SetAtomicInt(&S.done, 0);
+    if (S.in.n && S.n == MOMENTS) { /* full: every second one, twice as far apart */
+        int k = 0;
+        for (int i = 0; i < S.n; i++) if (i % 2) free(S.m[i].z); else S.m[k++] = S.m[i];
+        S.n = k;
+        S.every *= 2;
+    }
+    if (S.in.n) S.m[S.n++] = S.in;
+    else free(S.in.z);
+    memset(&S.in, 0, sizeof S.in);
+}
+static void moments_forget(void)
+{
+    moment_finish(1);
+    size_t kept = 0;
+    for (int i = 0; i < S.n; i++) kept += S.m[i].n, free(S.m[i].z);
+    if (S.n) fprintf(stderr, "replay: %d moments kept, %.1f MB\n", S.n, (double)kept / 1048576);
+    uint8_t *raw = S.raw;
+    if (S.on) replay_seek_end();
+    memset(&S, 0, sizeof S);
+    S.raw = raw;
+    S.every = STEP_FRAMES;
+}
+static void moment_keep(uint64_t frame) /* a frame's start: the machine kept, when it is time */
+{
+    moment_finish(0);
+    if (S.t || (S.n && frame < S.m[S.n - 1].frame + S.every)) return;
+    size_t cap = killcam_state_size();
+    if (!S.raw && !(S.raw = malloc(cap))) return;
+    if (!(S.raw_n = killcam_state_save(S.raw, cap))) return;
+    S.in.frame = frame;
+    killcam_kill_get(S.in.kill);
+    S.t = SDL_CreateThread(moment_pack, "replay moment", NULL);
+}
+static void seek_unseen(int on)
+{
+    extern int rt_fast_forward, rt_unseen; /* main.c */
+    void photo_hold(int on);  /* ui/photo.c: the last picture kept on the screen */
+    if (on == S.on) return;
+    S.on = on;
+    void port_sounds_stop(void); /* vplus/killcam.c */
+    port_sounds_stop();
+    if (on) photo_hold(1);
+    rt_fast_forward = rt_unseen = on;
+    ui_replay_mute(on);
+    if (on) return;
+    photo_hold(0);
+    void interp_snap(void); /* vplus/interp.c: another moment: nothing to blend from */
+    interp_snap();
+    S.bar_until = SDL_GetTicks() + BAR_MS;
+    fprintf(stderr, "replay: from frame %llu to %llu in %llu ms\n", (unsigned long long)S.from, (unsigned long long)S.at,
+            (unsigned long long)(SDL_GetTicks() - S.t0));
+}
+void replay_seek_end(void) { if (S.on) seek_unseen(0); } /* (killcam.c too: the final kill cam begins on the way) */
+static uint64_t seek_last(void) { return CB->first + CB->n > CB->first + 20 ? CB->first + CB->n - 20 : CB->first; }
+static int seek_go(uint64_t frame, uint64_t to) /* 1: the machine replaced (this frame is another now) */
+{
+    moment_finish(1);
+    if (!S.n) return 0;
+    if (to < S.m[0].frame) to = S.m[0].frame;
+    if (to > seek_last()) to = seek_last();
+    S.to = to, S.from = S.at = frame, S.t0 = SDL_GetTicks();
+    if (to == frame || (to > frame && P.ended)) return 0;
+    const Moment *b = NULL;
+    for (int i = 0; i < S.n && S.m[i].frame <= to; i++) b = &S.m[i];
+    int back = b && (to < frame || b->frame > frame);
+    if (!back && to < frame) return 0;
+    seek_unseen(1);
+    if (!back) return 0;
+    size_t cap = killcam_state_size();
+    if (net_state_unpack_raw(b->z, b->n, S.raw, cap) != cap || !killcam_state_load(S.raw, cap)) {
+        fprintf(stderr, "replay: the moment at frame %llu did not load\n", (unsigned long long)b->frame);
+        seek_unseen(0);
+        return 0;
+    }
+    killcam_kill_put(b->kill);
+    S.at = b->frame;
+    P.ended = 0;
+    CB->rk_next = 0;
+    while (CB->rk_next < CB->nrk && CB->rk[CB->rk_next].frame <= b->frame) CB->rk_next++;
+    if (to <= b->frame) seek_unseen(0);
+    return 1;
+}
+static uint64_t test_jump(uint64_t frame) /* tests: TM2PC_TEST_REPLAY_JUMPS=N:T,...: at frame N on, to frame T (each once, in turn) */
+{
+    static const char *p = (const char *)1;
+    if (p == (const char *)1) p = getenv("TM2PC_TEST_REPLAY_JUMPS");
+    unsigned long long n, t;
+    if (!p || S.on || S.asked || sscanf(p, "%llu:%llu", &n, &t) != 2 || frame < n) return 0;
+    p = strchr(p, ',');
+    if (p) p++;
+    return t;
+}
+int replay_mark_up(void) { return P.on && (S.asked || S.eat); } /* vplus/fixes.c: X and O are the mark's */
+/* the viewer's L2, R2, X, and O; 1: the machine replaced */
+static int seek_frame(uint64_t frame, uint16_t pad, uint16_t pressed)
+{
+    uint64_t now = SDL_GetTicks(), t = test_jump(frame);
+    S.at = frame;
+    moment_keep(frame);
+    if (t) { S.asked = 0; return seek_go(frame, t); }
+    if (S.on) { /* (drawn again a few frames before: the picture is that moment's when it is shown) */
+        extern int rt_unseen;
+        if (frame + 4 >= S.to) rt_unseen = 0;
+        if (frame >= S.to) seek_unseen(0);
+        return 0;
+    }
+    /* photo mode's timeline (ui/photo.c), the same buttons and the same pace: L2 back, R2 forward, a press a quarter second;
+     * held: on, faster the harder the trigger is pressed and the longer it is held. X goes to the mark, O leaves it. The
+     * match plays on meanwhile, so a mark left alone goes away */
+    int dir = (pad & 0x0100 ? 1 : 0) ? -1 : (pad & 0x0200) ? 1 : 0;
+    if (!(pad & 0x6000)) S.eat = 0;
+    if (dir) {
+        void input_player_axes(int player, int ax[6]); /* runtime/input.c */
+        int tax[6], ticks = 1;
+        input_player_axes(0, tax);
+        double press = (dir < 0 ? tax[4] : tax[5]) / 32767.0; /* (0: a digital trigger or a key) */
+        if (!S.held_for) S.tick_at = now;
+        else for (ticks = 0; ticks < 30 && now >= S.tick_at + 17; ticks++) S.tick_at += 17; /* (photo mode counts pictures, 60 a second) */
+        uint64_t low = S.n ? S.m[0].frame : CB->first, high = seek_last() > frame ? seek_last() : frame;
+        int64_t v = (int64_t)(S.asked ? S.mark : frame);
+        for (; ticks > 0; ticks--) {
+            S.held_for++;
+            if (S.held_for == 1 || (S.held_for > 15 && S.held_for % 2 == 0))
+                v += dir * QUARTER * (S.held_for > 75 ? 4 : 1) * (S.held_for > 1 && press > 0.9 ? 3 : S.held_for > 1 && press > 0.6 ? 2 : 1);
+        }
+        S.mark = v < (int64_t)low ? low : v > (int64_t)high ? high : (uint64_t)v;
+        S.asked = 1;
+        S.asked_at = now;
+    } else S.held_for = 0;
+    if (S.asked) S.bar_until = now + BAR_MS;
+    if (!S.asked) return 0;
+    if (pressed & 0x6000) S.asked = 0, S.eat = 1; /* (not the next driver as well) */
+    if (now >= S.asked_at + MARK_MS) S.asked = 0;
+    if (!(pressed & 0x4000)) return 0;
+    return seek_go(frame, S.mark);
+}
+/* ui/options.c: the bar while it is shown: the seconds at, in all, and where the mark is (-1: none moved); 0 not shown */
+int replay_bar(int *at, int *all, int *mark)
+{
+    if (!P.on || P.live || !P.key_in || P.quit || P.cur < 0 || !CB->n || (!S.on && SDL_GetTicks() >= S.bar_until)) return 0;
+    uint64_t f = S.at > CB->first ? S.at - CB->first : 0, to = S.on ? S.to : S.mark;
+    *at = (int)(f / 20);
+    *all = (int)(CB->n / 20);
+    *mark = S.on || S.asked ? (int)((to > CB->first ? to - CB->first : 0) / 20) : -1;
+    return 1;
+}
 /* replay_battle_frame's: a live frame's start while a replay plays */
 static void play_frame(uint64_t frame)
 {
@@ -1003,6 +1388,7 @@ static void play_frame(uint64_t frame)
         P.quit = 0;
         P.key_in = 0;
         CB->rk_next = 0;
+        moments_forget();
         if (CB->have_match) battle_match_override(&CB->match);
         if (CB->have_type) battle_type_override(&CB->type);
         play_rules(1);
@@ -1026,34 +1412,41 @@ static void play_frame(uint64_t frame)
         if (P.live ? !live_key() : !net_state_whole_load(CB->key, CB->key_n)) { fprintf(stderr, "replay: the keyframe did not load\n"); play_quit("no keyframe"); return; }
         void killcam_state_replaced(void); /* vplus/killcam.c: the snapshots from the keyframe on */
         killcam_state_replaced();
-        if (P.online) { /* (its PC's views came with it: one view here, the viewer's, as a spectator's) */
-            void four_one_view_again(void); /* vplus/four.c */
+        { /* its PC's views came with it: one view here, the viewer's, as a spectator's */
+            void four_one_view_again(void), four_replay_views(int n); /* vplus/four.c */
+            int split = mem_r32(&M.cpu, GA(0x801809E4u)) != 0, n = (int)mem_r32(&M.cpu, GA(0x80181014u)); /* viewSplitScreenMode, the humans */
+            four_replay_views(P.online || !split ? 0 : n > 4 ? 4 : n < 2 ? 2 : n);
             four_one_view_again();
         }
         fprintf(stderr, "replay: battle %d of %d, from frame %llu%s\n", P.cur + 1, P.nb, (unsigned long long)CB->key_frame,
                 P.online ? " (an online match's)" : "");
         tv_start();
+        S.bar_until = SDL_GetTicks() + 2 * BAR_MS; /* (its buttons told as it starts) */
         return;
     }
     int ui_net_quit_take(void); /* ui/options.c: the online menu's Quit */
     if (P.live && !P.quit && ui_net_quit_take()) { live_fast(0, 0); play_quit("the viewer's Quit"); return; }
     if (P.live && !P.quit && !live_pace(frame)) { live_fast(0, 0); play_quit("the match is gone"); return; }
-    { /* the speed: R2 faster (1x, 2x, 4x), L2 slower (to half): the viewer's own pad */
+    { /* the viewer's own pad: photo mode's buttons (L2 and R2 the time, L1 and R1 the camera down and up: vplus/fixes.c), and
+       * the D-pad's left and right its speed, half to 4x, in every camera (the user's 2026-12-30: the right stick turns it) */
         extern int rt_speed; /* main.c */
         static uint16_t prev = 0xFFFF;
         uint16_t pad = (uint16_t)~M.pad_buttons[0], pressed = (uint16_t)(pad & ~prev);
         prev = pad;
         if (P.live) pressed = 0; /* (a match as it is played: no pause, its own speed; Start: the online menu, ui/options.c) */
+        if (!P.live && !tv_on() && seek_frame(frame, pad, pressed)) return;
+        if (S.on) pressed = 0; /* (on its way: nothing else) */
         if (pressed & 0x0008) P.pause_req = 1; /* (Start: the pause, at the game's pause check: ui/options.c) */
         int was = rt_speed;
-        if (pressed & 0x0200) rt_speed = rt_speed >= 400 ? 400 : rt_speed * 2;
-        if (pressed & 0x0100) rt_speed = rt_speed <= 50 ? 50 : rt_speed / 2;
+        if (pressed & 0x0020) rt_speed = rt_speed >= 400 ? 400 : rt_speed * 2;
+        if (pressed & 0x0080) rt_speed = rt_speed <= 50 ? 50 : rt_speed / 2;
         if (rt_speed != was) {
             fprintf(stderr, "replay: speed %d%%\n", rt_speed);
             char t[24];
-            snprintf(t, sizeof t, rt_speed == 50 ? "SPEED 1/2" : "SPEED %dX", rt_speed / 100);
+            snprintf(t, sizeof t, rt_speed == 50 ? "HALF SPEED" : "SPEED %dX", rt_speed / 100);
             void vp_net_notice(const char *t); /* vplus/fixes.c: the message line's notice */
             vp_net_notice(t);
+            S.bar_until = SDL_GetTicks() + BAR_MS;
         }
     }
     uint32_t v[16][4], hash;
@@ -1122,6 +1515,7 @@ static void play_check(void)
 }
 static void play_report(void)
 {
+    replay_seek_end();
     if (!P.on || P.ended == 2 || P.checked < 2) return; /* (a menu frame before it played: not its end) */
     P.ended = 2;
     { extern int rt_speed; rt_speed = 100; } /* (the results at their own pace) */
@@ -1305,6 +1699,7 @@ static uint32_t launch_one(int *players)
     launch_at = 0;
     /* (online: "players here" is the match's players, every PC's, up to 16; offline the PC's, up to 4) */
     int most = P.online ? 16 : 4;
+    P.several = bt->players > 1;
     *players = bt->players < 1 ? 1 : bt->players > most ? most : bt->players;
     fprintf(stderr, "replay: battle %d set up (arena %d, %d player%s here, %s)\n", P.first_battle + 1, mem_r8(&M.cpu, GA(0x8016475Cu) + 24), *players,
             *players == 1 ? "" : "s", bt->type.name);
@@ -1321,7 +1716,7 @@ void replay_stop(void)
     void ui_replay_survival_set(int v);
     ui_replay_survival_set(0);
     if (!P.live) mods_online_set(NULL, NULL, 0); /* (the player's own mods again) */
-    if (P.online) { void humans_set_map(int n, const int8_t *slots); humans_set_map(0, NULL); } /* (every human local again) */
+    { void humans_set_map(int n, const int8_t *slots), four_replay_views(int n); humans_set_map(0, NULL); four_replay_views(0); } /* (every human local again) */
     P.on = 0;
     if (P.live) { live_fast(0, 0); spec_done(); play_free(); return; } /* (the server's lobby: the next battle as it comes) */
     int replay_pending(void);
@@ -1338,7 +1733,23 @@ void replay_next_request(void)
 
 /* ---- Options > Replays (ui/options.c): the files, newest first; rename, delete, watch ---- */
 #include "vplus/replay.h"
-static int info_read(const char *dir, const char *file, ReplayInfo *o)
+typedef struct { FILE *f; const uint8_t *b; size_t n, at; } Src; /* a replay's file, or a match's chunks in memory */
+static int src_read(Src *s, void *p, size_t n)
+{
+    if (s->f) return fread(p, 1, n, s->f) == n;
+    if (s->n - s->at < n) return 0;
+    memcpy(p, s->b + s->at, n);
+    s->at += n;
+    return 1;
+}
+static int src_skip(Src *s, size_t n)
+{
+    if (s->f) return !fseek(s->f, (long)n, SEEK_CUR);
+    if (s->n - s->at < n) return 0;
+    s->at += n;
+    return 1;
+}
+static int info_read(const char *dir, const char *file, const uint8_t *mem, size_t mem_n, ReplayInfo *o) /* (mem: a match without a replay) */
 {
     memset(o, 0, sizeof *o);
     snprintf(o->file, sizeof o->file, "%s", file);
@@ -1346,20 +1757,25 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
     char *dot = strrchr(o->name, '.');
     if (dot) *dot = 0;
     o->named = strncmp(file, "auto_", 5) != 0;
-    char p[900];
-    snprintf(p, sizeof p, "%s/%s", dir, file);
-    FILE *f = fopen(p, "rb");
-    if (!f) return 0;
-    char magic[8];
-    if (fread(magic, 1, 8, f) != 8 || memcmp(magic, "OTM2RPL1", 8)) { fclose(f); return 0; }
-    int no_arena = 0, mod_cars = 0; /* battles in an arena that is not here; battles with mod cars */
+    o->history = mem != NULL;
+    Src src = {0};
+    if (mem) src.b = mem, src.n = mem_n;
+    else {
+        char p[900], magic[8];
+        snprintf(p, sizeof p, "%s/%s", dir, file);
+        if (!(src.f = fopen(p, "rb"))) return 0;
+        if (!src_read(&src, magic, 8) || memcmp(magic, "OTM2RPL1", 8)) { fclose(src.f); return 0; }
+    }
+    short pics[REPLAY_INFO_CARS];
+    for (int i = 0; i < REPLAY_INFO_CARS; i++) pics[i] = -1;
+    int ended = 0, typed = 0, no_arena = 0, mod_cars = 0; /* battles in an arena that is not here; battles with mod cars */
     for (;;) {
-        int tag = fgetc(f);
+        uint8_t tag;
         uint32_t n;
-        if (tag == EOF || fread(&n, 4, 1, f) != 1) break;
-        if (tag == 'H' || tag == 'B' || tag == 'E' || tag == 'T' || tag == 'A') {
+        if (!src_read(&src, &tag, 1) || !src_read(&src, &n, 4)) break;
+        if (tag == 'H' || tag == 'B' || tag == 'E' || tag == 'T' || tag == 'A' || tag == 'N') {
             uint8_t *b = malloc(n + 1);
-            if (!b || fread(b, 1, n, f) != n) { free(b); break; }
+            if (!b || !src_read(&src, b, n)) { free(b); break; }
             b[n] = 0;
             const char *t = (const char *)b, *v;
             if (tag == 'H') {
@@ -1373,6 +1789,7 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
                 if ((v = strstr(t, "layout = "))) sscanf(v + 9, "%39s", o->layout);
                 if ((v = strstr(t, "date = "))) sscanf(v + 7, "%23[^\n]", o->date);
                 if ((v = strstr(t, "online = "))) o->online = atoi(v + 9);
+                if (o->history && strstr(t, "removed = 1")) o->history = 2;
             } else if (tag == 'A' && o->battles > 0 && (v = strstr(t, "arena = "))) { /* (its keyframe's: the arena it was) */
                 if (o->battles == 1) o->arena = atoi(v + 8);
                 if (o->battles <= REPLAY_INFO_BATTLES) o->arenas[o->battles - 1] = (unsigned char)atoi(v + 8);
@@ -1384,24 +1801,60 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
                     for (int k = 0; k < mods_count(); k++) here |= mods_get(k)->ok && mods_get(k)->kind == MOD_ARENA && !strcmp(mods_get(k)->uid, uid);
                     no_arena += !here;
                 }
+                if (!ended) o->ncars = 0;
+                for (int i = 0; i < REPLAY_INFO_CARS; i++) {
+                    char key[16];
+                    snprintf(key, sizeof key, "\npic %d = ", i);
+                    pics[i] = (short)((v = strstr(t, key)) ? atoi(v + strlen(key)) : -1);
+                    if (v && !ended) { /* (until a battle has its result: the players) */
+                        o->cars[o->ncars].human = (signed char)i;
+                        o->cars[o->ncars].place = -1;
+                        o->cars[o->ncars].car = -1;
+                        o->cars[o->ncars++].pic = pics[i];
+                    }
+                }
+                if (!o->type[0] && (v = strstr(t, "kind = "))) sscanf(v + 7, "%39[^\n]", o->type);
                 mod_cars += !(v = strstr(t, "mod cars = ")) || atoi(v + 11) > 0; /* (an older file does not say) */
                 if (o->battles < REPLAY_INFO_BATTLES && (v = strstr(t, "arena = "))) o->arenas[o->battles] = (unsigned char)atoi(v + 8);
                 o->battles++;
-            } else if (tag == 'T' && n == sizeof(GameType) && !o->type[0]) {
+            } else if (tag == 'N' && !typed && t[0]) {
+                typed = 1;
+                snprintf(o->type, sizeof o->type, "%s", t);
+            } else if (tag == 'T' && n == sizeof(GameType) && !typed) {
+                typed = 1;
                 snprintf(o->type, sizeof o->type, "%s", ((const GameType *)b)->name);
             } else if (tag == 'E' && (v = strstr(t, "result = "))) {
                 sscanf(v + 9, "%63[^\n]", o->result);
+                if ((v = strstr(t, "seconds = "))) o->seconds += atoi(v + 10);
+                int got = 0;
+                for (v = strstr(t, "\ncar "); v; v = strstr(v + 5, "\ncar ")) {
+                    int k, human, car, kills, deaths, damage, place;
+                    if (sscanf(v, "\ncar %d = %d %d %d %d %d %d", &k, &human, &car, &kills, &deaths, &damage, &place) != 7) continue;
+                    int at = got; /* (kept in the order of the places) */
+                    while (at > 0 && o->cars[at - 1].place > place) at--;
+                    if (at >= REPLAY_INFO_CARS) continue;
+                    int last = got < REPLAY_INFO_CARS ? got : REPLAY_INFO_CARS - 1;
+                    memmove(&o->cars[at + 1], &o->cars[at], (size_t)(last - at) * sizeof o->cars[0]);
+                    o->cars[at].human = (signed char)human;
+                    o->cars[at].place = (signed char)place;
+                    o->cars[at].car = (short)car;
+                    o->cars[at].pic = human >= 0 && human < REPLAY_INFO_CARS ? pics[human] : -1;
+                    if (got < REPLAY_INFO_CARS) got++;
+                }
+                if (got) o->ncars = got, ended = 1;
             }
             free(b);
-        } else if (fseek(f, (long)n, SEEK_CUR)) break;
+        } else if (!src_skip(&src, n)) break;
     }
     /* (a skin that is not here is not needed: only a mod car, or the arena of every battle. One battle's arena missing: it is
      * passed over, replay_launch) */
     if (!mod_cars) o->missing[0] = 0;
     if (no_arena && no_arena == o->battles) snprintf(o->missing, sizeof o->missing, "%s", "of its arena");
-    fseek(f, 0, SEEK_END);
-    o->bytes = ftell(f);
-    fclose(f);
+    if (src.f) {
+        fseek(src.f, 0, SEEK_END);
+        o->bytes = ftell(src.f);
+        fclose(src.f);
+    } else o->bytes = (long)mem_n;
     static const char *as_version; /* tests: TM2PC_TEST_REPLAY_VERSION=v9.9.9, the page as another version would show it */
     if (!as_version) as_version = getenv("TM2PC_TEST_REPLAY_VERSION") ? getenv("TM2PC_TEST_REPLAY_VERSION") : update_current();
     o->same_version = !strcmp(o->version, as_version);
@@ -1417,13 +1870,23 @@ static int info_newest_first(const void *a, const void *b)
 int replays_list(ReplayInfo *out, int max)
 {
     char dir[700];
+    int got = 0;
+    uint64_t t0 = SDL_GetTicksNS();
+    int n = 0;
     snprintf(dir, sizeof dir, "%sreplays", ui_folder());
-    int n = 0, got = 0;
     char **names = SDL_GlobDirectory(dir, "*.tm2r", 0, &n);
-    for (int i = 0; names && i < n && got < max; i++)
-        if (info_read(dir, names[i], &out[got])) got++;
+    if (names) qsort(names, (size_t)n, sizeof *names, name_order);
+    for (int i = n - 1; names && i >= 0 && got < max; i--) /* (the newest first: the oldest are left out of a full list) */
+        if (info_read(dir, names[i], NULL, 0, &out[got])) got++;
     SDL_free(names);
+    hist_load();
+    for (int i = hl_n - 1; i >= 0 && got < max; i--) { /* the matches without one */
+        char file[HIST_NAME + 8];
+        snprintf(file, sizeof file, "%s.tm2h", HL[i].name);
+        if (info_read(NULL, file, HL[i].b, HL[i].n, &out[got])) got++;
+    }
     qsort(out, (size_t)got, sizeof *out, info_newest_first);
+    fprintf(stderr, "replays: %d matches listed in %.0f ms\n", got, (SDL_GetTicksNS() - t0) / 1e6);
     return got;
 }
 static int env_used; /* (tests: TM2PC_REPLAY_PLAY started once) */
@@ -1478,8 +1941,21 @@ int replay_rename(const char *file, const char *name)
 int replay_delete(const char *file)
 {
     char p[900];
+    size_t n = strlen(file);
+    if (n > 5 && !strcmp(file + n - 5, ".tm2h")) { /* (a match without a replay: off the list) */
+        snprintf(p, sizeof p, "%.*s", (int)n - 5, file);
+        hist_load();
+        int i = hist_find(p);
+        if (i < 0) return 0;
+        if (HS.n && !strcmp(HS.name, p)) HS.n = 0; /* (the last one played: not written again) */
+        hist_drop(i);
+        hist_save();
+        return 1;
+    }
     snprintf(p, sizeof p, "%sreplays/%s", ui_folder(), file);
     if (!strcmp(p, R.path)) return 0;
+    hist_from_replay(p, file); /* (its match stays in the list) */
+    hist_save();
     return remove(p) == 0;
 }
 /* the results' RESTART (ui/options.c): the same file again from its start, once this one has stopped */

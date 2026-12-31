@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
+#include <SDL3/SDL_stdinc.h>
+#include "runtime/gpu_backend.h"
 #include "runtime/runtime.h"
 #include "runtime/rebase_table.h"
 #include "hud_layout.h"
@@ -1362,7 +1364,7 @@ int vp_carousel_start(int number)
  * Minion's 13. The one sound bank (UACORE.VAB) is loaded from boot, so they
  * play in car select too. The last one is stopped first. */
 static const uint8_t special_sounds[16] = {0, 0x3D, 0x25, 0x27, 0x29, 0x2B, 0x2D, 0x2F,
-                                           0x31, 0x33, 0x35, 0x37, 0x39, 0x3B, 13, 0};
+                                           0x31, 0x33, 0x35, 0x37, 0x39, 0x3B, 13, 66}; /* (66: Dark Tooth's swoop) */
 int vp_special_sound_code(int car) /* a disc car's special sound (soundPlay's code), 0 none (vplus/mod_specials.c too) */
 {
     if (car < 0 || car >= 0x20) return 0;
@@ -4502,6 +4504,22 @@ int vp_watching(int player) /* player watching in split screen (their banner): 0
     return 1 + wv[player].cinema;
 }
 int replay_playing(void); /* vplus/replay.c */
+/* ui/photo.c, Square: the car (a player's 0.., a computer car's CARS_HUMANS_MAX..) `step` 1 the next one driving after
+ * `at` (round), 0 that one itself: where it is and its heading; -1 none */
+static int ai_alive(int k);
+int vp_photo_car(int at, int step, double pos[3], int *heading)
+{
+    int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)), all = CARS_HUMANS_MAX + cars_ai_max();
+    for (int n = 0; n < all; n++) {
+        int k = ((at < 0 ? 0 : at) + (step ? n + 1 : n)) % all, ai = k - CARS_HUMANS_MAX;
+        if (k < CARS_HUMANS_MAX ? k >= humans || vp_player_out(k) || mem_r8(&M.cpu, HUMAN_REC(k) + 0x9C) : !ai_alive(ai)) { if (step) continue; return -1; }
+        uint32_t r = k < CARS_HUMANS_MAX ? HUMAN_REC(k) + 0x6FC : AI_REC(ai) + 0x73C;
+        for (uint32_t i = 0; i < 3; i++) pos[i] = (int32_t)mem_r32(&M.cpu, r + 4 * i);
+        *heading = (int16_t)mem_r16(&M.cpu, r + 0x14) & 4095;
+        return k;
+    }
+    return -1;
+}
 static int watch_eligible_human(int p, int o) /* player o, for view p's player to watch: driving (a replay: its own too) */
 {
     return o >= 0 && o < CARS_HUMANS_MAX && (o != humans_of_slot(p) || replay_playing()) && (int)mem_r32(&M.cpu, GA(0x80181014u)) > o && !vp_player_out(o) &&
@@ -4580,8 +4598,8 @@ static void watcher_frame(void)
     extern int rbs_resimulating;
     /* (an online match's replay too: every player another PC's there, as a watcher's; its camera stood still, Joodeh's
      * 2026-12-01) */
-    int replay_online(void); /* vplus/replay.c */
-    if ((netplay_watching() || replay_online()) && wv[0].on && !wv[0].free && feats_in_battle() && !rbs_resimulating && !killcam_replaying)
+    int replay_several(void); /* vplus/replay.c */
+    if ((netplay_watching() || replay_several()) && wv[0].on && !wv[0].free && feats_in_battle() && !rbs_resimulating && !killcam_replaying)
         guest_call(GA(0x80102BE8u), view_rec(0), 0, 0, 0); /* viewCarCameraUpdate(the record, view 0) */
 }
 void vp_watch_again(void) /* (net/game_tm2.c) a state from the host in place */
@@ -4660,7 +4678,10 @@ static void watch_frame_one(int p)
     uint16_t input_player_bits(int p); /* runtime/input.c: players 3-4's PS1 buttons (set = held) */
     uint16_t pad = p < 2 ? (uint16_t)~M.pad_buttons[p] : input_player_bits(p), pressed = (uint16_t)(pad & ~wv[p].prev);
     wv[p].prev = pad;
+    int replay_mark_up(void); /* vplus/replay.c: a mark on the replay's bar: X goes to it, O leaves it */
+    if (replay_mark_up()) pressed &= (uint16_t)~(0x4000 | 0x2000);
     int lost = wv[p].human >= 0 ? !watch_eligible_human(p, wv[p].human) : !ai_alive(wv[p].ai);
+    if (wv[p].switch_at > vp_gv() + 480) wv[p].switch_at = vp_gv() + 480; /* (a replay gone back: its clock too) */
     /* cinematic: the kill cam's shots on the car and the one it is after, a new shot every 4 to 10 seconds and a new car after
      * 8 or more, at a shot's end; the D-pad turns the chase camera around the car; Triangle the HUD, then the banner too, then both back */
     if (pressed & 0x1000) wv[p].hide = (wv[p].hide + 1) % 3;
@@ -4669,10 +4690,20 @@ static void watch_frame_one(int p)
     if (wv[p].cinema && !wv[p].free && (pressed & (0x0010 | 0x0040))) wv[p].held = !wv[p].held;
     if (!wv[p].cinema || wv[p].free) wv[p].held = 0;
     if (!wv[p].cinema && !wv[p].free) {
-        if (pad & 0x0080) wv[p].orbit += 48;
-        if (pad & 0x0020) wv[p].orbit -= 48;
+        /* the right stick turns it, the way it turns the free camera; the D-pad too, but in a replay (its speed: vplus/replay.c) */
+        void input_player_axes(int player, int ax[6]); /* runtime/input.c */
+        int replay_live(void), ax[6];
+        input_player_axes(p, ax);
+        if (abs(ax[2]) > 6554) wv[p].orbit += ax[2] * 48 / 32767;
+        if (!replay_playing() || replay_live()) {
+            if (pad & 0x0080) wv[p].orbit -= 48;
+            if (pad & 0x0020) wv[p].orbit += 48;
+        }
         if (pressed & (0x4000 | 0x2000)) wv[p].orbit = 0;
     }
+    /* a replay: L1 and R1 (down and up) are the camera's, as in photo mode, from any view: the free camera
+     * starts there (the user's 2026-12-30: the replay's controls photo mode's; they were its speed) */
+    int fly = p == 0 && replay_playing() && one_view() && !wv[p].free && !tv_wanted() && (pressed & (0x0400 | 0x0800));
     /* Square cycles the cameras: chase, cinematic, free, chase (split screen: no free camera, chase and cinematic); X the
      * next driver, O the one before, in every camera (the free camera: back to the chase camera on that driver). The
      * user's 2026-11-24: cinematic to chase took Square, then X */
@@ -4681,15 +4712,15 @@ static void watch_frame_one(int p)
         wv[p].cinema = 0;
         wv[p].switch_at = vp_gv() + 480;
         pressed &= (uint16_t)~0x8000; /* (X / O: the driver below as well) */
-    } else if (pressed & 0x8000) {
-        if (!wv[p].cinema) wv[p].cinema = 1; /* (the view stays the chase view 7: killcam_camera puts the shots over it) */
+    } else if (fly || (pressed & 0x8000)) {
+        if (!fly && !wv[p].cinema) wv[p].cinema = 1; /* (the view stays the chase view 7: killcam_camera puts the shots over it) */
         else if (!one_view()) wv[p].cinema = 0;
         else { /* the free camera: from behind the car watched */
             void photo_freecam_begin(double cx, double cy, double cz, int heading); /* ui/photo.c */
             int32_t x, y, z;
             int hd;
             if (watched_pos(p, &x, &y, &z, &hd)) {
-                photo_freecam_begin(x, y, z, hd);
+                photo_freecam_begin(x, y, z, hd + (wv[p].cinema ? 0 : wv[p].orbit)); /* (as the chase camera was turned) */
                 wv[p].cinema = 0;
                 wv[p].free = 1;
             } else wv[p].cinema = 0; /* (nothing to start it from: the chase camera) */
@@ -5096,7 +5127,11 @@ static void message_line_draw(CPU *c, int p, int x, int y, uint32_t str)
 static void mfeed_view(CPU *c, int view, int x, int y, int game_id); /* (the feed: below, with port_message) */
 static int mfeed_dy[4], mfeed_rows[4]; /* the feed's lines past the first: the timer and team scores under the bar that much
                                         * lower (and with a line showing, not up in the bar's place) */
-#define FEED_ON (settings_video.hud_msg_feed && !settings_video.hud_no_messages)
+int hudlay_cockpit(void); /* hud_layout.c */
+#define FEED_ON (settings_video.hud_msg_feed && !settings_video.hud_no_messages && hudlay_cockpit() != 1) /* (in a cockpit's
+                                        * screen the feed is its newest line, in the bar's place) */
+int vp_feed_rows(int p) { return settings_video.hud_msg_feed && !settings_video.hud_no_messages ? mfeed_rows[p & 3] : 0; }
+int vp_feed_drop(int p) { return vp_feed_rows(p) ? mfeed_dy[p & 3] : 0; } /* (hud_layout.c: the Cockpit HUD's target, under the lines) */
 #define FEED_ROW_UP 3 /* (the feed: the timer's and team scores' row its top level with the radar's) */
 #define FEED_DY(p) (settings_video.hud_msg_feed && !settings_video.hud_no_messages ? mfeed_dy[(p) & 3] : 0)
 static void mfeed_line(CPU *c, int p, int x, int y, const char *text) /* a feed line: the bar's letters, no bar */
@@ -8423,17 +8458,26 @@ int vp_hill_mark(int i, double *x, double *y, double *z, double *half, uint8_t r
  * yaw, the camera and the body roll follow steer. For a human with the stick
  * tilted part way, the limit is scaled by the tilt for the call (and put
  * back): a partial lock at the game's own ramp. At full tilt, and on the
- * D-pad or keyboard, the game's. */
+ * D-pad or keyboard, the game's. With Instant steering (Controls) the stick's
+ * lock is reached in the same step; letting go eases back as the game does. */
 void F_800DD304_orig(CPU *c);
 void vp_ThrottleSteer(CPU *c) /* carThrottleSteer(car, human) */
 {
     uint32_t rec = c->r[4];
     int human = (c->r[5] & 0xFF) != 0, p = human ? (int16_t)mem_r16(c, rec) : -1;
     int humans_on(void), humans_steer(int h); /* vplus/humans.c */
-    int amount = p >= 0 && humans_on() ? humans_steer(p) : p >= 0 && p <= 3 ? (int)killcam_input(1, p, (uint32_t)input_steer_amount(p)) : 4096;
+    uint32_t humans_stick_steer(int L);
+    int amount = p >= 0 && humans_on() ? humans_steer(p) : p >= 0 && p <= 3 ? (int)killcam_input(1, p, humans_stick_steer(p)) : 4096;
+    int now = amount > 4096;
+    if (now) amount = amount >= 8191 ? 4096 : amount - 4096;
     int mod_specials_throttle_begin(uint32_t rec, int human); /* vplus/mod_specials.c: overdrive, venom */
     void mod_specials_throttle_end(uint32_t rec, int human, int token);
     int token = mod_specials_throttle_begin(rec, human);
+    if (now && !mem_r8(c, rec + 0xA9)) { /* (not frozen: the game lets go of the wheel then) past any limit before the call:
+                                          * the game's own clamp leaves it at this step's (air, handbrake, venom) */
+        if (mem_r8(c, rec + 0xE0)) mem_w16(c, rec + 0x6DC, 30000);
+        else if (mem_r8(c, rec + 0xDF)) mem_w16(c, rec + 0x6DC, (uint16_t)-30000);
+    }
     if (amount >= 4096) { F_800DD304_orig(c); mod_specials_throttle_end(rec, human, token); return; }
     uint16_t saved = mem_r16(c, rec + 0x1B0);
     int lim = (int16_t)saved * amount / 4096;
@@ -8451,7 +8495,39 @@ void vp_ThrottleSteer(CPU *c) /* carThrottleSteer(car, human) */
  * vramUploadClut(256, 1, pal, 0, n), which moves slot n*20+0's CLUT to the
  * copy; assetInstallImage then points that car's primitives at it. */
 #include "team_paint.h"
-static const int team_hue[BATTLE_TEAM_COLORS] = {0, 225, 120, 55}; /* red, blue, green, yellow */
+#include "car_paint.h"
+/* the teams' red, blue, green, and yellow; then a player's own colors (car_paint.h). White and black have no hue; the ones
+ * from maroon on are a look of their own (paint_look) */
+enum { HUE_WHITE = -1, HUE_BLACK = -2, HUE_LOOK = 1000 };
+static const int team_hue[PAINTS] = {0, 225, 120, 55, 25, 272, 322, 185, HUE_WHITE, HUE_BLACK,
+                                     HUE_LOOK + PAINT_MAROON, HUE_LOOK + PAINT_BROWN, HUE_LOOK + PAINT_GOLD, HUE_LOOK + PAINT_LIME, HUE_LOOK + PAINT_TEAL,
+                                     HUE_LOOK + PAINT_BABY_BLUE, HUE_LOOK + PAINT_LAVENDER, HUE_LOOK + PAINT_MAGENTA, HUE_LOOK + PAINT_TAN,
+                                     HUE_LOOK + PAINT_DARK_GREEN, HUE_LOOK + PAINT_NAVY, HUE_LOOK + PAINT_SILVER, HUE_LOOK + PAINT_GRAY};
+/* hue; the least and the most strength; the shading's brightness (lift + gain times it), percent */
+static const struct { short hue, smin, smax, lift, gain; } paint_look[PAINTS] = {
+    [PAINT_MAROON] = {350, 80, 100, 3, 52}, [PAINT_BROWN] = {24, 62, 78, 4, 55}, [PAINT_GOLD] = {43, 78, 100, 6, 100},
+    [PAINT_LIME] = {82, 72, 100, 8, 115}, [PAINT_TEAL] = {176, 82, 100, 4, 68}, [PAINT_BABY_BLUE] = {205, 42, 52, 14, 115},
+    [PAINT_LAVENDER] = {262, 36, 46, 14, 108}, [PAINT_MAGENTA] = {302, 78, 100, 6, 105}, [PAINT_TAN] = {36, 34, 46, 8, 100},
+    [PAINT_DARK_GREEN] = {128, 72, 100, 3, 48}, [PAINT_NAVY] = {230, 72, 100, 4, 50}, [PAINT_SILVER] = {0, 0, 0, 18, 62},
+    [PAINT_GRAY] = {0, 0, 0, 9, 44},
+};
+const char *const paint_names[PAINTS] = {"RED", "BLUE", "GREEN", "YELLOW", "ORANGE", "PURPLE", "PINK", "CYAN", "WHITE", "BLACK",
+                                         "MAROON", "BROWN", "GOLD", "LIME", "TEAL", "BABY BLUE", "LAVENDER", "MAGENTA", "TAN",
+                                         "DARK GREEN", "NAVY", "SILVER", "GRAY"};
+const uint8_t paint_rgb[PAINTS][3] = {{228, 24, 36}, {50, 110, 235}, {50, 190, 70}, {245, 220, 40}, {245, 125, 25},
+                                      {145, 60, 225}, {250, 110, 190}, {40, 205, 220}, {240, 240, 240}, {28, 28, 32},
+                                      {125, 14, 34}, {120, 70, 34}, {225, 165, 25}, {150, 230, 35}, {16, 135, 128}, {140, 200, 250},
+                                      {185, 160, 240}, {225, 30, 215}, {210, 180, 130}, {18, 95, 35}, {24, 36, 115}, {175, 178, 184}, {100, 102, 108}};
+/* one rainbow, read as a line of text is, each color's lighter and darker ones beside it; the plain ones end it */
+const int8_t paint_grid[PAINT_ROWS][PAINT_COLS] = {
+    {-1, PAINT_MAROON, PAINT_RED, PAINT_ORANGE},            {PAINT_BROWN, PAINT_TAN, PAINT_GOLD, PAINT_YELLOW},
+    {PAINT_LIME, PAINT_GREEN, PAINT_DARK_GREEN, PAINT_TEAL}, {PAINT_CYAN, PAINT_BABY_BLUE, PAINT_BLUE, PAINT_NAVY},
+    {PAINT_PURPLE, PAINT_LAVENDER, PAINT_MAGENTA, PAINT_PINK}, {PAINT_WHITE, PAINT_SILVER, PAINT_GRAY, PAINT_BLACK}};
+int paint_from_name(const char *name)
+{
+    for (int i = 0; i < PAINTS; i++) if (!SDL_strcasecmp(name, paint_names[i])) return i;
+    return -1;
+}
 static int team_look[3] = {35, 100, 0}; /* a mod car's own strength, brightness, and lift (percent; mods.c), for car TEAM_MOD */
 enum { TEAM_MOD = 15 };
 static uint16_t team_recolor(uint16_t e, int hue, int car) /* car: its strength (team_smin, team_vgain) */
@@ -8470,12 +8546,27 @@ static uint16_t team_recolor(uint16_t e, int hue, int car) /* car: its strength 
         smin = tune_smin / 100.0, gain = tune_gain / 100.0;
         if (tune_flat > 0 && v > 0.15) v = 0.75 + (v - 0.75) * (1 - tune_flat / 100.0); /* (not the dark seams and shadows) */
     }
-    double floor_team = hue == 0 ? 0.68 : hue == 55 ? 0.72 : 0; /* red not pink, yellow not pale */
+    if (hue < 0) { /* (white, black: the shading alone) */
+        v *= gain;
+        v = hue == HUE_WHITE ? 0.30 + 0.75 * v : 0.04 + 0.30 * v;
+        int k = (int)((v > 1 ? 1 : v) * 31 + 0.5);
+        return (uint16_t)((k ? k * 0x421 : 0x421) | (e & 0x8000));
+    }
+    double own = -1;
+    if (hue >= HUE_LOOK) { /* (a look of its own) */
+        int k = hue - HUE_LOOK;
+        own = paint_look[k].smin / 100.0 + (paint_look[k].smax - paint_look[k].smin) / 100.0 * s;
+        v = paint_look[k].lift / 100.0 + paint_look[k].gain / 100.0 * v;
+        hue = paint_look[k].hue;
+    }
+    double floor_team = hue == 0 ? 0.68 : hue == 55 ? 0.72 : hue == 25 ? 0.80 : hue == 322 ? 0.50 : hue == 272 || hue == 185 ? 0.60 : 0; /* red not
+                                                                                                * pink, yellow not pale */
     if (smin < floor_team) smin = floor_team;
-    s = smin + (1 - smin) * s;
+    s = own >= 0 ? own : smin + (1 - smin) * s;
     v *= gain;
     if (car == TEAM_MOD) v += team_look[2] / 100.0;
     if (hue == 55) v *= 1.3; /* yellow: bright, not olive */
+    if (hue == 25 || hue == 322) v *= 1.25; /* orange not brown, pink not plum */
     if (v > 1) v = 1;
     double h = hue / 60.0, f = h - floor(h), p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
     double rr, gg, bb;
@@ -8509,6 +8600,17 @@ static int team_of_group(int n)
     if (!t || ui_survival() || battle_match_teams() < 2 || humans < 1 || humans > 16 || n < 1) return -1;
     if (n <= players) return battle_match()->player_team[(n - 1) & 15] % BATTLE_TEAM_COLORS;
     return team_of_ai(n - 1 - players);
+}
+/* a load group's color: its team's, or in a game without teams its player's own (car_paint.h: looks only, this PC's), -1 its
+ * own look. One a load: the car's record asks later (vp_slot_paint) */
+static int8_t human_paint[16];
+static int paint_of_group(int n)
+{
+    int team = team_of_group(n), humans = mem_r8(&M.cpu, SETTINGS_BLOCK + 4), players = four_humans() > humans ? four_humans() : humans;
+    if (n >= 1 && n <= 16) human_paint[n - 1] = -1;
+    if (team >= 0 || n < 1 || n > players || n > 16) return team;
+    if (battle_rules() && !ui_survival() && battle_match_teams() >= 2) return -1; /* (never with teams) */
+    return human_paint[n - 1] = (int8_t)ui_human_paint(n - 1, 1);
 }
 static int car_of_group(int n) /* (during the load: the opponent list as vp_SessionLoad set it, through its accessor) */
 {
@@ -8599,7 +8701,7 @@ int vp_car_body_clut_put(const uint16_t *pal, int group)
 static void team_split_pixels(int car, uint32_t body, uint32_t pix, int w, int h);
 static void team_split_apply(uint32_t buf, int n)
 {
-    int team = team_of_group(n), car = car_of_group(n);
+    int team = paint_of_group(n), car = car_of_group(n);
     if (team < 0 || car < 0 || car > 13) return;
     uint32_t body = buf + 4u * (4u + mem_r32(&M.cpu, buf + 12) + 1u + 5u);
     uint32_t pblk = body - 12 + mem_r32(&M.cpu, body - 12), pix = pblk + 12;
@@ -8612,25 +8714,24 @@ static void team_split_pixels(int car, uint32_t body, uint32_t pix, int w, int h
 {
     team_split_with(&team_split[car], car, body, pix, w, h);
 }
-static void team_split_with(const TeamSplit *sp, int car, uint32_t body, uint32_t pix, int w, int h)
+static int team_split_core(const TeamSplit *sp, int car, uint16_t *pal, uint8_t *px, int w, int h) /* (0: not its texture) */
 {
-    if (!sp->n_merge && !sp->n_copy) return;
+    if (!sp->n_merge && !sp->n_copy) return 1;
     if ((w != 128 && !(car == 13 && w == 256)) || h != 128) { /* (Minion's body: 256 x 128) */
         fprintf(stderr, "team colors: car %d's texture is %dx%d, not split\n", car, w, h);
-        return;
+        return 0;
     }
     uint8_t map[256], cp[256];
     for (int i = 0; i < 256; i++) map[i] = cp[i] = (uint8_t)i;
     for (int i = 0; i < sp->n_merge; i++) map[sp->merge[i][0]] = sp->merge[i][1];
     for (int i = 0; i < sp->n_copy; i++) {
         cp[sp->copy[i][0]] = sp->copy[i][1];
-        mem_w16(&M.cpu, body + 2u * sp->copy[i][1], mem_r16(&M.cpu, body + 2u * sp->copy[i][0]));
+        pal[sp->copy[i][1]] = pal[sp->copy[i][0]];
     }
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
-            uint32_t a = pix + (uint32_t)(y * w + x);
-            uint8_t p = map[mem_r8(&M.cpu, a)];
             int in = 0, ex = 0, k = y * w + x;
+            uint8_t p = map[px[k]];
             if (sp->keep >= 0) in = (team_keep[sp->keep][k >> 3] >> (k & 7)) & 1; /* a painted mask: pixel by pixel */
             else
                 for (int r = 0; r < sp->n_rect; r++)
@@ -8638,9 +8739,42 @@ static void team_split_with(const TeamSplit *sp, int car, uint32_t body, uint32_
                         if (sp->rect[r][4]) ex = 1; else in = 1;
                     }
             if (in && !ex) p = cp[p];
-            mem_w8(&M.cpu, a, p);
+            px[k] = p;
         }
     if (getenv("TM2PC_TEAM_DEBUG")) fprintf(stderr, "team colors: car %d split (%d merged, %d copies)\n", car, sp->n_merge, sp->n_copy);
+    return 1;
+}
+static void team_split_with(const TeamSplit *sp, int car, uint32_t body, uint32_t pix, int w, int h)
+{
+    static uint8_t px[256 * 128];
+    uint16_t pal[256];
+    if (w < 1 || h < 1 || w * h > (int)sizeof px) { fprintf(stderr, "team colors: car %d's texture is %dx%d, not split\n", car, w, h); return; }
+    for (int i = 0; i < 256; i++) pal[i] = mem_r16(&M.cpu, body + 2u * (uint32_t)i);
+    for (int i = 0; i < w * h; i++) px[i] = mem_r8(&M.cpu, pix + (uint32_t)i);
+    if (!team_split_core(sp, car, pal, px, w, h)) return;
+    for (int i = 0; i < 256; i++) if (mem_r16(&M.cpu, body + 2u * (uint32_t)i) != pal[i]) mem_w16(&M.cpu, body + 2u * (uint32_t)i, pal[i]);
+    for (int i = 0; i < w * h; i++) if (mem_r8(&M.cpu, pix + (uint32_t)i) != px[i]) mem_w8(&M.cpu, pix + (uint32_t)i, px[i]);
+}
+/* Car select without teams: a car's texture is split only once a player paints it, in video memory (the others keep the
+ * game's own). Where each car's is: CARSEL.TMS as it loads (team_split_minion_carsel); its palette at (768, 23 + car) */
+static struct { int16_t x, y, w, h; uint8_t split; } carsel_tex[14];
+int vp_carsel_split(int car) /* (ui/options.c) 1: its texture is split */
+{
+    void hdtex_vram_written(int x, int y, int w, int h);
+    static uint8_t px[256 * 128];
+    uint16_t pal[256];
+    if (car < 0 || car > 13 || !carsel_tex[car].w) return 0;
+    if (carsel_tex[car].split) return 1;
+    int x = carsel_tex[car].x, y = carsel_tex[car].y, w = carsel_tex[car].w, h = carsel_tex[car].h;
+    if (2 * w * h > (int)sizeof px) return 0;
+    gpu_backend->download(x, y, w, h, (uint16_t *)(void *)px);
+    gpu_backend->download(768, 23 + car, 256, 1, pal);
+    if (!team_split_core(car == 13 ? &team_split_minion_select : &team_split[car], car, pal, px, 2 * w, h)) return 0;
+    gpu_backend->upload(x, y, w, h, (const uint16_t *)(const void *)px);
+    gpu_backend->upload(768, 23 + car, 256, 1, pal);
+    hdtex_vram_written(x, y, w, h);
+    hdtex_vram_written(768, 23 + car, 256, 1);
+    return carsel_tex[car].split = 1;
 }
 /* tests: TM2PC_TEST_CS_TEAM=T (0 red .. 3 yellow), the car select's spinning cars in team T's colors (CARSEL.TMS: each
  * car's body palette at (768, 23 + car) and its 128 x 128 pixels the same as the battle's, decomp TEAM_COLORS.md 5.1):
@@ -8674,13 +8808,18 @@ static void team_carsel_test(uint32_t buf)
 static void team_split_minion_carsel(uint32_t buf)
 {
     int vp_carsel_teams(void); /* ui/options.c */
-    if (!vp_carsel_teams()) return;
+    const int teams = vp_carsel_teams();
     uint32_t count = mem_r32(&M.cpu, buf + 12);
     uint32_t body = buf + 4u * (4u + count + 1u + 5u);
     uint32_t pblk = body - 12 + mem_r32(&M.cpu, body - 12), pix = pblk + 12;
     if (mem_r32(&M.cpu, body - 8) != (768u | 36u << 16) || mem_r32(&M.cpu, pblk + 4) != 640u) return; /* (not CARSEL) */
     int w = (int)mem_r16(&M.cpu, pblk + 8) * 2, h = (int)mem_r16(&M.cpu, pblk + 10);
-    team_split_with(&team_split_minion_select, 13, body, pix, w, h);
+    void ui_carsel_loaded(void); /* ui/options.c: its painted palettes made again */
+    ui_carsel_loaded();
+    memset(carsel_tex, 0, sizeof carsel_tex);
+    carsel_tex[13].x = 640, carsel_tex[13].y = (int16_t)(mem_r32(&M.cpu, pblk + 4) >> 16), carsel_tex[13].w = (int16_t)(w / 2), carsel_tex[13].h = (int16_t)h;
+    carsel_tex[13].split = (uint8_t)teams;
+    if (teams) team_split_with(&team_split_minion_select, 13, body, pix, w, h);
     /* the 13 others: each car's body image, its CLUT at (768, 23 + car) and its 128 x 128 pixels the battle's (decomp
      * TEAM_COLORS.md 5.1), split as in a match (its merges and copies: without them the merged pixels kept their own
      * color in the paint, speckled panels: Warthog, Outlaw 2, Thumper, Sweet Tooth) */
@@ -8690,8 +8829,12 @@ static void team_split_minion_carsel(uint32_t buf)
         if (mem_r32(&M.cpu, t) != 0x10u || clut > 0x20Cu) break;
         uint32_t xy = clut ? mem_r32(&M.cpu, t + 12) : 0, pb = t + 8 + clut;
         int car = (int)(xy >> 16) - 23;
-        if (clut == 0x20Cu && (xy & 0xFFFF) == 768 && car >= 0 && car <= 12)
-            team_split_pixels(car, t + 8 + 12, pb + 12, (int)mem_r16(&M.cpu, pb + 8) * 2, (int)mem_r16(&M.cpu, pb + 10));
+        if (clut == 0x20Cu && (xy & 0xFFFF) == 768 && car >= 0 && car <= 12) {
+            int cw = (int)mem_r16(&M.cpu, pb + 8), ch = (int)mem_r16(&M.cpu, pb + 10);
+            carsel_tex[car].x = (int16_t)mem_r16(&M.cpu, pb + 4), carsel_tex[car].y = (int16_t)mem_r16(&M.cpu, pb + 6);
+            carsel_tex[car].w = (int16_t)cw, carsel_tex[car].h = (int16_t)ch, carsel_tex[car].split = (uint8_t)teams;
+            if (teams) team_split_pixels(car, t + 8 + 12, pb + 12, cw * 2, ch);
+        }
         t += 8 + clut + mem_r32(&M.cpu, pb) + 4;
     }
 }
@@ -8738,7 +8881,7 @@ static int team_mod_more(uint32_t buf, int number, int team)
         for (uint32_t i = 0; paint && i < (clut - 12) / 2; i++)
             if (paint[i >> 3] & (1 << (i & 7))) {
                 uint32_t at = t + 20 + 2 * i;
-                mem_w16(&M.cpu, at, team_recolor(mem_r16(&M.cpu, at), team_hue[team % BATTLE_TEAM_COLORS], TEAM_MOD));
+                mem_w16(&M.cpu, at, team_recolor(mem_r16(&M.cpu, at), team_hue[team % PAINTS], TEAM_MOD));
                 changed++;
             }
         t += 8 + clut + mem_r32(&M.cpu, t + 8 + clut) + 4;
@@ -8757,20 +8900,86 @@ int vp_team_mod_file(uint32_t buf, int number, int team)
     mod_car_team_look(number, &team_look[0], &team_look[1], &team_look[2]);
     for (uint32_t i = 0; i < n && i < 256; i++)
         if (paint[i >> 3] & (1 << (i & 7)))
-            mem_w16(&M.cpu, t + 20 + 2 * i, team_recolor(mem_r16(&M.cpu, t + 20 + 2 * i), team_hue[team % BATTLE_TEAM_COLORS], TEAM_MOD));
+            mem_w16(&M.cpu, t + 20 + 2 * i, team_recolor(mem_r16(&M.cpu, t + 20 + 2 * i), team_hue[team % PAINTS], TEAM_MOD));
     team_mod_more(buf, number, team);
     return 1;
 }
 static void team_dark_tooth(uint32_t buf, int n)
 {
     if (mem_r32(&M.cpu, buf + 16) != 0xEA65u) return; /* (not his file: no team lookup) */
-    int team = team_of_group(n), changed = vp_team_dark_tooth_file(buf, team);
+    int team = paint_of_group(n), changed = vp_team_dark_tooth_file(buf, team);
     if (getenv("TM2PC_TEAM_DEBUG") && changed) fprintf(stderr, "team colors: group %d Dark Tooth team %d, %d entries\n", n, team, changed);
 }
+/* A player's own color is this PC's alone (others may not show it), so nothing of it stays in the game's RAM, which every
+ * machine has the same: the words of the car's file that were painted are put back once it is in video memory. */
+enum { FILE_WORDS = 0x60000 / 4, SCRATCH_WORDS = 0x240 / 4 };
+static uint32_t *file_was, scratch_was[SCRATCH_WORDS];
+static int file_changed; /* (their addresses after the copy) */
+static void file_keep(uint32_t buf)
+{
+    if (!file_was && !(file_was = malloc(2 * FILE_WORDS * sizeof *file_was))) return;
+    for (uint32_t i = 0; i < FILE_WORDS; i++) file_was[i] = mem_r32(&M.cpu, buf + 4 * i);
+    for (uint32_t i = 0; i < SCRATCH_WORDS; i++) scratch_was[i] = mem_r32(&M.cpu, DM_TEXT + 0x3C0 + 4 * i);
+    file_changed = 0;
+}
+static void file_painted(uint32_t buf) /* before the game reads it: which words are ours */
+{
+    for (uint32_t i = 0; file_was && i < FILE_WORDS; i++)
+        if (mem_r32(&M.cpu, buf + 4 * i) != file_was[i]) file_was[FILE_WORDS + file_changed++] = i;
+}
+static void file_back(uint32_t buf)
+{
+    if (!file_was) return;
+    for (int k = 0; k < file_changed; k++) mem_w32(&M.cpu, buf + 4 * file_was[FILE_WORDS + k], file_was[file_was[FILE_WORDS + k]]);
+    for (uint32_t i = 0; i < SCRATCH_WORDS; i++) mem_w32(&M.cpu, DM_TEXT + 0x3C0 + 4 * i, scratch_was[i]);
+}
+/* A whole state from another machine (joining, a resync, a replay's keyframe) brings its video memory: its cars' colors,
+ * or none. The textures of the cars whose player has a color, as this PC loaded them, are kept and put back over it. */
+enum { MINE_MAX = 16 * 48 };
+static struct { uint16_t *pix; int group, bank, x, y, w, h; } mine[MINE_MAX];
+static int nmine;
+static void mine_drop(int group)
+{
+    int k = 0;
+    for (int i = 0; i < nmine; i++)
+        if (mine[i].group == group || group < 0) free(mine[i].pix);
+        else mine[k++] = mine[i];
+    nmine = k;
+}
+static void mine_keep(int group)
+{
+    int hdtex_car_upload(int i, int *bank, int *x, int *y, int *w, int *h); /* vplus/hd_textures.c: the car just loaded's */
+    int bank, x, y, w, h;
+    for (int i = 0; nmine < MINE_MAX && hdtex_car_upload(i, &bank, &x, &y, &w, &h); i++) {
+        uint16_t *pix = malloc((size_t)w * (size_t)h * 2);
+        if (!pix) return;
+        if (bank) gpu_backend->download_bank(bank, x, y, w, h, pix);
+        else gpu_backend->download(x, y, w, h, pix);
+        mine[nmine].pix = pix, mine[nmine].group = group, mine[nmine].bank = bank;
+        mine[nmine].x = x, mine[nmine].y = y, mine[nmine].w = w, mine[nmine++].h = h;
+    }
+}
+void vp_paint_state_in(void) /* (net/game_tm2.c) such a state is in */
+{
+    void hdtex_vram_written(int x, int y, int w, int h);
+    for (int i = 0; i < nmine; i++)
+        if (mine[i].bank) gpu_backend->upload_bank(mine[i].bank, mine[i].x, mine[i].y, mine[i].w, mine[i].h, mine[i].pix);
+        else gpu_backend->upload(mine[i].x, mine[i].y, mine[i].w, mine[i].h, mine[i].pix), hdtex_vram_written(mine[i].x, mine[i].y, mine[i].w, mine[i].h);
+}
+static void bitmap_parse(CPU *c, uint32_t buf, int n, int own);
 void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
 {
     uint32_t buf = c->r[4];
-    int n = (int)c->r[5];
+    int n = (int)c->r[5], car = buf == 0x80019C40u && n >= 1, own = car && paint_of_group(n) >= 0 && team_of_group(n) < 0;
+    if (own) file_keep(buf);
+    bitmap_parse(c, buf, n, own);
+    if (own) file_back(buf);
+    if (car) mine_drop(n == 1 ? -1 : n);
+    int replay_playing(void), netplay_in_match(void);
+    if (car && n <= 16 && team_of_group(n) < 0 && (netplay_in_match() || replay_playing()) && ui_human_paint(n - 1, 0) >= 0) mine_keep(n);
+}
+static void bitmap_parse(CPU *c, uint32_t buf, int n, int own)
+{
     if (buf == 0x80019C40u) last_group = n; /* (the Santa's group: the next) */
     int mod_cars_group_file(int g); /* vplus/mod_cars.c: the group's mod car number, its files loaded; -1 the disc's (a skin's too) */
     const unsigned char *mod_car_team_paint(int number);
@@ -8780,10 +8989,11 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
     if (buf == 0x80019C40u && n >= 1 && mod_number < 0) team_dark_tooth(buf, n);
     if (buf == 0x80019C40u && n == 0) team_carsel_test(buf);
     if (buf == 0x80019C40u && n == 0) team_split_minion_carsel(buf);
-    if (mod_number >= 0 && team_of_group(n) >= 0 && mod_car_team_paint(mod_number)) {
+    if (mod_number >= 0 && paint_of_group(n) >= 0 && mod_car_team_paint(mod_number)) {
         mod_car_team_look(mod_number, &team_look[0], &team_look[1], &team_look[2]);
-        team_mod_more(buf, mod_number, team_of_group(n));
+        team_mod_more(buf, mod_number, paint_of_group(n));
     }
+    if (own) file_painted(buf);
     void hdtex_car_begin(void);
     void hdtex_car_parsed(uint32_t buf, int n, const char *name, const char *dir);
     if (buf == 0x80019C40u && n >= 1) hdtex_car_begin();
@@ -8797,7 +9007,7 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
     void hdtex_arena_parsed(uint32_t buf);
     if (buf == 0x80019C40u && n == 0) hdtex_arena_parsed(buf); /* (the arena's textures: the PC's sharper ones) */
     if (buf != 0x80019C40u || n < 1) return;
-    int team = team_of_group(n), car = car_of_group(n);
+    int team = paint_of_group(n), car = car_of_group(n);
     /* a mod car (a skin or a character): the entries its mod.ini names (team_paint), else its own colors */
     const uint8_t *paint = mod_number >= 0 ? mod_car_team_paint(mod_number) : car >= 0 && car <= 13 ? team_paint[car] : NULL;
     if (team < 0 || !paint) return;
@@ -8822,9 +9032,14 @@ void vp_BitmapParseContainer(CPU *c) /* bitmapParseContainer(buf, group) */
 
 /* (skin_original.c) a car's own TMS in RAM, in its team's color, as the load colors the game's cars */
 int vp_slot_team(int slot) { return slot_team(slot); }
+int vp_slot_paint(int slot) /* its team's color, or its player's own as this PC shows it (car_paint.h), -1 its own look */
+{
+    int h = teams_on() || slot < 0 ? -1 : slot_human(slot);
+    return h >= 0 && h < 16 ? human_paint[h] : slot_team(slot);
+}
 void vp_team_car_file(uint32_t buf, int car, int team)
 {
-    if (car < 0 || car > 13 || team < 0 || team >= BATTLE_TEAM_COLORS) return;
+    if (car < 0 || car > 13 || team < 0 || team >= PAINTS) return;
     uint32_t body = buf + 4u * (4u + mem_r32(&M.cpu, buf + 12) + 1u + 5u);
     uint32_t pblk = body - 12 + mem_r32(&M.cpu, body - 12), pix = pblk + 12;
     team_split_pixels(car, body, pix, (int)mem_r16(&M.cpu, pblk + 8) * 2, (int)mem_r16(&M.cpu, pblk + 10));
@@ -9650,8 +9865,8 @@ void vp_team_palette(int car, int team, const uint16_t *in, uint16_t *out)
     const uint8_t *mask = car == 13 ? team_paint_minion_select : car >= 0 && car < 13 ? team_paint[car] : NULL;
     for (int i = 0; i < 256; i++)
         out[i] = axel_eye_entry(car, i) ? in[i]
-                 : mask && (mask[i >> 3] & (1 << (i & 7))) ? team_recolor(in[i], team_hue[team % BATTLE_TEAM_COLORS], car)
-                 : car < 13 ? team_accent_color(in[i], i, car, team % BATTLE_TEAM_COLORS) : in[i];
+                 : mask && (mask[i >> 3] & (1 << (i & 7))) ? team_recolor(in[i], team_hue[team % PAINTS], car)
+                 : car < 13 ? team_accent_color(in[i], i, car, team % PAINTS) : in[i];
 }
 
 /* ---- Final showdown music (Custom Music: music_showdown) ----
@@ -9855,6 +10070,9 @@ static void mfeed_view(CPU *c, int view, int x, int y, int game_id)
         if (t[0]) mfeed_push(view, t);
     }
     mfeed_id[view] = game_id;
+    static int test = -1; /* tests: TM2PC_TEST_FEED_LINES=<n>, that many lines always showing */
+    if (test < 0) test = getenv("TM2PC_TEST_FEED_LINES") ? atoi(getenv("TM2PC_TEST_FEED_LINES")) : 0;
+    for (int i = 0; i < test && i < MFEED_N; i++) snprintf(mfeed[view][i].t, sizeof mfeed[0][0].t, "FEED LINE %d", i + 1), mfeed[view][i].at = M.vblanks;
     int left = mfeed_enemies(c, view);
     if (left >= 1 && mfeed_left[view] > left) { /* a car destroyed: how many are left */
         char t[32];
@@ -9862,10 +10080,11 @@ static void mfeed_view(CPU *c, int view, int x, int y, int game_id)
         mfeed_push(view, t);
     }
     mfeed_left[view] = left;
-    int shown[MFEED_N], rows = 0, most = one_view() ? MFEED_N : 3; /* (split screen: three at most) */
+    int shown[MFEED_N], rows = 0, most = hudlay_cockpit() == 1 ? 1 : one_view() ? MFEED_N : 3; /* (split screen: three at most; a
+     * cockpit's screen has one line for them) */
     for (int i = 0; i < MFEED_N && rows < most; i++) /* (the newest ones) */
         if (mfeed[view][i].t[0] && M.vblanks - mfeed[view][i].at < MFEED_LIFE && M.vblanks >= mfeed[view][i].at) shown[rows++] = i;
-    int top = y + (vp_hud_row_under_bar() ? BAR_ROW_UP - FEED_ROW_UP : 0); /* (under the timer's or team scores' row) */
+    int top = y + (vp_hud_row_under_bar() && hudlay_cockpit() != 1 ? BAR_ROW_UP - FEED_ROW_UP : 0); /* (under the timer's or team scores' row) */
     for (int r = 0; r < rows; r++) mfeed_line(c, view, x, top + 10 * r, mfeed[view][shown[rows - 1 - r]].t); /* (the oldest first) */
     mfeed_dy[view] = top - y + (rows > 1 ? 10 * (rows - 1) : 0);
     mfeed_rows[view] = rows;

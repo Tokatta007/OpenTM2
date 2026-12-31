@@ -444,6 +444,10 @@ def main():
     if mn_mask is not None:
         sel = next(tim.scan(cd.read("/SHELLDB1/CARSEL.TMS")))[1]
         assert (sel.width, sel.height, sel.clut_vram) == (256, 128, (768, 36)), "CARSEL.TMS image 0 is not Minion's"
+        # (the mask is the battle texture's size, 128 wide since Gibbers's V4: each of its columns is two here. Taken as it
+        # was, it painted the left half alone: his top and some bands, the user's 2026-12-30)
+        mn_w = next(tim.scan(cd.read("/TMS/MN.TMS")))[1].width
+        mn_mask = {(x, y) for y in range(sel.height) for x in range(sel.width) if (x * mn_w // sel.width, y) in mn_mask}
         sel_idx = {sel.pixels[y * sel.width + x] for (x, y) in mn_mask}
         sel_idx = {i for i in sel_idx if sel.palettes[0][i] & 0x7FFF}
         sel_split = do_split(sel, sel_idx, {"mask": mn_mask, "split": []})

@@ -451,16 +451,30 @@ static PreciseEntry by_value[BYVAL];
 static uint8_t by_value_sat[BYVAL]; /* the projection was nearer than H/2: its word is the GTE's saturated place */
 int gte_precise_sat; /* gpu.c: the last by-value find's */
 static uint32_t by_value_slot(uint32_t word) { return (word * 2654435761u) >> 14; }
+/* A word's own slot or one of the 3 after it: the one that holds it, else (put) the oldest. With its own slot alone two
+ * corners of a frame now and then shared one, and the first lost its floats: its polygon was drawn for that frame without
+ * its depth, a notch in Minion's hood on car select (2026-12-30) */
+enum { BYVAL_WAYS = 4 };
+static uint32_t by_value_find(uint32_t word, int put)
+{
+    uint32_t k0 = by_value_slot(word), old = k0;
+    for (uint32_t i = 0; i < BYVAL_WAYS; i++) {
+        uint32_t k = (k0 + i) & (BYVAL - 1);
+        if (by_value[k].gen && by_value[k].word == word) return k;
+        if (by_value[k].gen < by_value[old].gen) old = k;
+    }
+    return put ? old : k0;
+}
 static void by_value_put(uint32_t word, float x, float y, float w, int sat)
 {
-    uint32_t k = by_value_slot(word);
+    uint32_t k = by_value_find(word, 1);
     PreciseEntry *e = &by_value[k];
     e->word = word; e->gen = precise_gen; e->x = x; e->y = y; e->w = w; e->put = 0;
     by_value_sat[k] = (uint8_t)sat;
 }
 static int by_value_get(uint32_t word, float out[3])
 {
-    uint32_t k = by_value_slot(word);
+    uint32_t k = by_value_find(word, 0);
     const PreciseEntry *e = &by_value[k];
     if (!e->gen || e->word != word || precise_gen - e->gen > 10) return 0; /* (as by address: a split screen's frame takes longer to build) */
     out[0] = e->x; out[1] = e->y; out[2] = e->w;
@@ -480,6 +494,30 @@ static void pf_written(int r) /* mtc2 / lwc2 to SXY0-2 or SXYP: those floats no 
     else if (r == 15) pf_push(0, 0, 0, 0);
 }
 
+/* A frame drawn in between the game's (vplus/interp.c) writes its packets over the game's and puts the memory back after:
+ * the floats kept by address go back with it, or the game's own frame, built before and drawn after, finds another
+ * moment's there and has to go by its pixels. The entries it writes over are kept in a list, put back last first */
+static struct { uint32_t at; PreciseEntry was; } *undo;
+static int undo_n, undo_max, undo_on;
+static PreciseEntry *shadow_at(uint32_t ea)
+{
+    uint32_t at = (ea & (GUEST_RAM_BYTES - 4)) >> 2;
+    if (undo_on) {
+        if (undo_n == undo_max) {
+            void *m = realloc(undo, sizeof *undo * (size_t)(undo_max ? undo_max * 2 : 16384));
+            if (!m) return &shadow[at];
+            undo = m, undo_max = undo_max ? undo_max * 2 : 16384;
+        }
+        undo[undo_n].at = at, undo[undo_n++].was = shadow[at];
+    }
+    return &shadow[at];
+}
+void gte_precise_redraw(int on)
+{
+    if (!on) while (undo_n > 0) undo_n--, shadow[undo[undo_n].at] = undo[undo_n].was;
+    undo_n = 0, undo_on = on;
+}
+
 void gte_store_data(CPU *c, uint32_t ea, int r) /* swc2 */
 {
     uint32_t v = gte_read_data(c, r);
@@ -490,7 +528,7 @@ void gte_store_data(CPU *c, uint32_t ea, int r) /* swc2 */
     if (!pf[k].ok) return;
     gte_precise_stats[3]++;
     if (!shadow && !(shadow = calloc(GUEST_RAM_BYTES / 4, sizeof *shadow))) return;
-    PreciseEntry *e = &shadow[(ea & (GUEST_RAM_BYTES - 4)) >> 2];
+    PreciseEntry *e = shadow_at(ea);
     e->word = v; e->gen = precise_gen; e->x = pf[k].x; e->y = pf[k].y; e->w = pf[k].w; e->put = 0;
 }
 
@@ -498,7 +536,7 @@ void gte_precise_put(uint32_t ea, uint32_t word, float x, float y, float w) /* t
 {
     if (!gte_precise_on) return;
     if (!shadow && !(shadow = calloc(GUEST_RAM_BYTES / 4, sizeof *shadow))) return;
-    PreciseEntry *e = &shadow[(ea & (GUEST_RAM_BYTES - 4)) >> 2];
+    PreciseEntry *e = shadow_at(ea);
     e->word = word; e->gen = precise_gen; e->x = x; e->y = y; e->w = w; e->put = 1;
 }
 

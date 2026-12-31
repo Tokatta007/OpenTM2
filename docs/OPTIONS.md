@@ -116,6 +116,25 @@ stick direction's tilt or a trigger's press; a button or a key is full. The D-pa
 while it is the D-pad's) steer by the left stick's tilt as before; Forward / Reverse on the D-pad are always full. Each
 PC sends the amounts (0..4096), not the buttons, so any binding is the same number on every machine online.
 
+**Car colors** (`car_color` in the profile): Triangle on car select opens a grid of 24 squares, 4 across, under the bullet (the car's own look, an X,
+at the top left; then 23 colors in rainbow order, the plain ones last, `paint_grid`; Left and Right go on from row to row) in every game without teams. The directions go through it, the car in the
+color at once; Triangle, X, or Circle closes it, as 6 seconds without a press do. Teams keep theirs (Triangle is Change
+Team there). A skin without paint of its own (`team_paint`) keeps its look. Looks only: each PC paints the cars as it loads them, from the lobby's list of the
+players' colors, and nothing of it stays in the match's memory (`paint_of_group`, `file_back` in `src/vplus/fixes.c`,
+`src/vplus/car_paint.h`). Options > Mods > Show Others' Colors (`other_colors = hidden`) leaves the other players' cars as
+they are, on this PC. Vanilla Plus > Car colors
+(`car_colors`, off by default) off: no grid and every car in its usual look on this PC, local games and online, and the others see
+this player's car in its usual look too. Host Server > Car colors is off by
+default: every car on that server has its usual look, car select has
+no grid. On, the lobby says CAR COLORS: ON. A replay has the players' colors (`paint N`), shown unless Options > Replays > Show
+colors (`replay_colors`) is off; a match watched live follows Show Others' Colors.
+
+**Instant stick steering** (`instant_steering`, per player, off by default, gray while Analog steering is off): the car
+turns as far as the stick is tilted in the same step, as in the PC version. Off, the turn builds up as on the
+PlayStation (up to about a second at speed). The top turning speed is the same either way, letting go eases back as the
+original does, and the D-pad and keys always build up. The amount is sent as 4097..8191 (4096 + the tilt), so every
+machine online turns the car the same (`at_once` in `src/vplus/humans.c`, `vp_ThrottleSteer` in `src/vplus/fixes.c`).
+
 The controller's own Select, L1 and R1 go with the input
 separately: L1 + R1's jump and Select's buttons are those, whatever actions they have.
 
@@ -196,6 +215,11 @@ specials and rams, and pickups. They are kept in the profile's `[stats]` section
 `online_<count>`, with their own check; edited counts are cleared), counted by `src/profile/feats.c` with the
 feats: `stat_add` counts into the set of the play it is (`stats_online`: online play, when it comes). A profile from
 before the stats starts its local set from its feats' counters. Test: the `stats` scenario (a match won by player 1).
+Four tabs (Left/Right on the first row): Overview (the profile's picture and the main numbers), Cars (the time in
+each, most first, with matches won), Weapons (kills and damage, each with its own scale), and All Stats (every count, the list).
+The time, matches, wins, and kills in each car and the damage of each weapon are in the profile's `[car_stats]` section, only
+those not 0, with a check of their own; they start at 0 (nothing before them was counted by car). `TM2PC_TEST_STATS=<tab>` shows
+sample numbers.
 
 **Names** (up to 16 letters, digits, spaces, `-`, `.`, `_`) are entered on a letter
 grid with the controller (X types, O or Square erases, O on an empty name goes back,

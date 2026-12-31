@@ -166,6 +166,7 @@ static void video_key(const char *key, const char *val)
         settings_video.hud_full_weapons = !strcmp(val, "full") || !strcmp(val, "both"); /* ("both": no longer offered) */
     } else if (!strcmp(key, "hud_target")) {
         settings_video.hud_no_target = !strcmp(val, "off");
+        settings_video.hud_target_mid = !strcmp(val, "middle");
     } else if (!strcmp(key, "hud_messages")) {
         settings_video.hud_no_messages = !strcmp(val, "off");
     } else if (!strcmp(key, "hud_message_text")) {
@@ -223,7 +224,7 @@ static void video_key(const char *key, const char *val)
 }
 
 /* ---- each player's HUD (settings.h) ---- */
-#define HUD_FIELDS(X) X(no_radar) X(full_weapons) X(no_target) X(no_messages) X(no_turbo) X(no_speed) X(no_lives) \
+#define HUD_FIELDS(X) X(no_radar) X(full_weapons) X(no_target) X(target_mid) X(no_messages) X(no_turbo) X(no_speed) X(no_lives) \
     X(style) X(buttons) X(mirror) X(low_top) X(layout) X(size) X(no_energy) X(turbo_bar) \
     X(markers) X(no_marker_health) X(marker_names) X(reticle) X(mirror_height) X(no_team_score) X(team_smile) X(camera) X(cockpit) X(bullet_holes) \
     X(no_damage_numbers) X(no_damage_text)
@@ -324,7 +325,7 @@ static void video_write(FILE *f)
     fprintf(f, "; split_3_players: half (player 1 half of the screen, the others a quarter) or quarters (a quarter each).\n"
                "split_3_players = %s\n", settings_video.split3 ? "quarters" : "half");
     fprintf(f, "; the battle HUD of players without a profile (Customize HUD; a profile keeps its own in [hud]):\n"
-               "; hud_radar on/off, hud_weapons selected/full, hud_target (the targeted car's name and health)\n"
+               "; hud_radar on/off, hud_weapons selected/full, hud_target (the targeted car's name and health):\n; on (under the radar), middle (under the messages) or off\n"
                "; on/off, hud_messages on/off.\n");
     HudSettings active;
     hud_from_video(&active);
@@ -347,7 +348,7 @@ static void hud_lines(FILE *f)
     fprintf(f, "; hud_cockpit: the HUD in a car's cockpit's screens: cockpit (while you see one), always (the same parts in boxes\n"
                "; in the other cameras) or off. hud_bullet_holes: cockpit, first_person, all (every camera) or off\n");
     fprintf(f, "hud_cockpit = %s\nhud_bullet_holes = %s\n", cock[settings_video.hud_cockpit % 3], holes[settings_video.hud_bullet_holes & 3]);
-    fprintf(f, "hud_target = %s\n", settings_video.hud_no_target ? "off" : "on");
+    fprintf(f, "hud_target = %s\n", settings_video.hud_no_target ? "off" : settings_video.hud_target_mid ? "middle" : "on");
     fprintf(f, "hud_messages = %s\n", settings_video.hud_no_messages ? "off" : "on");
     fprintf(f, "; hud_message_text: centered, classic (a little high, as the PlayStation) or feed (no bar: a line each, fading)\n");
     fprintf(f, "hud_message_text = %s\n", settings_video.hud_msg_feed ? "feed" : settings_video.hud_msg_classic ? "classic" : "centered");
