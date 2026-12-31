@@ -8459,8 +8459,27 @@ int vp_hill_mark(int i, double *x, double *y, double *z, double *half, uint8_t r
  * tilted part way, the limit is scaled by the tilt for the call (and put
  * back): a partial lock at the game's own ramp. At full tilt, and on the
  * D-pad or keyboard, the game's. With Instant steering (Controls) the stick's
- * lock is reached in the same step; letting go eases back as the game does. */
+ * lock is reached in the same step; letting go eases back as the game does.
+ * How far, then, is the PC version's too (its 4168E4; the user's 2026-12-30: "way too aggressive", v1.1.40 gave the whole
+ * lock by the tilt, twice the PC's): under 117/127 of the stick's way, that share of HALF the lock; past it, the half and
+ * as much of the other half as the car's speed is of its top speed. */
 void F_800DD304_orig(CPU *c);
+/* (Instant steering) the steering limit to give the game so that its clamp leaves the PC version's lock for this tilt. The
+ * PC's stick takes no notice of a wheel off the ground (the game halves the lock then, a bump at a time: 18, 37, 18 under a
+ * still stick), and the tight turn button makes it 3 times as much */
+static int pc_stick_limit(CPU *c, uint32_t rec, int limit, int tilt)
+{
+    enum { NEAR_FULL = 117 * 4096 / 127, WHEEL_IN_AIR = 0xA7, SLIDE = 0xD2, POWER_SLIDE = 0xD6, HANDBRAKE_LOCK = 0x1BA, SPEED = 0x6E6, SPEED_CAP = 0x204 };
+    int speed = abs((int16_t)mem_r16(c, rec + SPEED)), cap = (int32_t)mem_r32(c, rec + SPEED_CAP), most = speed > cap ? speed : cap;
+    int half = limit / 2, lock = tilt < NEAR_FULL || most <= 0 ? half * tilt / 4096 : half + (int)((int64_t)(limit - half) * speed / most);
+    int slide = mem_r8(c, rec + SLIDE) != 0, tight = mem_r8(c, rec + POWER_SLIDE) != 0, air = mem_r8(c, rec + WHEEL_IN_AIR) != 0;
+    if (!slide && !tight) return air ? 2 * lock : lock;
+    int by = (int16_t)mem_r16(c, rec + HANDBRAKE_LOCK);
+    if (tight) lock *= 3;
+    if (by > 0) lock /= by;
+    if (air) return 4 * lock;
+    return slide && tight && most > 0 ? (int)((int64_t)lock * most / (most + 2 * speed)) : lock;
+}
 void vp_ThrottleSteer(CPU *c) /* carThrottleSteer(car, human) */
 {
     uint32_t rec = c->r[4];
@@ -8478,9 +8497,9 @@ void vp_ThrottleSteer(CPU *c) /* carThrottleSteer(car, human) */
         if (mem_r8(c, rec + 0xE0)) mem_w16(c, rec + 0x6DC, 30000);
         else if (mem_r8(c, rec + 0xDF)) mem_w16(c, rec + 0x6DC, (uint16_t)-30000);
     }
-    if (amount >= 4096) { F_800DD304_orig(c); mod_specials_throttle_end(rec, human, token); return; }
+    if (amount >= 4096 && !now) { F_800DD304_orig(c); mod_specials_throttle_end(rec, human, token); return; }
     uint16_t saved = mem_r16(c, rec + 0x1B0);
-    int lim = (int16_t)saved * amount / 4096;
+    int lim = now ? pc_stick_limit(c, rec, (int16_t)saved, amount) : (int16_t)saved * amount / 4096;
     mem_w16(c, rec + 0x1B0, (uint16_t)(lim < 1 ? 1 : lim));
     F_800DD304_orig(c);
     mem_w16(c, rec + 0x1B0, saved);
